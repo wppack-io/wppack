@@ -1,0 +1,403 @@
+# Copyright (C) 2026 @wppack/passkey-login-plugin
+# This file is distributed under the GPL v2 or later license.
+msgid ""
+msgstr ""
+"Project-Id-Version: @wppack/passkey-login-plugin 1.0.0\n"
+"Report-Msgid-Bugs-To: "
+"https://wordpress.org/support/plugins/wppack-passkey-login\n"
+"MIME-Version: 1.0\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Content-Type: text/plain; charset=iso-8859-1\n"
+"Plural-Forms: nplurals=2; plural=(n!=1);\n"
+"POT-Creation-Date: 2026-10-31T00:38:23.014Z\n"
+"PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
+"Last-Translator: WPPack <dev@wppack.io>\n"
+"Language-Team: WPPack <dev@wppack.io>\n"
+"X-Generator: @wp-blocks/make-pot 1.6.6\n"
+"Language: en\n"
+"X-Domain: wppack-passkey-login\n"
+
+#: wppack-passkey-login.php
+#. Name of the plugin
+msgid "@wppack/passkey-login-plugin"
+msgstr ""
+
+#: wppack-passkey-login.php
+#. Author of the plugin
+msgid "WPPack"
+msgstr ""
+
+#: src/Profile/PasskeyProfileSection.php:95
+msgid "Passkeys"
+msgstr ""
+
+#: src/LoginForm/PasskeyLoginForm.php:73
+msgid "Log in with Passkey"
+msgstr ""
+
+#: src/LoginForm/PasskeyLoginForm.php:74
+msgid "or"
+msgstr ""
+
+#: src/LoginForm/PasskeyLoginForm.php:82
+msgid "Passkey authentication was cancelled."
+msgstr ""
+
+#: src/LoginForm/PasskeyLoginForm.php:83
+msgid "Passkey authentication failed."
+msgstr ""
+
+#: src/LoginForm/PasskeyLoginForm.php:250
+msgid "Passkey authentication failed. Please try again."
+msgstr ""
+
+#: routes/settings/App.jsx:22
+msgid "Constant"
+msgstr ""
+
+#: routes/settings/App.jsx:23
+msgid "Saved"
+msgstr ""
+
+#: routes/settings/App.jsx:78
+msgid "Failed to load settings."
+msgstr ""
+
+#: routes/settings/App.jsx:93
+msgid "Settings saved."
+msgstr ""
+
+#: routes/settings/App.jsx:96
+msgid "Failed to save settings."
+msgstr ""
+
+#: routes/settings/App.jsx:104
+#: routes/settings/App.jsx:134
+msgid "Preferred"
+msgstr ""
+
+#: routes/settings/App.jsx:105
+#: routes/settings/App.jsx:133
+msgid "Required"
+msgstr ""
+
+#: routes/settings/App.jsx:106
+#: routes/settings/App.jsx:135
+msgid "Discouraged"
+msgstr ""
+
+#: routes/settings/App.jsx:127
+msgid "Any"
+msgstr ""
+
+#: routes/settings/App.jsx:128
+msgid "Platform (built-in biometrics)"
+msgstr ""
+
+#: routes/settings/App.jsx:129
+msgid "Cross-platform (security keys)"
+msgstr ""
+
+#: routes/settings/App.jsx:153
+msgid "Enabled"
+msgstr ""
+
+#: routes/settings/App.jsx:159
+msgid "Enable passkey authentication on the login page."
+msgstr ""
+
+#: routes/settings/App.jsx:169
+msgid "Relying Party Name"
+msgstr ""
+
+#: routes/settings/App.jsx:171
+msgid "Display name shown in the passkey prompt (e.g. your site name)."
+msgstr ""
+
+#: routes/settings/App.jsx:188
+msgid "Relying Party ID"
+msgstr ""
+
+#: routes/settings/App.jsx:190
+msgid ""
+"Leave empty to auto-detect. For multisite, the main site domain is used and "
+"authentication is performed on the main site, so passkeys work across all "
+"subsites regardless of domain."
+msgstr ""
+
+#: routes/settings/App.jsx:207
+msgid "Button Display"
+msgstr ""
+
+#: routes/settings/App.jsx:218
+msgid "Icon + Text"
+msgstr ""
+
+#: routes/settings/App.jsx:219
+msgid "Icon Left + Text"
+msgstr ""
+
+#: routes/settings/App.jsx:220
+msgid "Icon Only"
+msgstr ""
+
+#: routes/settings/App.jsx:221
+msgid "Text Only"
+msgstr ""
+
+#: routes/settings/App.jsx:223
+msgid "Controls how the passkey login button is displayed."
+msgstr ""
+
+#: routes/settings/App.jsx:236
+msgid "Allow Signup"
+msgstr ""
+
+#: routes/settings/App.jsx:242
+msgid "Prompt new users to set up a passkey during account activation."
+msgstr ""
+
+#: routes/settings/App.jsx:252
+msgid "User Verification"
+msgstr ""
+
+#: routes/settings/App.jsx:263
+msgid "Controls whether biometric/PIN verification is required."
+msgstr ""
+
+#: routes/settings/App.jsx:271
+msgid "Max Passkeys per User"
+msgstr ""
+
+#: routes/settings/App.jsx:284
+msgid "Maximum number of passkeys a user can register (1?20)."
+msgstr ""
+
+#: routes/settings/App.jsx:296
+msgid "COSE Algorithms"
+msgstr ""
+
+#: routes/settings/App.jsx:299
+#: routes/settings/App.jsx:307
+msgid "Select which COSE algorithms to accept for credential registration."
+msgstr ""
+
+#: routes/settings/App.jsx:316
+msgid "Not recommended"
+msgstr ""
+
+#: routes/settings/App.jsx:317
+msgid "Limited support"
+msgstr ""
+
+#: routes/settings/App.jsx:331
+msgid "Attestation Conveyance"
+msgstr ""
+
+#: routes/settings/App.jsx:343
+msgid ""
+"Enterprise attestation requires pre-registration with the authenticator "
+"vendor."
+msgstr ""
+
+#: routes/settings/App.jsx:344
+msgid "Controls whether the authenticator provides an attestation statement."
+msgstr ""
+
+#: routes/settings/App.jsx:352
+msgid "Authenticator Attachment"
+msgstr ""
+
+#: routes/settings/App.jsx:363
+msgid "Restrict which authenticator types are allowed."
+msgstr ""
+
+#: routes/settings/App.jsx:371
+msgid "Ceremony Timeout"
+msgstr ""
+
+#: routes/settings/App.jsx:385
+msgid "Timeout in milliseconds (1000 - 300000)."
+msgstr ""
+
+#: routes/settings/App.jsx:392
+msgid "Resident Key"
+msgstr ""
+
+#: routes/settings/App.jsx:404
+msgid "Discouraged: passkeys may not work without resident key support."
+msgstr ""
+
+#: routes/settings/App.jsx:405
+msgid "Controls whether a discoverable credential (resident key) is required."
+msgstr ""
+
+#: routes/settings/App.jsx:424
+msgid "General"
+msgstr ""
+
+#: routes/settings/App.jsx:430
+msgid "Security"
+msgstr ""
+
+#: routes/settings/App.jsx:436
+msgid "Advanced"
+msgstr ""
+
+#: routes/settings/App.jsx:452
+msgid "Passkey Login Settings"
+msgstr ""
+
+#: routes/settings/App.jsx:476
+msgid "Saving?"
+msgstr ""
+
+#: routes/settings/App.jsx:476
+msgid "Save Settings"
+msgstr ""
+
+#: src/Activation/PasskeyActivationPrompt.php:93
+msgid "Passkey registered! You can now log in with your passkey."
+msgstr ""
+
+#: src/Activation/PasskeyActivationPrompt.php:94
+msgid "Passkey registration failed. You can add a passkey later from your profile."
+msgstr ""
+
+#: src/Activation/PasskeyActivationPrompt.php:95
+msgid "You can add a passkey later from your profile."
+msgstr ""
+
+#: src/Activation/PasskeyActivationPrompt.php:96
+msgid "Log in"
+msgstr ""
+
+#: src/Activation/PasskeyActivationPrompt.php:99
+#: packages/profile/src/App.jsx:259
+msgid "Add Passkey"
+msgstr ""
+
+#: src/Activation/PasskeyActivationPrompt.php:100
+msgid "Skip"
+msgstr ""
+
+#: src/Activation/PasskeyActivationPrompt.php:101
+msgid "Passkey"
+msgstr ""
+
+#: src/Activation/PasskeyActivationPrompt.php:102
+msgid "Add a passkey to sign in quickly and securely next time."
+msgstr ""
+
+#: packages/profile/src/App.jsx:66
+msgid "Failed to load passkeys."
+msgstr ""
+
+#: packages/profile/src/App.jsx:122
+msgid "Passkey registered successfully."
+msgstr ""
+
+#: packages/profile/src/App.jsx:126
+msgid "Registration was cancelled."
+msgstr ""
+
+#: packages/profile/src/App.jsx:127
+msgid "Failed to register passkey."
+msgstr ""
+
+#: packages/profile/src/App.jsx:149
+msgid "Failed to rename passkey."
+msgstr ""
+
+#: packages/profile/src/App.jsx:160
+msgid "Passkey deleted."
+msgstr ""
+
+#: packages/profile/src/App.jsx:164
+msgid "Failed to delete passkey."
+msgstr ""
+
+#: packages/profile/src/App.jsx:184
+#: packages/profile/src/App.jsx:194
+#: packages/profile/src/App.jsx:270
+msgid "Name"
+msgstr ""
+
+#: packages/profile/src/App.jsx:185
+#: packages/profile/src/App.jsx:221
+msgid "Type"
+msgstr ""
+
+#: packages/profile/src/App.jsx:186
+#: packages/profile/src/App.jsx:224
+msgid "Registered"
+msgstr ""
+
+#: packages/profile/src/App.jsx:187
+#: packages/profile/src/App.jsx:227
+msgid "Last Used"
+msgstr ""
+
+#: packages/profile/src/App.jsx:188
+#: packages/profile/src/App.jsx:230
+msgid "Actions"
+msgstr ""
+
+#: packages/profile/src/App.jsx:195
+#: packages/profile/src/App.jsx:234
+msgid "Unnamed"
+msgstr ""
+
+#: packages/profile/src/App.jsx:207
+msgid "Edit"
+msgstr ""
+
+#: packages/profile/src/App.jsx:218
+msgid "Show more details"
+msgstr ""
+
+#: packages/profile/src/App.jsx:222
+msgid "Synced"
+msgstr ""
+
+#: packages/profile/src/App.jsx:222
+msgid "Device-bound"
+msgstr ""
+
+#: packages/profile/src/App.jsx:234
+#: packages/profile/src/App.jsx:237
+msgid "Revoke"
+msgstr ""
+
+#: packages/profile/src/App.jsx:248
+msgid "No passkeys registered yet. Add one to enable passwordless login."
+msgstr ""
+
+#: packages/profile/src/App.jsx:259
+msgid "Registering?"
+msgstr ""
+
+#: packages/profile/src/App.jsx:265
+msgid "Edit Passkey Name"
+msgstr ""
+
+#: packages/profile/src/App.jsx:280
+msgid "Save"
+msgstr ""
+
+#: packages/profile/src/App.jsx:286
+#: packages/profile/src/App.jsx:311
+msgid "Cancel"
+msgstr ""
+
+#: packages/profile/src/App.jsx:294
+msgid "Delete Passkey"
+msgstr ""
+
+#: packages/profile/src/App.jsx:298
+msgid "Are you sure you want to delete this passkey? This action cannot be undone."
+msgstr ""
+
+#: packages/profile/src/App.jsx:305
+msgid "Delete"
+msgstr ""

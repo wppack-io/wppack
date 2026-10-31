@@ -1,0 +1,8 @@
+{
+  "name": "@wppack/oauth-login-plugin-settings-route",
+  "private": true,
+  "route": {
+    "path": "/",
+    "page": "wppack-oauth-login"
+  }
+}

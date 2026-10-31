@@ -8,7 +8,8 @@ $finder = (new PhpCsFixer\Finder())
         __DIR__ . '/tests',
     ])
     ->notPath('templates/')
-    ->notPath('js/build/')
+    // wp-build (@wordpress/build) output of plugin admin screens.
+    ->notPath('#^Plugin/[^/]+/build/#')
     ->notPath('node_modules/')
     ->notPath('Debug/src/Toolbar/Panel/ToolbarIcons.php')
     ->notPath('Mime/src/MimeTypeMap.php');

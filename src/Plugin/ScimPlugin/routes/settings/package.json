@@ -1,0 +1,8 @@
+{
+  "name": "@wppack/scim-plugin-settings-route",
+  "private": true,
+  "route": {
+    "path": "/",
+    "page": "wppack-scim"
+  }
+}

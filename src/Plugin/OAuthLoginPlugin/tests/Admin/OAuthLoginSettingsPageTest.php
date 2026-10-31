@@ -16,79 +16,89 @@ namespace WPPack\Plugin\OAuthLoginPlugin\Tests\Admin;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use WPPack\Component\Admin\AbstractAdminPage;
+use WPPack\Component\Admin\AbstractBootAdminPage;
+use WPPack\Component\Admin\Tests\Fixtures\BootBuildFixtureTrait;
 use WPPack\Plugin\OAuthLoginPlugin\Admin\OAuthLoginSettingsPage;
 
 #[CoversClass(OAuthLoginSettingsPage::class)]
 final class OAuthLoginSettingsPageTest extends TestCase
 {
-    use \WPPack\Component\Admin\Tests\Fixtures\BuildDirFixtureTrait;
-
-    protected function setUp(): void
-    {
-        $this->createBuildDir('wppack-oauth');
-    }
+    use BootBuildFixtureTrait;
 
     protected function tearDown(): void
     {
-        $this->cleanupBuildDir();
-        wp_dequeue_script('wppack-oauth-login-settings');
-        wp_dequeue_style('wppack-oauth-login-settings');
+        $this->resetBootAssets('wppack-oauth-login');
+        $this->cleanupBootBuild();
     }
 
     #[Test]
-    public function extendsAbstractAdminPage(): void
+    public function rendersThroughBoot(): void
     {
         $page = new OAuthLoginSettingsPage();
 
-        self::assertInstanceOf(AbstractAdminPage::class, $page);
+        self::assertInstanceOf(AbstractBootAdminPage::class, $page);
+        self::assertSame('wppack-oauth-login', $page->slug);
+        self::assertStringContainsString('<div id="wppack-oauth-login-app" class="boot-layout-container"></div>', $page());
     }
 
     #[Test]
-    public function invokeReturnsMountDiv(): void
+    public function enqueueLoadsRoutesFromPluginBuild(): void
     {
+        $build = $this->createBootBuild('wppack-oauth-login', [
+            ['name' => 'settings', 'path' => '/', 'page' => 'wppack-oauth-login', 'content' => ['wp-components']],
+        ]);
+
         $page = new OAuthLoginSettingsPage();
+        $page->setPluginFile(\dirname($build) . '/wppack-oauth-login.php');
+        (new \ReflectionMethod($page, 'enqueue'))->invoke($page);
 
-        $html = $page();
-
-        self::assertStringContainsString('wppack-oauth-login-settings', $html);
-        self::assertStringContainsString('<div id="wppack-oauth-login-settings"></div>', $html);
+        $modules = self::registeredScriptModules();
+        self::assertArrayHasKey('wppack-oauth-login/routes/settings/content', $modules);
+        self::assertSame('wppack-oauth-login', $modules['wppack-oauth-login/routes/settings/content']['textdomain'] ?? null);
+        self::assertContains('wppack-oauth-login', self::queuedScriptModules());
     }
 
     #[Test]
-    public function enqueueRegistersScriptAndStyle(): void
+    public function enqueuePreloadsSettings(): void
     {
-        file_put_contents($this->buildDir . '/settings.asset.php', '<?php return ["dependencies" => [], "version" => "test1"];');
+        $build = $this->createBootBuild('wppack-oauth-login', [
+            ['name' => 'settings', 'path' => '/', 'page' => 'wppack-oauth-login', 'content' => []],
+        ]);
 
-        $pluginFile = \dirname($this->buildDir, 2) . '/plugin.php';
-        touch($pluginFile);
+        $requested = [];
+        $capture = static function (mixed $result, \WP_REST_Server $server, \WP_REST_Request $request) use (&$requested): \WP_REST_Response {
+            $requested[] = $request->get_method() . ' ' . $request->get_route();
 
-        $page = new OAuthLoginSettingsPage();
-        $page->setPluginFile($pluginFile);
+            return new \WP_REST_Response(['ok' => true]);
+        };
+        add_filter('rest_pre_dispatch', $capture, 10, 3);
 
-        // Call enqueue via reflection (protected method)
-        $method = new \ReflectionMethod($page, 'enqueue');
-        $method->invoke($page);
+        try {
+            $page = new OAuthLoginSettingsPage();
+            $page->setPluginFile(\dirname($build) . '/wppack-oauth-login.php');
+            (new \ReflectionMethod($page, 'enqueue'))->invoke($page);
+        } finally {
+            remove_filter('rest_pre_dispatch', $capture, 10);
+        }
 
-        self::assertTrue(wp_script_is('wppack-oauth-login-settings', 'enqueued'));
-        self::assertTrue(wp_style_is('wppack-oauth-login-settings', 'enqueued'));
+        self::assertSame(['GET /wppack/v1/oauth-login/settings'], $requested);
     }
 
     #[Test]
-    public function enqueueDoesNothingWhenAssetFileMissing(): void
+    public function shippedBuildMatchesPage(): void
     {
-        $pluginFile = \dirname($this->buildDir, 2) . '/plugin.php';
-        touch($pluginFile);
+        // Guards the committed wp-build output: route pages must match
+        // #[AsAdminPage], and WordPress looks translations up by the md5
+        // of the unminified bundle path.
+        $root = \dirname(__DIR__, 2);
+        /** @var list<array{name: string, path: string, page: string}> $registry */
+        $registry = require $root . '/build/routes/registry.php';
 
-        $page = new OAuthLoginSettingsPage();
-        $page->setPluginFile($pluginFile);
-
-        // Remove asset file
-        @unlink($this->buildDir . '/settings.asset.php');
-
-        $method = new \ReflectionMethod($page, 'enqueue');
-        $method->invoke($page);
-
-        self::assertFalse(wp_script_is('wppack-oauth-login-settings', 'enqueued'));
+        self::assertEqualsCanonicalizing([
+            ['name' => 'settings', 'path' => '/', 'page' => 'wppack-oauth-login'],
+        ], array_map(static fn(array $r): array => ['name' => $r['name'], 'path' => $r['path'], 'page' => $r['page']], $registry));
+        self::assertFileExists($root . '/build/pages/wppack-oauth-login/loader.js');
+        self::assertFileExists($root . '/build/routes/settings/content.min.js');
+        self::assertFileExists(sprintf('%s/languages/wppack-oauth-login-ja-%s.json', $root, md5('build/routes/settings/content.js')));
     }
 }

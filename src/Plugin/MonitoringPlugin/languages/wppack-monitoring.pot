@@ -1,0 +1,270 @@
+# Copyright (C) 2026 @wppack/monitoring-plugin
+# This file is distributed under the GPL v2 or later license.
+msgid ""
+msgstr ""
+"Project-Id-Version: @wppack/monitoring-plugin 1.0.0\n"
+"Report-Msgid-Bugs-To: "
+"https://wordpress.org/support/plugins/wppack-monitoring\n"
+"MIME-Version: 1.0\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Content-Type: text/plain; charset=iso-8859-1\n"
+"Plural-Forms: nplurals=2; plural=(n!=1);\n"
+"POT-Creation-Date: 2026-10-31T00:43:15.576Z\n"
+"PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
+"Last-Translator: WPPack <dev@wppack.io>\n"
+"Language-Team: WPPack <dev@wppack.io>\n"
+"X-Generator: @wp-blocks/make-pot 1.6.6\n"
+"Language: en\n"
+"X-Domain: wppack-monitoring\n"
+
+#: wppack-monitoring.php
+#. Name of the plugin
+msgid "@wppack/monitoring-plugin"
+msgstr ""
+
+#: wppack-monitoring.php
+#. Author of the plugin
+msgid "WPPack"
+msgstr ""
+
+#: ui/MonitoringPage.jsx:21
+msgid "Infrastructure Monitoring"
+msgstr ""
+
+#: ui/MonitoringPage.jsx:25
+msgid "Dashboard"
+msgstr ""
+
+#: ui/MonitoringPage.jsx:26
+msgid "Settings"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:16
+#: ui/pages/SettingsPage.jsx:195
+#: ui/pages/SettingsPage.jsx:247
+#: ui/pages/SettingsPage.jsx:597
+msgid "meta.label"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:51
+msgid "f.label"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:57
+msgid "f.description"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:74
+#: ui/pages/SettingsPage.jsx:114
+#: ui/pages/SettingsPage.jsx:499
+#: ui/pages/SettingsPage.jsx:638
+msgid "Label"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:80
+#: ui/pages/SettingsPage.jsx:117
+msgid "Provider"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:87
+msgid "Region"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:93
+msgid "Source"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:98
+#: ui/components/ProviderSection.jsx:38
+msgid "Plugin"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:101
+msgid "Custom"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:106
+#: ui/pages/SettingsPage.jsx:495
+#: ui/pages/SettingsPage.jsx:634
+msgid "Metrics"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:195
+#: ui/pages/SettingsPage.jsx:247
+msgid "%s Credentials"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:196
+#: ui/pages/SettingsPage.jsx:248
+msgid "Credentials"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:204
+#: ui/pages/SettingsPage.jsx:254
+msgid "General"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:219
+#: ui/pages/SettingsPage.jsx:266
+msgid "Dimensions"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:339
+msgid "View Details"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:349
+#: ui/pages/SettingsPage.jsx:542
+msgid "Delete"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:389
+msgid "g.buttonLabel"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:403
+msgid " providers synced with templates."
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:406
+msgid "All providers are up to date."
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:418
+msgid "Sync Templates"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:425
+#: ui/pages/SettingsPage.jsx:452
+msgid "Add Provider"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:451
+msgid "Edit Provider"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:459
+msgid "This provider is managed by a plugin and cannot be edited."
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:500
+#: ui/pages/SettingsPage.jsx:639
+msgid "Description"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:501
+#: ui/pages/SettingsPage.jsx:640
+#: ui/components/MetricDetailModal.jsx:89
+msgid "Namespace"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:502
+#: ui/pages/SettingsPage.jsx:641
+#: ui/components/MetricDetailModal.jsx:90
+msgid "Metric"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:503
+#: ui/pages/SettingsPage.jsx:642
+#: ui/components/MetricDetailModal.jsx:87
+msgid "Stat"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:504
+#: ui/pages/SettingsPage.jsx:643
+#: ui/components/MetricDetailModal.jsx:88
+msgid "Unit"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:510
+msgid "m.label"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:511
+msgid "m.description"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:531
+#: ui/pages/SettingsPage.jsx:693
+msgid "Save"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:552
+msgid "Add Provider from Template"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:562
+msgid "Template"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:593
+msgid "\\u2014 Select template \\u2014"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:708
+msgid "guide.title"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:715
+#: ui/pages/SettingsPage.jsx:717
+#: ui/pages/SettingsPage.jsx:719
+msgid "block.text"
+msgstr ""
+
+#: ui/pages/SettingsPage.jsx:727
+msgid "Copy"
+msgstr ""
+
+#: ui/pages/DashboardPage.jsx:41
+msgid "Failed to fetch metrics"
+msgstr ""
+
+#: ui/pages/DashboardPage.jsx:81
+msgid "Last updated:"
+msgstr ""
+
+#: ui/pages/DashboardPage.jsx:91
+msgid "Refreshing\\u2026"
+msgstr ""
+
+#: ui/pages/DashboardPage.jsx:91
+msgid "Refresh"
+msgstr ""
+
+#: ui/pages/DashboardPage.jsx:104
+msgid "No monitoring providers configured. Go to Settings to add one."
+msgstr ""
+
+#: ui/components/MetricDetailModal.jsx:18
+#: ui/components/MetricCard.jsx:6
+msgid "metric.label"
+msgstr ""
+
+#: ui/components/MetricDetailModal.jsx:19
+#: ui/components/MetricCard.jsx:7
+msgid "metric.description"
+msgstr ""
+
+#: ui/components/MetricDetailModal.jsx:79
+msgid "Latest"
+msgstr ""
+
+#: ui/components/MetricDetailModal.jsx:80
+msgid "Average"
+msgstr ""
+
+#: ui/components/MetricDetailModal.jsx:81
+msgid "Min"
+msgstr ""
+
+#: ui/components/MetricDetailModal.jsx:82
+msgid "Max"
+msgstr ""
+
+#: ui/components/MetricDetailModal.jsx:83
+msgid "Data Points"
+msgstr ""
+
+#: ui/components/DetailChart.jsx:13
+msgid "Not enough data points."
+msgstr ""

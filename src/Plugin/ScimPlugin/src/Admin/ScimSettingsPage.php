@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\ScimPlugin\Admin;
 
-use WPPack\Component\Admin\AbstractAdminPage;
+use WPPack\Component\Admin\AbstractBootAdminPage;
 use WPPack\Component\Admin\Attribute\AdminScope;
 use WPPack\Component\Admin\Attribute\AsAdminPage;
 use WPPack\Component\Role\Attribute\IsGranted;
@@ -28,7 +28,7 @@ use WPPack\Component\Role\Attribute\IsGranted;
     textDomain: 'wppack-scim',
 )]
 #[IsGranted('manage_options')]
-final class ScimSettingsPage extends AbstractAdminPage
+final class ScimSettingsPage extends AbstractBootAdminPage
 {
     private string $pluginFile;
 
@@ -37,54 +37,13 @@ final class ScimSettingsPage extends AbstractAdminPage
         $this->pluginFile = $pluginFile;
     }
 
-    public function __invoke(): string
+    protected function getBuildDirectory(): string
     {
-        return '<div id="wppack-scim-settings"></div>';
+        return \dirname($this->pluginFile) . '/build';
     }
 
-    protected function enqueue(): void
+    protected function getPreloadPaths(): array
     {
-        $buildDir = \dirname($this->pluginFile) . '/js/build';
-        $assetFile = $buildDir . '/settings.asset.php';
-
-        if (!file_exists($assetFile)) {
-            return;
-        }
-
-        /** @var array{dependencies: list<non-empty-string>, version: string} $asset */
-        $asset = require $assetFile;
-
-        wp_enqueue_script(
-            'wppack-scim-settings',
-            plugins_url('js/build/settings.js', $this->pluginFile),
-            $asset['dependencies'],
-            $asset['version'],
-            true,
-        );
-
-        wp_enqueue_style(
-            'wppack-scim-vendor',
-            plugins_url('js/build/settings.css', $this->pluginFile),
-            ['wp-components'],
-            $asset['version'],
-        );
-
-        wp_enqueue_style(
-            'wppack-scim-settings',
-            plugins_url('js/build/style-settings.css', $this->pluginFile),
-            ['wp-components', 'wppack-scim-vendor'],
-            $asset['version'],
-        );
-
-        wp_set_script_translations(
-            'wppack-scim-settings',
-            'wppack-scim',
-            \dirname($this->pluginFile) . '/languages',
-        );
-
-        wp_localize_script('wppack-scim-settings', 'wppScim', [
-            'restUrl' => rest_url('wppack/v1/scim'),
-            'nonce' => wp_create_nonce('wp_rest'),
-        ]);
+        return ['/wppack/v1/scim/settings'];
     }
 }

@@ -44,8 +44,8 @@ final class PasskeyProfileSection
             return;
         }
 
-        $buildDir = \dirname($this->pluginFile) . '/js/build';
-        $assetFile = $buildDir . '/profile.asset.php';
+        $buildDir = \dirname($this->pluginFile) . '/build/scripts/profile';
+        $assetFile = $buildDir . '/index.min.asset.php';
 
         if (!file_exists($assetFile)) {
             return;
@@ -53,10 +53,11 @@ final class PasskeyProfileSection
 
         /** @var array{dependencies: list<non-empty-string>, version: string} $asset */
         $asset = require $assetFile;
+        $suffix = \defined('SCRIPT_DEBUG') && SCRIPT_DEBUG ? '' : '.min';
 
         wp_enqueue_script(
             'wppack-passkey-login-profile',
-            plugins_url('js/build/profile.js', $this->pluginFile),
+            plugins_url('build/scripts/profile/index' . $suffix . '.js', $this->pluginFile),
             $asset['dependencies'],
             $asset['version'],
             true,
@@ -64,7 +65,7 @@ final class PasskeyProfileSection
 
         wp_enqueue_style(
             'wppack-passkey-login-profile',
-            plugins_url('js/build/style-profile.css', $this->pluginFile),
+            plugins_url('build/scripts/profile/index' . $suffix . '.css', $this->pluginFile),
             ['wp-components'],
             $asset['version'],
         );

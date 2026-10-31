@@ -1,0 +1,8 @@
+{
+  "name": "@wppack/redis-cache-plugin-settings-route",
+  "private": true,
+  "route": {
+    "path": "/",
+    "page": "wppack-cache"
+  }
+}

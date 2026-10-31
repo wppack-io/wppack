@@ -16,94 +16,89 @@ namespace WPPack\Plugin\PasskeyLoginPlugin\Tests\Admin;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use WPPack\Component\Admin\AbstractAdminPage;
-use WPPack\Component\Admin\Attribute\AsAdminPage;
+use WPPack\Component\Admin\AbstractBootAdminPage;
+use WPPack\Component\Admin\Tests\Fixtures\BootBuildFixtureTrait;
 use WPPack\Plugin\PasskeyLoginPlugin\Admin\PasskeyLoginSettingsPage;
 
 #[CoversClass(PasskeyLoginSettingsPage::class)]
 final class PasskeyLoginSettingsPageTest extends TestCase
 {
-    private string $buildDir;
-
-    protected function setUp(): void
-    {
-        $this->buildDir = sys_get_temp_dir() . '/wppack-pkey-settings-' . uniqid() . '/js/build';
-        mkdir($this->buildDir, 0o777, true);
-    }
+    use BootBuildFixtureTrait;
 
     protected function tearDown(): void
     {
-        $base = \dirname($this->buildDir, 2);
-        if (is_dir($base)) {
-            foreach (glob($this->buildDir . '/*') ?: [] as $f) {
-                @unlink($f);
-            }
-            @rmdir($this->buildDir);
-            @rmdir(\dirname($this->buildDir));
-            @rmdir($base);
-        }
-        foreach (['wppack-passkey-login-settings', 'wppack-passkey-login-vendor'] as $handle) {
-            wp_dequeue_script($handle);
-            wp_dequeue_style($handle);
-        }
+        $this->resetBootAssets('wppack-passkey-login');
+        $this->cleanupBootBuild();
     }
 
     #[Test]
-    public function extendsAbstractAdminPage(): void
+    public function rendersThroughBoot(): void
     {
-        self::assertInstanceOf(AbstractAdminPage::class, new PasskeyLoginSettingsPage());
+        $page = new PasskeyLoginSettingsPage();
+
+        self::assertInstanceOf(AbstractBootAdminPage::class, $page);
+        self::assertSame('wppack-passkey-login', $page->slug);
+        self::assertStringContainsString('<div id="wppack-passkey-login-app" class="boot-layout-container"></div>', $page());
     }
 
     #[Test]
-    public function hasAdminPageAttributeWithExpectedSlug(): void
+    public function enqueueLoadsRoutesFromPluginBuild(): void
     {
-        $ref = new \ReflectionClass(PasskeyLoginSettingsPage::class);
-        $attr = $ref->getAttributes(AsAdminPage::class)[0] ?? null;
-
-        self::assertNotNull($attr);
-        $instance = $attr->newInstance();
-        self::assertSame('wppack-passkey-login', $instance->slug);
-        self::assertSame(203, $instance->position);
-    }
-
-    #[Test]
-    public function invokeReturnsReactMountMarkup(): void
-    {
-        self::assertSame('<div id="wppack-passkey-login-settings"></div>', (new PasskeyLoginSettingsPage())());
-    }
-
-    #[Test]
-    public function enqueueRegistersScriptsAndStyles(): void
-    {
-        file_put_contents(
-            $this->buildDir . '/settings.asset.php',
-            '<?php return ["dependencies" => [], "version" => "v1"];',
-        );
-
-        $pluginFile = \dirname($this->buildDir, 2) . '/plugin.php';
-        touch($pluginFile);
+        $build = $this->createBootBuild('wppack-passkey-login', [
+            ['name' => 'settings', 'path' => '/', 'page' => 'wppack-passkey-login', 'content' => ['wp-components']],
+        ]);
 
         $page = new PasskeyLoginSettingsPage();
-        $page->setPluginFile($pluginFile);
-
+        $page->setPluginFile(\dirname($build) . '/wppack-passkey-login.php');
         (new \ReflectionMethod($page, 'enqueue'))->invoke($page);
 
-        self::assertTrue(wp_script_is('wppack-passkey-login-settings', 'enqueued'));
-        self::assertTrue(wp_style_is('wppack-passkey-login-vendor', 'enqueued'));
-        self::assertTrue(wp_style_is('wppack-passkey-login-settings', 'enqueued'));
+        $modules = self::registeredScriptModules();
+        self::assertArrayHasKey('wppack-passkey-login/routes/settings/content', $modules);
+        self::assertSame('wppack-passkey-login', $modules['wppack-passkey-login/routes/settings/content']['textdomain'] ?? null);
+        self::assertContains('wppack-passkey-login', self::queuedScriptModules());
     }
 
     #[Test]
-    public function enqueueIsNoOpWhenAssetFileMissing(): void
+    public function enqueuePreloadsSettings(): void
     {
-        $pluginFile = \dirname($this->buildDir, 2) . '/plugin.php';
-        touch($pluginFile);
+        $build = $this->createBootBuild('wppack-passkey-login', [
+            ['name' => 'settings', 'path' => '/', 'page' => 'wppack-passkey-login', 'content' => []],
+        ]);
 
-        $page = new PasskeyLoginSettingsPage();
-        $page->setPluginFile($pluginFile);
+        $requested = [];
+        $capture = static function (mixed $result, \WP_REST_Server $server, \WP_REST_Request $request) use (&$requested): \WP_REST_Response {
+            $requested[] = $request->get_method() . ' ' . $request->get_route();
 
-        (new \ReflectionMethod($page, 'enqueue'))->invoke($page);
+            return new \WP_REST_Response(['ok' => true]);
+        };
+        add_filter('rest_pre_dispatch', $capture, 10, 3);
 
-        self::assertFalse(wp_script_is('wppack-passkey-login-settings', 'enqueued'));
+        try {
+            $page = new PasskeyLoginSettingsPage();
+            $page->setPluginFile(\dirname($build) . '/wppack-passkey-login.php');
+            (new \ReflectionMethod($page, 'enqueue'))->invoke($page);
+        } finally {
+            remove_filter('rest_pre_dispatch', $capture, 10);
+        }
+
+        self::assertSame(['GET /wppack/v1/passkey-login/settings'], $requested);
+    }
+
+    #[Test]
+    public function shippedBuildMatchesPage(): void
+    {
+        // Guards the committed wp-build output: route pages must match
+        // #[AsAdminPage], and WordPress looks translations up by the md5
+        // of the unminified bundle path.
+        $root = \dirname(__DIR__, 2);
+        /** @var list<array{name: string, path: string, page: string}> $registry */
+        $registry = require $root . '/build/routes/registry.php';
+
+        self::assertEqualsCanonicalizing([
+            ['name' => 'settings', 'path' => '/', 'page' => 'wppack-passkey-login'],
+        ], array_map(static fn(array $r): array => ['name' => $r['name'], 'path' => $r['path'], 'page' => $r['page']], $registry));
+        self::assertFileExists($root . '/build/pages/wppack-passkey-login/loader.js');
+        self::assertFileExists($root . '/build/routes/settings/content.min.js');
+        self::assertFileExists(sprintf('%s/languages/wppack-passkey-login-ja-%s.json', $root, md5('build/routes/settings/content.js')));
     }
 }

@@ -3,18 +3,31 @@
   "version": "1.0.0",
   "private": true,
   "author": "WPPack",
+  "wpPlugin": {
+    "name": "wppack_mailer",
+    "packageNamespace": "wppack-mailer",
+    "scriptGlobal": false,
+    "pages": [
+      "wppack-mailer"
+    ]
+  },
   "scripts": {
-    "build": "wp-scripts build",
-    "start": "wp-scripts start",
+    "build": "wp-build && rm -rf build/*.php build/modules build/scripts build/styles build/pages/*/*.php",
+    "start": "wp-build --watch",
     "make-pot": "makepot . languages --domain=plugin --slug=wppack-mailer --headers=email:dev@wppack.io",
-    "make-json": "makejson js/build languages --slug=wppack-mailer"
+    "make-json": "for f in build/routes/*/content.js build/scripts/*/index.js; do [ -f \"$f\" ] || continue; makejson build languages --slug=wppack-mailer --no-strip-unused --scriptName \"${f#build/}\" || exit 1; done"
   },
   "dependencies": {
-    "@wordpress/admin-ui": "^1.11.0",
-    "@wordpress/dataviews": "^14.0.0"
+    "@wordpress/admin-ui": "^3.0.0",
+    "@wordpress/api-fetch": "^8.0.0",
+    "@wordpress/components": "^43.0.0",
+    "@wordpress/dataviews": "^21.0.0",
+    "@wordpress/element": "^10.0.0",
+    "@wordpress/i18n": "^7.0.0"
   },
   "devDependencies": {
-    "@wordpress/scripts": "^31.8.0",
+    "@wordpress/build": "^0.26.0",
+    "@wordpress/theme": "^3.0.0",
     "@wp-blocks/make-pot": "^1.6.0"
   }
 }

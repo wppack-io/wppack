@@ -1,0 +1,8 @@
+{
+  "name": "@wppack/monitoring-plugin-dashboard-route",
+  "private": true,
+  "route": {
+    "path": "/",
+    "page": "wppack-monitoring"
+  }
+}

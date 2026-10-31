@@ -121,22 +121,27 @@ DSN-driven factory (Database driver / Mailer transport / Cache adapter)
 `WPPACK_CACHE_DSN` から rename)。`object-cache.php` drop-in もこれを
 参照し、`CloudWatch` 自動検出・`RedisCacheConfiguration` も同様。
 
-## Plugin Settings Pages (WordPress Components)
+## Plugin Settings Pages (`@wordpress/boot`)
 
-プラグイン設定ページは WordPress Components (`@wordpress/components`)
-と `@wordpress/scripts` ビルドパイプラインを使う。モダンな WordPress
-admin UI パターンに従うこと:
+プラグインの管理画面は `AbstractBootAdminPage`(Admin コンポーネント)を
+継承し、JS は `@wordpress/build` のルート(`routes/<name>/stage.jsx`)と
+して書く。WordPress 7.0+ の core の `@wordpress/boot` で描画される。
+詳細と package.json の雛形は
+[components/admin](../components/admin/README.md#react-管理画面wordpressboot)。
 
-- [How to use DataForm to create plugin settings pages](https://developer.wordpress.org/news/2026/01/how-to-use-dataform-to-create-plugin-settings-pages/)
-- [How to use WordPress React components for plugin pages](https://developer.wordpress.org/news/2024/03/how-to-use-wordpress-react-components-for-plugin-pages/)
-
-重要パターン:
-- `wp-components`, `wp-element`, `wp-api-fetch` を依存として enqueue
-- 設定 CRUD は独自 REST API endpoint (`/wppack/v1/...`) を使用
+- UI は `@wordpress/dataviews`(DataForm / DataViews)と
+  `@wordpress/admin-ui`(`Page`)を基本にする
+  - [How to use DataForm to create plugin settings pages](https://developer.wordpress.org/news/2026/01/how-to-use-dataform-to-create-plugin-settings-pages/)
+- 設定 CRUD は独自 REST API endpoint (`/wppack/v1/...`) を `apiFetch({ path })`
+  で呼ぶ(nonce は core の apiFetch が付与)。初回表示に使う GET は
+  `getPreloadPaths()` でページに埋め込む
 - センシティブフィールド(証明書・鍵)は API レスポンスでマスク
 - 定数由来フィールドは readonly 表示
-- **`npm install` は常に `--ignore-scripts` を付ける**(例:
-  `npm install --ignore-scripts`)。依存からの任意スクリプト実行を防止。
+- `build/` はコミットする。JS を変えたら `npm run build` → `npm run make-pot`
+  → (翻訳更新後) `npm run make-json`
+- **`npm install` は常に `--ignore-scripts` を付ける**(各プラグインの
+  `.npmrc` に `ignore-scripts=true` を置く)。依存からの任意スクリプト
+  実行を防止。
 
 ## Plugin Settings Menu Position
 

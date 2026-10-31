@@ -1,0 +1,8 @@
+{
+  "name": "@wppack/role-provisioning-plugin-settings-route",
+  "private": true,
+  "route": {
+    "path": "/",
+    "page": "wppack-role-provisioning"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "@wppack/s3-storage-plugin-settings-route",
+  "private": true,
+  "route": {
+    "path": "/",
+    "page": "wppack-storage"
+  }
+}

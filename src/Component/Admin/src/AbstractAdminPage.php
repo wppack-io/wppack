@@ -28,6 +28,7 @@ abstract class AbstractAdminPage
     public readonly ?string $icon;
     public readonly ?int $position;
     public readonly AdminScope $scope;
+    public readonly ?string $textDomain;
 
     private bool $network = false;
     private ?TemplateRendererInterface $renderer = null;
@@ -50,6 +51,7 @@ abstract class AbstractAdminPage
         $this->icon = $attribute->icon;
         $this->position = $attribute->position;
         $this->scope = $attribute->scope;
+        $this->textDomain = $textDomain;
 
         if ($this->scope === AdminScope::Network) {
             $this->network = true;

@@ -136,14 +136,24 @@ final class PasskeyProfileSectionTest extends TestCase
     }
 
     #[Test]
+    public function shippedProfileBuildHasTranslations(): void
+    {
+        $root = \dirname(__DIR__, 2);
+
+        self::assertFileExists($root . '/build/scripts/profile/index.min.js');
+        self::assertFileExists($root . '/build/scripts/profile/index.min.css');
+        self::assertFileExists(sprintf('%s/languages/wppack-passkey-login-ja-%s.json', $root, md5('build/scripts/profile/index.js')));
+    }
+
+    #[Test]
     public function enqueueRegistersScriptAndStyleWhenAssetFileExists(): void
     {
-        // Simulate a plugin layout with js/build/profile.asset.php on disk.
+        // Simulate a plugin layout with build/scripts/profile/index.min.asset.php on disk.
         $pluginDir = sys_get_temp_dir() . '/wppack-passkey-profile-' . uniqid();
-        $buildDir = $pluginDir . '/js/build';
+        $buildDir = $pluginDir . '/build/scripts/profile';
         mkdir($buildDir, 0o755, true);
         file_put_contents(
-            $buildDir . '/profile.asset.php',
+            $buildDir . '/index.min.asset.php',
             "<?php return ['dependencies' => ['wp-element'], 'version' => '1.2.3'];",
         );
         $pluginFile = $pluginDir . '/wppack-passkey-login.php';
@@ -157,15 +167,19 @@ final class PasskeyProfileSectionTest extends TestCase
 
             self::assertTrue(wp_script_is('wppack-passkey-login-profile', 'enqueued'));
             self::assertTrue(wp_style_is('wppack-passkey-login-profile', 'enqueued'));
+            $script = wp_scripts()->query('wppack-passkey-login-profile');
+            self::assertInstanceOf(\_WP_Dependency::class, $script);
+            self::assertStringEndsWith('build/scripts/profile/index.min.js', (string) $script->src);
         } finally {
             wp_dequeue_script('wppack-passkey-login-profile');
             wp_dequeue_style('wppack-passkey-login-profile');
             wp_deregister_script('wppack-passkey-login-profile');
             wp_deregister_style('wppack-passkey-login-profile');
-            @unlink($buildDir . '/profile.asset.php');
+            @unlink($buildDir . '/index.min.asset.php');
             @unlink($pluginFile);
             @rmdir($buildDir);
-            @rmdir($pluginDir . '/js');
+            @rmdir($pluginDir . '/build/scripts');
+            @rmdir($pluginDir . '/build');
             @rmdir($pluginDir);
         }
     }

@@ -8,7 +8,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Content-Type: text/plain; charset=iso-8859-1\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-03-31T03:34:34.853Z\n"
+"POT-Creation-Date: 2026-10-30T23:19:26.959Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -26,100 +26,96 @@ msgstr ""
 msgid "WPPack"
 msgstr ""
 
-#: js/src/settings/App.js:25
+#: routes/settings/App.jsx:23
 msgid "Constant"
 msgstr ""
 
-#: js/src/settings/App.js:26
+#: routes/settings/App.jsx:24
 msgid "Saved"
 msgstr ""
 
-#: js/src/settings/App.js:88
+#: routes/settings/App.jsx:99
 msgid "Failed to load settings."
 msgstr ""
 
-#: js/src/settings/App.js:115
+#: routes/settings/App.jsx:126
 msgid "Settings saved."
 msgstr ""
 
-#: js/src/settings/App.js:118
+#: routes/settings/App.jsx:129
 msgid "Failed to save settings."
 msgstr ""
 
-#: js/src/settings/App.js:131
+#: routes/settings/App.jsx:142
 msgid "Connection test passed."
 msgstr ""
 
-#: js/src/settings/App.js:132
-#: js/src/settings/App.js:136
+#: routes/settings/App.jsx:143
+#: routes/settings/App.jsx:147
 msgid "Connection test failed."
 msgstr ""
 
-#: js/src/settings/App.js:148
-msgid "? Select ?"
-msgstr ""
-
-#: js/src/settings/App.js:167
-msgid "Cache Settings"
-msgstr ""
-
-#: js/src/settings/App.js:176
-#: js/src/settings/App.js:178
+#: routes/settings/App.jsx:172
+#: routes/settings/App.jsx:504
 msgid "Provider"
 msgstr ""
 
-#: js/src/settings/App.js:210
+#: routes/settings/App.jsx:214
 msgid "Enter an AWS endpoint to enable IAM authentication"
 msgstr ""
 
-#: js/src/settings/App.js:266
-msgid "Options"
-msgstr ""
-
-#: js/src/settings/App.js:268
+#: routes/settings/App.jsx:328
 msgid "Key Prefix"
 msgstr ""
 
-#: js/src/settings/App.js:276
+#: routes/settings/App.jsx:349
 msgid "Max TTL"
 msgstr ""
 
-#: js/src/settings/App.js:284
+#: routes/settings/App.jsx:374
 msgid "Hash Alloptions"
 msgstr ""
 
-#: js/src/settings/App.js:291
+#: routes/settings/App.jsx:395
 msgid "Async Flush"
 msgstr ""
 
-#: js/src/settings/App.js:299
+#: routes/settings/App.jsx:416
 msgid "Compression"
 msgstr ""
 
-#: js/src/settings/App.js:308
+#: routes/settings/App.jsx:444
 msgid "Serializer"
 msgstr ""
 
-#: js/src/settings/App.js:317
+#: routes/settings/App.jsx:462
 msgid "Redis-side serializer. Requires ext-igbinary or ext-msgpack."
 msgstr ""
 
-#: js/src/settings/App.js:322
+#: routes/settings/App.jsx:472
 msgid "Client Library"
 msgstr ""
 
-#: js/src/settings/App.js:344
+#: routes/settings/App.jsx:510
+msgid "Options"
+msgstr ""
+
+#: routes/settings/App.jsx:541
+msgid "Cache Settings"
+msgstr ""
+
+#: routes/settings/App.jsx:565
 msgid "Saving?"
 msgstr ""
 
-#: js/src/settings/App.js:344
+#: routes/settings/App.jsx:565
 msgid "Save Settings"
 msgstr ""
 
-#: js/src/settings/App.js:352
+#: routes/settings/App.jsx:573
 msgid "Testing?"
 msgstr ""
 
-#: js/src/settings/App.js:352
+#: routes/settings/App.jsx:573
 msgid "Test Connection"
 msgstr ""

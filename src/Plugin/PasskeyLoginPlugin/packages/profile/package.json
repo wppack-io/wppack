@@ -1,0 +1,6 @@
+{
+  "name": "@wppack-passkey-login/profile",
+  "private": true,
+  "wpScript": true,
+  "module": "src/index.jsx"
+}

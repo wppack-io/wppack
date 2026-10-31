@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\S3StoragePlugin\Admin;
 
-use WPPack\Component\Admin\AbstractAdminPage;
+use WPPack\Component\Admin\AbstractBootAdminPage;
 use WPPack\Component\Admin\Attribute\AdminScope;
 use WPPack\Component\Admin\Attribute\AsAdminPage;
 use WPPack\Component\Role\Attribute\IsGranted;
@@ -28,7 +28,7 @@ use WPPack\Component\Role\Attribute\IsGranted;
     textDomain: 'wppack-storage',
 )]
 #[IsGranted('manage_options')]
-final class S3StorageSettingsPage extends AbstractAdminPage
+final class S3StorageSettingsPage extends AbstractBootAdminPage
 {
     private string $pluginFile;
 
@@ -37,9 +37,19 @@ final class S3StorageSettingsPage extends AbstractAdminPage
         $this->pluginFile = $pluginFile;
     }
 
-    public function __invoke(): string
+    protected function getBuildDirectory(): string
     {
-        return '<div id="wppack-storage-settings"></div>';
+        return \dirname($this->pluginFile) . '/build';
+    }
+
+    protected function getPreloadPaths(): array
+    {
+        return ['/wppack/v1/storage/settings'];
+    }
+
+    protected function getScriptData(): array
+    {
+        return ['awsRegions' => self::awsRegions()];
     }
 
     /**
@@ -88,52 +98,5 @@ final class S3StorageSettingsPage extends AbstractAdminPage
             ['value' => 'me-central-1', 'label' => 'me-central-1 — Middle East (UAE)'],
             ['value' => 'sa-east-1', 'label' => 'sa-east-1 — South America (São Paulo)'],
         ];
-    }
-
-    protected function enqueue(): void
-    {
-        $buildDir = \dirname($this->pluginFile) . '/js/build';
-        $assetFile = $buildDir . '/settings.asset.php';
-
-        if (!file_exists($assetFile)) {
-            return;
-        }
-
-        /** @var array{dependencies: list<non-empty-string>, version: string} $asset */
-        $asset = require $assetFile;
-
-        wp_enqueue_script(
-            'wppack-storage-settings',
-            plugins_url('js/build/settings.js', $this->pluginFile),
-            $asset['dependencies'],
-            $asset['version'],
-            true,
-        );
-
-        wp_enqueue_style(
-            'wppack-storage-vendor',
-            plugins_url('js/build/settings.css', $this->pluginFile),
-            ['wp-components'],
-            $asset['version'],
-        );
-
-        wp_enqueue_style(
-            'wppack-storage-settings',
-            plugins_url('js/build/style-settings.css', $this->pluginFile),
-            ['wp-components', 'wppack-storage-vendor'],
-            $asset['version'],
-        );
-
-        wp_set_script_translations(
-            'wppack-storage-settings',
-            'wppack-storage',
-            \dirname($this->pluginFile) . '/languages',
-        );
-
-        wp_localize_script('wppack-storage-settings', 'wppStorage', [
-            'restUrl' => rest_url('wppack/v1/storage'),
-            'nonce' => wp_create_nonce('wp_rest'),
-            'awsRegions' => self::awsRegions(),
-        ]);
     }
 }

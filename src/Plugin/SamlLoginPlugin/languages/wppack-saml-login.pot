@@ -9,7 +9,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Content-Type: text/plain; charset=iso-8859-1\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-03-30T17:15:29.140Z\n"
+"POT-Creation-Date: 2026-10-31T00:34:14.444Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -27,197 +27,175 @@ msgstr ""
 msgid "WPPack"
 msgstr ""
 
-#: src/SamlLoginForm.php:58
-msgid "Login with SSO"
+#: src/SamlLoginForm.php:62
+msgid "Login with %s"
 msgstr ""
 
-#: js/src/settings/App.js:26
+#: src/SamlLoginForm.php:65
+msgid "or"
+msgstr ""
+
+#: routes/settings/App.jsx:24
 msgid "Constant"
 msgstr ""
 
-#: js/src/settings/App.js:27
+#: routes/settings/App.jsx:25
 msgid "Env"
 msgstr ""
 
-#: js/src/settings/App.js:28
+#: routes/settings/App.jsx:26
 msgid "Saved"
 msgstr ""
 
-#: js/src/settings/App.js:137
+#: routes/settings/App.jsx:91
 msgid "Failed to load settings."
 msgstr ""
 
-#: js/src/settings/App.js:156
+#: routes/settings/App.jsx:110
 msgid "Settings saved."
 msgstr ""
 
-#: js/src/settings/App.js:162
+#: routes/settings/App.jsx:116
 msgid "Failed to save settings."
 msgstr ""
 
-#: js/src/settings/App.js:189
+#: routes/settings/App.jsx:139
 msgid "Failed to download metadata. Ensure SAML is configured."
 msgstr ""
 
-#: js/src/settings/App.js:211
-msgid "SAML Login Settings"
-msgstr ""
-
-#: js/src/settings/App.js:225
-msgid "Identity Provider (IdP)"
-msgstr ""
-
-#: js/src/settings/App.js:230
-#: js/src/settings/App.js:292
+#: routes/settings/App.jsx:180
+#: routes/settings/App.jsx:321
 msgid "Entity ID"
 msgstr ""
 
-#: js/src/settings/App.js:237
+#: routes/settings/App.jsx:203
 msgid "SSO URL"
 msgstr ""
 
-#: js/src/settings/App.js:244
+#: routes/settings/App.jsx:226
 msgid "SLO URL"
 msgstr ""
 
-#: js/src/settings/App.js:248
+#: routes/settings/App.jsx:242
 msgid "Single Logout URL (optional)"
 msgstr ""
 
-#: js/src/settings/App.js:254
+#: routes/settings/App.jsx:253
 msgid "X.509 Certificate"
 msgstr ""
 
-#: js/src/settings/App.js:267
+#: routes/settings/App.jsx:275
 msgid "PEM format. Leave as masked to keep current value."
 msgstr ""
 
-#: js/src/settings/App.js:275
+#: routes/settings/App.jsx:286
 msgid "Certificate Fingerprint"
 msgstr ""
 
-#: js/src/settings/App.js:279
+#: routes/settings/App.jsx:302
 msgid "Leave as masked to keep current value."
 msgstr ""
 
-#: js/src/settings/App.js:287
-msgid "Service Provider (SP)"
-msgstr ""
-
-#: js/src/settings/App.js:296
+#: routes/settings/App.jsx:337
 msgid "Defaults to site URL if empty."
 msgstr ""
 
-#: js/src/settings/App.js:300
+#: routes/settings/App.jsx:348
 msgid "Metadata Path"
 msgstr ""
 
-#: js/src/settings/App.js:308
+#: routes/settings/App.jsx:371
 msgid "ACS Path"
 msgstr ""
 
-#: js/src/settings/App.js:316
+#: routes/settings/App.jsx:394
 msgid "SLO Path"
 msgstr ""
 
-#: js/src/settings/App.js:326
+#: routes/settings/App.jsx:417
 msgid "NameID Format"
 msgstr ""
 
-#: js/src/settings/App.js:358
+#: routes/settings/App.jsx:442
+msgid "SP Metadata Download"
+msgstr ""
+
+#: routes/settings/App.jsx:449
 msgid "Download SP Metadata"
 msgstr ""
 
-#: js/src/settings/App.js:364
-msgid "Security"
-msgstr ""
-
-#: js/src/settings/App.js:369
+#: routes/settings/App.jsx:464
 msgid "Strict Mode"
 msgstr ""
 
-#: js/src/settings/App.js:376
+#: routes/settings/App.jsx:486
 msgid "Require Signed Assertions"
 msgstr ""
 
-#: js/src/settings/App.js:387
-msgid "User Provisioning"
-msgstr ""
-
-#: js/src/settings/App.js:392
+#: routes/settings/App.jsx:519
 msgid "Auto-create Users"
 msgstr ""
 
-#: js/src/settings/App.js:401
-msgid "Default Role"
-msgstr ""
-
-#: js/src/settings/App.js:419
+#: routes/settings/App.jsx:541
 msgid "Email Attribute"
 msgstr ""
 
-#: js/src/settings/App.js:426
+#: routes/settings/App.jsx:564
 msgid "First Name Attribute"
 msgstr ""
 
-#: js/src/settings/App.js:433
+#: routes/settings/App.jsx:587
 msgid "Last Name Attribute"
 msgstr ""
 
-#: js/src/settings/App.js:440
+#: routes/settings/App.jsx:610
 msgid "Display Name Attribute"
 msgstr ""
 
-#: js/src/settings/App.js:448
-msgid "Role Attribute"
-msgstr ""
-
-#: js/src/settings/App.js:452
-msgid "SAML attribute name for role mapping."
-msgstr ""
-
-#: js/src/settings/App.js:462
-msgid "Role Mapping (JSON)"
-msgstr ""
-
-#: js/src/settings/App.js:466
-msgid ""
-"JSON object mapping SAML roles to WordPress roles, e.g. "
-"{\"admin\":\"administrator\",\"member\":\"subscriber\"}"
-msgstr ""
-
-#: js/src/settings/App.js:478
-msgid "Add User to Blog"
-msgstr ""
-
-#: js/src/settings/App.js:482
-msgid "Multisite: add user to the current blog on login."
-msgstr ""
-
-#: js/src/settings/App.js:490
-msgid "Advanced"
-msgstr ""
-
-#: js/src/settings/App.js:495
+#: routes/settings/App.jsx:641
 msgid "SSO Only Mode"
 msgstr ""
 
-#: js/src/settings/App.js:499
+#: routes/settings/App.jsx:656
 msgid "Disable WordPress login form and redirect to SAML IdP."
 msgstr ""
 
-#: js/src/settings/App.js:506
+#: routes/settings/App.jsx:667
 msgid "Debug Mode"
 msgstr ""
 
-#: js/src/settings/App.js:513
+#: routes/settings/App.jsx:689
 msgid "Allow Repeat Attribute Name"
 msgstr ""
 
-#: js/src/settings/App.js:532
+#: routes/settings/App.jsx:733
+msgid "Identity Provider (IdP)"
+msgstr ""
+
+#: routes/settings/App.jsx:742
+msgid "Service Provider (SP)"
+msgstr ""
+
+#: routes/settings/App.jsx:751
+msgid "Security"
+msgstr ""
+
+#: routes/settings/App.jsx:757
+msgid "User Provisioning"
+msgstr ""
+
+#: routes/settings/App.jsx:766
+msgid "Advanced"
+msgstr ""
+
+#: routes/settings/App.jsx:788
+msgid "SAML Login Settings"
+msgstr ""
+
+#: routes/settings/App.jsx:817
 msgid "Saving?"
 msgstr ""
 
-#: js/src/settings/App.js:533
+#: routes/settings/App.jsx:818
 msgid "Save Settings"
 msgstr ""

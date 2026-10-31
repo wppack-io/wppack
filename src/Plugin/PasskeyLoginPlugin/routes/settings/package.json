@@ -1,0 +1,8 @@
+{
+  "name": "@wppack/passkey-login-plugin-settings-route",
+  "private": true,
+  "route": {
+    "path": "/",
+    "page": "wppack-passkey-login"
+  }
+}

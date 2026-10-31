@@ -6,9 +6,9 @@ msgstr ""
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-mailer\n"
 "MIME-Version: 1.0\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Type: text/plain; charset=iso-8859-1\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-03-30T17:47:18.570Z\n"
+"POT-Creation-Date: 2026-10-31T00:34:14.483Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -26,63 +26,59 @@ msgstr ""
 msgid "WPPack"
 msgstr ""
 
-#: js/src/settings/App.js:63
+#: routes/settings/App.jsx:75
 msgid "Failed to load settings."
 msgstr ""
 
-#: js/src/settings/App.js:78
+#: routes/settings/App.jsx:90
 msgid "Settings saved."
 msgstr ""
 
-#: js/src/settings/App.js:81
+#: routes/settings/App.jsx:93
 msgid "Failed to save settings."
 msgstr ""
 
-#: js/src/settings/App.js:94
+#: routes/settings/App.jsx:106
 msgid "Test email sent to "
 msgstr ""
 
-#: js/src/settings/App.js:95
-#: js/src/settings/App.js:99
+#: routes/settings/App.jsx:107
+#: routes/settings/App.jsx:111
 msgid "Failed to send test email."
 msgstr ""
 
-#: js/src/settings/App.js:120
-msgid "— Select —"
-msgstr ""
-
-#: js/src/settings/App.js:135
-msgid "Mail Settings"
-msgstr ""
-
-#: js/src/settings/App.js:146
-msgid "Transport"
-msgstr ""
-
-#: js/src/settings/App.js:148
+#: routes/settings/App.jsx:147
 msgid "Provider"
 msgstr ""
 
-#: js/src/settings/App.js:195
+#: routes/settings/App.jsx:226
+msgid "Transport"
+msgstr ""
+
+#: routes/settings/App.jsx:256
+msgid "Mail Settings"
+msgstr ""
+
+#: routes/settings/App.jsx:275
 msgid "Suppression List"
 msgstr ""
 
-#: js/src/settings/App.js:206
+#: routes/settings/App.jsx:286
 msgid "Remove"
 msgstr ""
 
-#: js/src/settings/App.js:222
-msgid "Saving…"
+#: routes/settings/App.jsx:302
+msgid "Saving?"
 msgstr ""
 
-#: js/src/settings/App.js:222
+#: routes/settings/App.jsx:302
 msgid "Save Settings"
 msgstr ""
 
-#: js/src/settings/App.js:230
-msgid "Sending…"
+#: routes/settings/App.jsx:310
+msgid "Sending?"
 msgstr ""
 
-#: js/src/settings/App.js:230
+#: routes/settings/App.jsx:310
 msgid "Send Test Email"
 msgstr ""

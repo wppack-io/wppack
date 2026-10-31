@@ -18,7 +18,7 @@ parameters:
     excludePaths:
         - */tests/*
         - */node_modules/*
-        - */js/build/*
+        - src/Plugin/*/build/*
         - src/*/vendor/*
         - src/Component/*/templates/*
     scanDirectories:

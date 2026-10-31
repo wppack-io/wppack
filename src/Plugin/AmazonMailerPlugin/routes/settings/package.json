@@ -1,0 +1,8 @@
+{
+  "name": "@wppack/amazon-mailer-plugin-settings-route",
+  "private": true,
+  "route": {
+    "path": "/",
+    "page": "wppack-mailer"
+  }
+}

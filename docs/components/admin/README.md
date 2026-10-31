@@ -108,6 +108,85 @@ class MyPluginPage extends AbstractAdminPage
 }
 ```
 
+### React 管理画面（`@wordpress/boot`）
+
+DataViews / DataForm などで組む React の管理画面は `AbstractBootAdminPage` を継承します。WordPress 7.0+ の core が持つ `@wordpress/boot` script module で描画され、wp-admin のメニューを残したまま、画面内の移動は `p` クエリ（`admin.php?page=my-plugin&p=/settings`）で行います。
+
+JS は [`@wordpress/build`](https://www.npmjs.com/package/@wordpress/build) のルートとして書きます。
+
+```
+my-plugin/
+├── package.json               # wpPlugin.pages に AsAdminPage の slug を書く
+├── routes/
+│   └── settings/
+│       ├── package.json       # { "route": { "path": "/", "page": "my-plugin" } }
+│       └── stage.jsx          # export const stage = () => <Page …/>;
+├── build/                     # wp-build の出力（コミットする）
+└── languages/
+```
+
+```json
+{
+  "wpPlugin": {
+    "name": "my_plugin",
+    "packageNamespace": "my-plugin",
+    "scriptGlobal": false,
+    "pages": [ "my-plugin" ]
+  },
+  "scripts": {
+    "build": "wp-build && rm -rf build/*.php build/modules build/scripts build/styles build/pages/*/*.php",
+    "make-json": "for f in build/routes/*/content.js build/scripts/*/index.js; do [ -f \"$f\" ] || continue; makejson build languages --slug=my-plugin --no-strip-unused --scriptName \"${f#build/}\" || exit 1; done"
+  }
+}
+```
+
+```php
+#[AsAdminPage(slug: 'my-plugin', label: 'My Plugin', parent: 'options-general.php', textDomain: 'my-plugin')]
+#[IsGranted('manage_options')]
+final class MyPluginSettingsPage extends AbstractBootAdminPage
+{
+    protected function getBuildDirectory(): string
+    {
+        return \dirname(MY_PLUGIN_FILE) . '/build';
+    }
+
+    // 任意: 初回表示で使う REST レスポンスをページに埋め込む
+    protected function getPreloadPaths(): array
+    {
+        return ['/my-plugin/v1/settings'];
+    }
+
+    // 任意: JS に渡すデータ。
+    // JSON.parse(document.getElementById('wp-script-module-data-my-plugin').textContent)
+    protected function getScriptData(): array
+    {
+        return ['features' => ['a', 'b']];
+    }
+}
+```
+
+- `@wordpress/components` / `@wordpress/data` など `wp.*` を持つパッケージは core のものが使われます。`@wordpress/dataviews` / `@wordpress/admin-ui` / `@wordpress/ui` はルートのバンドルに含まれます。
+- `wp-build` が生成するページ用 PHP（`build/pages/*/page*.php` など）は使いません。メニュー slug、権限チェック、Network Admin 対応は `AbstractAdminPage` 側で行うため、`build` スクリプトで削除します。`build/routes/registry.php` と `build/pages/<slug>/loader.js` は使います。
+- 翻訳 JSON は未圧縮の `build/routes/<name>/content.js` のパスで引かれます（WordPress は `.min.js` を `.js` に読み替えて md5 を取る）。`content.js` を消さず、`make-json` もこのファイルを対象にします。
+- `makejson` は `--scriptName` を1回の呼び出しで1ファイルしか扱えません（複数渡すと全 JS が対象になる）。そのためファイルごとにループします。
+- `--no-strip-unused` は必須です。ルートのバンドルは非 ASCII 文字を `…` のようにエスケープして出力するため、文字列照合で絞り込むと `…` や `—` を含む訳が落ちます。
+
+複数の画面を持つページは、ルートを分けて `Page` のセクションナビゲーションでつなぎます。リンクは boot のルーター（`@wordpress/route` の `Link`）に渡すと再読み込みなしで移動します。
+
+```jsx
+function RouterLink( { href, ...props } ) {
+	return <Link to={ href } { ...props } />;
+}
+
+<Page
+	title="Monitoring"
+	navigation={ { items: [ { label: 'Dashboard', href: '/' }, { label: 'Settings', href: '/settings' } ], currentHref: '/settings' } }
+	components={ { link: RouterLink } }
+>
+```
+
+boot の外に出す UI（ユーザープロフィール画面への埋め込みなど）は、`packages/<name>/package.json` に `"wpScript": true` と `"module": "src/index.jsx"` を書くと、同じ `wp-build` で通常スクリプト（`build/scripts/<name>/index.min.js` と `.css`、`.asset.php`）としてビルドされます。
+
 ### Templating 連携
 
 `AdminPageRegistry` に `TemplateRendererInterface` を渡すと、登録時に各ページへ自動注入されます。`render()` ショートカットメソッドで `__invoke()` 内から簡潔にテンプレートを呼び出せます。

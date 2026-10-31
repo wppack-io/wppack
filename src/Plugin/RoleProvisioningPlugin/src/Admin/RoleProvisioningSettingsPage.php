@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\RoleProvisioningPlugin\Admin;
 
-use WPPack\Component\Admin\AbstractAdminPage;
+use WPPack\Component\Admin\AbstractBootAdminPage;
 use WPPack\Component\Admin\Attribute\AdminScope;
 use WPPack\Component\Admin\Attribute\AsAdminPage;
 use WPPack\Component\Role\Attribute\IsGranted;
@@ -28,7 +28,7 @@ use WPPack\Component\Role\Attribute\IsGranted;
     textDomain: 'wppack-role-provisioning',
 )]
 #[IsGranted('manage_options')]
-final class RoleProvisioningSettingsPage extends AbstractAdminPage
+final class RoleProvisioningSettingsPage extends AbstractBootAdminPage
 {
     private string $pluginFile;
 
@@ -37,54 +37,13 @@ final class RoleProvisioningSettingsPage extends AbstractAdminPage
         $this->pluginFile = $pluginFile;
     }
 
-    public function __invoke(): string
+    protected function getBuildDirectory(): string
     {
-        return '<div id="wppack-role-provisioning-settings"></div>';
+        return \dirname($this->pluginFile) . '/build';
     }
 
-    protected function enqueue(): void
+    protected function getPreloadPaths(): array
     {
-        $buildDir = \dirname($this->pluginFile) . '/js/build';
-        $assetFile = $buildDir . '/settings.asset.php';
-
-        if (!file_exists($assetFile)) {
-            return;
-        }
-
-        /** @var array{dependencies: list<non-empty-string>, version: string} $asset */
-        $asset = require $assetFile;
-
-        wp_enqueue_script(
-            'wppack-role-provisioning-settings',
-            plugins_url('js/build/settings.js', $this->pluginFile),
-            $asset['dependencies'],
-            $asset['version'],
-            true,
-        );
-
-        wp_enqueue_style(
-            'wppack-role-provisioning-vendor',
-            plugins_url('js/build/settings.css', $this->pluginFile),
-            ['wp-components'],
-            $asset['version'],
-        );
-
-        wp_enqueue_style(
-            'wppack-role-provisioning-settings',
-            plugins_url('js/build/style-settings.css', $this->pluginFile),
-            ['wp-components', 'wppack-role-provisioning-vendor'],
-            $asset['version'],
-        );
-
-        wp_set_script_translations(
-            'wppack-role-provisioning-settings',
-            'wppack-role-provisioning',
-            \dirname($this->pluginFile) . '/languages',
-        );
-
-        wp_localize_script('wppack-role-provisioning-settings', 'wppRoleProvisioning', [
-            'restUrl' => rest_url('wppack/v1/role-provisioning'),
-            'nonce' => wp_create_nonce('wp_rest'),
-        ]);
+        return ['/wppack/v1/role-provisioning/settings'];
     }
 }

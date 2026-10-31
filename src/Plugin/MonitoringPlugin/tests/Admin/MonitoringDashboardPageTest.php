@@ -16,8 +16,8 @@ namespace WPPack\Plugin\MonitoringPlugin\Tests\Admin;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use WPPack\Component\Admin\AbstractAdminPage;
-use WPPack\Component\Admin\Attribute\AsAdminPage;
+use WPPack\Component\Admin\AbstractBootAdminPage;
+use WPPack\Component\Admin\Tests\Fixtures\BootBuildFixtureTrait;
 use WPPack\Component\Monitoring\MonitoringCollector;
 use WPPack\Component\Monitoring\MonitoringRegistry;
 use WPPack\Component\Transient\TransientManager;
@@ -26,29 +26,12 @@ use WPPack\Plugin\MonitoringPlugin\Admin\MonitoringDashboardPage;
 #[CoversClass(MonitoringDashboardPage::class)]
 final class MonitoringDashboardPageTest extends TestCase
 {
-    private string $buildDir;
-
-    protected function setUp(): void
-    {
-        $this->buildDir = sys_get_temp_dir() . '/wppack-monitoring-dash-' . uniqid() . '/js/build';
-        mkdir($this->buildDir, 0o777, true);
-    }
+    use BootBuildFixtureTrait;
 
     protected function tearDown(): void
     {
-        $base = \dirname($this->buildDir, 2);
-        if (is_dir($base)) {
-            foreach (glob($this->buildDir . '/*') ?: [] as $f) {
-                @unlink($f);
-            }
-            @rmdir($this->buildDir);
-            @rmdir(\dirname($this->buildDir));
-            @rmdir($base);
-        }
-        foreach (['wppack-monitoring-dashboard', 'wppack-monitoring-vendor'] as $handle) {
-            wp_dequeue_script($handle);
-            wp_dequeue_style($handle);
-        }
+        $this->resetBootAssets('wppack-monitoring');
+        $this->cleanupBootBuild();
     }
 
     private function collector(): MonitoringCollector
@@ -57,64 +40,70 @@ final class MonitoringDashboardPageTest extends TestCase
     }
 
     #[Test]
-    public function extendsAbstractAdminPage(): void
+    public function rendersThroughBoot(): void
     {
-        self::assertInstanceOf(AbstractAdminPage::class, new MonitoringDashboardPage());
+        $page = new MonitoringDashboardPage();
+
+        self::assertInstanceOf(AbstractBootAdminPage::class, $page);
+        self::assertSame('wppack-monitoring', $page->slug);
+        self::assertStringContainsString('<div id="wppack-monitoring-app" class="boot-layout-container"></div>', $page());
     }
 
     #[Test]
-    public function hasAdminPageAttributeWithExpectedSlug(): void
+    public function enqueueLoadsRoutesFromPluginBuild(): void
     {
-        $ref = new \ReflectionClass(MonitoringDashboardPage::class);
-        $attr = $ref->getAttributes(AsAdminPage::class)[0] ?? null;
-
-        self::assertNotNull($attr);
-        $instance = $attr->newInstance();
-        self::assertSame('wppack-monitoring', $instance->slug);
-        self::assertSame(90, $instance->position);
-        self::assertSame('dashicons-chart-area', $instance->icon);
-    }
-
-    #[Test]
-    public function invokeReturnsReactMountMarkup(): void
-    {
-        self::assertSame('<div id="wppack-monitoring-dashboard"></div>', (new MonitoringDashboardPage())());
-    }
-
-    #[Test]
-    public function enqueueRegistersScriptAndStyles(): void
-    {
-        file_put_contents(
-            $this->buildDir . '/dashboard.asset.php',
-            '<?php return ["dependencies" => [], "version" => "v1"];',
-        );
-
-        $pluginFile = \dirname($this->buildDir, 2) . '/plugin.php';
-        touch($pluginFile);
+        $build = $this->createBootBuild('wppack-monitoring', [
+            ['name' => 'dashboard', 'path' => '/', 'page' => 'wppack-monitoring', 'content' => ['wp-components']],
+            ['name' => 'settings', 'path' => '/settings', 'page' => 'wppack-monitoring', 'content' => ['wp-components']],
+        ]);
 
         $page = new MonitoringDashboardPage();
-        $page->setPluginFile($pluginFile);
+        $page->setPluginFile(\dirname($build) . '/wppack-monitoring.php');
         $page->setCollector($this->collector());
-
         (new \ReflectionMethod($page, 'enqueue'))->invoke($page);
 
-        self::assertTrue(wp_script_is('wppack-monitoring-dashboard', 'enqueued'));
-        self::assertTrue(wp_style_is('wppack-monitoring-vendor', 'enqueued'));
-        self::assertTrue(wp_style_is('wppack-monitoring-dashboard', 'enqueued'));
+        $modules = self::registeredScriptModules();
+        self::assertArrayHasKey('wppack-monitoring/routes/dashboard/content', $modules);
+        self::assertArrayHasKey('wppack-monitoring/routes/settings/content', $modules);
+        self::assertSame('wppack-monitoring', $modules['wppack-monitoring/routes/dashboard/content']['textdomain'] ?? null);
+        self::assertContains('wppack-monitoring', self::queuedScriptModules());
     }
 
     #[Test]
-    public function enqueueNoOpsWhenAssetFileMissing(): void
+    public function enqueueExposesScriptData(): void
     {
-        $pluginFile = \dirname($this->buildDir, 2) . '/plugin.php';
-        touch($pluginFile);
+        $build = $this->createBootBuild('wppack-monitoring', [
+            ['name' => 'dashboard', 'path' => '/', 'page' => 'wppack-monitoring', 'content' => []],
+        ]);
 
         $page = new MonitoringDashboardPage();
-        $page->setPluginFile($pluginFile);
+        $page->setPluginFile(\dirname($build) . '/wppack-monitoring.php');
         $page->setCollector($this->collector());
-
         (new \ReflectionMethod($page, 'enqueue'))->invoke($page);
 
-        self::assertFalse(wp_script_is('wppack-monitoring-dashboard', 'enqueued'));
+        $data = apply_filters('script_module_data_wppack-monitoring', []);
+        self::assertIsArray($data);
+        self::assertArrayHasKey('bridges', $data);
+    }
+
+    #[Test]
+    public function shippedBuildMatchesPage(): void
+    {
+        // Guards the committed wp-build output: route pages must match
+        // #[AsAdminPage], and WordPress looks translations up by the md5
+        // of the unminified bundle path.
+        $root = \dirname(__DIR__, 2);
+        /** @var list<array{name: string, path: string, page: string}> $registry */
+        $registry = require $root . '/build/routes/registry.php';
+
+        self::assertEqualsCanonicalizing([
+            ['name' => 'dashboard', 'path' => '/', 'page' => 'wppack-monitoring'],
+            ['name' => 'settings', 'path' => '/settings', 'page' => 'wppack-monitoring'],
+        ], array_map(static fn(array $r): array => ['name' => $r['name'], 'path' => $r['path'], 'page' => $r['page']], $registry));
+        self::assertFileExists($root . '/build/pages/wppack-monitoring/loader.js');
+        self::assertFileExists($root . '/build/routes/dashboard/content.min.js');
+        self::assertFileExists(sprintf('%s/languages/wppack-monitoring-ja-%s.json', $root, md5('build/routes/dashboard/content.js')));
+        self::assertFileExists($root . '/build/routes/settings/content.min.js');
+        self::assertFileExists(sprintf('%s/languages/wppack-monitoring-ja-%s.json', $root, md5('build/routes/settings/content.js')));
     }
 }
