@@ -32,9 +32,10 @@ class UserException extends \RuntimeException implements ExceptionInterface
     {
         return new self(
             message: $error->get_error_message(),
-            // WP_Error::get_error_*() return array<int|string, string>;
-            // array_values() preserves the list<string> constructor contract.
-            wpErrorCodes: array_values($error->get_error_codes()),
+            // WP_Error codes may be int or string; cast them so the
+            // list<string> constructor contract holds. array_values()
+            // normalises the messages to a list for the same contract.
+            wpErrorCodes: array_map('strval', $error->get_error_codes()),
             wpErrorMessages: array_values($error->get_error_messages()),
         );
     }

@@ -16,7 +16,9 @@ namespace WPPack\Component\Asset;
 final class AssetManager
 {
     /**
-     * @param string[]                $deps
+     * @param non-empty-string          $handle
+     * @param non-empty-string|false    $src
+     * @param array<non-empty-string>   $deps
      * @param array<string, mixed>|bool $args
      *
      * @see wp_register_script()
@@ -27,7 +29,8 @@ final class AssetManager
     }
 
     /**
-     * @param string[]                $deps
+     * @param non-empty-string          $handle
+     * @param array<non-empty-string>   $deps
      * @param array<string, mixed>|bool $args
      *
      * @see wp_enqueue_script()

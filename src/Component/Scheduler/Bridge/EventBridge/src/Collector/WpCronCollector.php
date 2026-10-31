@@ -34,8 +34,8 @@ final class WpCronCollector
                 foreach ($entries as $entry) {
                     $events[] = [
                         'hook' => $hook,
-                        'args' => $entry['args'] ?? [],
-                        'schedule' => $entry['schedule'] ?? false,
+                        'args' => $entry['args'] ?? [], // @phpstan-ignore nullCoalesce.offset (cron entries written by other code may lack the key)
+                        'schedule' => $entry['schedule'] ?? false, // @phpstan-ignore nullCoalesce.offset (cron entries written by other code may lack the key)
                         'interval' => $entry['interval'] ?? 0,
                         'timestamp' => (int) $timestamp,
                     ];

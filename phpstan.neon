@@ -4,6 +4,15 @@ includes:
 
 parameters:
     level: 8
+    # wp-config.php constants: the analysed web/wp install pins them to
+    # one value, but each site defines its own.
+    dynamicConstantNames:
+        - DB_NAME
+        - DB_USER
+        - DB_PASSWORD
+        - DB_HOST
+        - DB_CHARSET
+        - DB_COLLATE
     paths:
         - src/
     excludePaths:
@@ -25,16 +34,6 @@ parameters:
             identifier: function.resultUnused
             path: src/Component/Scheduler/Bridge/EventBridge/src/Interceptor/*
             reportUnmatched: false
-        # db.php drop-in: DB_CHARSET/DB_COLLATE are resolved from wp-config.php
-        # at analysis time, but at runtime they can be any value
-        -
-            identifiers:
-                - notIdentical.alwaysTrue
-                - notIdentical.alwaysFalse
-                - nullCoalesce.expr
-                - booleanAnd.alwaysFalse
-            path: src/Component/Database/drop-in/db.php
-            reportUnmatched: false
         # ReflectionAttribute::newInstance() return type differs between
         # phpstan-src versions (CI PHP 8.2 narrows via template param,
         # local PHP 8.4 does not). Only the local case needs suppression.
@@ -43,4 +42,11 @@ parameters:
                 - '#^Access to an undefined property object::\$regex\.$#'
                 - '#^Access to an undefined property object::\$tag\.$#'
             path: src/Component/Routing/src/RouteRegistry.php
+            reportUnmatched: false
+        # demo/wp-die.php calls wp_die() with exit: false; the stub's
+        # conditional return type makes PHPStan treat those calls as
+        # always-true type checks.
+        -
+            identifier: function.alreadyNarrowedType
+            path: src/Component/Debug/demo/wp-die.php
             reportUnmatched: false

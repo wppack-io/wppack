@@ -95,14 +95,14 @@ final class AmazonMailerSettingsController extends AbstractRestController
         } elseif (isset($_ENV['MAILER_DSN']) || getenv('MAILER_DSN') !== false) {
             $source = 'constant';
             $dsn = AmazonMailerConfiguration::MASKED_VALUE;
-        } elseif (isset($saved['dsn']) && $saved['dsn'] !== '') {
+        } elseif (isset($saved['dsn']) && \is_string($saved['dsn']) && $saved['dsn'] !== '') {
             $source = 'option';
             $dsn = $saved['dsn'];
         }
 
         // Mask DSN password part for option-sourced values
         $maskedDsn = $dsn;
-        if ($source === 'option' && $dsn !== '') {
+        if ($source === 'option') {
             $maskedDsn = preg_replace('/:([^@]+)@/', ':' . AmazonMailerConfiguration::MASKED_VALUE . '@', $dsn) ?? $dsn;
         }
 

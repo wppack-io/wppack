@@ -127,12 +127,14 @@ time. Apply pre-emptively when touching the listed surface:
   CI runs PHP 8.2 minimum, local often newer. Use `(string) func(...)`
   to satisfy both stub generations without dead-code warnings.
 - **WP API stub looseness — `array<int|string, T>` vs `list<T>`**:
-  `WP_Error::get_error_codes()`, `get_users()`, `get_terms()`,
-  `wp_get_object_terms()`, `WP_User->roles`, etc. all return
-  `array<int|string, T>` per phpstan-wordpress stubs. When passing to
-  a `list<T>` parameter or contracted return, wrap with
-  `array_values()` (and `array_filter(...instanceof WP_*)` if the union
-  also admits non-instance values).
+  `get_users()`, `get_terms()`, `wp_get_object_terms()`,
+  `WP_User->roles`, etc. all return `array<int|string, T>` per
+  phpstan-wordpress stubs. When passing to a `list<T>` parameter or
+  contracted return, wrap with `array_values()` (and
+  `array_filter(...instanceof WP_*)` if the union also admits
+  non-instance values). `WP_Error::get_error_codes()` is
+  `list<int|string>` (codes can be ints): use
+  `array_map('strval', ...)` for a `list<string>`.
 - **`is_wp_error()` doesn't always narrow under PHPStan**: prefer
   `instanceof \WP_Error` for the early-return guard.
 - **`wp_remote_request()` field access**: use `wp_remote_retrieve_*`

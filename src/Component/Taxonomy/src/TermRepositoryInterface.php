@@ -53,6 +53,7 @@ interface TermRepositoryInterface
     public function update(int $termId, string $taxonomy, array $args = []): array;
 
     /**
+     * @param non-empty-string     $taxonomy
      * @param array<string, mixed> $args
      */
     public function delete(int $termId, string $taxonomy, array $args = []): bool;

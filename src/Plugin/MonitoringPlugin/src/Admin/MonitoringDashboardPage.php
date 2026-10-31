@@ -58,7 +58,7 @@ final class MonitoringDashboardPage extends AbstractAdminPage
             return;
         }
 
-        /** @var array{dependencies: list<string>, version: string} $asset */
+        /** @var array{dependencies: list<non-empty-string>, version: string} $asset */
         $asset = require $assetFile;
 
         wp_enqueue_script(

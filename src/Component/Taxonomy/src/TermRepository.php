@@ -100,6 +100,10 @@ final readonly class TermRepository implements TermRepositoryInterface
         return $result;
     }
 
+    /**
+     * @param non-empty-string     $taxonomy
+     * @param array<string, mixed> $args
+     */
     public function delete(int $termId, string $taxonomy, array $args = []): bool
     {
         $result = wp_delete_term($termId, $taxonomy, $args);

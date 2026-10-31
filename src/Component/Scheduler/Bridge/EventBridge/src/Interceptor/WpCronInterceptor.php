@@ -264,7 +264,7 @@ final class WpCronInterceptor
                 continue;
             }
 
-            $schedule = $cronHooks[$hook][$key]['schedule'] ?? false;
+            $schedule = $cronHooks[$hook][$key]['schedule'] ?? false; // @phpstan-ignore nullCoalesce.offset (cron entries written by other code may lack the key)
             $scheduleId = $this->idGenerator->forWpCronEvent($hook, $args, $schedule, (int) $timestamp);
 
             try {
@@ -317,8 +317,8 @@ final class WpCronInterceptor
             }
 
             foreach ($cronHooks[$hook] as $key => $event) {
-                $args = $event['args'] ?? [];
-                $schedule = $event['schedule'] ?? false;
+                $args = $event['args'] ?? []; // @phpstan-ignore nullCoalesce.offset (cron entries written by other code may lack the key)
+                $schedule = $event['schedule'] ?? false; // @phpstan-ignore nullCoalesce.offset (cron entries written by other code may lack the key)
                 $scheduleId = $this->idGenerator->forWpCronEvent($hook, $args, $schedule, (int) $timestamp);
 
                 try {

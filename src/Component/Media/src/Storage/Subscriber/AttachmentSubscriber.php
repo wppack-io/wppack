@@ -102,7 +102,7 @@ final readonly class AttachmentSubscriber
 
         // Delete thumbnails
         $metadata = wp_get_attachment_metadata($postId);
-        if (\is_array($metadata) && isset($metadata['sizes']) && \is_array($metadata['sizes'])) {
+        if (\is_array($metadata) && isset($metadata['sizes'])) {
             $directory = \dirname($key);
             /** @var array<string, mixed> $size */
             foreach ($metadata['sizes'] as $size) {

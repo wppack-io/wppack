@@ -65,4 +65,17 @@ final class UserExceptionTest extends TestCase
         self::assertSame('', $e->getMessage());
         self::assertSame([], $e->getWpErrorCodes());
     }
+
+    #[Test]
+    public function fromWpErrorCastsIntCodesToStrings(): void
+    {
+        $error = new \WP_Error();
+        $error->add(404, 'Not found.');
+        $error->add('invalid', 'Invalid.');
+
+        $e = UserException::fromWpError($error);
+
+        self::assertSame(['404', 'invalid'], $e->getWpErrorCodes());
+        self::assertSame(['Not found.', 'Invalid.'], $e->getWpErrorMessages());
+    }
 }
