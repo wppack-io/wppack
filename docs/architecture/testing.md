@@ -10,7 +10,7 @@ WPPack は **PHPUnit 11 + wp-phpunit + MySQL** による WordPress 統合テス�
 |------|------|
 | テストフレームワーク | PHPUnit 11（アトリビュートベース） |
 | WordPress 統合 | wp-phpunit + roots/wordpress-no-content |
-| 必須サービス | MySQL 8.0 |
+| 必須サービス | MySQL 8.4 |
 | オプションサービス | Valkey, DynamoDB Local, Memcached, Valkey Cluster, Valkey Sentinel |
 
 ## テスト実行
@@ -100,7 +100,7 @@ $GLOBALS['wp_theme_directories'] = [
 
 | サービス | イメージ | ポート | 用途 |
 |---------|---------|--------|------|
-| MySQL | `mysql:8.0` | 3306 | WordPress DB（必須） |
+| MySQL | `mysql:8.4` | 3306 | WordPress DB（必須） |
 | Valkey | `valkey/valkey:8` | 6379 | RedisCache テスト |
 | DynamoDB Local | `amazon/dynamodb-local` | 8000 | DynamoDbCache テスト |
 | Memcached | `memcached:1.6` | 11211 | MemcachedCache テスト |
@@ -372,7 +372,7 @@ GitHub Actions（`.github/workflows/ci.yml`）で 3 つのジョブを実行し�
 
 | サービス | イメージ |
 |---------|---------|
-| MySQL | `mysql:8.0` |
+| MySQL | `mysql:8.4` |
 | Valkey | `valkey/valkey:8` |
 | DynamoDB Local | `amazon/dynamodb-local:latest` |
 | Memcached | `memcached:1.6-alpine` |
@@ -392,7 +392,7 @@ GitHub Actions（`.github/workflows/ci.yml`）で 3 つのジョブを実行し�
 ```yaml
 services:
   mysql:
-    image: mysql:8.0
+    image: mysql:8.4
     platform: linux/amd64
     environment:
       MYSQL_ROOT_PASSWORD: password

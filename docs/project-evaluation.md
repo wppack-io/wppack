@@ -62,7 +62,7 @@ WordPress エコシステムにおいて**前例のない規模と設計品質**
 
 - テスト/本番比率 **1.31:1**（149k LOC テスト vs 114k LOC 本番）
 - **CI マトリックス: 16 ジョブ**（PHP 8.2 / 8.3 / 8.4 / 8.5 × wpdb / mysql / sqlite / postgresql）全て green
-- バックエンドサービス: MySQL 8.0, PostgreSQL 17, Valkey 8（スタンドアロン + クラスタ + Sentinel）, DynamoDB Local, Memcached
+- バックエンドサービス: MySQL 8.4, PostgreSQL 17, Valkey 8（スタンドアロン + クラスタ + Sentinel）, DynamoDB Local, Memcached
 - Codecov で **85+ コンポーネント個別カバレッジ追跡**
 - PHPUnit 属性スタイル (`#[Test]`, `#[DataProvider]`) を一貫使用
 - 統合テスト (`MySQLWpdbIntegrationTest`, `SqliteWpdbIntegrationTest`, `PostgreSQLWpdbIntegrationTest`, `PostgreSQLSearchPathTest`, `MySQLGoneAwayTest`, `PostgreSQLGoneAwayTest` など) で実 DB 動作を担保
