@@ -10,6 +10,11 @@ on:
   # at 18 jobs (current WP full + 1 smoke per other WP).
   workflow_dispatch:
 
+# Least privilege: jobs only read the repository; a job that needs more
+# widens it at the job level.
+permissions:
+  contents: read
+
 # One run per PR / branch: a new push cancels the run still in progress.
 # The event name keeps manual full-matrix runs (workflow_dispatch) in their
 # own group, so a push to the same branch doesn't cancel them.
@@ -23,6 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -42,6 +49,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -99,7 +108,8 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.db-engine != 'wpdb' }}
     permissions:
-      id-token: write
+      contents: read
+      id-token: write # Codecov OIDC upload
     services:
       mysql:
         image: mysql:8.4
@@ -138,6 +148,8 @@ jobs:
         include: ${{ fromJson(needs.matrix.outputs.include) }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
