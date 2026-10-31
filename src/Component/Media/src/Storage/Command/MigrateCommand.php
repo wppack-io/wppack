@@ -66,7 +66,12 @@ final class MigrateCommand extends AbstractCommand
         ));
 
         $uploadDir = wp_upload_dir();
-        /** @var string $baseDir */
+        $uploadError = $uploadDir['error'] ?? null;
+        if (!empty($uploadError) || !isset($uploadDir['basedir'])) {
+            $output->error(sprintf('Cannot resolve the uploads directory: %s', $uploadError ?: 'unknown error'));
+
+            return self::FAILURE;
+        }
         $baseDir = $uploadDir['basedir'];
 
         $offset = 0;
@@ -177,7 +182,7 @@ final class MigrateCommand extends AbstractCommand
 
         // Thumbnails
         $metadata = wp_get_attachment_metadata($attachmentId);
-        if (\is_array($metadata) && isset($metadata['sizes']) && \is_array($metadata['sizes'])) {
+        if (\is_array($metadata) && isset($metadata['sizes'])) {
             $directory = \dirname($attachedFile);
             /** @var array<string, mixed> $size */
             foreach ($metadata['sizes'] as $size) {

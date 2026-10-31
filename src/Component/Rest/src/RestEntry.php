@@ -122,69 +122,63 @@ final class RestEntry
      */
     private function createPermissionCallback(): \Closure|string
     {
+        $permission = $this->permission;
+        $isGranted = $this->createIsGrantedCheck();
+
+        // No #[Permission] or #[Permission(public: true)]: only #[IsGranted]
+        // can restrict the route.
+        if ($permission === null || $permission->public) {
+            return $isGranted !== null
+                ? static fn(\WP_REST_Request $request): bool => $isGranted()
+                : '__return_true';
+        }
+
+        // Permission's constructor guarantees a callback when not public.
+        // Without a controller there is nothing to call it on; refuse to
+        // register rather than silently opening the route to everyone.
+        $method = $permission->callback;
+        $controller = $this->controller;
+        if ($method === null || $controller === null) {
+            throw new \LogicException(\sprintf(
+                'REST route "%s/%s" declares a permission callback but has no controller to call it on.',
+                $this->namespace,
+                ltrim($this->route, '/'),
+            ));
+        }
+
+        if ($isGranted === null) {
+            return static fn(\WP_REST_Request $request): bool => $controller->{$method}($request);
+        }
+
+        return static fn(\WP_REST_Request $request): bool => $controller->{$method}($request) && $isGranted();
+    }
+
+    /**
+     * Builds the #[IsGranted] check, or null when the route has none.
+     *
+     * @return (\Closure(): bool)|null
+     */
+    private function createIsGrantedCheck(): ?\Closure
+    {
         $isGrantedAttributes = $this->isGrantedAttributes;
-        $hasPermission = $this->permission !== null;
-        $hasIsGranted = $isGrantedAttributes !== [];
-
-        if (!$hasPermission && !$hasIsGranted) {
-            return '__return_true';
+        if ($isGrantedAttributes === []) {
+            return null;
         }
 
-        if ($hasPermission && $this->permission->public && !$hasIsGranted) {
-            return '__return_true';
+        $checker = $this->isGrantedChecker;
+        if ($checker !== null) {
+            return static fn(): bool => $checker->isAllGranted($isGrantedAttributes);
         }
 
-        if ($hasIsGranted && (!$hasPermission || $this->permission->public)) {
-            $checker = $this->isGrantedChecker;
-            if ($checker !== null) {
-                return static fn(\WP_REST_Request $request): bool => $checker->isAllGranted($isGrantedAttributes);
-            }
-
-            return static function (\WP_REST_Request $request) use ($isGrantedAttributes): bool {
-                foreach ($isGrantedAttributes as $grant) {
-                    if ($grant->subject !== null ? !current_user_can($grant->attribute, $grant->subject) : !current_user_can($grant->attribute)) {
-                        return false;
-                    }
-                }
-
-                return true;
-            };
-        }
-
-        if ($hasPermission && $this->permission->callback !== null && $this->controller !== null) {
-            $controller = $this->controller;
-            $method = $this->permission->callback;
-
-            if (!$hasIsGranted) {
-                return static fn(\WP_REST_Request $request): bool => $controller->{$method}($request);
-            }
-
-            $checker = $this->isGrantedChecker;
-            if ($checker !== null) {
-                return static function (\WP_REST_Request $request) use ($controller, $method, $isGrantedAttributes, $checker): bool {
-                    if (!$controller->{$method}($request)) {
-                        return false;
-                    }
-
-                    return $checker->isAllGranted($isGrantedAttributes);
-                };
-            }
-
-            return static function (\WP_REST_Request $request) use ($controller, $method, $isGrantedAttributes): bool {
-                if (!$controller->{$method}($request)) {
+        return static function () use ($isGrantedAttributes): bool {
+            foreach ($isGrantedAttributes as $grant) {
+                if ($grant->subject !== null ? !current_user_can($grant->attribute, $grant->subject) : !current_user_can($grant->attribute)) {
                     return false;
                 }
-                foreach ($isGrantedAttributes as $grant) {
-                    if ($grant->subject !== null ? !current_user_can($grant->attribute, $grant->subject) : !current_user_can($grant->attribute)) {
-                        return false;
-                    }
-                }
+            }
 
-                return true;
-            };
-        }
-
-        return '__return_true';
+            return true;
+        };
     }
 
     /**

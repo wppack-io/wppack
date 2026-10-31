@@ -65,15 +65,21 @@ abstract class AbstractWidget extends \WP_Widget
     }
 
     /**
+     * Without a configure() method, defer to WP_Widget::form(), which shows
+     * "There are no options for this widget." and returns 'noform' to hide
+     * the Save button.
+     *
      * @param array<string, mixed> $instance
      */
-    public function form($instance): void
+    public function form($instance): ?string
     {
         if (!method_exists($this, 'configure')) {
-            return;
+            return parent::form($instance);
         }
 
         echo $this->configure($instance);
+
+        return null;
     }
 
     /**

@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Media\AttachmentManager;
+use WPPack\Component\Media\Exception\AttachmentException;
 use WPPack\Component\PostType\PostRepository;
 
 #[CoversClass(AttachmentManager::class)]
@@ -41,6 +42,20 @@ final class AttachmentManagerTest extends TestCase
         self::assertGreaterThan(0, $id);
 
         wp_delete_attachment($id, true);
+    }
+
+    #[Test]
+    public function insertThrowsOnFailure(): void
+    {
+        try {
+            $this->manager->insert(
+                ['post_title' => 'test-insert-invalid', 'post_mime_type' => 'image/jpeg', 'post_date' => '2026-13-45 00:00:00'],
+                'test-insert-invalid-' . uniqid() . '.jpg',
+            );
+            self::fail('Expected AttachmentException.');
+        } catch (AttachmentException $e) {
+            self::assertSame(['invalid_date'], $e->getWpErrorCodes());
+        }
     }
 
     #[Test]

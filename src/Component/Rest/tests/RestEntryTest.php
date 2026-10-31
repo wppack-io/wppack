@@ -222,4 +222,22 @@ final class RestEntryTest extends TestCase
         self::assertSame(['year', 'month'], RestEntry::extractParams('/events/{year}/{month}'));
         self::assertSame([], RestEntry::extractParams('/static'));
     }
+
+    #[Test]
+    public function registerRefusesPermissionCallbackWithoutController(): void
+    {
+        $entry = new RestEntry(
+            'test/v1',
+            '/guarded',
+            ['GET'],
+            new Permission(callback: 'canAccess'),
+            [],
+            static fn() => ['data' => []],
+        );
+
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('REST route "test/v1/guarded" declares a permission callback but has no controller');
+
+        $entry->register();
+    }
 }

@@ -31,7 +31,7 @@ final readonly class AttachmentManager implements AttachmentManagerInterface
      */
     public function insert(array $data, string $file, int $parentId = 0): int
     {
-        $result = wp_insert_attachment($data, $file, $parentId);
+        $result = wp_insert_attachment($data, $file, $parentId, true);
 
         if ($result instanceof \WP_Error) {
             throw AttachmentException::fromWpError($result);

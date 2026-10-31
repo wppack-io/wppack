@@ -85,6 +85,27 @@ final class MigrateCommandTest extends TestCase
     }
 
     #[Test]
+    public function executeFailsWhenUploadsDirectoryIsUnavailable(): void
+    {
+        // wp_upload_dir() recomputes 'error' from its mkdir attempt, so point
+        // it at a path that cannot be created (/dev/null is a file).
+        $filter = static fn(array $uploads): array => ['path' => '/dev/null/wppack-' . uniqid()] + $uploads;
+        add_filter('upload_dir', $filter);
+
+        try {
+            $input = new ArrayInput([], ['dry-run' => false, 'batch-size' => 100]);
+            $buffer = new BufferedOutput();
+
+            $exitCode = $this->command->run($input, new OutputStyle($buffer));
+        } finally {
+            remove_filter('upload_dir', $filter);
+        }
+
+        self::assertSame(1, $exitCode);
+        self::assertStringContainsString('Cannot resolve the uploads directory: Unable to create directory', $buffer->getBuffer());
+    }
+
+    #[Test]
     public function executeMigratesAttachmentFiles(): void
     {
         // Create a local file to migrate

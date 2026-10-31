@@ -85,16 +85,18 @@ final class AbstractWidgetTest extends TestCase
     }
 
     #[Test]
-    public function formDoesNothingByDefault(): void
+    public function formFallsBackToWpWidgetWithoutConfigure(): void
     {
         $widget = new ConcreteTestWidget();
 
         ob_start();
-        $widget->form(['title' => 'Test']);
+        $result = $widget->form(['title' => 'Test']);
         $output = ob_get_clean();
 
-        // Widget without configure() method does nothing
-        self::assertSame('', $output);
+        // Same as WP_Widget::form(): a "no options" notice, and 'noform'
+        // so the widget admin hides the Save button.
+        self::assertSame('noform', $result);
+        self::assertStringContainsString('no-options-widget', (string) $output);
     }
 
     #[Test]
@@ -144,9 +146,10 @@ final class AbstractWidgetTest extends TestCase
         $widget = new ConfigurableTestWidget();
 
         ob_start();
-        $widget->form(['title' => 'Test']);
+        $result = $widget->form(['title' => 'Test']);
         $output = ob_get_clean();
 
+        self::assertNull($result);
         self::assertSame('<input type="text" name="setting">', $output);
     }
 
