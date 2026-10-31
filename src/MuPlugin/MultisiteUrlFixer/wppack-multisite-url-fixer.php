@@ -16,7 +16,7 @@ declare(strict_types=1);
  * Description:       Fix asset and content URLs for WordPress Multisite
  * Version:           1.0.0
  * Requires PHP:      8.2
- * Requires at least: 6.7
+ * Requires at least: 7.0
  * Author:            WPPack
  * License:           MIT
  *

@@ -5,9 +5,9 @@ on:
     branches: [1.x]
   pull_request:
     branches: [1.x]
-  # Manual trigger runs the complete PHP × DB × WP matrix (88 jobs) for
+  # Manual trigger runs the complete PHP × DB × WP matrix (48 jobs) for
   # thorough back/forward-compat verification. Automatic push/PR stays
-  # at 21 jobs (current WP full + 1 smoke per other WP).
+  # at 18 jobs (current WP full + 1 smoke per other WP).
   workflow_dispatch:
 
 jobs:
@@ -49,8 +49,8 @@ jobs:
         run: vendor/bin/php-cs-fixer fix --dry-run --diff --ansi
 
   # Emit the test matrix based on the trigger event:
-  #   push / PR          → 21 jobs (WP 7.1 full PHP × DB + smoke combo per other WP)
-  #   workflow_dispatch  → 88 jobs (every PHP × DB × WP minus PHP 8.5 × WP 6.7/6.8)
+  #   push / PR          → 18 jobs (WP 7.1 full PHP × DB + smoke combo per other WP)
+  #   workflow_dispatch  → 48 jobs (every PHP × DB × WP)
   # Job-level `if:` with matrix context is not supported by GitHub Actions,
   # so matrix shaping has to happen before the matrix is expanded.
   matrix:
@@ -70,11 +70,8 @@ jobs:
           prerelease=7.2
           full=$(for php in 8.2 8.3 8.4 8.5; do
             for db in wpdb sqlite mysql postgresql; do
-              for wp in 6.7 6.8 6.9 7.0 7.1 "$prerelease"; do
-                # WP 6.7 / 6.8 were not tested against PHP 8.5 by WP core.
-                if [[ "$php" == "8.5" && ( "$wp" == "6.7" || "$wp" == "6.8" ) ]]; then
-                  continue
-                fi
+              # Oldest supported WP first; keep in sync with the README.
+              for wp in 7.0 7.1 "$prerelease"; do
                 jq -nc --arg p "$php" --arg d "$db" --arg w "$wp" \
                   --argjson pre "$([[ "$wp" == "$prerelease" ]] && echo true || echo false)" \
                   '{"php":$p,"db-engine":$d,"wp":$w,"prerelease":$pre}'
@@ -148,10 +145,10 @@ jobs:
         run: composer install --no-interaction --prefer-dist
 
       # Pin roots/wordpress-full to the matrix WP major.minor. Use `X.Y.*`,
-      # not `^X.Y`: the caret lets the 6.7 row resolve 6.9.x and the 7.0 row
-      # resolve 7.1.x. The -full variant includes beta/RC tags so the
-      # pre-release row can resolve; the @beta stability flag authorises
-      # those tags without loosening project-wide stability.
+      # not `^X.Y`: the caret lets the 7.0 row resolve 7.1.x. The -full
+      # variant includes beta/RC tags so the pre-release row can resolve;
+      # the @beta stability flag authorises those tags without loosening
+      # project-wide stability.
       # wp-phpunit/wp-phpunit is pinned to match for stable WP rows, but
       # kept at the composer.json default for the pre-release row where no
       # matching tag exists yet (the latest stable is forward-compatible

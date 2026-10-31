@@ -11,12 +11,15 @@ CLAUDE.md のセッション運用ルールと分離した、コンポーネン�
 - 個別パッケージリポジトリは splitsh-lite で publish
 - ディレクトリ構成の詳細: [architecture/monorepo.md](./monorepo.md)
 - CI/CD: GitHub Actions
-  - **push / PR (auto, 21 jobs)**: WP 7.1 × PHP {8.2-8.5} × DB
+  - **push / PR (auto, 18 jobs)**: WP 7.1 × PHP {8.2-8.5} × DB
     {wpdb,sqlite,mysql,postgresql} + smoke combo (PHP 8.2 × wpdb) for
-    WP {6.7, 6.8, 6.9, 7.0, 7.2 (beta/RC)}.
-  - **workflow_dispatch (manual, 88 jobs)**: full PHP × DB × WP matrix
-    minus PHP 8.5 × WP 6.7/6.8 (compat exclusions)。Actions UI または
-    `gh workflow run ci.yml` から実行。
+    WP {7.0, 7.2 (beta/RC)}.
+  - **workflow_dispatch (manual, 48 jobs)**: full PHP × DB × WP matrix。
+    Actions UI または `gh workflow run ci.yml` から実行。
+  - 最低対応 WP は 7.0(管理画面が `@wordpress/boot` を使うため)。
+    引き上げるときは README、各 `composer.json` の
+    `wordpress/core-implementation`、プラグインヘッダーの
+    `Requires at least`、`ci.yml` の WP 一覧をそろえて更新する。
   - 新しい WP マイナーがリリースされたら `ci.yml` の `stable` /
     `prerelease` を更新し、ループの WP 一覧に追加する。
 

@@ -145,17 +145,19 @@ version with `version_compare(get_bloginfo('version'), '...')` and select
 one path — **not both**, to avoid double-firing.
 
 ```php
-// setted_transient → set_transient in WP 6.8
-$useNewHooks = version_compare(get_bloginfo('version'), '6.8', '>=');
-$setHook = $useNewHooks ? 'set_transient' : 'setted_transient';
-add_action($setHook, [$this, 'onTransientSet'], 10, 3);
+// old_hook → new_hook in WP 7.3 (hypothetical rename)
+$useNewHook = version_compare(get_bloginfo('version'), '7.3', '>=');
+add_action($useNewHook ? 'new_hook' : 'old_hook', [$this, 'onEvent'], 10, 3);
 ```
+
+Remove the branch once the minimum supported WordPress version passes
+the rename.
 
 - Do not register both old and new hooks simultaneously (causes double-firing)
 - Do not continue using deprecated hooks / functions (causes deprecation
   warnings)
 - Document the supported version range in comments
-  (e.g. `// WP 6.8+: ... / WP < 6.8: ...`)
+  (e.g. `// WP 7.3+: ... / WP < 7.3: ...`)
 
 ## Namespaces and Directory Layout
 
@@ -331,7 +333,7 @@ directly, declare the dependency in its `composer.json`:
 
 ```json
 "require": {
-  "wordpress/core-implementation": "^6.7"
+  "wordpress/core-implementation": "^7.0"
 }
 ```
 
