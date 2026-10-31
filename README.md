@@ -114,7 +114,7 @@ plugins.
 ## Requirements
 
 - **PHP 8.2 or higher**
-- **WordPress 6.7 or higher** — CI tests against WP 6.7 / 6.8 / 6.9 / 7.0 (beta/RC via `roots/wordpress-full`) across every supported DB engine.
+- **WordPress 6.7 or higher** — CI tests against WP 6.7 / 6.8 / 6.9 / 7.0 / 7.1 and the upcoming 7.2 (beta/RC via `roots/wordpress-full`) across every supported DB engine.
   - WordPress 6.9+ required for PHP 8.5 compatibility.
 
 ## Development

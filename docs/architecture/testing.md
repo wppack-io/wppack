@@ -74,7 +74,7 @@ $extraIncludes = [
 | `phpunit/phpunit` | `^11.5` | テストフレームワーク |
 | `wp-phpunit/wp-phpunit` | `>=6.7 <8.0` | WordPress テストブートストラップ |
 | `yoast/phpunit-polyfills` | `^4.0` | PHPUnit バージョン互換性 |
-| `roots/wordpress-full` | `>=6.7 <8.0` | WordPress コアファイル（ABSPATH）。`-full` variant を使うことで beta/RC タグ（7.0-RC2 など）の解決が可能 |
+| `roots/wordpress-full` | `>=6.7 <8.0` | WordPress コアファイル（ABSPATH）。`-full` variant を使うことで beta/RC タグ（7.2-beta3 など）の解決が可能 |
 
 ### データベース・サービス設定
 
