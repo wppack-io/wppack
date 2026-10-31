@@ -36,14 +36,16 @@ final class OAuthVerifyControllerTest extends TestCase
     }
 
     #[Test]
-    public function redirectsToAdminEvenForWpError(): void
+    public function redirectsToLoginWithErrorWhenAuthenticationFails(): void
     {
         $manager = $this->createMock(AuthenticationManagerInterface::class);
         $manager->method('handleAuthentication')->willReturn(new \WP_Error('x', 'y'));
 
         $response = (new OAuthVerifyController($manager))();
 
-        self::assertSame(admin_url(), $response->url);
+        // A failed login must never land on the admin.
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertSame(wp_login_url() . '?oauth_error=1', $response->url);
     }
 
     #[Test]
