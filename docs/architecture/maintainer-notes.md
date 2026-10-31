@@ -16,6 +16,9 @@ CLAUDE.md のセッション運用ルールと分離した、コンポーネン�
     WP {7.0, 7.2 (beta/RC)}.
   - **workflow_dispatch (manual, 48 jobs)**: full PHP × DB × WP matrix。
     Actions UI または `gh workflow run ci.yml` から実行。
+  - 同じ PR / ブランチで新しい push があると、実行中の古い run は
+    キャンセルされる(`concurrency`)。手動実行は別グループなので
+    push では止まらない。
   - 最低対応 WP は 7.0(管理画面が `@wordpress/boot` を使うため)。
     引き上げるときは README、各 `composer.json` の
     `wordpress/core-implementation`、プラグインヘッダーの
