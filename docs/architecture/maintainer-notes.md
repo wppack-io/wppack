@@ -16,6 +16,12 @@ CLAUDE.md のセッション運用ルールと分離した、コンポーネン�
     WP {7.0, 7.2 (beta/RC)}.
   - **workflow_dispatch (manual, 48 jobs)**: full PHP × DB × WP matrix。
     Actions UI または `gh workflow run ci.yml` から実行。
+  - actions は `.github/workflows/actions.lock` で commit まで固定している。
+    `uses:` を変えたりワークフローを追加したら `gh actions-lock` を実行し、
+    ロックファイルも一緒にコミットする(`verify-lockfile.yml` が古いロック
+    ファイルを検出して失敗する)。Dependabot の PR はロックファイルも更新する。
+    サービスコンテナ(mysql など)はロック対象外で、Dependabot も更新でき
+    ないため digest では固定していない。
   - 同じ PR / ブランチで新しい push があると、実行中の古い run は
     キャンセルされる(`concurrency`)。手動実行は別グループなので
     push では止まらない。

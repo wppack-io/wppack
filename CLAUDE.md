@@ -220,6 +220,7 @@ All packages: in design phase (branch `1.x`, unreleased).
 | Switch PHP version | `phpenv local 8.2` (8.3 / 8.4 / 8.5) |
 | CI status | `gh run list --workflow=ci.yml --limit=3` |
 | Run full matrix (manual) | `gh workflow run ci.yml` |
+| Lock workflow actions | `gh actions-lock` after adding a workflow or changing any `uses:` — commit `.github/workflows/actions.lock` with it; CI (`verify-lockfile.yml`) fails on a stale lockfile |
 
 PHP runtime: phpenv (no `eval "$(phpenv init -)"` needed for `composer`).
 
