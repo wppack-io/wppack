@@ -84,8 +84,10 @@ final class SamlAuthenticatorTest extends TestCase
     {
         $binding = $this->createMock(AbstractBinding::class);
         $binding->method('receive')
-            ->willReturnCallback(function ($request, MessageContext $messageContext) use ($samlResponse): void {
+            ->willReturnCallback(function ($request, MessageContext $messageContext) use ($samlResponse): SamlResponse {
                 $messageContext->setMessage($samlResponse);
+
+                return $samlResponse;
             });
 
         $bindingFactory = $this->createMock(BindingFactory::class);

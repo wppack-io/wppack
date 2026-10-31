@@ -42,8 +42,11 @@ final class SamlSloControllerTest extends TestCase
     {
         $binding = $this->createMock(AbstractBinding::class);
         $binding->method('receive')
-            ->willReturnCallback(function ($request, MessageContext $messageContext): void {
-                $messageContext->setMessage(new LogoutRequest());
+            ->willReturnCallback(function ($request, MessageContext $messageContext): LogoutRequest {
+                $logoutRequest = new LogoutRequest();
+                $messageContext->setMessage($logoutRequest);
+
+                return $logoutRequest;
             });
 
         $bindingFactory = $this->createMock(BindingFactory::class);

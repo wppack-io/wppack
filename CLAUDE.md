@@ -117,6 +117,11 @@ Details: [docs/components/hook/named-hook-conventions.md](docs/components/hook/n
 Lessons from past sessions; each was a non-obvious time-sink the first
 time. Apply pre-emptively when touching the listed surface:
 
+- **CI runs without a composer.lock** (it's gitignored), so every run
+  resolves the newest PHPStan, WP stubs and libraries (webauthn,
+  lightsaml, ...). A green run on an old local lock proves little: run
+  `composer update` on PHP 8.2 (the PHPStan job's version) before
+  chasing CI failures.
 - **PHP version stub differences (`long2ip`, etc.)**: PHP 8.2 stubs
   declare `long2ip(): string|false`; PHP 8.4 stubs declare `string`.
   CI runs PHP 8.2 minimum, local often newer. Use `(string) func(...)`

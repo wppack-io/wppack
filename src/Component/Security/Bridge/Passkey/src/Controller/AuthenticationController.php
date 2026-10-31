@@ -19,10 +19,10 @@ use Webauthn\AttestationStatement\AttestationStatementSupportManager;
 use Webauthn\AuthenticatorAssertionResponse;
 use Webauthn\AuthenticatorAssertionResponseValidator;
 use Webauthn\CeremonyStep\CeremonyStepManagerFactory;
+use Webauthn\CredentialRecord;
 use Webauthn\Denormalizer\WebauthnSerializerFactory;
 use Webauthn\PublicKeyCredential;
 use Webauthn\PublicKeyCredentialDescriptor;
-use Webauthn\PublicKeyCredentialSource;
 use Webauthn\TrustPath\EmptyTrustPath;
 use WPPack\Component\HttpFoundation\JsonResponse;
 use WPPack\Component\Rest\AbstractRestController;
@@ -112,7 +112,7 @@ final class AuthenticationController extends AbstractRestController
                 return $this->json(['error' => 'Unknown credential.'], 400);
             }
 
-            $source = PublicKeyCredentialSource::create(
+            $credentialRecord = CredentialRecord::create(
                 publicKeyCredentialId: $rawId,
                 type: PublicKeyCredentialDescriptor::CREDENTIAL_TYPE_PUBLIC_KEY,
                 transports: $stored->transports,
@@ -130,15 +130,15 @@ final class AuthenticationController extends AbstractRestController
             $ceFactory->setSecuredRelyingPartyId([$rpId]);
 
             $validator = AuthenticatorAssertionResponseValidator::create($ceFactory->requestCeremony());
-            $updatedSource = $validator->check(
-                publicKeyCredentialSource: $source,
+            $updatedRecord = $validator->check(
+                credentialRecord: $credentialRecord,
                 authenticatorAssertionResponse: $response,
                 publicKeyCredentialRequestOptions: $requestOptions,
                 host: $rpId,
                 userHandle: null,
             );
 
-            $this->repository->updateCounter($stored->id, $updatedSource->counter);
+            $this->repository->updateCounter($stored->id, $updatedRecord->counter);
             $this->repository->updateLastUsed($stored->id);
 
             $user = get_user_by('ID', $stored->userId);
