@@ -5,119 +5,142 @@ msgid ""
 msgstr ""
 "Project-Id-Version: @wppack/redis-cache-plugin 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-cache\n"
-"MIME-Version: 1.0\n"
-"Content-Transfer-Encoding: 8bit\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Plural-Forms: nplurals=1; plural=0;\n"
-"POT-Creation-Date: 2026-03-31T01:20:30.633Z\n"
+"POT-Creation-Date: 2026-12-15T08:24:28.721Z\n"
 "PO-Revision-Date: 2026-03-31 10:20+0900\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: Japanese <dev@wppack.io>\n"
-"X-Generator: @wp-blocks/make-pot 1.6.6\n"
 "Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"X-Generator: @wp-blocks/make-pot 1.6.6\n"
 "X-Domain: wppack-cache\n"
 
-#: wppack-cache.php
 #. Name of the plugin
 msgid "@wppack/redis-cache-plugin"
 msgstr ""
 
-#: wppack-cache.php
 #. Author of the plugin
 msgid "WPPack"
 msgstr ""
 
-#: js/src/settings/App.js
-msgid "Constant"
-msgstr "定数"
-
-#: js/src/settings/App.js
-msgid "Saved"
-msgstr "保存済み"
-
-#: js/src/settings/App.js
-msgid "Failed to load settings."
-msgstr "設定の読み込みに失敗しました。"
-
-#: js/src/settings/App.js
-msgid "Settings saved."
-msgstr "設定を保存しました。"
-
-#: js/src/settings/App.js
-msgid "Failed to save settings."
-msgstr "設定の保存に失敗しました。"
-
-#: js/src/settings/App.js
-msgid "Connection test passed."
-msgstr "接続テストに成功しました。"
-
-#: js/src/settings/App.js
-msgid "Connection test failed."
-msgstr "接続テストに失敗しました。"
-
-#: js/src/settings/App.js
-msgid "— Select —"
-msgstr "— 選択 —"
-
-#: js/src/settings/App.js
-msgid "Cache Settings"
-msgstr "キャッシュ設定"
-
-msgid "Cache"
-msgstr "キャッシュ"
-
-#: js/src/settings/App.js
 msgid "Provider"
 msgstr "プロバイダー"
 
-#: js/src/settings/App.js
-msgid "Options"
-msgstr "オプション"
+msgid "Available for Amazon ElastiCache and MemoryDB endpoints."
+msgstr "Amazon ElastiCache と MemoryDB のエンドポイントで使えます。"
 
-#: js/src/settings/App.js
+msgid "%s (not installed)"
+msgstr "%s（未インストール）"
+
 msgid "Key Prefix"
 msgstr "キープレフィックス"
 
-#: js/src/settings/App.js
 msgid "Max TTL"
 msgstr "最大 TTL"
 
-#: js/src/settings/App.js
+msgid "Longest time in seconds an entry is kept. Leave empty for no limit."
+msgstr "エントリを保持する最長の秒数です。空欄にすると無制限になります。"
+
 msgid "Hash Alloptions"
 msgstr "alloptions ハッシュ"
 
-#: js/src/settings/App.js
+msgid "Store the autoloaded options as a hash, so that a change writes a single option."
+msgstr "自動読み込みオプションをハッシュとして保存し、変更時に該当するオプションだけを書き込みます。"
+
 msgid "Async Flush"
 msgstr "非同期フラッシュ"
 
-#: js/src/settings/App.js
+msgid "Let the server free the memory in the background."
+msgstr "メモリの解放をサーバーのバックグラウンド処理に任せます。"
+
 msgid "Compression"
 msgstr "圧縮"
 
-#: js/src/settings/App.js
-msgid "Saving…"
-msgstr "保存中…"
-
-#: js/src/settings/App.js
-msgid "Save Settings"
-msgstr "設定を保存"
-
-#: js/src/settings/App.js
-msgid "Testing…"
-msgstr "テスト中…"
-
-#: js/src/settings/App.js
-msgid "Test Connection"
-msgstr "接続テスト"
+msgid "None"
+msgstr "なし"
 
 msgid "Serializer"
 msgstr "シリアライザー"
 
-msgid "Redis-side serializer. Requires ext-igbinary or ext-msgpack."
-msgstr "Redis 側のシリアライザー。ext-igbinary または ext-msgpack が必要です。"
+msgid "PHP (default)"
+msgstr "PHP（デフォルト）"
 
 msgid "Client Library"
 msgstr "クライアントライブラリ"
 
-msgid "Enter an AWS endpoint to enable IAM authentication"
-msgstr "IAM 認証を有効にするには AWS エンドポイントを入力してください"
+msgid "Auto-detect"
+msgstr "自動検出"
+
+msgid "Connection"
+msgstr "接続"
+
+msgid "Options"
+msgstr "オプション"
+
+msgid "Connection test passed."
+msgstr "接続テストに成功しました。"
+
+msgid "Connection test failed."
+msgstr "接続テストに失敗しました。"
+
+msgid "Cache Settings"
+msgstr "キャッシュ設定"
+
+msgid "Test Connection"
+msgstr "接続テスト"
+
+msgid "Failed to load settings."
+msgstr "設定の読み込みに失敗しました。"
+
+msgid "Settings saved."
+msgstr "設定を保存しました。"
+
+msgid "Failed to save settings."
+msgstr "設定の保存に失敗しました。"
+
+msgid "Close"
+msgstr "閉じる"
+
+msgid "Cancel"
+msgstr "キャンセル"
+
+msgid "Apply"
+msgstr "適用"
+
+msgid "Edit"
+msgstr "編集"
+
+msgid "View"
+msgstr "表示"
+
+msgid "Move up"
+msgstr "上へ移動"
+
+msgid "Move down"
+msgstr "下へ移動"
+
+msgid "Remove"
+msgstr "削除"
+
+msgid "Add"
+msgstr "追加"
+
+msgid "Set by an environment variable"
+msgstr "環境変数で設定されています"
+
+msgid "Set in the configuration"
+msgstr "設定ファイルで設定されています"
+
+msgid "Dismiss"
+msgstr "閉じる"
+
+msgid "Saving"
+msgstr "保存中"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Cache"
+msgstr "キャッシュ"

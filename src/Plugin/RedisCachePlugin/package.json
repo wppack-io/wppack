@@ -14,20 +14,17 @@
   "scripts": {
     "build": "wp-build && rm -rf build/*.php build/modules build/scripts build/styles build/pages/*/*.php",
     "start": "wp-build --watch",
-    "make-pot": "makepot . languages --domain=plugin --slug=wppack-cache --headers=email:dev@wppack.io",
+    "make-pot": "makepot . languages --domain=plugin --slug=wppack-cache --headers=email:dev@wppack.io --charset=utf8",
     "make-json": "for f in build/routes/*/content.js build/scripts/*/index.js; do [ -f \"$f\" ] || continue; makejson build languages --slug=wppack-cache --no-strip-unused --scriptName \"${f#build/}\" || exit 1; done"
   },
   "dependencies": {
-    "@wordpress/admin-ui": "^3.0.0",
-    "@wordpress/api-fetch": "^8.0.0",
-    "@wordpress/components": "^43.0.0",
-    "@wordpress/dataviews": "^21.0.0",
-    "@wordpress/element": "^10.0.0",
-    "@wordpress/i18n": "^7.0.0"
+    "@wppack/settings": "*",
+    "@wordpress/element": "~10.1.0",
+    "@wordpress/i18n": "~7.1.0"
   },
   "devDependencies": {
-    "@wordpress/build": "^0.26.0",
-    "@wordpress/theme": "^3.0.0",
-    "@wp-blocks/make-pot": "^1.6.0"
+    "@wordpress/build": "~0.27.0",
+    "@wordpress/theme": "~4.0.0",
+    "@wp-blocks/make-pot": "^1.6.6"
   }
 }

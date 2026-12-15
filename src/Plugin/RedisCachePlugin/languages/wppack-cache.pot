@@ -6,9 +6,9 @@ msgstr ""
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-cache\n"
 "MIME-Version: 1.0\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Content-Type: text/plain; charset=iso-8859-1\n"
+"Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-10-30T23:19:26.959Z\n"
+"POT-Creation-Date: 2026-12-15T08:24:28.721Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -16,106 +16,155 @@ msgstr ""
 "Language: en\n"
 "X-Domain: wppack-cache\n"
 
-#: wppack-cache.php
 #. Name of the plugin
+#: wppack-cache.php
 msgid "@wppack/redis-cache-plugin"
 msgstr ""
 
-#: wppack-cache.php
 #. Author of the plugin
+#: wppack-cache.php
 msgid "WPPack"
 msgstr ""
 
-#: routes/settings/App.jsx:23
-msgid "Constant"
-msgstr ""
-
-#: routes/settings/App.jsx:24
-msgid "Saved"
-msgstr ""
-
-#: routes/settings/App.jsx:99
-msgid "Failed to load settings."
-msgstr ""
-
-#: routes/settings/App.jsx:126
-msgid "Settings saved."
-msgstr ""
-
-#: routes/settings/App.jsx:129
-msgid "Failed to save settings."
-msgstr ""
-
-#: routes/settings/App.jsx:142
-msgid "Connection test passed."
-msgstr ""
-
-#: routes/settings/App.jsx:143
-#: routes/settings/App.jsx:147
-msgid "Connection test failed."
-msgstr ""
-
-#: routes/settings/App.jsx:172
-#: routes/settings/App.jsx:504
+#: routes/settings/App.jsx:39
 msgid "Provider"
 msgstr ""
 
-#: routes/settings/App.jsx:214
-msgid "Enter an AWS endpoint to enable IAM authentication"
+#: routes/settings/App.jsx:52
+msgid "Available for Amazon ElastiCache and MemoryDB endpoints."
 msgstr ""
 
-#: routes/settings/App.jsx:328
+# %s: Name of a PHP extension or library.
+#: routes/settings/App.jsx:71
+msgid "%s (not installed)"
+msgstr ""
+
+#: routes/settings/App.jsx:79
 msgid "Key Prefix"
 msgstr ""
 
-#: routes/settings/App.jsx:349
+#: routes/settings/App.jsx:84
 msgid "Max TTL"
 msgstr ""
 
-#: routes/settings/App.jsx:374
+#: routes/settings/App.jsx:85
+msgid "Longest time in seconds an entry is kept. Leave empty for no limit."
+msgstr ""
+
+#: routes/settings/App.jsx:94
 msgid "Hash Alloptions"
 msgstr ""
 
-#: routes/settings/App.jsx:395
+#: routes/settings/App.jsx:95
+msgid "Store the autoloaded options as a hash, so that a change writes a single option."
+msgstr ""
+
+#: routes/settings/App.jsx:104
 msgid "Async Flush"
 msgstr ""
 
-#: routes/settings/App.jsx:416
+#: routes/settings/App.jsx:105
+msgid "Let the server free the memory in the background."
+msgstr ""
+
+#: routes/settings/App.jsx:114
 msgid "Compression"
 msgstr ""
 
-#: routes/settings/App.jsx:444
+#: routes/settings/App.jsx:117
+msgid "None"
+msgstr ""
+
+#: routes/settings/App.jsx:125
 msgid "Serializer"
 msgstr ""
 
-#: routes/settings/App.jsx:462
-msgid "Redis-side serializer. Requires ext-igbinary or ext-msgpack."
+#: routes/settings/App.jsx:128
+msgid "PHP (default)"
 msgstr ""
 
-#: routes/settings/App.jsx:472
+#: routes/settings/App.jsx:135
 msgid "Client Library"
 msgstr ""
 
-#: routes/settings/App.jsx:510
+#: routes/settings/App.jsx:138
+msgid "Auto-detect"
+msgstr ""
+
+#: routes/settings/App.jsx:161
+msgid "Connection"
+msgstr ""
+
+#: routes/settings/App.jsx:165
 msgid "Options"
 msgstr ""
 
-#: routes/settings/App.jsx:541
+#: routes/settings/App.jsx:180
+msgid "Connection test passed."
+msgstr ""
+
+#: routes/settings/App.jsx:184 routes/settings/App.jsx:228
+msgid "Connection test failed."
+msgstr ""
+
+#: routes/settings/App.jsx:218
 msgid "Cache Settings"
 msgstr ""
 
-#: routes/settings/App.jsx:565
-msgid "Saving?"
-msgstr ""
-
-#: routes/settings/App.jsx:565
-msgid "Save Settings"
-msgstr ""
-
-#: routes/settings/App.jsx:573
-msgid "Testing?"
-msgstr ""
-
-#: routes/settings/App.jsx:573
+#: routes/settings/App.jsx:231
 msgid "Test Connection"
+msgstr ""
+
+msgid "Failed to load settings."
+msgstr ""
+
+msgid "Settings saved."
+msgstr ""
+
+msgid "Failed to save settings."
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Apply"
+msgstr ""
+
+msgid "Edit"
+msgstr ""
+
+msgid "View"
+msgstr ""
+
+msgid "Move up"
+msgstr ""
+
+msgid "Move down"
+msgstr ""
+
+msgid "Remove"
+msgstr ""
+
+msgid "Add"
+msgstr ""
+
+msgid "Set by an environment variable"
+msgstr ""
+
+msgid "Set in the configuration"
+msgstr ""
+
+msgid "Dismiss"
+msgstr ""
+
+msgid "Saving"
+msgstr ""
+
+msgid "Save"
+msgstr ""
+
+msgid "Cache"
 msgstr ""
