@@ -3,13 +3,12 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: @wppack/oauth-login-plugin 1.0.0\n"
-"Report-Msgid-Bugs-To: "
-"https://wordpress.org/support/plugins/wppack-oauth-login\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-oauth-login\n"
 "MIME-Version: 1.0\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Content-Type: text/plain; charset=iso-8859-1\n"
+"Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-10-31T00:34:14.569Z\n"
+"POT-Creation-Date: 2026-12-15T08:24:00.750Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -17,19 +16,18 @@ msgstr ""
 "Language: en\n"
 "X-Domain: wppack-oauth-login\n"
 
-#: wppack-oauth-login.php
 #. Name of the plugin
+#: wppack-oauth-login.php
 msgid "@wppack/oauth-login-plugin"
 msgstr ""
 
-#: wppack-oauth-login.php
 #. Author of the plugin
+#: wppack-oauth-login.php
 msgid "WPPack"
 msgstr ""
 
-#: src/OAuthLoginForm.php:102
-#: routes/settings/App.jsx:329
-#: routes/settings/App.jsx:345
+# %s: Name of a provider.
+#: src/OAuthLoginForm.php:102 routes/settings/login-button.jsx:41
 msgid "Login with %s"
 msgstr ""
 
@@ -37,182 +35,240 @@ msgstr ""
 msgid "or"
 msgstr ""
 
-#: routes/settings/App.jsx:26
-msgid "Constant"
+#: routes/settings/providers-control.jsx:16
+msgid "Light"
 msgstr ""
 
-#: routes/settings/App.jsx:27
-msgid "Saved"
+#: routes/settings/providers-control.jsx:17
+msgid "Dark"
 msgstr ""
 
-#: routes/settings/App.jsx:103
-msgid "Type"
+#: routes/settings/providers-control.jsx:18
+msgid "Neutral"
 msgstr ""
 
-#: routes/settings/App.jsx:118
-msgid "Client ID"
+#: routes/settings/providers-control.jsx:19
+msgid "White"
 msgstr ""
 
-#: routes/settings/App.jsx:135
-msgid "Client Secret"
+#: routes/settings/providers-control.jsx:20
+msgid "Black"
 msgstr ""
 
-#: routes/settings/App.jsx:146
-msgid "Leave as masked to keep current value."
+#: routes/settings/providers-control.jsx:21
+msgid "Brand"
 msgstr ""
 
-#: routes/settings/App.jsx:155
-msgid "Scopes"
+#: routes/settings/providers-control.jsx:22
+msgid "Blurple"
 msgstr ""
 
-#: routes/settings/App.jsx:157
-#: routes/settings/App.jsx:163
-msgid "Space-separated. Leave empty for defaults."
+#: routes/settings/providers-control.jsx:23
+msgid "Purple"
 msgstr ""
 
-#: routes/settings/App.jsx:177
+#: routes/settings/providers-control.jsx:41
 msgid "Tenant ID"
 msgstr ""
 
-#: routes/settings/App.jsx:197
+#: routes/settings/providers-control.jsx:46
 msgid "Domain"
 msgstr ""
 
-#: routes/settings/App.jsx:217
+#: routes/settings/providers-control.jsx:51
 msgid "Discovery URL"
 msgstr ""
 
-#: routes/settings/App.jsx:237
+#: routes/settings/providers-control.jsx:56
 msgid "Hosted Domain"
 msgstr ""
 
-#: routes/settings/App.jsx:239
-#: routes/settings/App.jsx:245
+#: routes/settings/providers-control.jsx:57
 msgid "Restrict to Google Workspace domain."
 msgstr ""
 
-#: routes/settings/App.jsx:259
-#: routes/settings/App.jsx:650
-msgid "Auto-create Users"
+#: routes/settings/providers-control.jsx:106
+#: routes/settings/providers-control.jsx:281
+msgid "Type"
 msgstr ""
 
-#: routes/settings/App.jsx:275
-msgid "Label"
-msgstr ""
-
-#: routes/settings/App.jsx:294
-msgid "Button Style"
-msgstr ""
-
-#: routes/settings/App.jsx:320
-#: routes/settings/App.jsx:326
-msgid "Login Button Preview"
-msgstr ""
-
-#: routes/settings/App.jsx:389
-msgid "This provider is defined via constant and cannot be edited."
-msgstr ""
-
-#: routes/settings/App.jsx:397
+#: routes/settings/providers-control.jsx:115
+#: routes/settings/providers-control.jsx:287
 msgid "Name"
 msgstr ""
 
-#: routes/settings/App.jsx:398
-msgid "Provider identifier used in URLs."
+#: routes/settings/providers-control.jsx:116
+msgid "Provider identifier used in URLs. It cannot be changed later."
 msgstr ""
 
-#: routes/settings/App.jsx:425
-msgid "Delete Provider"
+#: routes/settings/providers-control.jsx:126
+msgid "Another provider has this name."
 msgstr ""
 
-#: routes/settings/App.jsx:483
-msgid "Failed to load settings."
+#: routes/settings/providers-control.jsx:136
+msgid "Callback URL"
 msgstr ""
 
-#: routes/settings/App.jsx:511
-msgid "Settings saved."
+#: routes/settings/providers-control.jsx:137
+msgid "Register this URL with the provider."
 msgstr ""
 
-#: routes/settings/App.jsx:520
-msgid "Failed to save settings."
+#: routes/settings/providers-control.jsx:148
+msgid "Client ID"
 msgstr ""
 
-#: routes/settings/App.jsx:635
-msgid "SSO Only Mode"
+#: routes/settings/providers-control.jsx:154
+msgid "Client Secret"
 msgstr ""
 
-#: routes/settings/App.jsx:640
-msgid "Disable WordPress login form."
+#: routes/settings/providers-control.jsx:168
+msgid "Scopes"
 msgstr ""
 
-#: routes/settings/App.jsx:655
-msgid "Global default. Can be overridden per provider."
+#: routes/settings/providers-control.jsx:169
+msgid "Space-separated. Leave empty for defaults."
 msgstr ""
 
-#: routes/settings/App.jsx:665
-#: routes/settings/App.jsx:670
-msgid "Authorize Path"
+#: routes/settings/providers-control.jsx:178 routes/settings/App.jsx:59
+msgid "Auto-create Users"
 msgstr ""
 
-#: routes/settings/App.jsx:680
-#: routes/settings/App.jsx:685
-msgid "Callback Path"
+#: routes/settings/providers-control.jsx:184
+#: routes/settings/providers-control.jsx:267
+msgid "Label"
 msgstr ""
 
-#: routes/settings/App.jsx:695
-#: routes/settings/App.jsx:700
-msgid "Verify Path"
+#: routes/settings/providers-control.jsx:191
+msgid "Button Style"
 msgstr ""
 
-#: routes/settings/App.jsx:710
-msgid "Button Display"
+#: routes/settings/providers-control.jsx:207
+msgid "Login Button Preview"
 msgstr ""
 
-#: routes/settings/App.jsx:713
-#: routes/settings/App.jsx:720
-msgid "Icon + Text"
-msgstr ""
-
-#: routes/settings/App.jsx:714
-#: routes/settings/App.jsx:720
-msgid "Icon Left + Text"
-msgstr ""
-
-#: routes/settings/App.jsx:715
-#: routes/settings/App.jsx:720
-msgid "Icon Only"
-msgstr ""
-
-#: routes/settings/App.jsx:716
-#: routes/settings/App.jsx:720
-msgid "Text Only"
-msgstr ""
-
-#: routes/settings/App.jsx:739
-msgid "Global Settings"
-msgstr ""
-
-#: routes/settings/App.jsx:752
-msgid "-- Select Provider --"
-msgstr ""
-
-#: routes/settings/App.jsx:767
-msgid "Provider Type"
-msgstr ""
-
-#: routes/settings/App.jsx:786
-#: routes/settings/App.jsx:870
+#: routes/settings/providers-control.jsx:258
 msgid "Add Provider"
 msgstr ""
 
-#: routes/settings/App.jsx:807
+#: routes/settings/providers-control.jsx:259
+msgid "No provider yet. Add one to let users log in with it."
+msgstr ""
+
+#: routes/settings/providers-control.jsx:293
+msgid "Set in the configuration"
+msgstr ""
+
+#: routes/settings/App.jsx:47 routes/settings/App.jsx:111
+msgid "Providers"
+msgstr ""
+
+#: routes/settings/App.jsx:52
+msgid "SSO Only Mode"
+msgstr ""
+
+#: routes/settings/App.jsx:53
+msgid "Disable WordPress login form."
+msgstr ""
+
+#: routes/settings/App.jsx:60
+msgid "Global default. Can be overridden per provider."
+msgstr ""
+
+#: routes/settings/App.jsx:69
+msgid "Button Display"
+msgstr ""
+
+#: routes/settings/App.jsx:74
+msgid "Icon + Text"
+msgstr ""
+
+#: routes/settings/App.jsx:78
+msgid "Icon Left + Text"
+msgstr ""
+
+#: routes/settings/App.jsx:82
+msgid "Icon Only"
+msgstr ""
+
+#: routes/settings/App.jsx:86
+msgid "Text Only"
+msgstr ""
+
+#: routes/settings/App.jsx:92
+msgid "Authorize Path"
+msgstr ""
+
+#: routes/settings/App.jsx:97
+msgid "Callback Path"
+msgstr ""
+
+#: routes/settings/App.jsx:102
+msgid "Verify Path"
+msgstr ""
+
+#: routes/settings/App.jsx:114
+msgid "The login form shows the providers in this order."
+msgstr ""
+
+#: routes/settings/App.jsx:120
+msgid "Login"
+msgstr ""
+
+#: routes/settings/App.jsx:127
+msgid "Endpoints"
+msgstr ""
+
+#: routes/settings/App.jsx:155
 msgid "OAuth Login Settings"
 msgstr ""
 
-#: routes/settings/App.jsx:882
-msgid "Saving..."
+msgid "Failed to load settings."
 msgstr ""
 
-#: routes/settings/App.jsx:883
-msgid "Save Settings"
+msgid "Settings saved."
+msgstr ""
+
+msgid "Failed to save settings."
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Apply"
+msgstr ""
+
+msgid "Edit"
+msgstr ""
+
+msgid "View"
+msgstr ""
+
+msgid "Move up"
+msgstr ""
+
+msgid "Move down"
+msgstr ""
+
+msgid "Remove"
+msgstr ""
+
+msgid "Add"
+msgstr ""
+
+msgid "Set by an environment variable"
+msgstr ""
+
+msgid "Dismiss"
+msgstr ""
+
+msgid "Saving"
+msgstr ""
+
+msgid "Save"
+msgstr ""
+
+msgid "OAuth Login"
 msgstr ""

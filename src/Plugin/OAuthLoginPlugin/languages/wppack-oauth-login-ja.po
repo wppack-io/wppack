@@ -2,66 +2,64 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: @wppack/oauth-login-plugin 1.0.0\n"
-"MIME-Version: 1.0\n"
-"Content-Transfer-Encoding: 8bit\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Plural-Forms: nplurals=1; plural=0;\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-oauth-login\n"
+"POT-Creation-Date: 2026-12-15T08:24:00.750Z\n"
 "PO-Revision-Date: 2026-03-30 00:00+0900\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
 "Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
 "X-Domain: wppack-oauth-login\n"
 
+#. Name of the plugin
 msgid "@wppack/oauth-login-plugin"
 msgstr "WPPack OAuth Login"
 
+#. Author of the plugin
 msgid "WPPack"
 msgstr "WPPack"
 
-msgid "Constant"
-msgstr "定数"
+msgid "Login with %s"
+msgstr "%s でログイン"
 
-msgid "Saved"
-msgstr "保存済み"
+msgid "or"
+msgstr "または"
 
-msgid "This provider is defined via constant and cannot be edited."
-msgstr "このプロバイダーは定数で定義されているため編集できません。"
+msgid "Light"
+msgstr "ライト"
 
-msgid "Authorize Path"
-msgstr "認可パス"
+msgid "Dark"
+msgstr "ダーク"
 
-msgid "Callback Path"
-msgstr "コールバックパス"
+msgid "Neutral"
+msgstr "ニュートラル"
 
-msgid "Verify Path"
-msgstr "検証パス"
+msgid "White"
+msgstr "白"
 
-msgid "Name"
-msgstr "名前"
+msgid "Black"
+msgstr "黒"
 
-msgid "Provider identifier used in URLs. Lowercase letters, numbers, and hyphens only."
-msgstr "URL で使用されるプロバイダー識別子。小文字、数字、ハイフンのみ。"
+msgid "Brand"
+msgstr "ブランド"
 
-msgid "Type"
-msgstr "タイプ"
+msgid "Blurple"
+msgstr "Blurple"
 
-msgid "Client ID"
-msgstr "クライアント ID"
-
-msgid "Client Secret"
-msgstr "クライアントシークレット"
-
-msgid "Leave as masked to keep current value."
-msgstr "現在の値を維持する場合はマスクのままにしてください。"
-
-msgid "Label"
-msgstr "ラベル"
+msgid "Purple"
+msgstr "パープル"
 
 msgid "Tenant ID"
 msgstr "テナント ID"
 
-msgid "Required for Azure AD."
-msgstr "Azure AD では必須です。"
+msgid "Domain"
+msgstr "ドメイン"
+
+msgid "Discovery URL"
+msgstr "ディスカバリー URL"
 
 msgid "Hosted Domain"
 msgstr "ホストドメイン"
@@ -69,11 +67,29 @@ msgstr "ホストドメイン"
 msgid "Restrict to Google Workspace domain."
 msgstr "Google Workspace ドメインに制限します。"
 
-msgid "Discovery URL"
-msgstr "ディスカバリー URL"
+msgid "Type"
+msgstr "タイプ"
 
-msgid "OpenID Connect discovery endpoint."
-msgstr "OpenID Connect ディスカバリーエンドポイント。"
+msgid "Name"
+msgstr "名前"
+
+msgid "Provider identifier used in URLs. It cannot be changed later."
+msgstr "URL に使うプロバイダーの識別子です。後から変更できません。"
+
+msgid "Another provider has this name."
+msgstr "この名前は別のプロバイダーで使われています。"
+
+msgid "Callback URL"
+msgstr "コールバック URL"
+
+msgid "Register this URL with the provider."
+msgstr "この URL をプロバイダー側に登録してください。"
+
+msgid "Client ID"
+msgstr "クライアント ID"
+
+msgid "Client Secret"
+msgstr "クライアントシークレット"
 
 msgid "Scopes"
 msgstr "スコープ"
@@ -84,40 +100,26 @@ msgstr "スペース区切り。空の場合はデフォルトを使用します
 msgid "Auto-create Users"
 msgstr "ユーザーの自動作成"
 
-msgid "Default Role"
-msgstr "デフォルトロール"
+msgid "Label"
+msgstr "ラベル"
 
-msgid "Role Claim"
-msgstr "ロールクレーム"
+msgid "Button Style"
+msgstr "ボタンスタイル"
 
-msgid "JWT claim name containing role."
-msgstr "ロールを含む JWT クレーム名。"
+msgid "Login Button Preview"
+msgstr "ログインボタンプレビュー"
 
-msgid "Role Mapping (JSON)"
-msgstr "ロールマッピング (JSON)"
+msgid "Add Provider"
+msgstr "プロバイダーを追加"
 
-msgid ""
-"e.g. {\"Admin\":\"administrator\",\"Member\":\"subscriber\"}"
-msgstr ""
-"例: {\"Admin\":\"administrator\",\"Member\":\"subscriber\"}"
+msgid "No provider yet. Add one to let users log in with it."
+msgstr "プロバイダーがありません。追加すると、ユーザーがログインに使えます。"
 
-msgid "Failed to load settings."
-msgstr "設定の読み込みに失敗しました。"
+msgid "Set in the configuration"
+msgstr "設定ファイルで設定されています"
 
-msgid "Settings saved."
-msgstr "設定を保存しました。"
-
-msgid "Failed to save settings."
-msgstr "設定の保存に失敗しました。"
-
-msgid "OAuth Login Settings"
-msgstr "OAuth ログイン設定"
-
-msgid "OAuth Login"
-msgstr "OAuth ログイン"
-
-msgid "Global Settings"
-msgstr "グローバル設定"
+msgid "Providers"
+msgstr "プロバイダー"
 
 msgid "SSO Only Mode"
 msgstr "SSO 専用モード"
@@ -128,47 +130,89 @@ msgstr "WordPress のログインフォームを無効にします。"
 msgid "Global default. Can be overridden per provider."
 msgstr "グローバルデフォルト。プロバイダーごとに上書き可能です。"
 
-
-msgid "Saving…"
-msgstr "保存中…"
-
-msgid "Delete Provider"
-msgstr "プロバイダーを削除"
-
-msgid "Provider name must contain only lowercase letters, numbers, and hyphens."
-msgstr "プロバイダー名は小文字、数字、ハイフンのみ使用できます。"
-
-msgid "A provider with this name already exists."
-msgstr "この名前のプロバイダーは既に存在します。"
-
-msgid "New Provider Name"
-msgstr "新しいプロバイダー名"
-
-msgid "Add Provider"
-msgstr "プロバイダーを追加"
-
-msgid "Save Settings"
-msgstr "設定を保存"
-
-msgid "Login with %s"
-msgstr "%s でログイン"
-
-msgid "Login Button Preview"
-msgstr "ログインボタンプレビュー"
-
-msgid "Button Style"
-msgstr "ボタンスタイル"
-
 msgid "Button Display"
 msgstr "ボタン表示"
 
-msgid "Provider identifier used in URLs."
-msgstr "URL で使用されるプロバイダー識別子。"
+msgid "Icon + Text"
+msgstr "アイコン + テキスト"
 
-msgid "Domain"
-msgstr "ドメイン"
+msgid "Icon Left + Text"
+msgstr "左にアイコン + テキスト"
 
+msgid "Icon Only"
+msgstr "アイコンのみ"
 
-#: src/OAuthLoginForm.php
-msgid "or"
-msgstr "または"
+msgid "Text Only"
+msgstr "テキストのみ"
+
+msgid "Authorize Path"
+msgstr "認可パス"
+
+msgid "Callback Path"
+msgstr "コールバックパス"
+
+msgid "Verify Path"
+msgstr "検証パス"
+
+msgid "The login form shows the providers in this order."
+msgstr "ログインフォームにはこの順序で表示されます。"
+
+msgid "Login"
+msgstr "ログイン"
+
+msgid "Endpoints"
+msgstr "エンドポイント"
+
+msgid "OAuth Login Settings"
+msgstr "OAuth ログイン設定"
+
+msgid "Failed to load settings."
+msgstr "設定の読み込みに失敗しました。"
+
+msgid "Settings saved."
+msgstr "設定を保存しました。"
+
+msgid "Failed to save settings."
+msgstr "設定の保存に失敗しました。"
+
+msgid "Close"
+msgstr "閉じる"
+
+msgid "Cancel"
+msgstr "キャンセル"
+
+msgid "Apply"
+msgstr "適用"
+
+msgid "Edit"
+msgstr "編集"
+
+msgid "View"
+msgstr "表示"
+
+msgid "Move up"
+msgstr "上へ移動"
+
+msgid "Move down"
+msgstr "下へ移動"
+
+msgid "Remove"
+msgstr "削除"
+
+msgid "Add"
+msgstr "追加"
+
+msgid "Set by an environment variable"
+msgstr "環境変数で設定されています"
+
+msgid "Dismiss"
+msgstr "閉じる"
+
+msgid "Saving"
+msgstr "保存中"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "OAuth Login"
+msgstr "OAuth ログイン"

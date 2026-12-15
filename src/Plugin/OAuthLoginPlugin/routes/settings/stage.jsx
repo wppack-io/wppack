@@ -1,4 +1,3 @@
-import App from './App';
 import './style.css';
 
-export const stage = App;
+export { default as stage } from './App';
