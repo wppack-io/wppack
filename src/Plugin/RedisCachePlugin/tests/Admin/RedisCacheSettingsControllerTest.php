@@ -370,15 +370,67 @@ final class RedisCacheSettingsControllerTest extends TestCase
     }
 
     #[Test]
-    public function getSettingsReturnsParsedProviderAndFields(): void
+    public function getSettingsReturnsFieldsOfEnvironmentDsn(): void
     {
+        if (\defined('CACHE_DSN')) {
+            self::markTestSkipped('CACHE_DSN is already defined.');
+        }
+
+        $previous = getenv('CACHE_DSN');
+        putenv('CACHE_DSN=rediss://:s3cret@cache.example.com:6380?dbindex=2');
+
+        try {
+            /** @var array<string, mixed> $data */
+            $data = json_decode($this->controller->getSettings()->content, true);
+        } finally {
+            putenv($previous === false ? 'CACHE_DSN' : 'CACHE_DSN=' . $previous);
+        }
+
+        self::assertTrue($data['readonly']);
+        self::assertSame('rediss', $data['provider']);
+        self::assertSame([
+            'host' => 'cache.example.com',
+            'port' => '6380',
+            'password' => RedisCacheConfiguration::MASKED_VALUE,
+            'database' => '2',
+        ], $data['fields']);
+    }
+
+    #[Test]
+    public function getSettingsMasksSecretsOfSavedFields(): void
+    {
+        update_option(RedisCacheConfiguration::OPTION_NAME, [
+            'dsn' => 'rediss://127.0.0.1?iam_auth=1&iam_secret_key=s3cret',
+            'provider' => 'rediss',
+            'fields' => ['host' => '127.0.0.1', 'iamAuth' => true, 'iamSecretKey' => 's3cret', 'password' => ''],
+        ]);
+
         $response = $this->controller->getSettings();
 
-        /** @var array<string, mixed> $data */
+        /** @var array{fields: array<string, mixed>} $data */
         $data = json_decode($response->content, true);
 
-        self::assertArrayHasKey('parsedProvider', $data);
-        self::assertArrayHasKey('parsedFields', $data);
+        self::assertSame(RedisCacheConfiguration::MASKED_VALUE, $data['fields']['iamSecretKey']);
+        self::assertSame('', $data['fields']['password']);
+        self::assertStringNotContainsString('s3cret', json_encode($data['fields'], \JSON_THROW_ON_ERROR));
+    }
+
+    #[Test]
+    public function saveSettingsBuildsDsnFromNonStringFields(): void
+    {
+        $request = new \WP_REST_Request('POST');
+        $request->set_header('Content-Type', 'application/json');
+        $request->set_body(json_encode([
+            'provider' => 'rediss',
+            'fields' => ['host' => 'c.cache.amazonaws.com', 'port' => 6380, 'iamAuth' => true, 'iamUserId' => 'app'],
+        ]));
+
+        $this->controller->saveSettings($request);
+
+        self::assertSame(
+            'rediss://c.cache.amazonaws.com:6380?iam_auth=1&iam_user_id=app&dbindex=0',
+            get_option(RedisCacheConfiguration::OPTION_NAME)['dsn'],
+        );
     }
 
     #[Test]
@@ -483,9 +535,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
         $result = $this->callParseDsnToFields('redis://127.0.0.1:6379');
 
         self::assertSame('redis', $result['provider']);
-        // Serialized definitions don't include dsnPart, so mapped fields are empty
-        // but the provider is correctly identified
-        self::assertIsArray($result['fields']);
+        self::assertSame(['host' => '127.0.0.1', 'port' => '6379'], $result['fields']);
     }
 
     #[Test]
@@ -523,10 +573,10 @@ final class RedisCacheSettingsControllerTest extends TestCase
     #[Test]
     public function parseDsnToFieldsRedisCluster(): void
     {
-        // `redis` scheme matches the `redis` definition first, so provider is `redis`
         $result = $this->callParseDsnToFields('redis:?host[]=node1:6379&host[]=node2:6379&redis_cluster=1');
 
-        self::assertSame('redis', $result['provider']);
+        self::assertSame('redis-cluster', $result['provider']);
+        self::assertSame("node1:6379\nnode2:6379", $result['fields']['nodes']);
     }
 
     #[Test]
@@ -534,22 +584,21 @@ final class RedisCacheSettingsControllerTest extends TestCase
     {
         $result = $this->callParseDsnToFields('redis:?host[]=sentinel1:26379&redis_sentinel=mymaster');
 
-        self::assertSame('redis', $result['provider']);
+        self::assertSame('redis-sentinel', $result['provider']);
+        self::assertSame(['sentinelNodes' => 'sentinel1:26379', 'masterName' => 'mymaster'], $result['fields']);
     }
 
     #[Test]
-    public function parseDsnToFieldsUnknownWithClusterHint(): void
+    public function parseDsnToFieldsValkeyCluster(): void
     {
-        // Unknown scheme + redis_cluster query → cluster detection
         $result = $this->callParseDsnToFields('valkey:?host[]=a:6379&redis_cluster=1');
 
         self::assertSame('redis-cluster', $result['provider']);
     }
 
     #[Test]
-    public function parseDsnToFieldsUnknownWithSentinelHint(): void
+    public function parseDsnToFieldsValkeySentinel(): void
     {
-        // Unknown scheme + redis_sentinel query → sentinel detection
         $result = $this->callParseDsnToFields('valkey:?host[]=a:26379&redis_sentinel=mymaster');
 
         self::assertSame('redis-sentinel', $result['provider']);

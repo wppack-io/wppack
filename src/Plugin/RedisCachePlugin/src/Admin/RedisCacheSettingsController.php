@@ -134,7 +134,7 @@ final class RedisCacheSettingsController extends AbstractRestController
             'scheme' => 'dsn',
             'label' => 'DSN (Direct Input)',
             'fields' => [
-                ['name' => 'dsn', 'label' => 'DSN', 'type' => 'text', 'required' => true, 'default' => null, 'help' => 'e.g., redis://password@127.0.0.1:6379'],
+                ['name' => 'dsn', 'label' => 'DSN', 'type' => 'password', 'required' => true, 'default' => null, 'help' => 'e.g., redis://password@127.0.0.1:6379'],
             ],
         ];
 
@@ -159,12 +159,13 @@ final class RedisCacheSettingsController extends AbstractRestController
             }
         }
 
+        $provider = $source === 'constant' ? $parsedProvider : ($saved['provider'] ?? '');
+        $fields = $source === 'constant' ? $parsedFields : ($saved['fields'] ?? []);
+
         return [
             'dsn' => $maskedDsn,
-            'provider' => $saved['provider'] ?? $parsedProvider,
-            'fields' => $saved['fields'] ?? $parsedFields,
-            'parsedProvider' => $parsedProvider,
-            'parsedFields' => $parsedFields,
+            'provider' => $provider,
+            'fields' => $this->maskFields($fields, $definitions[$provider]['fields'] ?? []),
             'source' => $source,
             'readonly' => $source === 'constant',
             'definitions' => $definitions,
@@ -232,6 +233,7 @@ final class RedisCacheSettingsController extends AbstractRestController
                 'required' => $field->required,
                 'default' => $field->default,
                 'help' => $field->help,
+                'dsnPart' => $field->dsnPart,
             ];
             if ($field->options !== null) {
                 $f['options'] = $field->options;
@@ -251,6 +253,27 @@ final class RedisCacheSettingsController extends AbstractRestController
             'fields' => $fields,
             'capabilities' => $def->capabilities,
         ];
+    }
+
+    /**
+     * Replaces the secrets among the field values, so that they never reach
+     * the browser. persistOptions() puts the stored ones back.
+     *
+     * @param array<string, mixed>       $values
+     * @param list<array<string, mixed>> $fields
+     *
+     * @return array<string, mixed>
+     */
+    private function maskFields(array $values, array $fields): array
+    {
+        foreach ($fields as $field) {
+            $name = $field['name'];
+            if ($field['type'] === 'password' && isset($values[$name]) && $values[$name] !== '') {
+                $values[$name] = RedisCacheConfiguration::MASKED_VALUE;
+            }
+        }
+
+        return $values;
     }
 
     /**
@@ -312,8 +335,8 @@ final class RedisCacheSettingsController extends AbstractRestController
                 /** @var array<string, string> $stringFields */
                 $stringFields = [];
                 foreach ($fields as $k => $v) {
-                    if (\is_string($k) && \is_string($v)) {
-                        $stringFields[$k] = $v;
+                    if (\is_string($k) && \is_scalar($v)) {
+                        $stringFields[$k] = (string) $v;
                     }
                 }
 
@@ -371,25 +394,17 @@ final class RedisCacheSettingsController extends AbstractRestController
         $scheme = $parsed->getScheme();
         $fields = [];
 
-        // Try to match a definition
-        $matchedScheme = '';
-        foreach ($definitions as $defScheme => $def) {
-            if ($defScheme === $scheme || (isset($def['dsnScheme']) && $def['dsnScheme'] === $scheme)) {
-                $matchedScheme = (string) $defScheme;
-                break;
-            }
-        }
-
-        if ($matchedScheme === '') {
-            // Check for cluster/sentinel
-            if (str_contains($dsn, 'redis_cluster=')) {
-                $matchedScheme = 'redis-cluster';
-            } elseif (str_contains($dsn, 'redis_sentinel=')) {
-                $matchedScheme = 'redis-sentinel';
-            } else {
-                $matchedScheme = $scheme;
-            }
-        }
+        $redisScheme = match ($scheme) {
+            'redis', 'valkey' => 'redis',
+            'rediss', 'valkeys' => 'rediss',
+            default => null,
+        };
+        $matchedScheme = match (true) {
+            $redisScheme === null => $scheme,
+            $parsed->getOption('redis_cluster') !== null => $redisScheme . '-cluster',
+            $parsed->getOption('redis_sentinel') !== null => 'redis-sentinel',
+            default => $redisScheme,
+        };
 
         $user = $parsed->getUser();
         if ($user !== null && $user !== '') {
@@ -416,8 +431,6 @@ final class RedisCacheSettingsController extends AbstractRestController
         foreach ($parsed->getOptions() as $key => $value) {
             if ($key === 'host' && \is_array($value)) {
                 $fields['nodes'] = implode("\n", $value);
-            } elseif ($key === 'redis_sentinel' && \is_string($value)) {
-                $fields['masterName'] = $value;
             } elseif (\is_string($value)) {
                 $fields[$key] = $value;
             }
