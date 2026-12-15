@@ -109,13 +109,8 @@ final class RedisCacheSettingsController extends AbstractRestController
             $dsn = RedisCacheConfiguration::MASKED_VALUE;
         } elseif (isset($saved['dsn']) && \is_string($saved['dsn']) && $saved['dsn'] !== '') {
             $source = 'option';
-            $dsn = $saved['dsn'];
-        }
-
-        // Mask DSN password part for option-sourced values
-        $maskedDsn = $dsn;
-        if ($source === 'option') {
-            $maskedDsn = preg_replace('/:([^@]+)@/', ':' . RedisCacheConfiguration::MASKED_VALUE . '@', $dsn) ?? $dsn;
+            // Masked as a whole: secrets can be in the query string too
+            $dsn = RedisCacheConfiguration::MASKED_VALUE;
         }
 
         // Collect available adapter definitions
@@ -163,7 +158,7 @@ final class RedisCacheSettingsController extends AbstractRestController
         $fields = $source === 'constant' ? $parsedFields : ($saved['fields'] ?? []);
 
         return [
-            'dsn' => $maskedDsn,
+            'dsn' => $dsn,
             'provider' => $provider,
             'fields' => $this->maskFields($fields, $definitions[$provider]['fields'] ?? []),
             'source' => $source,

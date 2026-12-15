@@ -97,13 +97,8 @@ final class AmazonMailerSettingsController extends AbstractRestController
             $dsn = AmazonMailerConfiguration::MASKED_VALUE;
         } elseif (isset($saved['dsn']) && \is_string($saved['dsn']) && $saved['dsn'] !== '') {
             $source = 'option';
-            $dsn = $saved['dsn'];
-        }
-
-        // Mask DSN password part for option-sourced values
-        $maskedDsn = $dsn;
-        if ($source === 'option') {
-            $maskedDsn = preg_replace('/:([^@]+)@/', ':' . AmazonMailerConfiguration::MASKED_VALUE . '@', $dsn) ?? $dsn;
+            // Masked as a whole: secrets can be in the query string too
+            $dsn = AmazonMailerConfiguration::MASKED_VALUE;
         }
 
         // Collect available transport definitions
@@ -139,7 +134,7 @@ final class AmazonMailerSettingsController extends AbstractRestController
         $provider = $saved['provider'] ?? '';
 
         return [
-            'dsn' => $maskedDsn,
+            'dsn' => $dsn,
             'provider' => $provider,
             'fields' => $this->maskFields($saved['fields'] ?? [], $definitions[$provider]['fields'] ?? []),
             'source' => $source,

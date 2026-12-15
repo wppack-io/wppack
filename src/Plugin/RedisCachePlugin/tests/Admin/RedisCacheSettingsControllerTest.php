@@ -434,7 +434,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
     }
 
     #[Test]
-    public function getSettingsNoPasswordInDsnWhenNoPassword(): void
+    public function getSettingsMasksDsnWithoutPassword(): void
     {
         update_option(RedisCacheConfiguration::OPTION_NAME, [
             'dsn' => 'redis://127.0.0.1:6379',
@@ -448,8 +448,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
         $data = json_decode($response->content, true);
 
         self::assertSame('option', $data['source']);
-        // DSN without password should not be masked
-        self::assertSame('redis://127.0.0.1:6379', $data['dsn']);
+        self::assertSame(RedisCacheConfiguration::MASKED_VALUE, $data['dsn']);
     }
 
     #[Test]
@@ -676,5 +675,19 @@ final class RedisCacheSettingsControllerTest extends TestCase
 
         // Should detect as cluster or sentinel pattern
         self::assertIsArray($result['fields']);
+    }
+
+    #[Test]
+    public function getSettingsMasksSecretsInTheQueryOfTheDsn(): void
+    {
+        update_option(RedisCacheConfiguration::OPTION_NAME, ['dsn' => 'rediss://cache.example.com:6379?iam_auth=1&iam_secret_key=s3cret']);
+
+        $response = $this->controller->getSettings();
+
+        /** @var array{dsn: string} $data */
+        $data = json_decode($response->content, true);
+
+        self::assertSame(RedisCacheConfiguration::MASKED_VALUE, $data['dsn']);
+        self::assertStringNotContainsString('s3cret', $response->content);
     }
 }

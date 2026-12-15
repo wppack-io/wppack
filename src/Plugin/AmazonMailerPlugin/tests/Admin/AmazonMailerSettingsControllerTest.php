@@ -374,4 +374,18 @@ final class AmazonMailerSettingsControllerTest extends TestCase
         self::assertStringStartsWith('smtp://', $saved['dsn']);
         self::assertStringContainsString('smtp.example.com', $saved['dsn']);
     }
+
+    #[Test]
+    public function getSettingsMasksSecretsInTheQueryOfTheDsn(): void
+    {
+        update_option(AmazonMailerConfiguration::OPTION_NAME, ['dsn' => 'ses+api://default?region=us-east-1&token=s3cret']);
+
+        $response = $this->controller->getSettings();
+
+        /** @var array{dsn: string} $data */
+        $data = json_decode($response->content, true);
+
+        self::assertSame(AmazonMailerConfiguration::MASKED_VALUE, $data['dsn']);
+        self::assertStringNotContainsString('s3cret', $response->content);
+    }
 }
