@@ -151,4 +151,24 @@ final class OccRetryTest extends TestCase
             self::assertSame(3, $attempts, "SQLSTATE {$sqlstate} should trigger OCC retry (1 initial + 2 retries).");
         }
     }
+
+    #[Test]
+    public function serverUnavailableIsRetriedOnlyWhenNothingCanHaveChanged(): void
+    {
+        $class = new \ReflectionClass(\WPPack\Component\Database\Bridge\AuroraDSQL\AuroraDSQLDriver::class);
+        $driver = self::driverWithMaxRetries(1);
+
+        foreach ([[null, 1], [static fn(): bool => false, 1], [static fn(): bool => true, 2]] as [$repeatable, $expected]) {
+            $attempts = 0;
+            try {
+                $class->getMethod('executeWithOccRetry')->invoke($driver, function () use (&$attempts): never {
+                    ++$attempts;
+                    throw new DriverException('ERROR:  server unavailable');
+                }, $repeatable);
+                self::fail('The last failure is reported.');
+            } catch (DriverException) {
+                self::assertSame($expected, $attempts);
+            }
+        }
+    }
 }

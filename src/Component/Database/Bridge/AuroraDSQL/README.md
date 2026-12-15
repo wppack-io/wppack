@@ -72,11 +72,22 @@ DDL statement per transaction.
 | `ADD CONSTRAINT … FOREIGN KEY` | `… NOT VALID`, then `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` |
 | `ADD COLUMN c … NOT NULL DEFAULT d` | column and default, then an `UPDATE` of the existing rows; `NOT NULL` is left out |
 | `DROP COLUMN`, `RENAME`, `ALTER COLUMN … SET / DROP DEFAULT` | the same |
-| `MODIFY` / `CHANGE COLUMN` | the rename and the default are applied; a new type is refused |
+| `MODIFY` / `CHANGE COLUMN` | the rename, the default and `AUTO_INCREMENT` are applied; a new type is refused |
+| `CHECK` in `CREATE TABLE` | kept, with its expression translated; left out when `NOT ENFORCED` |
+| `ADD … CHECK` | `… NOT VALID`, then `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` |
+| Generated column in `CREATE TABLE` | `GENERATED ALWAYS AS (…) STORED`, for `VIRTUAL` too |
+| `KEY k ((lower(c)))` | `CREATE INDEX ASYNC … ((lower(c)))`; the functions must be immutable |
+| `RENAME TABLE a TO b, c TO d` | one `ALTER TABLE … RENAME TO` for each |
+| `ALGORITHM` / `DEFINER` of a view | left out; `SQL SECURITY INVOKER` becomes `WITH (security_invoker = true)` |
 | `ON UPDATE CURRENT_TIMESTAMP` | left out, set the column in the `UPDATE` |
 | `TRUNCATE TABLE t` | `DELETE FROM "t"`, then the identity restarts at 1 |
 | `SHOW INDEX` | a catalog query in the shape `dbDelta()` reads |
 | `LOCK IN SHARE MODE` / `FOR SHARE` | `FOR UPDATE` |
+| `NOWAIT` / `SKIP LOCKED` | left out: DSQL never waits for a lock, and reports a conflict at `COMMIT` |
+
+Statements MySQL does not have, such as `CREATE INDEX ASYNC`, `CREATE
+SEQUENCE`, `CREATE STATISTICS`, `SET CONSTRAINTS` and `DO $$ … $$`, run as they
+are.
 
 Index names are unique per schema on DSQL, and per table in MySQL, so indexes
 are named `<table>_<key>`. `SHOW INDEX` takes the prefix off again.
@@ -93,8 +104,9 @@ Things to know when you use it:
 Refused with `UnsupportedFeatureException`: temporary tables, triggers,
 functions and procedures with a MySQL body (those written for PostgreSQL,
 `LANGUAGE sql` or `plpgsql`, run as they are), `GET_LOCK()` and its relatives,
-`CREATE TABLE … AS SELECT`, a new type for a column, and a primary key or
-`AUTO_INCREMENT` column added to an existing table.
+`CREATE TABLE … AS SELECT`, a new type for a column, a primary key,
+`AUTO_INCREMENT` or generated column added to an existing table, `SAVEPOINT`,
+and a `CREATE TABLE` with a definition that cannot be parsed.
 
 To change the type of a column:
 

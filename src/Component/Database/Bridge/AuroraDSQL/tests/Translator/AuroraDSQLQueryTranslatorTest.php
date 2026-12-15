@@ -394,6 +394,45 @@ final class AuroraDSQLQueryTranslatorTest extends TestCase
             'DROP INDEX u ON t',
             ['ALTER TABLE "t" DROP CONSTRAINT IF EXISTS "t_u"', 'DROP INDEX IF EXISTS "t_u"'],
         ];
+        yield 'CHECK constraints are kept, and so is what follows them' => [
+            'CREATE TABLE t (id bigint NOT NULL, n int CHECK (n < 9), CHECK (n > 0 AND `s` <> "x"), CONSTRAINT c CHECK (IFNULL(n, 1) > 0), PRIMARY KEY (id)) COMMENT=\'a (b\'',
+            ['CREATE TABLE "t" ("id" BIGINT NOT NULL, "n" INTEGER CHECK (n < 9), PRIMARY KEY ("id"), CHECK (n > 0 AND "s" <> \'x\'), CONSTRAINT "c" CHECK (COALESCE(n, 1) > 0))'],
+        ];
+        yield 'an added CHECK is validated in the background' => [
+            'ALTER TABLE t ADD CONSTRAINT c CHECK (`n` > 0)',
+            ['ALTER TABLE "t" ADD CONSTRAINT "c" CHECK ("n" > 0) NOT VALID', 'ALTER TABLE ASYNC "t" VALIDATE CONSTRAINT "c"'],
+        ];
+        yield 'a generated column is stored' => [
+            'CREATE TABLE t (n int, d int AS (`n` * 2) VIRTUAL)',
+            ['CREATE TABLE "t" ("n" INTEGER, "d" INTEGER GENERATED ALWAYS AS ("n" * 2) STORED)'],
+        ];
+        yield 'keys on expressions' => [
+            'CREATE TABLE t (a varchar(20), b text, KEY k (a, (lower(`a`)) DESC, b(9)), UNIQUE KEY u ((upper(a))))',
+            [
+                'CREATE TABLE "t" ("a" VARCHAR(20), "b" TEXT)',
+                'CREATE INDEX ASYNC IF NOT EXISTS "t_k" ON "t" ("a", (lower("a")), left("b", 9))',
+                'CREATE UNIQUE INDEX ASYNC IF NOT EXISTS "t_u" ON "t" ((upper(a)))',
+            ],
+        ];
+        yield 'CREATE INDEX on an expression' => [
+            'CREATE INDEX i ON t ((lower(a)))',
+            ['CREATE INDEX ASYNC IF NOT EXISTS "t_i" ON "t" ((lower(a)))'],
+        ];
+        yield 'RENAME TABLE takes one statement for each table' => [
+            'RENAME TABLE a TO b, `c` TO `d`',
+            ['ALTER TABLE "a" RENAME TO "b"', 'ALTER TABLE "c" RENAME TO "d"'],
+        ];
+        yield 'a view loses what only MySQL has' => [
+            'CREATE OR REPLACE ALGORITHM=MERGE DEFINER=`r`@`%` SQL SECURITY INVOKER VIEW `v` AS SELECT IFNULL(`a`, 0) FROM `t`',
+            ['CREATE OR REPLACE VIEW "v" WITH (security_invoker = true) AS SELECT COALESCE("a", 0) FROM "t"'],
+        ];
+        yield 'actions only DSQL has' => [
+            'ALTER TABLE t ALTER COLUMN a SET STORAGE EXTERNAL, ALTER COLUMN b DROP IDENTITY',
+            ['ALTER TABLE "t" ALTER COLUMN a SET STORAGE EXTERNAL, ALTER COLUMN b DROP IDENTITY'],
+        ];
+        foreach (['CREATE SEQUENCE s CACHE 1', 'CREATE STATISTICS s ON a, b FROM t', 'SET CONSTRAINTS ALL DEFERRED', 'DO $$ BEGIN PERFORM 1; END $$'] as $native) {
+            yield $native => [$native, [$native]];
+        }
         yield 'storage options' => ['ALTER TABLE t CONVERT TO CHARACTER SET utf8mb4', []];
         yield 'a routine written for PostgreSQL' => [
             'CREATE OR REPLACE FUNCTION f() RETURNS INT AS $$ BEGIN RETURN 1; END; $$ LANGUAGE plpgsql',
@@ -420,6 +459,11 @@ final class AuroraDSQLQueryTranslatorTest extends TestCase
         yield 'one bad clause among others' => ['ALTER TABLE t ADD a int, ADD PRIMARY KEY (a)'];
         yield 'AUTO_INCREMENT on an added column' => ['ALTER TABLE t ADD id int NOT NULL AUTO_INCREMENT'];
         yield 'CREATE TABLE AS SELECT' => ['CREATE TABLE a AS SELECT * FROM b'];
+        yield 'CREATE TABLE with columns AS SELECT' => ['CREATE TABLE a (id int) AS SELECT * FROM b'];
+        yield 'a definition that is not understood' => ['CREATE TABLE a (id int, NOT A COLUMN (x), PRIMARY KEY (id))'];
+        yield 'a generated column on an existing table' => ['ALTER TABLE t ADD d int AS (a * 2)'];
+        yield 'SAVEPOINT' => ['SAVEPOINT s'];
+        yield 'ROLLBACK TO' => ['ROLLBACK TO SAVEPOINT s'];
         yield 'GET_LOCK' => ["SELECT GET_LOCK('a', 1)"];
         yield 'a MySQL function' => ['CREATE FUNCTION f() RETURNS INT RETURN 1'];
     }
@@ -431,9 +475,23 @@ final class AuroraDSQLQueryTranslatorTest extends TestCase
     }
 
     #[Test]
-    public function sharedLockBecomesForUpdate(): void
+    #[DataProvider('lockingReads')]
+    public function lockingReadUsesWhatDsqlHas(string $clause, string $expected): void
     {
-        self::assertStringEndsWith('FOR UPDATE', (new AuroraDSQLQueryTranslator())->translate('SELECT * FROM t LOCK IN SHARE MODE')[0]);
+        self::assertSame(['SELECT * FROM t ' . $expected], (new AuroraDSQLQueryTranslator())->translate('SELECT * FROM t ' . $clause));
+    }
+
+    /**
+     * @return iterable<array{string, string}>
+     */
+    public static function lockingReads(): iterable
+    {
+        yield ['LOCK IN SHARE MODE', 'FOR UPDATE'];
+        yield ['FOR SHARE SKIP LOCKED', 'FOR UPDATE'];
+        yield ['FOR UPDATE', 'FOR UPDATE'];
+        yield ['FOR UPDATE SKIP LOCKED', 'FOR UPDATE'];
+        yield ['FOR UPDATE NOWAIT;', 'FOR UPDATE'];
+        yield ['FOR KEY SHARE', 'FOR KEY SHARE'];
     }
 
     #[Test]

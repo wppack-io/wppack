@@ -59,6 +59,10 @@ class AuroraDSQLDriver extends PostgreSQLDriver
 
     private ?\DateTimeImmutable $tokenExpiresAt = null;
     private ?int $connectedAt = null;
+
+    /** Whether transaction() has got as far as COMMIT. */
+    private bool $committing = false;
+
     private ?LoggerInterface $logger;
     private string $currentToken;
     private readonly string $region;
@@ -177,7 +181,10 @@ class AuroraDSQLDriver extends PostgreSQLDriver
             return parent::doExecuteQuery($sql, $params);
         }
 
-        return $this->executeWithOccRetry(fn(): Result => parent::doExecuteQuery($sql, $params));
+        return $this->executeWithOccRetry(
+            fn(): Result => parent::doExecuteQuery($sql, $params),
+            static fn(): bool => preg_match('/^\s*(?:SELECT|EXPLAIN|SHOW)\b/i', $sql) === 1,
+        );
     }
 
     protected function doExecuteStatement(string $sql, array $params = []): int
@@ -200,6 +207,9 @@ class AuroraDSQLDriver extends PostgreSQLDriver
      * rolled back and the entire callback is re-executed with exponential
      * backoff. This matches the AWS DSQLPdo::transaction() pattern.
      *
+     * "server unavailable" is retried as well, unless it comes from COMMIT:
+     * the changes may have been saved then, and would be made twice.
+     *
      * The callback should NOT call beginTransaction() or commit().
      *
      * @template T
@@ -211,11 +221,13 @@ class AuroraDSQLDriver extends PostgreSQLDriver
     public function transaction(callable $callback): mixed
     {
         return $this->executeWithOccRetry(function () use ($callback): mixed {
+            $this->committing = false;
             $this->renewAgedConnection();
             $this->beginTransaction();
 
             try {
                 $result = $callback($this);
+                $this->committing = true;
                 $this->commit();
 
                 return $result;
@@ -233,7 +245,7 @@ class AuroraDSQLDriver extends PostgreSQLDriver
 
                 throw $e;
             }
-        });
+        }, fn(): bool => !$this->committing);
     }
 
     // ── Token management ──
@@ -321,11 +333,13 @@ class AuroraDSQLDriver extends PostgreSQLDriver
      *
      * @template T
      *
-     * @param \Closure(): T $operation
+     * @param \Closure(): T         $operation
+     * @param (\Closure(): bool)|null $repeatable whether the failed operation has certainly changed
+     *                                            nothing, so that it can follow a "server unavailable"
      *
      * @return T
      */
-    private function executeWithOccRetry(\Closure $operation): mixed
+    private function executeWithOccRetry(\Closure $operation, ?\Closure $repeatable = null): mixed
     {
         if ($this->occMaxRetries === 0) {
             return $operation();
@@ -341,7 +355,9 @@ class AuroraDSQLDriver extends PostgreSQLDriver
                 return $operation();
             } catch (DriverException $e) {
                 $isLastAttempt = $attempt === $this->occMaxRetries;
-                if (!self::isOccError($e) || $isLastAttempt) {
+                $isRetryable = self::isOccError($e)
+                    || ($repeatable !== null && self::isServerUnavailable($e) && $repeatable());
+                if (!$isRetryable || $isLastAttempt) {
                     throw $e;
                 }
 
@@ -353,7 +369,8 @@ class AuroraDSQLDriver extends PostgreSQLDriver
                 $sleepMs = random_int((int) ($waitMs / 2), $waitMs);
 
                 $this->logger?->warning(\sprintf(
-                    '[AuroraDSQL] OCC conflict, retrying (attempt %d/%d, wait %.2fs)',
+                    '[AuroraDSQL] %s, retrying (attempt %d/%d, wait %.2fs)',
+                    self::isOccError($e) ? 'OCC conflict' : 'Server unavailable',
                     $attempt + 1,
                     $this->occMaxRetries,
                     $sleepMs / 1000.0,
@@ -379,5 +396,15 @@ class AuroraDSQLDriver extends PostgreSQLDriver
         return str_contains($message, '40001')
             || str_contains($message, 'OC000')
             || str_contains($message, 'OC001');
+    }
+
+    /**
+     * A temporary condition (SQLSTATE XX000) that leaves the connection open.
+     *
+     * @see https://docs.aws.amazon.com/aurora-dsql/latest/userguide/troubleshooting.html
+     */
+    private static function isServerUnavailable(\Throwable $e): bool
+    {
+        return str_contains($e->getMessage(), 'server unavailable');
     }
 }

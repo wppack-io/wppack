@@ -130,6 +130,54 @@ final class AuroraDSQLSchemaIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function autoIncrementIsGivenToAndTakenFromAColumn(): void
+    {
+        $this->execute('CREATE TABLE dsqlt_a (id bigint NOT NULL PRIMARY KEY, n int)');
+        $this->execute('INSERT INTO dsqlt_a (id, n) VALUES (7, 1)');
+
+        $this->execute('ALTER TABLE dsqlt_a MODIFY id bigint NOT NULL AUTO_INCREMENT');
+        $this->execute('INSERT INTO dsqlt_a (n) VALUES (2)');
+        self::assertSame('8', $this->query('SELECT id FROM dsqlt_a WHERE n = 2')[0]['id']);
+
+        $this->execute('ALTER TABLE dsqlt_a MODIFY id bigint NOT NULL');
+
+        $this->expectExceptionMessage('violates not-null constraint');
+        $this->execute('INSERT INTO dsqlt_a (n) VALUES (3)');
+    }
+
+    #[Test]
+    public function checksGeneratedColumnsAndExpressionKeysWork(): void
+    {
+        $this->execute('CREATE TABLE dsqlt_a (id bigint NOT NULL, n int, d int AS (n * 2), a varchar(20), CHECK (n > 0), PRIMARY KEY (id), KEY k ((lower(a)), n))');
+        $this->execute("INSERT INTO dsqlt_a (id, n, a) VALUES (1, 3, 'X')");
+
+        self::assertSame('6', $this->query("SELECT d FROM dsqlt_a WHERE lower(a) = 'x' FOR UPDATE SKIP LOCKED")[0]['d']);
+        self::assertSame(['PRIMARY', 'k', 'k'], array_column($this->query('SHOW INDEX FROM dsqlt_a'), 'Key_name'));
+
+        $this->expectExceptionMessage('violates check constraint');
+        $this->execute('INSERT INTO dsqlt_a (id, n) VALUES (2, 0)');
+    }
+
+    #[Test]
+    public function viewsRenamesAndAddedChecksWork(): void
+    {
+        $this->execute('CREATE TABLE dsqlt_a (id bigint NOT NULL PRIMARY KEY, n int)');
+        $this->execute('RENAME TABLE dsqlt_a TO dsqlt_b');
+        $this->execute('INSERT INTO dsqlt_b (id) VALUES (1)');
+        $this->execute('CREATE OR REPLACE ALGORITHM=MERGE DEFINER=`root`@`%` SQL SECURITY INVOKER VIEW `dsqlt_v` AS SELECT IFNULL(`n`, 5) AS n FROM `dsqlt_b`');
+
+        try {
+            self::assertSame('5', $this->query('SELECT n FROM dsqlt_v')[0]['n']);
+        } finally {
+            $this->execute('DROP VIEW dsqlt_v');
+        }
+
+        $this->execute('ALTER TABLE dsqlt_b ADD COLUMN m int DEFAULT 1 CHECK (m > 0)');
+        $this->expectExceptionMessage('violates check constraint');
+        $this->execute('INSERT INTO dsqlt_b (id, m) VALUES (2, 0)');
+    }
+
+    #[Test]
     public function foreignKeysAreEnforced(): void
     {
         $this->execute('CREATE TABLE dsqlt_a (id bigint AUTO_INCREMENT PRIMARY KEY)');

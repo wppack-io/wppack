@@ -37,6 +37,9 @@ final class AuroraDSQLQueryTranslator implements QueryTranslatorInterface
 
     private const LOCK_FUNCTIONS = ['GET_LOCK', 'RELEASE_LOCK', 'RELEASE_ALL_LOCKS', 'IS_FREE_LOCK', 'IS_USED_LOCK'];
 
+    private const NATIVE = '/^(?:(?:CREATE|ALTER|DROP)\s+(?:SEQUENCE|STATISTICS|DOMAIN|ROUTINE)|ALTER\s+(?:VIEW\s+(?:(?!\bAS\b).)*$|SYSTEM|DEFAULT\s+PRIVILEGES)'
+        . '|COMMENT\s+ON|SET\s+CONSTRAINTS|DO\s+(?:LANGUAGE\s+\w+\s+)?\$)/is';
+
     private readonly PostgreSQLQueryTranslator $pgsql;
     private readonly AuroraDSQLSchemaTranslator $schema;
 
@@ -62,8 +65,9 @@ final class AuroraDSQLQueryTranslator implements QueryTranslatorInterface
 
         $this->rejectUnsupported($sql);
 
-        // Functions and procedures written for PostgreSQL; the body is not MySQL SQL.
-        if ($this->isRoutineDefinition($sql)) {
+        // Functions and procedures written for PostgreSQL, whose body is not
+        // MySQL SQL, and statements MySQL does not have.
+        if ($this->isRoutineDefinition($sql) || preg_match(self::NATIVE, $sql)) {
             return [$sql];
         }
 
@@ -75,8 +79,13 @@ final class AuroraDSQLQueryTranslator implements QueryTranslatorInterface
         }
 
         // DSQL has FOR UPDATE and FOR KEY SHARE; the first also covers what a
-        // shared lock protects against.
-        $sql = (string) preg_replace('/\s(?:LOCK\s+IN\s+SHARE\s+MODE|FOR\s+SHARE)\s*;?$/i', ' FOR UPDATE', $sql);
+        // shared lock protects against. Nothing waits for a lock there, so
+        // NOWAIT and SKIP LOCKED have no meaning: a conflict fails COMMIT.
+        $sql = (string) preg_replace(
+            ['/\s(?:LOCK\s+IN\s+SHARE\s+MODE|FOR\s+(?:SHARE|(?:NO\s+KEY\s+)?UPDATE))(?:\s+(?:NOWAIT|SKIP\s+LOCKED))?\s*;?$/i', '/\sFOR\s+KEY\s+SHARE\s+(?:NOWAIT|SKIP\s+LOCKED)\s*;?$/i'],
+            [' FOR UPDATE', ' FOR KEY SHARE'],
+            $sql,
+        );
 
         return $this->pgsql->translate($sql);
     }
@@ -91,6 +100,8 @@ final class AuroraDSQLQueryTranslator implements QueryTranslatorInterface
             preg_match('/^CREATE\s+(?:DEFINER\s*=\s*\S+\s+)?(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b/i', $sql) === 1
                 && !$this->isRoutineDefinition($sql)
                 => 'Functions and procedures run as written for PostgreSQL (LANGUAGE sql or plpgsql); MySQL bodies are not translated.',
+            preg_match('/^(?:SAVEPOINT|RELEASE(?:\s+SAVEPOINT)?|ROLLBACK\s+(?:(?:WORK|TRANSACTION)\s+)?TO)\s/i', $sql) === 1
+                => 'SAVEPOINT is not among the transaction commands of Aurora DSQL.',
             $this->callsLockFunction($sql)
                 => 'Aurora DSQL has no advisory locks (GET_LOCK() and the like).',
             default => null,

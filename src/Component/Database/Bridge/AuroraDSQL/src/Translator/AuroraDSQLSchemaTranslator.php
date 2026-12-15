@@ -20,6 +20,7 @@ use PhpMyAdmin\SqlParser\Lexer;
 use PhpMyAdmin\SqlParser\Parser;
 use PhpMyAdmin\SqlParser\Statements\CreateStatement;
 use PhpMyAdmin\SqlParser\TokenType;
+use WPPack\Component\Database\Bridge\PostgreSQL\Translator\PostgreSQLQueryTranslator;
 use WPPack\Component\Database\Bridge\PostgreSQL\TypeMapper\PostgreSQLTypeMapper;
 use WPPack\Component\Database\Driver\DriverInterface;
 use WPPack\Component\Database\Exception\UnsupportedFeatureException;
@@ -43,8 +44,15 @@ final class AuroraDSQLSchemaTranslator
     /** Longest identifier PostgreSQL keeps, in bytes. */
     private const MAX_IDENTIFIER_LENGTH = 63;
 
+    /** A CHECK constraint of a table, with its name and its expression. */
+    private const CHECK = '(?:CONSTRAINT\s+(?:(' . self::IDENTIFIER . ')\s+)?)?CHECK\s*(\(.+\))(\s*(?:NOT\s+)?ENFORCED)?$';
+
+    private const NO_TABLE_AS_SELECT = 'Aurora DSQL does not support CREATE TABLE ... AS SELECT. Create the table, then INSERT ... SELECT.';
+
     private const TYPE_CHANGE_GUIDANCE = 'Aurora DSQL cannot change the type of a column. '
         . 'Add a column of the new type, copy the values, drop the old column and rename the new one.';
+
+    private readonly PostgreSQLQueryTranslator $expressions;
 
     /**
      * @param int $identityCache CACHE of AUTO_INCREMENT columns: 1 keeps IDs in
@@ -58,6 +66,8 @@ final class AuroraDSQLSchemaTranslator
         if ($identityCache !== 1 && $identityCache < 65536) {
             throw new \InvalidArgumentException('The identity cache of Aurora DSQL must be 1 or at least 65536.');
         }
+
+        $this->expressions = new PostgreSQLQueryTranslator();
     }
 
     /**
@@ -71,6 +81,8 @@ final class AuroraDSQLSchemaTranslator
         return match (true) {
             preg_match('/^CREATE\s+TABLE\b/i', $sql) === 1 => $this->createTable($sql),
             preg_match('/^ALTER\s+(?:IGNORE\s+)?TABLE\b/i', $sql) === 1 => $this->alterTable($sql),
+            preg_match('/^RENAME\s+TABLE\b/i', $sql) === 1 => $this->renameTables($sql),
+            preg_match('/^CREATE\b(?:(?!\bAS\b|\().)*\bVIEW\b/is', $sql) === 1 => $this->createView($sql),
             preg_match('/^CREATE\s+(?:(?:UNIQUE|FULLTEXT|SPATIAL)\s+)?INDEX\b/i', $sql) === 1 => $this->createIndex($sql),
             preg_match('/^DROP\s+INDEX\b.*\bON\b/is', $sql) === 1 => $this->dropIndex($sql),
             preg_match('/^TRUNCATE\b/i', $sql) === 1 => $this->truncate($sql),
@@ -86,8 +98,8 @@ final class AuroraDSQLSchemaTranslator
      */
     private function createTable(string $sql): array
     {
-        $parser = new Parser($sql);
-        $stmt = $parser->statements[0] ?? null;
+        [$definitions, $checks, $parsable] = $this->tableDefinitions($sql);
+        $stmt = (new Parser($parsable))->statements[0] ?? null;
 
         if (!$stmt instanceof CreateStatement || $stmt->name?->table === null) {
             throw $this->unsupported($sql, 'This CREATE TABLE statement could not be parsed.');
@@ -100,12 +112,16 @@ final class AuroraDSQLSchemaTranslator
             return [\sprintf('%s (LIKE %s INCLUDING ALL)', $create, $this->quote($stmt->like->table))];
         }
 
-        if (!\is_array($stmt->fields) || $stmt->fields === []) {
-            throw $this->unsupported($sql, 'Aurora DSQL does not support CREATE TABLE ... AS SELECT. Create the table, then INSERT ... SELECT.');
+        if ($definitions === []) {
+            throw $this->unsupported($sql, self::NO_TABLE_AS_SELECT);
         }
 
+        // One at a time: the parser skips what it does not know, which must not
+        // cost a table its primary key.
+        $fields = array_map(fn(string $definition): CreateDefinition => $this->definition($sql, $definition), $definitions);
+
         $types = [];
-        foreach ($stmt->fields as $field) {
+        foreach ($fields as $field) {
             if ($field->type !== null && $field->name !== null) {
                 $types[$field->name] = strtoupper((string) $field->type->name);
             }
@@ -116,11 +132,11 @@ final class AuroraDSQLSchemaTranslator
         $indexedColumns = [];
         $foreignKeys = [];
 
-        foreach ($stmt->fields as $field) {
+        foreach ($fields as $position => $field) {
             if ($field->type !== null) {
                 $parts[] = $this->columnDefinition($sql, $field);
             } elseif ($field->key === null) {
-                throw $this->unsupported($sql, 'A table constraint could not be parsed. Add CHECK constraints with ALTER TABLE ... ADD CONSTRAINT.');
+                throw $this->unsupported($sql, 'A table constraint could not be parsed.');
             } elseif ($field->key->type === 'PRIMARY KEY') {
                 $parts[] = \sprintf('PRIMARY KEY (%s)', $this->columnList($field->key));
                 $indexedColumns[] = $field->key->columns[0]['name'] ?? null;
@@ -131,7 +147,9 @@ final class AuroraDSQLSchemaTranslator
             } else {
                 $indexedColumns[] = $field->key->columns[0]['name'] ?? null;
 
-                if ($this->isUnique($field->key) && !$this->needsPrefixExpression($field->key, $types)) {
+                if ($this->isUnique($field->key)
+                    && !$this->needsPrefixExpression($field->key, $types)
+                    && !$this->hasExpression($definitions[$position])) {
                     // Inline, so that it exists before the first INSERT ...
                     // ON CONFLICT; an index of its own is built in the
                     // background.
@@ -141,7 +159,7 @@ final class AuroraDSQLSchemaTranslator
                         $this->columnList($field->key),
                     );
                 } else {
-                    $indexes = [...$indexes, ...$this->keyIndex($sql, $table, $field, $types)];
+                    $indexes = [...$indexes, ...$this->keyIndex($sql, $table, $field, $definitions[$position], $types)];
                 }
             }
         }
@@ -155,7 +173,65 @@ final class AuroraDSQLSchemaTranslator
             }
         }
 
-        return [\sprintf('%s (%s)', $create, implode(', ', $parts)), ...$indexes];
+        return [\sprintf('%s (%s)', $create, implode(', ', [...$parts, ...$checks])), ...$indexes];
+    }
+
+    /**
+     * The definitions between the parentheses of CREATE TABLE. CHECK
+     * constraints are taken out, because the parser drops them together with
+     * the definitions that follow.
+     *
+     * @return array{list<string>, list<string>, string} the other definitions, the translated
+     *                                                   constraints and the statement without them
+     */
+    private function tableDefinitions(string $sql): array
+    {
+        $head = $body = $tail = '';
+        $depth = 0;
+        $closed = false;
+
+        foreach ((new Lexer($sql))->list->tokens as $token) {
+            if ($token->type === TokenType::Comment || $token->type === TokenType::Delimiter) {
+                continue;
+            }
+
+            $isOperator = $token->type === TokenType::Operator;
+            if ($isOperator && $token->token === ')' && --$depth === 0 && !$closed) {
+                $closed = true;
+            }
+
+            if ($closed && $token->type === TokenType::Keyword && $token->keyword === 'SELECT') {
+                throw $this->unsupported($sql, self::NO_TABLE_AS_SELECT);
+            }
+
+            if ($closed) {
+                $tail .= $token->token;
+            } elseif ($depth > 0) {
+                $body .= $token->token;
+            } else {
+                $head .= $token->token;
+            }
+
+            if ($isOperator && $token->token === '(') {
+                ++$depth;
+            }
+        }
+
+        if (!$closed) {
+            return [[], [], $sql];
+        }
+
+        $definitions = $checks = [];
+        foreach ($this->split($body) as $definition) {
+            if (preg_match('/^' . self::CHECK . '/is', $definition, $m) !== 1) {
+                $definitions[] = $definition;
+            } elseif (stripos($m[3] ?? '', 'NOT') === false) {
+                $checks[] = ($m[1] !== '' ? 'CONSTRAINT ' . $this->quote($this->unquote($m[1])) . ' ' : '')
+                    . 'CHECK ' . $this->expression($sql, $m[2]);
+            }
+        }
+
+        return [$definitions, $checks, $head . implode(', ', $definitions) . $tail];
     }
 
     private function columnDefinition(string $sql, CreateDefinition $field): string
@@ -169,16 +245,25 @@ final class AuroraDSQLSchemaTranslator
                 \sprintf('BIGINT GENERATED BY DEFAULT AS IDENTITY (CACHE %d)', $this->identityCache),
             ];
         } else {
-            $parts = [$this->quote((string) $field->name), $this->columnType($sql, $field)];
+            $parts = [$this->quote((string) $field->name), $this->columnType($field)];
 
             if ($options?->has('NOT NULL')) {
                 $parts[] = 'NOT NULL';
             }
 
             $default = $this->defaultExpression($field);
-            if ($default !== null) {
+            $generated = $this->option($field, 'AS');
+            if ($generated !== null) {
+                // DSQL stores every generated column; a VIRTUAL one reads the same.
+                $parts[] = \sprintf('GENERATED ALWAYS AS %s STORED', $this->expression($sql, $generated));
+            } elseif ($default !== null) {
                 $parts[] = 'DEFAULT ' . $default;
             }
+        }
+
+        $check = $this->option($field, 'CHECK');
+        if ($check !== null) {
+            $parts[] = 'CHECK ' . $this->expression($sql, $check);
         }
 
         if ($options?->has('PRIMARY KEY')) {
@@ -190,12 +275,8 @@ final class AuroraDSQLSchemaTranslator
         return implode(' ', $parts);
     }
 
-    private function columnType(string $sql, CreateDefinition $field): string
+    private function columnType(CreateDefinition $field): string
     {
-        if ($field->options?->has('GENERATED ALWAYS') || $field->options?->has('AS')) {
-            throw $this->unsupported($sql, 'Generated columns are not translated; their expression is MySQL SQL.');
-        }
-
         $name = strtoupper((string) $field->type?->name);
         $type = PostgreSQLTypeMapper::fromMySQLType($name);
         $parameters = $field->type->parameters ?? [];
@@ -209,10 +290,9 @@ final class AuroraDSQLSchemaTranslator
 
     private function defaultExpression(CreateDefinition $field): ?string
     {
-        $default = $field->options?->get('DEFAULT', true);
-        $expression = $default instanceof Expression ? (string) $default->expr : '';
+        $expression = $this->option($field, 'DEFAULT');
 
-        if ($expression === '') {
+        if ($expression === null) {
             return null;
         }
 
@@ -226,6 +306,36 @@ final class AuroraDSQLSchemaTranslator
             ["'0001-01-01 00:00:00'", "'0001-01-01'"],
             $expression,
         );
+    }
+
+    private function option(CreateDefinition $field, string $name): ?string
+    {
+        $value = $field->options?->get($name, true);
+        $expression = $value instanceof Expression ? (string) $value->expr : '';
+
+        return $expression === '' ? null : $expression;
+    }
+
+    /**
+     * Translates an expression in parentheses. DSQL itself checks that the
+     * functions of an index or generated column are immutable.
+     */
+    private function expression(string $sql, string $expression): string
+    {
+        $query = 'SELECT ';
+        foreach ((new Lexer($expression))->list->tokens as $token) {
+            // MySQL also quotes strings with "; here that is an identifier.
+            $query .= $token->type === TokenType::String && str_starts_with($token->token, '"')
+                ? $this->literal((string) $token->value)
+                : $token->token;
+        }
+
+        $translated = $this->expressions->translate($query);
+        if (\count($translated) !== 1 || !str_starts_with($translated[0], 'SELECT (')) {
+            throw $this->unsupported($sql, \sprintf('The expression "%s" could not be translated.', $expression));
+        }
+
+        return substr($translated[0], \strlen('SELECT '));
     }
 
     private function foreignKey(string $sql, CreateDefinition $field): string
@@ -255,7 +365,7 @@ final class AuroraDSQLSchemaTranslator
      *
      * @return list<string>
      */
-    private function keyIndex(string $sql, string $table, CreateDefinition $field, array $types): array
+    private function keyIndex(string $sql, string $table, CreateDefinition $field, string $definition, array $types = []): array
     {
         $key = $field->key;
 
@@ -266,18 +376,76 @@ final class AuroraDSQLSchemaTranslator
             return [];
         }
 
-        if ($key->columns === []) {
-            throw $this->unsupported($sql, 'An index on an expression is not translated; its expression is MySQL SQL.');
+        if ($this->hasExpression($definition)) {
+            $columns = array_map(
+                fn(string $part): string => $this->keyPart($sql, $part, $types),
+                $this->keyParts($definition),
+            );
+        } else {
+            $columns = array_map(fn(array $column): string => $this->keyColumn($column, $types), $key->columns);
         }
 
-        $columns = array_map(
-            fn(array $column): string => $this->isPrefixOfText($column, $types)
-                ? \sprintf('left(%s, %d)', $this->quote($column['name'] ?? ''), $column['length'] ?? 0)
-                : $this->quote($column['name'] ?? ''),
-            $key->columns,
-        );
+        if ($columns === []) {
+            throw $this->unsupported($sql, 'The columns of a key could not be parsed.');
+        }
 
         return [$this->indexStatement($table, $this->keyName($field), implode(', ', $columns), $this->isUnique($key))];
+    }
+
+    /**
+     * @param array{name?: string, length?: int, order?: string} $column
+     * @param array<string, string> $types
+     */
+    private function keyColumn(array $column, array $types): string
+    {
+        return $this->isPrefixOfText($column, $types)
+            ? \sprintf('left(%s, %d)', $this->quote($column['name'] ?? ''), $column['length'] ?? 0)
+            : $this->quote($column['name'] ?? '');
+    }
+
+    /**
+     * One part of a key that the parser cannot read as a whole, because
+     * another part, or this one, is an expression.
+     *
+     * @param array<string, string> $types
+     */
+    private function keyPart(string $sql, string $part, array $types): string
+    {
+        $part = (string) preg_replace('/\s+(?:ASC|DESC)$/i', '', $part);
+
+        if (str_starts_with($part, '(')) {
+            return $this->expression($sql, $part);
+        }
+
+        if (!preg_match('/^(' . self::IDENTIFIER . ')\s*(?:\(\s*(\d+)\s*\))?$/', $part, $m)) {
+            throw $this->unsupported($sql, \sprintf('The key part "%s" could not be parsed.', $part));
+        }
+
+        $column = ['name' => $this->unquote($m[1])];
+        if (isset($m[2])) {
+            $column['length'] = (int) $m[2];
+        }
+
+        return $this->keyColumn($column, $types);
+    }
+
+    private function hasExpression(string $definition): bool
+    {
+        foreach ($this->keyParts($definition) as $part) {
+            if (str_starts_with($part, '(')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return list<string> what stands between the outer parentheses of a key
+     */
+    private function keyParts(string $definition): array
+    {
+        return preg_match('/^(?:`[^`]*`|"[^"]*"|[^(`"])*\((.+)\)/s', $definition, $m) ? $this->split($m[1]) : [];
     }
 
     private function indexStatement(string $table, string $key, string $columns, bool $unique = false): string
@@ -308,7 +476,9 @@ final class AuroraDSQLSchemaTranslator
             throw $this->unsupported($sql, 'This CREATE INDEX statement could not be parsed.');
         }
 
-        return $this->keyIndex($sql, $this->unquote($m[3]), $this->definition($sql, $m[1] . ' INDEX ' . $m[2] . ' ' . $m[4]), []);
+        $definition = $m[1] . ' INDEX ' . $m[2] . ' ' . $m[4];
+
+        return $this->keyIndex($sql, $this->unquote($m[3]), $this->definition($sql, $definition), $definition);
     }
 
     /**
@@ -446,17 +616,23 @@ final class AuroraDSQLSchemaTranslator
             return [[$clause], []];
         }
 
-        if (preg_match("/^ADD\s+(?:CONSTRAINT\s+($id)\s+)?CHECK\s*(\(.+\))/is", $clause, $m)) {
-            $name = $this->quote($m[1] !== '' ? $this->unquote($m[1]) : $this->indexName($table, 'check_' . substr(sha1($m[2]), 0, 8)));
+        // Actions of DSQL that MySQL has no statement for.
+        if (preg_match("/^ALTER\s+(?:CONSTRAINT\s+$id\s|(?:COLUMN\s+)?$id\s+(?:DROP\s+(?:EXPRESSION|IDENTITY)|(?:ADD|SET)\s+GENERATED|SET\s+STORAGE|RESTART)\b)/i", $clause)) {
+            return [[$clause], []];
+        }
 
-            return [[], [
-                \sprintf('%sADD CONSTRAINT %s CHECK %s NOT VALID', $prefix, $name, str_replace('`', '"', $m[2])),
-                \sprintf('ALTER TABLE ASYNC %s VALIDATE CONSTRAINT %s', $this->quote($table), $name),
-            ]];
+        if (preg_match('/^(?:RENAME\s+CONSTRAINT|SET\s+SCHEMA|OWNER\s+TO)\s/i', $clause)) {
+            return [[], [$prefix . $clause]];
+        }
+
+        if (preg_match('/^ADD\s+' . self::CHECK . '/is', $clause, $m)) {
+            return [[], stripos($m[3] ?? '', 'NOT') === false
+                ? $this->addCheck($sql, $table, $m[2], $m[1] !== '' ? $this->unquote($m[1]) : null)
+                : []];
         }
 
         if (preg_match('/^ADD\s+((?:CONSTRAINT|PRIMARY\s+KEY|UNIQUE|FULLTEXT|SPATIAL|INDEX|KEY|FOREIGN\s+KEY)\b.*)$/is', $clause, $m)) {
-            return [[], $this->addKey($sql, $table, $this->definition($sql, $m[1]))];
+            return [[], $this->addKey($sql, $table, $this->definition($sql, $m[1]), $m[1])];
         }
 
         if (preg_match("/^ADD\s+(?:COLUMN\s+)?(IF\s+NOT\s+EXISTS\s+)?(.+?)(?:\s+FIRST|\s+AFTER\s+$id)?$/is", $clause, $m)) {
@@ -528,7 +704,20 @@ final class AuroraDSQLSchemaTranslator
     /**
      * @return list<string>
      */
-    private function addKey(string $sql, string $table, CreateDefinition $field): array
+    private function addCheck(string $sql, string $table, string $expression, ?string $name = null): array
+    {
+        $name = $this->quote($name ?? $this->indexName($table, 'check_' . substr(sha1($expression), 0, 8)));
+
+        return [
+            \sprintf('ALTER TABLE %s ADD CONSTRAINT %s CHECK %s NOT VALID', $this->quote($table), $name, $this->expression($sql, $expression)),
+            \sprintf('ALTER TABLE ASYNC %s VALIDATE CONSTRAINT %s', $this->quote($table), $name),
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function addKey(string $sql, string $table, CreateDefinition $field, string $definition): array
     {
         $key = $field->key;
 
@@ -537,7 +726,7 @@ final class AuroraDSQLSchemaTranslator
         }
 
         if ($key->type !== 'FOREIGN KEY') {
-            return $this->keyIndex($sql, $table, $field, []);
+            return $this->keyIndex($sql, $table, $field, $definition);
         }
 
         $name = $this->quote($field->name ?? $key->name ?? $this->indexName($table, ($key->columns[0]['name'] ?? '') . '_fkey'));
@@ -563,9 +752,13 @@ final class AuroraDSQLSchemaTranslator
             throw $this->unsupported($sql, 'Aurora DSQL cannot add an AUTO_INCREMENT or primary key column to an existing table.');
         }
 
+        if ($this->option($field, 'AS') !== null) {
+            throw $this->unsupported($sql, 'Aurora DSQL cannot add a generated column to an existing table.');
+        }
+
         $name = (string) $field->name;
         $column = $this->quote($name);
-        $actions = ['ADD COLUMN ' . ($ifNotExists ? 'IF NOT EXISTS ' : '') . $column . ' ' . $this->columnType($sql, $field)];
+        $actions = ['ADD COLUMN ' . ($ifNotExists ? 'IF NOT EXISTS ' : '') . $column . ' ' . $this->columnType($field)];
         $statements = [];
 
         $default = $this->defaultExpression($field);
@@ -578,14 +771,19 @@ final class AuroraDSQLSchemaTranslator
             $statements[] = $this->indexStatement($table, $name, $column, true);
         }
 
+        $check = $this->option($field, 'CHECK');
+        if ($check !== null) {
+            $statements = [...$statements, ...$this->addCheck($sql, $table, $check)];
+        }
+
         return [$actions, $statements];
     }
 
     /**
      * MODIFY and CHANGE restate the whole column, and dbDelta() sends them for
      * columns that only look different, so what differs is found by reading
-     * the column: a rename and a new default are applied, a new type is
-     * refused.
+     * the column: a rename, a new default and AUTO_INCREMENT are applied, a
+     * new type is refused.
      *
      * @return array{list<string>, list<string>}
      */
@@ -593,16 +791,43 @@ final class AuroraDSQLSchemaTranslator
     {
         $current = $this->readColumn($table, $from);
         $to = (string) $field->name;
-        $type = $field->options?->has('AUTO_INCREMENT') ? 'BIGINT' : $this->columnType($sql, $field);
+        $type = $field->options?->has('AUTO_INCREMENT') ? 'BIGINT' : $this->columnType($field);
 
         if ($current === null || $current['type'] !== $this->canonicalType($type)) {
             throw $this->unsupported($sql, self::TYPE_CHANGE_GUIDANCE);
         }
 
-        $column = $this->quote($from);
-        $actions = [];
+        if ($this->option($field, 'AS') !== null || $this->option($field, 'CHECK') !== null) {
+            throw $this->unsupported($sql, 'A column cannot be given an expression here. Add CHECK constraints with ADD CONSTRAINT.');
+        }
 
-        if (!$current['identity']) {
+        $column = $this->quote($from);
+        $identity = (bool) $field->options?->has('AUTO_INCREMENT');
+        $actions = $statements = [];
+
+        if ($current['identity'] && !$identity) {
+            $actions[] = \sprintf('ALTER COLUMN %s DROP IDENTITY', $column);
+        }
+
+        if ($identity && !$current['identity']) {
+            if (!$current['notNull']) {
+                throw $this->unsupported($sql, 'Aurora DSQL gives AUTO_INCREMENT to NOT NULL columns only, and cannot add NOT NULL to an existing one.');
+            }
+
+            if ($current['default'] !== null) {
+                $actions[] = \sprintf('ALTER COLUMN %s DROP DEFAULT', $column);
+            }
+            $actions[] = \sprintf('ALTER COLUMN %s ADD GENERATED BY DEFAULT AS IDENTITY (CACHE %d)', $column, $this->identityCache);
+
+            // As in MySQL, the next ID follows the highest one there is.
+            $statements[] = \sprintf(
+                'SELECT setval(pg_get_serial_sequence(%s, %s), COALESCE(MAX(%s), 0) + 1, false) FROM %s',
+                $this->literal($this->quote($table)),
+                $this->literal($from),
+                $column,
+                $this->quote($table),
+            );
+        } elseif (!$identity) {
             $default = $this->defaultExpression($field);
             $default = $default !== null && strtoupper($default) === 'NULL' ? null : $default;
 
@@ -615,9 +840,11 @@ final class AuroraDSQLSchemaTranslator
             }
         }
 
-        return [$actions, $from === $to ? [] : [
-            \sprintf('ALTER TABLE %s RENAME COLUMN %s TO %s', $this->quote($table), $column, $this->quote($to)),
-        ]];
+        if ($from !== $to) {
+            $statements[] = \sprintf('ALTER TABLE %s RENAME COLUMN %s TO %s', $this->quote($table), $column, $this->quote($to));
+        }
+
+        return [$actions, $statements];
     }
 
     /**
@@ -676,6 +903,57 @@ final class AuroraDSQLSchemaTranslator
         return strtoupper($default) === 'CURRENT_TIMESTAMP' ? 'CURRENT_TIMESTAMP' : trim($default, "'()");
     }
 
+    // ── RENAME TABLE and CREATE VIEW ──
+
+    /**
+     * @return list<string>
+     */
+    private function renameTables(string $sql): array
+    {
+        $id = '(?:' . self::IDENTIFIER . '\s*\.\s*)?(' . self::IDENTIFIER . ')';
+
+        return array_map(function (string $rename) use ($sql, $id): string {
+            if (!preg_match("/^$id\s+TO\s+$id$/i", $rename, $m)) {
+                throw $this->unsupported($sql, 'This RENAME TABLE statement could not be parsed.');
+            }
+
+            return \sprintf('ALTER TABLE %s RENAME TO %s', $this->quote($this->unquote($m[1])), $this->quote($this->unquote($m[2])));
+        }, $this->split((string) preg_replace('/^RENAME\s+TABLE\s+/i', '', $sql)));
+    }
+
+    /**
+     * Leaves out ALGORITHM and DEFINER, which DSQL does not have, and
+     * translates the query.
+     *
+     * @return list<string>
+     */
+    private function createView(string $sql): array
+    {
+        $id = self::IDENTIFIER;
+        $pattern = "/^CREATE\s+(OR\s+REPLACE\s+)?(?:ALGORITHM\s*=\s*\w+\s+)?(?:DEFINER\s*=\s*(?:(?:`[^`]*`|'[^']*'|[\w.%-]+)(?:@(?:`[^`]*`|'[^']*'|[\w.%-]+))?|CURRENT_USER\(\))\s+)?"
+            . "(?:SQL\s+SECURITY\s+(DEFINER|INVOKER)\s+)?VIEW\s+((?:$id\s*\.\s*)?$id)\s*(\([^)]*\))?\s*AS\s+(.+?)(\s+WITH\s+(?:(?:CASCADED|LOCAL)\s+)?CHECK\s+OPTION)?$/is";
+
+        // RECURSIVE and WITH (...) are PostgreSQL's own.
+        if (!preg_match($pattern, $sql, $m)) {
+            return [$sql];
+        }
+
+        $query = $this->expressions->translate($m[5]);
+        if (\count($query) !== 1) {
+            throw $this->unsupported($sql, 'The query of this view could not be translated.');
+        }
+
+        return [\sprintf(
+            'CREATE %sVIEW %s%s%s AS %s%s',
+            $m[1] !== '' ? 'OR REPLACE ' : '',
+            str_replace('`', '"', $m[3]),
+            $m[4] !== '' ? ' ' . str_replace('`', '"', $m[4]) : '',
+            strcasecmp($m[2], 'INVOKER') === 0 ? ' WITH (security_invoker = true)' : '',
+            $query[0],
+            $m[6] ?? '',
+        )];
+    }
+
     // ── TRUNCATE and AUTO_INCREMENT ──
 
     /**
@@ -709,9 +987,11 @@ final class AuroraDSQLSchemaTranslator
     private function definition(string $sql, string $definition): CreateDefinition
     {
         $stmt = (new Parser('CREATE TABLE `t` (' . $definition . ')'))->statements[0] ?? null;
-        $field = $stmt instanceof CreateStatement && \is_array($stmt->fields) ? ($stmt->fields[0] ?? null) : null;
+        $fields = $stmt instanceof CreateStatement && \is_array($stmt->fields) ? $stmt->fields : [];
+        $field = $fields[0] ?? null;
 
-        if ($field === null || ($field->type === null && $field->key === null)) {
+        // What is left over of a key is an expression, which keyParts() reads.
+        if ($field === null || ($field->type === null && $field->key === null) || ($field->key === null && \count($fields) > 1)) {
             throw $this->unsupported($sql, \sprintf('The definition "%s" could not be parsed.', $definition));
         }
 
@@ -792,7 +1072,7 @@ final class AuroraDSQLSchemaTranslator
 
     private function keyName(CreateDefinition $field): string
     {
-        return $field->key->name ?? $field->name ?? $field->key->columns[0]['name'] ?? '';
+        return $field->key->name ?? $field->name ?? $field->key->columns[0]['name'] ?? 'functional_index';
     }
 
     private function indexName(string $table, string $key): string

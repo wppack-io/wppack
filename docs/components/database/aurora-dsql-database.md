@@ -42,6 +42,7 @@ define('DATABASE_DSN', 'dsql://admin@host/mydb?tokenDurationSecs=600&occMaxRetri
 - SQLSTATE `40001` / `OC000` / `OC001` 検出で指数バックオフ + decorrelated jitter (100ms → 2× → 5s cap)
 - `occMaxRetries` (デフォルト 3) で `transaction()` 全体を再実行
 - トランザクション外の個別ステートメントも再試行する。トランザクション内 (`BEGIN` を直接実行した場合を含む) では再試行しない。衝突は `COMMIT` で報告され、`COMMIT` だけを繰り返すと変更が失われたまま成功するため
+- `server unavailable` (SQLSTATE `XX000`) は、読み取りと `transaction()` の `COMMIT` より前の失敗だけ再試行する。`COMMIT` 中や単独の書き込みでは、変更が保存されている可能性があるため例外を返す
 
 ### SSL
 - `sslmode=verify-full` 強制 (opt-out 不可)

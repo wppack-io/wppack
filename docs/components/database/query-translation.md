@@ -548,11 +548,21 @@ PostgreSQL のサブセット。`AuroraDSQLQueryTranslator` はスキーマ操�
 | `ADD CONSTRAINT … FOREIGN KEY` | `… NOT VALID` の後に `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` |
 | `ADD COLUMN c … NOT NULL DEFAULT d` | カラムとデフォルト値を追加し、既存行を `UPDATE`。`NOT NULL` は付かない |
 | `DROP COLUMN`、`RENAME`、`ALTER COLUMN … SET / DROP DEFAULT` | そのまま |
-| `MODIFY` / `CHANGE COLUMN` | カラム名とデフォルト値の変更を適用。型の変更は拒否 |
+| `MODIFY` / `CHANGE COLUMN` | カラム名、デフォルト値、`AUTO_INCREMENT` の付け外しを適用。型の変更は拒否 |
+| `CREATE TABLE` の `CHECK` | 式を変換して残す。`NOT ENFORCED` のものは作らない |
+| `ADD … CHECK` | `… NOT VALID` の後に `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` |
+| `CREATE TABLE` の生成カラム | `GENERATED ALWAYS AS (…) STORED`（`VIRTUAL` も `STORED` になる） |
+| 式のインデックス `KEY k ((lower(c)))` | `CREATE INDEX ASYNC … ((lower(c)))`。関数は immutable でなければならない |
+| `RENAME TABLE a TO b, c TO d` | テーブルごとに `ALTER TABLE … RENAME TO` |
+| `CREATE VIEW` の `ALGORITHM` / `DEFINER` | 外す。`SQL SECURITY INVOKER` は `WITH (security_invoker = true)` |
 | `ON UPDATE CURRENT_TIMESTAMP` | 付かない。`UPDATE` 文で値を設定する |
 | `TRUNCATE TABLE t` | `DELETE FROM "t"` の後、identity を 1 に戻す |
 | `SHOW INDEX` | `dbDelta()` が読む形を返すカタログ参照 |
 | `LOCK IN SHARE MODE` / `FOR SHARE` | `FOR UPDATE` |
+| `NOWAIT` / `SKIP LOCKED` | 外す。DSQL はロックを待たず、衝突は `COMMIT` で報告される |
+
+`CREATE INDEX ASYNC`、`CREATE SEQUENCE`、`CREATE STATISTICS`、`SET CONSTRAINTS`、
+`DO $$ … $$` など、MySQL にない DSQL の文はそのまま実行する。
 
 インデックス名は MySQL ではテーブルごと、DSQL ではスキーマごとに一意でなければ
 ならない（WordPress では `meta_key` が 4 つのテーブルにある）。そのため
@@ -577,7 +587,9 @@ PostgreSQL のサブセット。`AuroraDSQLQueryTranslator` はスキーマ操�
 | `GET_LOCK()` / `RELEASE_LOCK()` など | アドバイザリロックがない |
 | `CREATE TABLE … AS SELECT` | 未対応。作成してから `INSERT … SELECT` する |
 | カラムの型の変更 | 未対応（下記の手順で移行する） |
-| 既存テーブルへの主キー・`AUTO_INCREMENT` カラムの追加 | 未対応 |
+| 既存テーブルへの主キー・`AUTO_INCREMENT` カラム・生成カラムの追加 | 未対応 |
+| `SAVEPOINT` / `ROLLBACK TO` | DSQL のトランザクション制御文にない |
+| 解析できない定義を含む `CREATE TABLE` | 一部を落としたまま作らない |
 
 カラムの型を変えるには、次の順で実行する:
 
@@ -593,6 +605,7 @@ PostgreSQL のサブセット。`AuroraDSQLQueryTranslator` はスキーマ操�
 | IAM トークン認証 | SigV4 presigned URL で自動生成（`async-aws/core`） |
 | SSL verify-full | 接続時に `sslmode=verify-full` を強制 |
 | OCC リトライ | SQLSTATE 40001/OC000/OC001 で指数バックオフ + ジッター |
+| `server unavailable` (XX000) のリトライ | 読み取りと、`transaction()` の `COMMIT` より前だけ。`COMMIT` 中の失敗は保存済みの可能性があるため再実行しない |
 | 再接続 | DSQL が 60 分でセッションを切る前に、55 分でトランザクション外に再接続 |
 
 ### OCC（楽観的同時実行制御）リトライ
