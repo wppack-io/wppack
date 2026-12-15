@@ -31,6 +31,7 @@ use WPPack\Component\Database\Exception\DriverException;
 use WPPack\Component\Database\Exception\DriverThrottledException;
 use WPPack\Component\Database\Exception\DriverTimeoutException;
 use WPPack\Component\Database\Result;
+use WPPack\Component\Database\Sql\PlaceholderScanner;
 use WPPack\Component\Database\Statement;
 
 /**
@@ -61,6 +62,7 @@ trait DataApiDriverTrait
     private string $secretArn;
     private string $dataApiDatabase;
     private ?string $transactionId = null;
+    private int $generatedId = 0;
 
     /**
      * RDS Data API is stateless HTTP — there is no persistent socket to
@@ -180,6 +182,13 @@ trait DataApiDriverTrait
             throw $this->classifyDataApiError($sql, $e);
         }
 
+        // Aurora MySQL reports the AUTO_INCREMENT values of the rows it
+        // inserted here; Aurora PostgreSQL leaves the list empty.
+        $generated = $response->getGeneratedFields()[0] ?? null;
+        if ($generated !== null) {
+            $this->generatedId = (int) $this->fieldToPhp($generated);
+        }
+
         return (int) $response->getNumberOfRecordsUpdated();
     }
 
@@ -277,23 +286,26 @@ trait DataApiDriverTrait
         return new Statement($executeQuery, $executeStatement, $close);
     }
 
+    /**
+     * Every Data API call outside a transaction runs in a session of its
+     * own, where SELECT LAST_INSERT_ID() is always 0.
+     */
     protected function doLastInsertId(): int
     {
-        $result = $this->executeQuery('SELECT LAST_INSERT_ID() AS id');
-        $row = $result->fetchAssociative();
-
-        return $row !== null ? (int) ($row['id'] ?? 0) : 0;
+        return $this->generatedId;
     }
 
     protected function doBeginTransaction(): void
     {
-        $response = $this->dataApiClient->beginTransaction(new BeginTransactionRequest([
-            'resourceArn' => $this->resourceArn,
-            'secretArn' => $this->secretArn,
-            'database' => $this->dataApiDatabase,
-        ]));
-
-        $this->transactionId = $response->getTransactionId();
+        try {
+            $this->transactionId = $this->dataApiClient->beginTransaction(new BeginTransactionRequest([
+                'resourceArn' => $this->resourceArn,
+                'secretArn' => $this->secretArn,
+                'database' => $this->dataApiDatabase,
+            ]))->getTransactionId();
+        } catch (\Throwable $e) {
+            throw $this->classifyDataApiError('BEGIN', $e);
+        }
     }
 
     protected function doCommit(): void
@@ -302,11 +314,15 @@ trait DataApiDriverTrait
             throw new DriverException('No active transaction to commit.');
         }
 
-        $this->dataApiClient->commitTransaction(new CommitTransactionRequest([
-            'resourceArn' => $this->resourceArn,
-            'secretArn' => $this->secretArn,
-            'transactionId' => $this->transactionId,
-        ]));
+        try {
+            $this->dataApiClient->commitTransaction(new CommitTransactionRequest([
+                'resourceArn' => $this->resourceArn,
+                'secretArn' => $this->secretArn,
+                'transactionId' => $this->transactionId,
+            ]))->resolve();
+        } catch (\Throwable $e) {
+            throw $this->classifyDataApiError('COMMIT', $e);
+        }
 
         $this->transactionId = null;
     }
@@ -317,11 +333,15 @@ trait DataApiDriverTrait
             throw new DriverException('No active transaction to roll back.');
         }
 
-        $this->dataApiClient->rollbackTransaction(new RollbackTransactionRequest([
-            'resourceArn' => $this->resourceArn,
-            'secretArn' => $this->secretArn,
-            'transactionId' => $this->transactionId,
-        ]));
+        try {
+            $this->dataApiClient->rollbackTransaction(new RollbackTransactionRequest([
+                'resourceArn' => $this->resourceArn,
+                'secretArn' => $this->secretArn,
+                'transactionId' => $this->transactionId,
+            ]))->resolve();
+        } catch (\Throwable $e) {
+            throw $this->classifyDataApiError('ROLLBACK', $e);
+        }
 
         $this->transactionId = null;
     }
@@ -353,11 +373,10 @@ trait DataApiDriverTrait
 
     private function convertDataApiPlaceholders(string $sql): string
     {
-        $index = 0;
-
-        return (string) preg_replace_callback('/\?/', static function () use (&$index): string {
-            return ':param' . (++$index);
-        }, $sql);
+        return PlaceholderScanner::replace(
+            $sql,
+            static fn(int $index): string => ':param' . ($index + 1),
+        );
     }
 
     /**
