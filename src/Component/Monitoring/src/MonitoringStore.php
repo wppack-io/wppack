@@ -92,13 +92,13 @@ final class MonitoringStore implements MonitoringProviderInterface
                 // Settings not provided — keep existing entirely
                 $data['settings'] = $existingSettings;
             } else {
-                // Settings provided — restore masked/empty sensitive fields
+                // Settings provided — restore missing and masked sensitive fields
                 $settings = $data['settings'];
                 $bridge = (string) ($data['bridge'] ?? '');
                 $settingsClass = self::resolveSettingsClass($bridge);
                 foreach ($settingsClass::sensitiveFields() as $field) {
-                    $value = $settings[$field] ?? '';
-                    if ($value === '' || $value === self::MASKED_VALUE) {
+                    $value = $settings[$field] ?? self::MASKED_VALUE;
+                    if ($value === self::MASKED_VALUE) {
                         $settings[$field] = $existingSettings[$field] ?? '';
                     }
                 }

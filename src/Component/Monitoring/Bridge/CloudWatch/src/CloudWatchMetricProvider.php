@@ -119,7 +119,7 @@ final class CloudWatchMetricProvider implements MetricProviderInterface
             [
                 'id' => 'settings.accessKeyId',
                 'label' => 'Access Key ID',
-                'type' => 'text',
+                'type' => 'password',
                 'description' => 'Optional — falls back to IAM role',
             ],
             [

@@ -54,15 +54,6 @@ final class MonitoringController extends AbstractRestController
         return $this->json($this->buildMetricsResponse($results));
     }
 
-    #[RestRoute(route: '/providers', methods: HttpMethod::GET)]
-    public function getProviders(): JsonResponse
-    {
-        return $this->json([
-            'providers' => array_map($this->serializeProvider(...), $this->registry->all()),
-            'bridges' => $this->registry->bridges(),
-        ]);
-    }
-
     private function buildTimeRange(\WP_REST_Request $request): MetricTimeRange
     {
         $hours = max(1, min(168, (int) ($request->get_param('period') ?? 3)));

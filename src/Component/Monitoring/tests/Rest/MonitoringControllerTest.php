@@ -207,7 +207,7 @@ final class MonitoringControllerTest extends TestCase
             $this->transients,
         );
 
-        $response = (new MonitoringController($collector, $registry))->getProviders();
+        $response = (new MonitoringController($collector, $registry))->getMetrics($this->request());
         $body = $this->decode($response);
 
         self::assertSame('us-east-1', $body['providers'][0]['settings']['region'], 'non-sensitive fields kept');
@@ -248,26 +248,5 @@ final class MonitoringControllerTest extends TestCase
         self::assertArrayHasKey('results', $body);
         self::assertArrayHasKey('providers', $body);
         self::assertArrayHasKey('bridges', $body);
-    }
-
-    #[Test]
-    public function getProvidersReturnsBridgesAndProvidersShape(): void
-    {
-        $registry = new MonitoringRegistry();
-        $registry->addProvider($this->provider('p1', 'aws', new MetricDefinition('cpu', 'CPU', periodSeconds: 60)));
-        $registry->addProvider($this->provider('p2', 'gcp'));
-
-        $collector = new MonitoringCollector($registry, [], $this->transients);
-        $controller = new MonitoringController($collector, $registry);
-
-        $body = $this->decode($controller->getProviders());
-
-        self::assertCount(2, $body['providers']);
-        self::assertSame(['aws', 'gcp'], $body['bridges']);
-
-        $first = $body['providers'][0];
-        self::assertSame('p1', $first['id']);
-        self::assertCount(1, $first['metrics']);
-        self::assertSame(60, $first['metrics'][0]['periodSeconds']);
     }
 }

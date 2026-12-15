@@ -309,13 +309,27 @@ final class MonitoringStoreTest extends TestCase
             'id' => 'p1',
             'label' => 'aws',
             'bridge' => 'cloudwatch',
-            'settings' => ['region' => 'us-west-2', 'accessKeyId' => '********', 'secretAccessKey' => ''],
+            'settings' => ['region' => 'us-west-2', 'accessKeyId' => '********'],
         ]);
 
         $raw = $this->options->get(self::OPTION);
         self::assertSame('us-west-2', $raw[0]['settings']['region'], 'non-sensitive field should update');
         self::assertSame('AKIA-original', $raw[0]['settings']['accessKeyId'], 'masked input must not overwrite secret');
-        self::assertSame('S-original', $raw[0]['settings']['secretAccessKey']);
+        self::assertSame('S-original', $raw[0]['settings']['secretAccessKey'], 'missing input must not delete secret');
+    }
+
+    #[Test]
+    public function saveProviderDeletesSensitiveFieldsOnEmptyInput(): void
+    {
+        $store = new MonitoringStore($this->options, [$this->awsBridge()]);
+        $provider = ['id' => 'p1', 'label' => 'aws', 'bridge' => 'cloudwatch'];
+
+        $store->saveProvider($provider + ['settings' => ['region' => 'us-east-1', 'accessKeyId' => 'AKIA', 'secretAccessKey' => 'S']]);
+        $store->saveProvider($provider + ['settings' => ['region' => 'us-east-1', 'accessKeyId' => '', 'secretAccessKey' => '']]);
+
+        $raw = $this->options->get(self::OPTION);
+        self::assertSame('', $raw[0]['settings']['accessKeyId']);
+        self::assertSame('', $raw[0]['settings']['secretAccessKey']);
     }
 
     #[Test]
