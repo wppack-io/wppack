@@ -6,9 +6,9 @@ msgstr ""
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-mailer\n"
 "MIME-Version: 1.0\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Content-Type: text/plain; charset=iso-8859-1\n"
+"Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-10-31T00:34:14.483Z\n"
+"POT-Creation-Date: 2026-12-15T08:23:21.537Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -16,69 +16,109 @@ msgstr ""
 "Language: en\n"
 "X-Domain: wppack-mailer\n"
 
-#: wppack-mailer.php
 #. Name of the plugin
+#: wppack-mailer.php
 msgid "@wppack/amazon-mailer-plugin"
 msgstr ""
 
-#: wppack-mailer.php
 #. Author of the plugin
+#: wppack-mailer.php
 msgid "WPPack"
 msgstr ""
 
-#: routes/settings/App.jsx:75
-msgid "Failed to load settings."
+#: routes/settings/SuppressionList.jsx:20
+msgid "Email"
 msgstr ""
 
-#: routes/settings/App.jsx:90
-msgid "Settings saved."
+# %s: Email address.
+#: routes/settings/SuppressionList.jsx:67
+msgid "Failed to remove %s."
 msgstr ""
 
-#: routes/settings/App.jsx:93
-msgid "Failed to save settings."
-msgstr ""
-
-#: routes/settings/App.jsx:106
-msgid "Test email sent to "
-msgstr ""
-
-#: routes/settings/App.jsx:107
-#: routes/settings/App.jsx:111
-msgid "Failed to send test email."
-msgstr ""
-
-#: routes/settings/App.jsx:147
-msgid "Provider"
-msgstr ""
-
-#: routes/settings/App.jsx:226
-msgid "Transport"
-msgstr ""
-
-#: routes/settings/App.jsx:256
-msgid "Mail Settings"
-msgstr ""
-
-#: routes/settings/App.jsx:275
-msgid "Suppression List"
-msgstr ""
-
-#: routes/settings/App.jsx:286
+#: routes/settings/SuppressionList.jsx:78
 msgid "Remove"
 msgstr ""
 
-#: routes/settings/App.jsx:302
-msgid "Saving?"
+#: routes/settings/SuppressionList.jsx:89
+msgid "Suppression List"
 msgstr ""
 
-#: routes/settings/App.jsx:302
-msgid "Save Settings"
+#: routes/settings/SuppressionList.jsx:106
+msgid "Addresses that bounced or complained are listed here. No mail is sent to them."
 msgstr ""
 
-#: routes/settings/App.jsx:310
-msgid "Sending?"
+#: routes/settings/App.jsx:24
+msgid "Provider"
 msgstr ""
 
-#: routes/settings/App.jsx:310
+# %s: Email address.
+#: routes/settings/App.jsx:42
+msgid "Test email sent to %s."
+msgstr ""
+
+#: routes/settings/App.jsx:48 routes/settings/App.jsx:94
+msgid "Failed to send test email."
+msgstr ""
+
+#: routes/settings/App.jsx:70
+msgid "Transport"
+msgstr ""
+
+#: routes/settings/App.jsx:84
+msgid "Mail Settings"
+msgstr ""
+
+#: routes/settings/App.jsx:97
 msgid "Send Test Email"
+msgstr ""
+
+msgid "Failed to load settings."
+msgstr ""
+
+msgid "Settings saved."
+msgstr ""
+
+msgid "Failed to save settings."
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Apply"
+msgstr ""
+
+msgid "Edit"
+msgstr ""
+
+msgid "View"
+msgstr ""
+
+msgid "Move up"
+msgstr ""
+
+msgid "Move down"
+msgstr ""
+
+msgid "Add"
+msgstr ""
+
+msgid "Set by an environment variable"
+msgstr ""
+
+msgid "Set in the configuration"
+msgstr ""
+
+msgid "Dismiss"
+msgstr ""
+
+msgid "Saving"
+msgstr ""
+
+msgid "Save"
+msgstr ""
+
+msgid "Mail"
 msgstr ""
