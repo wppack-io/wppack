@@ -13,13 +13,14 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\AmazonMailerPlugin\Configuration;
 
+use WPPack\Component\Secret\SecretSettings;
+
 final readonly class AmazonMailerConfiguration
 {
     public const OPTION_NAME = 'wppack_mailer';
 
-    public const MASKED_VALUE = '********';
-
     public function __construct(
+        #[\SensitiveParameter]
         public string $dsn,
     ) {}
 
@@ -52,8 +53,9 @@ final readonly class AmazonMailerConfiguration
         $raw = get_option(self::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
-        if (isset($saved['dsn']) && $saved['dsn'] !== '') {
-            return new self(dsn: (string) $saved['dsn']);
+        $dsn = self::savedDsn($saved);
+        if ($dsn !== '') {
+            return new self(dsn: $dsn);
         }
 
         throw new \RuntimeException('MAILER_DSN is not configured.');
@@ -72,7 +74,15 @@ final readonly class AmazonMailerConfiguration
         $raw = get_option(self::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
-        return isset($saved['dsn']) && $saved['dsn'] !== '';
+        return self::savedDsn($saved) !== '';
+    }
+
+    /**
+     * @param array<string, mixed> $saved
+     */
+    private static function savedDsn(array $saved): string
+    {
+        return SecretSettings::fromEnvironment(self::OPTION_NAME)->read($saved['dsn'] ?? '', 'dsn');
     }
 
     private static function getEnv(string $name): ?string

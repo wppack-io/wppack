@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\OAuthLoginPlugin\Configuration;
 
+use WPPack\Component\Secret\SecretSettings;
+
 final readonly class OAuthLoginConfiguration
 {
     /**
@@ -45,7 +47,8 @@ final readonly class OAuthLoginConfiguration
 
     public const OPTION_NAME = 'wppack_oauth_login';
 
-    public const MASKED_VALUE = '********';
+    /** The fields of a provider that are stored as secrets */
+    public const SECRET_FIELDS = ['client_secret'];
 
     /**
      * Create from constants with wp_options fallback.
@@ -82,7 +85,15 @@ final readonly class OAuthLoginConfiguration
             : (string) ($savedConfig['buttonDisplay'] ?? 'icon-text');
 
         // Merge: constant providers override saved ones by name
-        $mergedProviders = $savedProviders;
+        $mergedProviders = array_diff_key($savedProviders, $constProviders);
+        $secrets = SecretSettings::fromEnvironment(self::OPTION_NAME);
+        foreach ($mergedProviders as $name => $p) {
+            foreach (self::SECRET_FIELDS as $field) {
+                if (isset($p[$field])) {
+                    $mergedProviders[$name][$field] = $secrets->read($p[$field], "providers.{$name}.{$field}");
+                }
+            }
+        }
         foreach ($constProviders as $name => $p) {
             $mergedProviders[$name] = $p;
         }

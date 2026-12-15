@@ -13,13 +13,14 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\RedisCachePlugin\Configuration;
 
+use WPPack\Component\Secret\SecretSettings;
+
 final readonly class RedisCacheConfiguration
 {
     public const OPTION_NAME = 'wppack_redis_cache';
 
-    public const MASKED_VALUE = '********';
-
     public function __construct(
+        #[\SensitiveParameter]
         public string $dsn,
         public string $prefix = 'wp:',
         public ?int $maxTtl = null,
@@ -60,9 +61,10 @@ final readonly class RedisCacheConfiguration
         $raw = get_option(self::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
-        if (isset($saved['dsn']) && $saved['dsn'] !== '') {
+        $dsn = self::savedDsn($saved);
+        if ($dsn !== '') {
             return self::buildFromDsn(
-                (string) $saved['dsn'],
+                $dsn,
                 $saved['prefix'] ?? null,
                 $saved['maxTtl'] ?? null,
                 $saved['hashAlloptions'] ?? null,
@@ -88,7 +90,15 @@ final readonly class RedisCacheConfiguration
         $raw = get_option(self::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
-        return isset($saved['dsn']) && $saved['dsn'] !== '';
+        return self::savedDsn($saved) !== '';
+    }
+
+    /**
+     * @param array<string, mixed> $saved
+     */
+    private static function savedDsn(array $saved): string
+    {
+        return SecretSettings::fromEnvironment(self::OPTION_NAME)->read($saved['dsn'] ?? '', 'dsn');
     }
 
     private static function buildFromDsn(

@@ -26,6 +26,8 @@ use WPPack\Component\Rest\AbstractRestController;
 use WPPack\Component\Rest\Attribute\RestRoute;
 use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
+use WPPack\Component\Secret\Exception\DecryptionFailedException;
+use WPPack\Component\Secret\SecretSettings;
 use WPPack\Plugin\RedisCachePlugin\Configuration\RedisCacheConfiguration;
 
 #[RestRoute(namespace: 'wppack/v1/cache')]
@@ -67,7 +69,11 @@ final class RedisCacheSettingsController extends AbstractRestController
             return $this->json(['error' => $error], 400);
         }
 
-        $this->persistOptions($params);
+        try {
+            $this->persistOptions($params);
+        } catch (DecryptionFailedException $e) {
+            return $this->json(['error' => $e->getMessage()], 400);
+        }
 
         delete_option('rewrite_rules');
 
@@ -103,19 +109,13 @@ final class RedisCacheSettingsController extends AbstractRestController
 
         if (\defined('CACHE_DSN')) {
             $source = 'constant';
-            $dsn = RedisCacheConfiguration::MASKED_VALUE;
+            $dsn = SecretSettings::MASK;
         } elseif (isset($_ENV['CACHE_DSN']) || getenv('CACHE_DSN') !== false) {
             $source = 'constant';
-            $dsn = RedisCacheConfiguration::MASKED_VALUE;
+            $dsn = SecretSettings::MASK;
         } elseif (isset($saved['dsn']) && \is_string($saved['dsn']) && $saved['dsn'] !== '') {
             $source = 'option';
-            $dsn = $saved['dsn'];
-        }
-
-        // Mask DSN password part for option-sourced values
-        $maskedDsn = $dsn;
-        if ($source === 'option') {
-            $maskedDsn = preg_replace('/:([^@]+)@/', ':' . RedisCacheConfiguration::MASKED_VALUE . '@', $dsn) ?? $dsn;
+            $dsn = SecretSettings::MASK;
         }
 
         // Collect available adapter definitions
@@ -163,9 +163,9 @@ final class RedisCacheSettingsController extends AbstractRestController
         $fields = $source === 'constant' ? $parsedFields : ($saved['fields'] ?? []);
 
         return [
-            'dsn' => $maskedDsn,
+            'dsn' => $dsn,
             'provider' => $provider,
-            'fields' => $this->maskFields($fields, $definitions[$provider]['fields'] ?? []),
+            'fields' => SecretSettings::mask($fields, $this->secretNames($definitions[$provider]['fields'] ?? [])),
             'source' => $source,
             'readonly' => $source === 'constant',
             'definitions' => $definitions,
@@ -256,24 +256,13 @@ final class RedisCacheSettingsController extends AbstractRestController
     }
 
     /**
-     * Replaces the secrets among the field values, so that they never reach
-     * the browser. persistOptions() puts the stored ones back.
-     *
-     * @param array<string, mixed>       $values
      * @param list<array<string, mixed>> $fields
      *
-     * @return array<string, mixed>
+     * @return list<string>
      */
-    private function maskFields(array $values, array $fields): array
+    private function secretNames(array $fields): array
     {
-        foreach ($fields as $field) {
-            $name = $field['name'];
-            if ($field['type'] === 'password' && isset($values[$name]) && $values[$name] !== '') {
-                $values[$name] = RedisCacheConfiguration::MASKED_VALUE;
-            }
-        }
-
-        return $values;
+        return array_column(array_filter($fields, static fn(array $field): bool => $field['type'] === 'password'), 'name');
     }
 
     /**
@@ -289,7 +278,7 @@ final class RedisCacheSettingsController extends AbstractRestController
         $fields = isset($input['fields']) && \is_array($input['fields']) ? $input['fields'] : [];
         $dsn = isset($fields['dsn']) && \is_string($fields['dsn']) ? $fields['dsn'] : '';
 
-        if ($dsn !== '' && $dsn !== RedisCacheConfiguration::MASKED_VALUE) {
+        if ($dsn !== '' && $dsn !== SecretSettings::MASK) {
             try {
                 Dsn::fromString($dsn);
             } catch (InvalidDsnException) {
@@ -302,6 +291,8 @@ final class RedisCacheSettingsController extends AbstractRestController
 
     /**
      * @param array<string, mixed> $input
+     *
+     * @throws DecryptionFailedException if a stored secret is to be kept, but cannot be read
      */
     private function persistOptions(array $input): void
     {
@@ -315,33 +306,37 @@ final class RedisCacheSettingsController extends AbstractRestController
         $provider = isset($input['provider']) && \is_string($input['provider']) ? $input['provider'] : '';
         $fields = isset($input['fields']) && \is_array($input['fields']) ? $input['fields'] : [];
 
+        $secrets = SecretSettings::fromEnvironment(RedisCacheConfiguration::OPTION_NAME);
+
         if ($provider === 'dsn') {
             $dsn = isset($fields['dsn']) && \is_string($fields['dsn']) ? $fields['dsn'] : '';
-            // Skip if masked
-            if ($dsn !== RedisCacheConfiguration::MASKED_VALUE) {
+            if ($dsn !== SecretSettings::MASK) {
                 $saved['dsn'] = $dsn;
             }
+            // The DSN itself is not stored twice.
+            $fields['dsn'] = $dsn === '' ? '' : SecretSettings::MASK;
         } elseif ($provider !== '') {
             // Build DSN from definition + fields
             $definition = $this->findDefinition($provider);
             if ($definition !== null) {
-                // Restore masked passwords from existing saved fields
-                foreach ($definition->fields as $field) {
-                    if ($field->type === 'password' && isset($fields[$field->name]) && $fields[$field->name] === RedisCacheConfiguration::MASKED_VALUE) {
-                        $fields[$field->name] = $saved['fields'][$field->name] ?? '';
-                    }
-                }
+                $names = $this->secretNames($this->serializeDefinition($definition)['fields']);
+                $fields = $secrets->decryptFields(SecretSettings::keep($fields, $saved['fields'] ?? [], $names), $names, 'fields');
 
                 /** @var array<string, string> $stringFields */
                 $stringFields = [];
                 foreach ($fields as $k => $v) {
-                    if (\is_string($k) && \is_scalar($v)) {
+                    if (\is_scalar($v)) {
                         $stringFields[$k] = (string) $v;
                     }
                 }
 
                 $saved['dsn'] = $definition->buildDsn($stringFields);
+                $fields = $secrets->encryptFields($fields, $names, 'fields');
             }
+        }
+
+        if (\is_string($saved['dsn'] ?? null)) {
+            $saved['dsn'] = $secrets->encrypt($saved['dsn'], 'dsn');
         }
 
         $saved['provider'] = $provider;
@@ -411,7 +406,7 @@ final class RedisCacheSettingsController extends AbstractRestController
             $fields['user'] = $user;
         }
         if ($parsed->getPassword() !== null) {
-            $fields['password'] = RedisCacheConfiguration::MASKED_VALUE;
+            $fields['password'] = SecretSettings::MASK;
         }
 
         $host = $parsed->getHost();

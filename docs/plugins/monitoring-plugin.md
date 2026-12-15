@@ -164,3 +164,4 @@ WordPress 管理画面のトップレベルメニュー「Monitoring」（positi
   - テンプレートからプロバイダを追加（AWS CloudWatch / Cloudflare でグループ化）
   - DataForm による編集（認証情報、ディメンション、メトリクス）
   - プラグイン管理プロバイダは読み取り専用表示
+  - [`WPPACK_SECRET_KEY`](../components/secret/README.md#鍵の設定) を設定すると、認証情報は `wp_options` に暗号化して保存

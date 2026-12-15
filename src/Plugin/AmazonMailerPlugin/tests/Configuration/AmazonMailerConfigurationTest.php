@@ -177,12 +177,6 @@ final class AmazonMailerConfigurationTest extends TestCase
     }
 
     #[Test]
-    public function maskedValueConstant(): void
-    {
-        self::assertSame('********', AmazonMailerConfiguration::MASKED_VALUE);
-    }
-
-    #[Test]
     public function optionNameConstant(): void
     {
         self::assertSame('wppack_mailer', AmazonMailerConfiguration::OPTION_NAME);

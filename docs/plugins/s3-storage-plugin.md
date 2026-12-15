@@ -149,6 +149,7 @@ WordPress コア / プラグイン
 | wppack/role | 認可（`#[IsGranted]`） |
 | wppack/nonce | CSRF トークン管理（REST API nonce 生成） |
 | wppack/rest | REST URL 生成（`RestUrlGenerator`） |
+| wppack/secret | 設定に含まれる秘密情報のマスクと暗号化（`SecretSettings`） |
 | wppack/asset | アセット管理（`AssetManager`） |
 | async-aws/s3 | S3 API（S3StorageAdapter 経由で使用） |
 
@@ -483,6 +484,8 @@ Settings → Storage（`/wp-admin/options-general.php?page=wppack-storage`）か
 - **CDN URL**: ファイルの公開 URL に使用する CDN ベース URL
 
 定数/環境変数で設定されたストレージは読み取り専用として表示され、UI から編集できません。
+
+[`WPPACK_SECRET_KEY`](../components/secret/README.md#鍵の設定) を設定すると、UI で保存した DSN は `wp_options` に暗号化して保存されます。
 
 ### 環境変数 / 定数
 

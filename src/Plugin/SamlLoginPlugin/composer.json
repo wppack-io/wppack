@@ -11,6 +11,7 @@
         "wppack/kernel": "^1.0",
         "wppack/routing": "^1.0",
         "wppack/saml-security": "^1.0",
+        "wppack/secret": "^1.0",
         "wppack/security": "^1.0"
     },
     "autoload": {

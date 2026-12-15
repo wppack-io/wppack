@@ -20,6 +20,8 @@ use WPPack\Component\Rest\AbstractRestController;
 use WPPack\Component\Rest\Attribute\RestRoute;
 use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
+use WPPack\Component\Secret\Exception\DecryptionFailedException;
+use WPPack\Component\Secret\SecretSettings;
 use WPPack\Component\Storage\Adapter\LocalStorageAdapterFactory;
 use WPPack\Component\Storage\Adapter\StorageAdapterDefinition;
 use WPPack\Component\Storage\Adapter\StorageAdapterFactoryInterface;
@@ -55,7 +57,7 @@ final class S3StorageSettingsController extends AbstractRestController
 
         try {
             $this->persistOptions($params);
-        } catch (\InvalidArgumentException $e) {
+        } catch (\InvalidArgumentException|DecryptionFailedException $e) {
             return $this->json(['error' => $e->getMessage()], 400);
         }
 
@@ -70,7 +72,8 @@ final class S3StorageSettingsController extends AbstractRestController
         $raw = get_option(S3StorageConfiguration::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
-        $storages = $this->readStorages($saved);
+        // One that cannot be decrypted is reported, and left out.
+        $storages = $this->readStorages($saved, $this->secrets()->read(...));
         $primary = $saved['primary'] ?? '';
         $uploadsPath = $saved['uploadsPath'] ?? 'wp-content/uploads';
         $source = $storages === [] ? 'default' : 'option';
@@ -163,11 +166,8 @@ final class S3StorageSettingsController extends AbstractRestController
         $definition = $this->findDefinition($storage['dsn']);
         $fields = $definition?->parseDsn(Dsn::fromString($storage['dsn'])) ?? [];
 
-        foreach ($definition->fields ?? [] as $field) {
-            if ($field->type === 'password' && isset($fields[$field->name])) {
-                $fields[$field->name] = S3StorageConfiguration::MASKED_VALUE;
-            }
-        }
+        $secrets = array_filter($definition->fields ?? [], static fn(StorageAdapterField $field): bool => $field->type === 'password');
+        $fields = SecretSettings::mask($fields, array_column($secrets, 'name'));
 
         return [
             'uri' => $uri,
@@ -204,23 +204,34 @@ final class S3StorageSettingsController extends AbstractRestController
         return $parsed->getScheme() . '://' . $parsed->getHost() . ($port !== null ? ':' . $port : '') . $parsed->getPath();
     }
 
+    private function secrets(): SecretSettings
+    {
+        return SecretSettings::fromEnvironment(S3StorageConfiguration::OPTION_NAME);
+    }
+
     /**
-     * @param array<string, mixed> $saved
+     * @param array<string, mixed>             $saved
+     * @param \Closure(string, string): string $decrypt
      *
      * @return array<string, array{dsn: string, cdnUrl: ?string, readonly: bool}>
      */
-    private function readStorages(array $saved): array
+    private function readStorages(array $saved, \Closure $decrypt): array
     {
         $storages = [];
 
         foreach (\is_array($saved['storages'] ?? null) ? $saved['storages'] : [] as $uri => $storage) {
-            if (!\is_array($storage) || !\is_string($storage['dsn'] ?? null) || $storage['dsn'] === '') {
+            if (!\is_array($storage) || !\is_string($storage['dsn'] ?? null)) {
+                continue;
+            }
+
+            $dsn = $decrypt($storage['dsn'], S3StorageConfiguration::dsnPath((string) $uri));
+            if ($dsn === '') {
                 continue;
             }
 
             $cdnUrl = $storage['cdnUrl'] ?? null;
             $storages[(string) $uri] = [
-                'dsn' => $storage['dsn'],
+                'dsn' => $dsn,
                 'cdnUrl' => \is_string($cdnUrl) && $cdnUrl !== '' ? $cdnUrl : null,
                 'readonly' => false,
             ];
@@ -265,12 +276,14 @@ final class S3StorageSettingsController extends AbstractRestController
      * @param array<string, mixed> $input
      *
      * @throws \InvalidArgumentException if a storage is incomplete
+     * @throws DecryptionFailedException if a stored DSN cannot be read, which saving would lose
      */
     private function persistOptions(array $input): void
     {
         $raw = get_option(S3StorageConfiguration::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
-        $existing = $this->readStorages($saved);
+        $secrets = $this->secrets();
+        $existing = $this->readStorages($saved, $secrets->decrypt(...));
 
         $storages = [];
         $primary = '';
@@ -293,7 +306,7 @@ final class S3StorageSettingsController extends AbstractRestController
             $cdnUrl = $storage['cdnUrl'] ?? null;
 
             $storages[$storageUri] = [
-                'dsn' => $dsn,
+                'dsn' => $secrets->encrypt($dsn, S3StorageConfiguration::dsnPath($storageUri)),
                 'cdnUrl' => \is_string($cdnUrl) && $cdnUrl !== '' ? $cdnUrl : null,
                 'readonly' => false,
                 'uri' => $storageUri,
@@ -332,7 +345,7 @@ final class S3StorageSettingsController extends AbstractRestController
             $value = $submitted[$field->name] ?? '';
             $value = \is_scalar($value) ? (string) $value : '';
 
-            if ($value === S3StorageConfiguration::MASKED_VALUE) {
+            if ($value === SecretSettings::MASK) {
                 $value = $current[$field->name] ?? '';
             }
 

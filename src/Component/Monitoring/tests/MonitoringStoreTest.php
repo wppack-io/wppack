@@ -25,10 +25,14 @@ use WPPack\Component\Monitoring\MonitoringProvider;
 use WPPack\Component\Monitoring\MonitoringStore;
 use WPPack\Component\Monitoring\ProviderSettings;
 use WPPack\Component\Option\OptionManager;
+use WPPack\Component\Secret\Encryption\SecretKey;
+use WPPack\Tests\Support\SecretKeyTrait;
 
 #[CoversClass(MonitoringStore::class)]
 final class MonitoringStoreTest extends TestCase
 {
+    use SecretKeyTrait;
+
     private const OPTION = 'wppack_monitoring_providers';
 
     private OptionManager $options;
@@ -595,5 +599,40 @@ final class MonitoringStoreTest extends TestCase
         $store = new MonitoringStore($this->options);
 
         self::assertFalse($store->syncMetrics('missing', []));
+    }
+
+    #[Test]
+    public function credentialsAreEncryptedAndSurviveAMaskedSave(): void
+    {
+        self::useSecretKey(SecretKey::generate());
+        $store = new MonitoringStore($this->options, [$this->awsBridge()]);
+        $provider = ['id' => 'p1', 'label' => 'aws', 'bridge' => 'cloudwatch'];
+
+        $store->saveProvider($provider + ['settings' => ['region' => 'us-east-1', 'accessKeyId' => 'AKIA', 'secretAccessKey' => 's3cret']]);
+        $store->saveProvider($provider + ['settings' => ['region' => 'eu-west-1', 'secretAccessKey' => '********']]);
+
+        self::assertNoPlainText('s3cret', $this->options->get(self::OPTION));
+        self::assertSame(
+            ['region' => 'eu-west-1', 'accessKeyId' => 'AKIA', 'secretAccessKey' => 's3cret'],
+            $store->getProviders()[0]->settings->toArray(),
+        );
+    }
+
+    #[Test]
+    public function credentialsThatCannotBeDecryptedAreShownEmptyAndKept(): void
+    {
+        self::useSecretKey($key = SecretKey::generate());
+        $store = new MonitoringStore($this->options, [$this->awsBridge()]);
+        $provider = ['id' => 'p1', 'label' => 'aws', 'bridge' => 'cloudwatch'];
+        $settings = ['region' => 'us-east-1', 'accessKeyId' => 'AKIA', 'secretAccessKey' => 's3cret'];
+        $store->saveProvider($provider + ['settings' => $settings]);
+
+        self::useSecretKey(null);
+        $shown = (@$store->getProviders())[0]->settings->toArray();
+        self::assertSame('', $shown['secretAccessKey']);
+        $store->saveProvider($provider + ['settings' => $shown]);
+
+        self::useSecretKey($key);
+        self::assertSame($settings, $store->getProviders()[0]->settings->toArray());
     }
 }

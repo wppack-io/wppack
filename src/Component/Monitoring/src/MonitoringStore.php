@@ -15,11 +15,12 @@ namespace WPPack\Component\Monitoring;
 
 use Psr\Log\LoggerInterface;
 use WPPack\Component\Option\OptionManager;
+use WPPack\Component\Secret\Exception\DecryptionFailedException;
+use WPPack\Component\Secret\SecretSettings;
 
 final class MonitoringStore implements MonitoringProviderInterface
 {
     private const OPTION_NAME = 'wppack_monitoring_providers';
-    private const MASKED_VALUE = '********';
 
     /** @var array<string, MetricProviderInterface> */
     private array $bridgeMap = [];
@@ -97,13 +98,23 @@ final class MonitoringStore implements MonitoringProviderInterface
                 $bridge = (string) ($data['bridge'] ?? '');
                 $settingsClass = self::resolveSettingsClass($bridge);
                 foreach ($settingsClass::sensitiveFields() as $field) {
-                    $value = $settings[$field] ?? self::MASKED_VALUE;
-                    if ($value === self::MASKED_VALUE) {
-                        $settings[$field] = $existingSettings[$field] ?? '';
+                    $value = $settings[$field] ?? SecretSettings::MASK;
+                    $current = $existingSettings[$field] ?? '';
+                    // One that cannot be decrypted was shown as empty.
+                    if ($value === SecretSettings::MASK || ($value === '' && !$this->isReadable($current, $id, $field))) {
+                        $settings[$field] = $current;
                     }
                 }
                 $data['settings'] = $settings;
             }
+        }
+
+        if (\is_array($data['settings'] ?? null)) {
+            $data['settings'] = $this->secrets()->encryptFields(
+                $data['settings'],
+                self::resolveSettingsClass((string) ($data['bridge'] ?? ''))::sensitiveFields(),
+                $id,
+            );
         }
 
         $updated = [];
@@ -341,6 +352,11 @@ final class MonitoringStore implements MonitoringProviderInterface
 
         $bridge = (string) ($entry['bridge'] ?? '');
         $settingsClass = self::resolveSettingsClass($bridge);
+        foreach ($settingsClass::sensitiveFields() as $field) {
+            if (isset($settings[$field])) {
+                $settings[$field] = $this->secrets()->read($settings[$field], ($entry['id'] ?? '') . '.' . $field);
+            }
+        }
 
         return new MonitoringProvider(
             id: (string) ($entry['id'] ?? ''),
@@ -351,6 +367,22 @@ final class MonitoringStore implements MonitoringProviderInterface
             locked: (bool) ($entry['locked'] ?? false),
             templateId: isset($entry['templateId']) && \is_string($entry['templateId']) ? $entry['templateId'] : null,
         );
+    }
+
+    private function secrets(): SecretSettings
+    {
+        return SecretSettings::fromEnvironment(self::OPTION_NAME);
+    }
+
+    private function isReadable(mixed $value, string $id, string $field): bool
+    {
+        try {
+            $this->secrets()->decrypt(\is_string($value) ? $value : '', $id . '.' . $field);
+
+            return true;
+        } catch (DecryptionFailedException) {
+            return false;
+        }
     }
 
     /**

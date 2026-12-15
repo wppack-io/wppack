@@ -6,7 +6,8 @@
   "require": {
     "php": "^8.2",
     "wordpress/core-implementation": "^7.2",
-    "wppack/dsn": "^1.0"
+    "wppack/dsn": "^1.0",
+    "wppack/secret": "^1.0"
   },
   "suggest": {
     "wppack/transient": "Required for metric caching",

@@ -18,13 +18,18 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Rest\AbstractRestController;
 use WPPack\Component\Sanitizer\Sanitizer;
+use WPPack\Component\Secret\Encryption\SecretKey;
+use WPPack\Component\Secret\SecretSettings;
 use WPPack\Plugin\OAuthLoginPlugin\Admin\OAuthLoginSettingsController;
 use WPPack\Plugin\OAuthLoginPlugin\Configuration\OAuthLoginConfiguration;
 use WPPack\Plugin\OAuthLoginPlugin\Configuration\ProviderConfiguration;
+use WPPack\Tests\Support\SecretKeyTrait;
 
 #[CoversClass(OAuthLoginSettingsController::class)]
 final class OAuthLoginSettingsControllerTest extends TestCase
 {
+    use SecretKeyTrait;
+
     private OAuthLoginSettingsController $controller;
 
     protected function setUp(): void
@@ -133,7 +138,7 @@ final class OAuthLoginSettingsControllerTest extends TestCase
         $data = json_decode($response->content, true);
 
         self::assertArrayHasKey('google', $data['providers']);
-        self::assertSame(OAuthLoginConfiguration::MASKED_VALUE, $data['providers']['google']['fields']['client_secret']);
+        self::assertSame(SecretSettings::MASK, $data['providers']['google']['fields']['client_secret']);
         self::assertSame('gid', $data['providers']['google']['fields']['client_id']);
     }
 
@@ -188,7 +193,7 @@ final class OAuthLoginSettingsControllerTest extends TestCase
                 'google' => [
                     'type' => 'google',
                     'client_id' => 'gid',
-                    'client_secret' => OAuthLoginConfiguration::MASKED_VALUE,
+                    'client_secret' => SecretSettings::MASK,
                     'label' => 'Google',
                 ],
             ],
@@ -423,7 +428,7 @@ final class OAuthLoginSettingsControllerTest extends TestCase
                 'newprov' => [
                     'type' => 'google',
                     'client_id' => 'id',
-                    'client_secret' => OAuthLoginConfiguration::MASKED_VALUE,
+                    'client_secret' => SecretSettings::MASK,
                     'label' => 'New',
                 ],
             ],
@@ -465,4 +470,30 @@ final class OAuthLoginSettingsControllerTest extends TestCase
         self::assertSame('brand', $fields['button_style']);
     }
 
+    #[Test]
+    public function clientSecretsAreEncryptedAndSurviveAMaskedSave(): void
+    {
+        // Saved by an earlier version; the save below does not name it.
+        update_option(OAuthLoginConfiguration::OPTION_NAME, [
+            'providers' => ['github' => ['type' => 'github', 'client_id' => 'hid', 'client_secret' => 's3cret-old']],
+        ]);
+        self::useSecretKey(SecretKey::generate());
+
+        foreach (['s3cret-new', SecretSettings::MASK] as $secret) {
+            $request = new \WP_REST_Request('POST');
+            $request->set_header('Content-Type', 'application/json');
+            $request->set_body((string) json_encode(['providers' => [
+                'google' => ['type' => 'google', 'client_id' => 'gid', 'client_secret' => $secret],
+            ]]));
+            $response = $this->controller->saveSettings($request);
+
+            self::assertStringNotContainsString('s3cret', $response->content);
+            self::assertStringNotContainsString('wppack-secret', $response->content);
+            self::assertNoPlainText('s3cret', get_option(OAuthLoginConfiguration::OPTION_NAME));
+
+            $configuration = OAuthLoginConfiguration::fromEnvironmentOrOptions();
+            self::assertSame('s3cret-new', $configuration->getProvider('google')?->clientSecret);
+            self::assertSame('s3cret-old', $configuration->getProvider('github')?->clientSecret);
+        }
+    }
 }

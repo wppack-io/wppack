@@ -9,6 +9,7 @@
     "wppack/event-dispatcher": "^1.0",
     "wppack/kernel": "^1.0",
     "wppack/oauth-security": "^1.0",
+    "wppack/secret": "^1.0",
     "wppack/security": "^1.0"
   },
   "autoload": {

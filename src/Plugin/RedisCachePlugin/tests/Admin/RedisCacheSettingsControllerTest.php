@@ -16,13 +16,19 @@ namespace WPPack\Plugin\RedisCachePlugin\Tests\Admin;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\HttpFoundation\JsonResponse;
 use WPPack\Component\Rest\AbstractRestController;
+use WPPack\Component\Secret\Encryption\SecretKey;
+use WPPack\Component\Secret\SecretSettings;
 use WPPack\Plugin\RedisCachePlugin\Admin\RedisCacheSettingsController;
 use WPPack\Plugin\RedisCachePlugin\Configuration\RedisCacheConfiguration;
+use WPPack\Tests\Support\SecretKeyTrait;
 
 #[CoversClass(RedisCacheSettingsController::class)]
 final class RedisCacheSettingsControllerTest extends TestCase
 {
+    use SecretKeyTrait;
+
     private RedisCacheSettingsController $controller;
 
     protected function setUp(): void
@@ -87,7 +93,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
         $data = json_decode($response->content, true);
 
         self::assertSame('option', $data['source']);
-        self::assertStringContainsString(RedisCacheConfiguration::MASKED_VALUE, $data['dsn']);
+        self::assertStringContainsString(SecretSettings::MASK, $data['dsn']);
         self::assertStringNotContainsString('secret', $data['dsn']);
     }
 
@@ -201,7 +207,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
         $request->set_header('Content-Type', 'application/json');
         $request->set_body(json_encode([
             'provider' => 'dsn',
-            'fields' => ['dsn' => RedisCacheConfiguration::MASKED_VALUE],
+            'fields' => ['dsn' => SecretSettings::MASK],
         ]));
 
         $this->controller->saveSettings($request);
@@ -276,7 +282,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
         $request->set_header('Content-Type', 'application/json');
         $request->set_body(json_encode([
             'provider' => 'redis',
-            'fields' => ['host' => '127.0.0.1', 'port' => '6379', 'password' => RedisCacheConfiguration::MASKED_VALUE],
+            'fields' => ['host' => '127.0.0.1', 'port' => '6379', 'password' => SecretSettings::MASK],
         ]));
 
         $this->controller->saveSettings($request);
@@ -391,7 +397,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
         self::assertSame([
             'host' => 'cache.example.com',
             'port' => '6380',
-            'password' => RedisCacheConfiguration::MASKED_VALUE,
+            'password' => SecretSettings::MASK,
             'database' => '2',
         ], $data['fields']);
     }
@@ -410,7 +416,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
         /** @var array{fields: array<string, mixed>} $data */
         $data = json_decode($response->content, true);
 
-        self::assertSame(RedisCacheConfiguration::MASKED_VALUE, $data['fields']['iamSecretKey']);
+        self::assertSame(SecretSettings::MASK, $data['fields']['iamSecretKey']);
         self::assertSame('', $data['fields']['password']);
         self::assertStringNotContainsString('s3cret', json_encode($data['fields'], \JSON_THROW_ON_ERROR));
     }
@@ -449,7 +455,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
 
         self::assertSame('option', $data['source']);
         // DSN without password should not be masked
-        self::assertSame('redis://127.0.0.1:6379', $data['dsn']);
+        self::assertSame(SecretSettings::MASK, $data['dsn']);
     }
 
     #[Test]
@@ -676,5 +682,75 @@ final class RedisCacheSettingsControllerTest extends TestCase
 
         // Should detect as cluster or sentinel pattern
         self::assertIsArray($result['fields']);
+    }
+
+    #[Test]
+    public function secretsAreEncryptedAndSurviveAMaskedSave(): void
+    {
+        self::useSecretKey(SecretKey::generate());
+
+        $this->save('redis', ['host' => '10.0.0.1', 'port' => '6379', 'password' => 'S3CRET']);
+        self::assertNoPlainText('S3CRET', get_option(RedisCacheConfiguration::OPTION_NAME));
+        self::assertStringContainsString('S3CRET', RedisCacheConfiguration::fromEnvironmentOrOptions()->dsn);
+
+        $response = $this->save('redis', ['host' => '10.0.0.2', 'port' => '6379', 'password' => SecretSettings::MASK]);
+        self::assertStringNotContainsString('wppack-secret', $response->content);
+        self::assertStringContainsString('S3CRET', RedisCacheConfiguration::fromEnvironmentOrOptions()->dsn);
+        self::assertStringContainsString('10.0.0.2', RedisCacheConfiguration::fromEnvironmentOrOptions()->dsn);
+    }
+
+    #[Test]
+    public function plainTextOfAnEarlierVersionIsEncryptedOnTheNextSave(): void
+    {
+        $this->save('redis', ['host' => '10.0.0.1', 'port' => '6379', 'password' => 'S3CRET']);
+        self::assertStringContainsString('S3CRET', (string) json_encode(get_option(RedisCacheConfiguration::OPTION_NAME)));
+
+        self::useSecretKey(SecretKey::generate());
+        self::assertStringContainsString('S3CRET', RedisCacheConfiguration::fromEnvironmentOrOptions()->dsn);
+
+        $this->save('redis', ['host' => '10.0.0.2', 'port' => '6379', 'password' => SecretSettings::MASK]);
+        self::assertNoPlainText('S3CRET', get_option(RedisCacheConfiguration::OPTION_NAME));
+        self::assertStringContainsString('S3CRET', RedisCacheConfiguration::fromEnvironmentOrOptions()->dsn);
+    }
+
+    #[Test]
+    public function aDsnIsEncryptedAndStoredOnce(): void
+    {
+        self::useSecretKey(SecretKey::generate());
+
+        $this->save('dsn', ['dsn' => 'redis://user:S3CRET@localhost']);
+        $stored = get_option(RedisCacheConfiguration::OPTION_NAME);
+        self::assertNoPlainText('S3CRET', $stored);
+        self::assertSame(SecretSettings::MASK, $stored['fields']['dsn']);
+
+        $this->save('dsn', ['dsn' => SecretSettings::MASK]);
+        self::assertSame('redis://user:S3CRET@localhost', RedisCacheConfiguration::fromEnvironmentOrOptions()->dsn);
+    }
+
+    #[Test]
+    public function aSaveWithoutTheKeyFailsAndKeepsTheSecrets(): void
+    {
+        self::useSecretKey(SecretKey::generate());
+        $this->save('redis', ['host' => '10.0.0.1', 'port' => '6379', 'password' => 'S3CRET']);
+        $stored = get_option(RedisCacheConfiguration::OPTION_NAME);
+
+        self::useSecretKey(null);
+        $response = $this->save('redis', ['host' => '10.0.0.2', 'port' => '6379', 'password' => SecretSettings::MASK]);
+
+        self::assertSame(400, $response->statusCode);
+        self::assertStringContainsString('WPPACK_SECRET_KEY', $response->content);
+        self::assertSame($stored, get_option(RedisCacheConfiguration::OPTION_NAME));
+    }
+
+    /**
+     * @param array<string, string> $fields
+     */
+    private function save(string $provider, array $fields): JsonResponse
+    {
+        $request = new \WP_REST_Request('POST');
+        $request->set_header('Content-Type', 'application/json');
+        $request->set_body((string) json_encode(['provider' => $provider, 'fields' => $fields]));
+
+        return $this->controller->saveSettings($request);
     }
 }
