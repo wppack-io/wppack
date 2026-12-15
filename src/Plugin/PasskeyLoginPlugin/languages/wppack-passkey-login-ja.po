@@ -3,379 +3,312 @@ msgid ""
 msgstr ""
 "Project-Id-Version: @wppack/passkey-login-plugin 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-passkey-login\n"
-"MIME-Version: 1.0\n"
-"Content-Transfer-Encoding: 8bit\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Plural-Forms: nplurals=1; plural=0;\n"
+"POT-Creation-Date: 2026-12-15T08:24:14.977Z\n"
 "PO-Revision-Date: 2026-04-03 00:00+0900\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
 "Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
 "X-Domain: wppack-passkey-login\n"
 
-#: wppack-passkey-login.php
+#. Name of the plugin
 msgid "@wppack/passkey-login-plugin"
 msgstr "WPPack Passkey Login"
 
-#: wppack-passkey-login.php
+#. Author of the plugin
 msgid "WPPack"
 msgstr "WPPack"
 
-#: src/Admin/PasskeyLoginSettingsPage.php:28
-msgid "Passkey Login Settings"
-msgstr "パスキーログイン設定"
-
-#: src/Admin/PasskeyLoginSettingsPage.php:29
-msgid "Passkey Login"
-msgstr "パスキーログイン"
-
-#: src/Profile/PasskeyProfileSection.php:41
 msgid "Passkeys"
 msgstr "パスキー"
 
-#: src/LoginForm/PasskeyLoginForm.php
 msgid "Log in with Passkey"
 msgstr "パスキーでログイン"
 
-#: src/LoginForm/PasskeyLoginForm.php
 msgid "or"
 msgstr "または"
 
-#: src/LoginForm/PasskeyLoginForm.php
 msgid "Passkey authentication was cancelled."
 msgstr "パスキー認証がキャンセルされました。"
 
-#: src/LoginForm/PasskeyLoginForm.php
 msgid "Passkey authentication failed."
 msgstr "パスキー認証に失敗しました。"
 
-#: src/LoginForm/PasskeyLoginForm.php
 msgid "Passkey authentication failed. Please try again."
 msgstr "パスキー認証に失敗しました。もう一度お試しください。"
 
-#: js/src/settings/App.js
-msgid "Constant"
-msgstr "定数"
-
-#: js/src/settings/App.js
-msgid "Saved"
-msgstr "保存済み"
-
-#: js/src/settings/App.js
-msgid "Failed to load settings."
-msgstr "設定の読み込みに失敗しました。"
-
-#: js/src/settings/App.js
-msgid "Settings saved."
-msgstr "設定を保存しました。"
-
-#: js/src/settings/App.js
-msgid "Failed to save settings."
-msgstr "設定の保存に失敗しました。"
-
-#: js/src/settings/App.js
-msgid "Preferred"
-msgstr "推奨"
-
-#: js/src/settings/App.js
-msgid "Required"
-msgstr "必須"
-
-#: js/src/settings/App.js
-msgid "Discouraged"
-msgstr "非推奨"
-
-#: js/src/settings/App.js
-msgid "Enabled"
-msgstr "有効"
-
-#: js/src/settings/App.js
-msgid "Enable passkey authentication on the login page."
-msgstr "ログインページでパスキー認証を有効にします。"
-
-#: js/src/settings/App.js
-msgid "Relying Party Name"
-msgstr "リライングパーティ名"
-
-#: js/src/settings/App.js
-msgid "Display name shown in the passkey prompt (e.g. your site name)."
-msgstr "パスキープロンプトに表示される名前（例: サイト名）。"
-
-#: js/src/settings/App.js
-msgid "Relying Party ID"
-msgstr "リライングパーティ ID"
-
-#: js/src/settings/App.js
-msgid "Domain of the relying party (e.g. example.com). Must match the site domain."
-msgstr "リライングパーティのドメイン（例: example.com）。サイトドメインと一致させてください。"
-
-#: js/src/settings/App.js
-msgid "Allow Signup"
-msgstr "新規登録を許可"
-
-#: js/src/settings/App.js
-msgid "Prompt new users to set up a passkey during account activation."
-msgstr "アカウント有効化時にパスキーの設定を促します。"
-
-#: js/src/settings/App.js
-msgid "User Verification"
-msgstr "ユーザー検証"
-
-#: js/src/settings/App.js
-msgid "Controls whether biometric/PIN verification is required."
-msgstr "生体認証/PIN の検証を要求するかどうかを制御します。"
-
-#: js/src/settings/App.js
-msgid "General"
-msgstr "一般"
-
-#: js/src/settings/App.js
-msgid "Security"
-msgstr "セキュリティ"
-
-#: js/src/settings/App.js
-msgid "Saving…"
-msgstr "保存中…"
-
-#: js/src/settings/App.js
-msgid "Save Settings"
-msgstr "設定を保存"
-
-#: js/src/profile/App.js
-msgid "Failed to load passkeys."
-msgstr "パスキーの読み込みに失敗しました。"
-
-#: js/src/profile/App.js
-msgid "Passkey registered successfully."
-msgstr "パスキーを登録しました。"
-
-#: js/src/profile/App.js
-msgid "Registration was cancelled."
-msgstr "登録がキャンセルされました。"
-
-#: js/src/profile/App.js
-msgid "Failed to register passkey."
-msgstr "パスキーの登録に失敗しました。"
-
-#: js/src/profile/App.js
-msgid "Failed to rename passkey."
-msgstr "パスキーの名前変更に失敗しました。"
-
-#: js/src/profile/App.js
-msgid "Passkey deleted."
-msgstr "パスキーを削除しました。"
-
-#: js/src/profile/App.js
-msgid "Failed to delete passkey."
-msgstr "パスキーの削除に失敗しました。"
-
-#: js/src/profile/App.js
-msgid "Name"
-msgstr "名前"
-
-#: js/src/profile/App.js
-msgid "Type"
-msgstr "タイプ"
-
-#: js/src/profile/App.js
-msgid "Registered"
-msgstr "登録日時"
-
-#: js/src/profile/App.js
-msgid "Last Used"
-msgstr "最終使用"
-
-#: js/src/profile/App.js
-msgid "Actions"
-msgstr "操作"
-
-#: js/src/profile/App.js
-msgid "Save"
-msgstr "保存"
-
-#: js/src/profile/App.js
-msgid "Cancel"
-msgstr "キャンセル"
-
-#: js/src/profile/App.js
-msgid "Unnamed"
-msgstr "名前なし"
-
-#: js/src/profile/App.js
-msgid "Edit"
-msgstr "編集"
-
-#: js/src/profile/App.js
-msgid "Synced"
-msgstr "同期"
-
-#: js/src/profile/App.js
-msgid "Device-bound"
-msgstr "デバイス固定"
-
-#: js/src/profile/App.js
-msgid "Delete"
-msgstr "削除"
-
-#: js/src/profile/App.js
-msgid "Registering…"
-msgstr "登録中…"
-
-#: js/src/profile/App.js
-msgid "Add Passkey"
-msgstr "パスキーを追加"
-
-#: js/src/profile/App.js
-msgid "Delete Passkey"
-msgstr "パスキーを削除"
-
-#: js/src/profile/App.js
-msgid "Are you sure you want to delete this passkey? This action cannot be undone."
-msgstr "このパスキーを削除しますか？この操作は取り消せません。"
-
-#: js/src/profile/App.js
-msgid "No passkeys registered yet. Add one to enable passwordless login."
-msgstr "パスキーがまだ登録されていません。追加してパスワードレスログインを有効にしましょう。"
-
-#: js/src/profile/App.js
-msgid "Revoke"
-msgstr "取消"
-
-#: js/src/profile/App.js
-msgid "Edit Passkey Name"
-msgstr "パスキー名を編集"
-
-#: js/src/settings/App.js
-msgid "Max Passkeys per User"
-msgstr "ユーザーあたりの最大パスキー数"
-
-#: js/src/settings/App.js
-msgid "Maximum number of passkeys a user can register (1–20)."
-msgstr "ユーザーが登録できるパスキーの最大数（1〜20）。"
-
-#: js/src/profile/App.js
-msgid "Show more details"
-msgstr "詳細を追加表示"
-
-#: src/Activation/PasskeyActivationPrompt.php
 msgid "Passkey registered! You can now log in with your passkey."
 msgstr "パスキーを登録しました！パスキーでログインできます。"
 
-#: src/Activation/PasskeyActivationPrompt.php
 msgid "Passkey registration failed. You can add a passkey later from your profile."
 msgstr "パスキーの登録に失敗しました。プロフィールから後で追加できます。"
 
-#: src/Activation/PasskeyActivationPrompt.php
 msgid "You can add a passkey later from your profile."
 msgstr "プロフィールから後でパスキーを追加できます。"
 
-#: src/Activation/PasskeyActivationPrompt.php
-msgid "Skip"
-msgstr "スキップ"
-
-#: src/Activation/PasskeyActivationPrompt.php
 msgid "Log in"
 msgstr "ログイン"
 
-#: src/Activation/PasskeyActivationPrompt.php
+msgid "Add Passkey"
+msgstr "パスキーを追加"
+
+msgid "Skip"
+msgstr "スキップ"
+
+msgid "Passkey"
+msgstr "パスキー"
+
 msgid "Add a passkey to sign in quickly and securely next time."
 msgstr "次回から素早く安全にログインするために、パスキーを追加しましょう。"
 
-#: js/src/settings/App.js
+msgid "Required"
+msgstr "必須"
+
+msgid "Preferred"
+msgstr "推奨"
+
+msgid "Discouraged"
+msgstr "非推奨"
+
+msgid "%s (limited support)"
+msgstr "%s（対応環境が限られます）"
+
+msgid "%s (not recommended)"
+msgstr "%s（非推奨）"
+
+msgid "Enabled"
+msgstr "有効"
+
+msgid "Enable passkey authentication on the login page."
+msgstr "ログインページでパスキー認証を有効にします。"
+
+msgid "Relying Party Name"
+msgstr "リライングパーティ名"
+
+msgid "Display name shown in the passkey prompt (e.g. your site name)."
+msgstr "パスキープロンプトに表示される名前（例: サイト名）。"
+
+msgid "Relying Party ID"
+msgstr "リライングパーティ ID"
+
+msgid "Leave empty to auto-detect. For multisite, the main site domain is used and authentication is performed on the main site, so passkeys work across all subsites regardless of domain."
+msgstr "空欄で自動検出。マルチサイトではメインサイトのドメインで認証が行われるため、ドメインに関わらず全サブサイトでパスキーが使用できます。"
+
 msgid "Button Display"
 msgstr "ボタン表示"
 
-#: js/src/settings/App.js
+msgid "Controls how the passkey login button is displayed."
+msgstr "パスキーログインボタンの表示方法を制御します。"
+
 msgid "Icon + Text"
 msgstr "アイコン + テキスト"
 
-#: js/src/settings/App.js
 msgid "Icon Left + Text"
 msgstr "アイコン左 + テキスト"
+
+msgid "Icon Only"
+msgstr "アイコンのみ"
 
 msgid "Text Only"
 msgstr "テキストのみ"
 
-#: js/src/settings/App.js
-msgid "Icon Only"
-msgstr "アイコンのみ"
+msgid "Allow Signup"
+msgstr "新規登録を許可"
 
-#: js/src/settings/App.js
-msgid "Controls how the passkey login button is displayed."
-msgstr "パスキーログインボタンの表示方法を制御します。"
+msgid "Prompt new users to set up a passkey during account activation."
+msgstr "アカウント有効化時にパスキーの設定を促します。"
 
-#: js/src/settings/App.js
-msgid "Leave empty to auto-detect. For multisite, the main site domain is used and authentication is performed on the main site, so passkeys work across all subsites regardless of domain."
-msgstr "空欄で自動検出。マルチサイトではメインサイトのドメインで認証が行われるため、ドメインに関わらず全サブサイトでパスキーが使用できます。"
+msgid "User Verification"
+msgstr "ユーザー検証"
 
-#: js/src/settings/App.js
-msgid "Advanced"
-msgstr "詳細設定"
+msgid "Controls whether biometric/PIN verification is required."
+msgstr "生体認証/PIN の検証を要求するかどうかを制御します。"
 
-#: js/src/settings/App.js
+msgid "Max Passkeys per User"
+msgstr "ユーザーあたりの最大パスキー数"
+
+msgid "Maximum number of passkeys a user can register (1–20)."
+msgstr "1 人のユーザーが登録できるパスキーの最大数（1〜20）。"
+
 msgid "COSE Algorithms"
 msgstr "COSE アルゴリズム"
 
-#: js/src/settings/App.js
 msgid "Select which COSE algorithms to accept for credential registration."
 msgstr "クレデンシャル登録時に受け入れる COSE アルゴリズムを選択します。"
 
-#: js/src/settings/App.js
-msgid "Not recommended"
-msgstr "非推奨"
-
-#: js/src/settings/App.js
-msgid "Limited support"
-msgstr "サポート限定的"
-
-#: js/src/settings/App.js
 msgid "Attestation Conveyance"
 msgstr "アテステーション"
 
-#: js/src/settings/App.js
-msgid "Enterprise attestation requires pre-registration with the authenticator vendor."
-msgstr "エンタープライズアテステーションには認証器ベンダーへの事前登録が必要です。"
+msgid "Controls whether the authenticator provides an attestation statement. Enterprise attestation requires pre-registration with the authenticator vendor."
+msgstr "認証器に構成証明を求めるかどうかを指定します。Enterprise は、認証器のベンダーへの事前登録が必要です。"
 
-#: js/src/settings/App.js
-msgid "Controls whether the authenticator provides an attestation statement."
-msgstr "認証器がアテステーションステートメントを提供するかどうかを制御します。"
+msgid "None"
+msgstr "なし"
 
-#: js/src/settings/App.js
+msgid "Indirect"
+msgstr "Indirect（間接）"
+
+msgid "Direct"
+msgstr "Direct（直接）"
+
+msgid "Enterprise"
+msgstr "Enterprise"
+
 msgid "Authenticator Attachment"
 msgstr "認証器の接続方式"
 
-#: js/src/settings/App.js
-msgid "Any"
-msgstr "すべて"
-
-#: js/src/settings/App.js
-msgid "Platform (built-in biometrics)"
-msgstr "プラットフォーム（内蔵生体認証）"
-
-#: js/src/settings/App.js
-msgid "Cross-platform (security keys)"
-msgstr "クロスプラットフォーム（セキュリティキー）"
-
-#: js/src/settings/App.js
 msgid "Restrict which authenticator types are allowed."
 msgstr "許可する認証器の種類を制限します。"
 
-#: js/src/settings/App.js
+msgid "Any"
+msgstr "すべて"
+
+msgid "Platform (built-in biometrics)"
+msgstr "プラットフォーム（内蔵生体認証）"
+
+msgid "Cross-platform (security keys)"
+msgstr "クロスプラットフォーム（セキュリティキー）"
+
 msgid "Ceremony Timeout"
 msgstr "セレモニータイムアウト"
 
-#: js/src/settings/App.js
 msgid "Timeout in milliseconds (1000 - 300000)."
 msgstr "タイムアウト（ミリ秒、1000 - 300000）。"
 
-#: js/src/settings/App.js
 msgid "Resident Key"
 msgstr "レジデントキー"
 
-#: js/src/settings/App.js
-msgid "Discouraged: passkeys may not work without resident key support."
-msgstr "非推奨: レジデントキーのサポートなしではパスキーが機能しない場合があります。"
+msgid "Controls whether a discoverable credential (resident key) is required. Passkeys may not work when it is discouraged."
+msgstr "検出可能な資格情報（レジデントキー）を必須にするかどうかを指定します。非推奨にすると、パスキーが動作しないことがあります。"
 
-#: js/src/settings/App.js
-msgid "Controls whether a discoverable credential (resident key) is required."
-msgstr "検出可能なクレデンシャル（レジデントキー）が必要かどうかを制御します。"
+msgid "General"
+msgstr "一般"
+
+msgid "Security"
+msgstr "セキュリティ"
+
+msgid "Advanced"
+msgstr "詳細設定"
+
+msgid "Passkey Login Settings"
+msgstr "パスキーログイン設定"
+
+msgid "Name"
+msgstr "名前"
+
+msgid "Unnamed"
+msgstr "名前なし"
+
+msgid "Type"
+msgstr "タイプ"
+
+msgid "Synced"
+msgstr "同期"
+
+msgid "Device-bound"
+msgstr "デバイス固定"
+
+msgid "Registered"
+msgstr "登録日時"
+
+msgid "Last Used"
+msgstr "最終使用"
+
+msgid "Cancel"
+msgstr "キャンセル"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Are you sure you want to delete this passkey? This action cannot be undone."
+msgstr "このパスキーを削除しますか？この操作は取り消せません。"
+
+msgid "Delete"
+msgstr "削除"
+
+msgid "Failed to load passkeys."
+msgstr "パスキーの読み込みに失敗しました。"
+
+msgid "Passkey registered successfully."
+msgstr "パスキーを登録しました。"
+
+msgid "Registration was cancelled."
+msgstr "登録がキャンセルされました。"
+
+msgid "Failed to register passkey."
+msgstr "パスキーの登録に失敗しました。"
+
+msgid "Rename"
+msgstr "名前を変更"
+
+msgid "Edit Passkey Name"
+msgstr "パスキー名を編集"
+
+msgid "Failed to rename passkey."
+msgstr "パスキーの名前変更に失敗しました。"
+
+msgid "Delete Passkey"
+msgstr "パスキーを削除"
+
+msgid "Passkey deleted."
+msgstr "パスキーを削除しました。"
+
+msgid "Failed to delete passkey."
+msgstr "パスキーの削除に失敗しました。"
+
+msgid "Dismiss"
+msgstr "閉じる"
+
+msgid "No passkeys registered yet. Add one to enable passwordless login."
+msgstr "パスキーがまだ登録されていません。追加してパスワードレスログインを有効にしましょう。"
+
+msgid "Registering"
+msgstr "登録中"
+
+msgid "Failed to load settings."
+msgstr "設定の読み込みに失敗しました。"
+
+msgid "Settings saved."
+msgstr "設定を保存しました。"
+
+msgid "Failed to save settings."
+msgstr "設定の保存に失敗しました。"
+
+msgid "Close"
+msgstr "閉じる"
+
+msgid "Apply"
+msgstr "適用"
+
+msgid "Edit"
+msgstr "編集"
+
+msgid "View"
+msgstr "表示"
+
+msgid "Move up"
+msgstr "上へ移動"
+
+msgid "Move down"
+msgstr "下へ移動"
+
+msgid "Remove"
+msgstr "削除"
+
+msgid "Add"
+msgstr "追加"
+
+msgid "Set by an environment variable"
+msgstr "環境変数で設定されています"
+
+msgid "Set in the configuration"
+msgstr "設定ファイルで設定されています"
+
+msgid "Saving"
+msgstr "保存中"
+
+msgid "Passkey Login"
+msgstr "パスキーログイン"

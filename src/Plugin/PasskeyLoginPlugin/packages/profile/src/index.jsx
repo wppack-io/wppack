@@ -1,6 +1,5 @@
 import { createRoot } from '@wordpress/element';
 import App from './App';
-import './style.css';
 
 const wrapper = document.getElementById( 'wppack-passkey-profile-wrapper' );
 
@@ -14,7 +13,10 @@ if ( wrapper ) {
 
 	const container = document.getElementById( 'wppack-passkey-profile' );
 	if ( container ) {
-		const root = createRoot( container );
-		root.render( <App /> );
+		createRoot( container ).render(
+			<App
+				maxPasskeys={ window.wppPasskeyProfile?.maxCredentials ?? 3 }
+			/>
+		);
 	}
 }

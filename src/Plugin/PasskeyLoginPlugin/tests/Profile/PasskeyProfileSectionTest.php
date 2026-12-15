@@ -141,7 +141,7 @@ final class PasskeyProfileSectionTest extends TestCase
         $root = \dirname(__DIR__, 2);
 
         self::assertFileExists($root . '/build/scripts/profile/index.min.js');
-        self::assertFileExists($root . '/build/scripts/profile/index.min.css');
+        self::assertFileExists($root . '/build/styles/profile/style.min.css');
         self::assertFileExists(sprintf('%s/languages/wppack-passkey-login-ja-%s.json', $root, md5('build/scripts/profile/index.js')));
     }
 

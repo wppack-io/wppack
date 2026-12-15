@@ -1,318 +1,316 @@
-import { useState, useEffect, useCallback } from '@wordpress/element';
-import {
-	Button,
-	TextControl,
-	Notice,
-	Spinner,
-	Modal,
-} from '@wordpress/components';
-import { __ } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
+import { DataForm, DataViews, useFormValidity } from '@wordpress/dataviews';
+import { useCallback, useEffect, useMemo, useState } from '@wordpress/element';
+import { __ } from '@wordpress/i18n';
+import { pencil, trash } from '@wordpress/icons';
+import { Button, Notice, Spinner, Stack, Text } from '@wordpress/ui';
+import { createPasskey } from './webauthn';
 
-function b64urlEncode( buffer ) {
-	const bytes = new Uint8Array( buffer );
-	let str = '';
-	for ( let i = 0; i < bytes.length; i++ ) {
-		str += String.fromCharCode( bytes[ i ] );
-	}
-	return btoa( str ).replace( /\+/g, '-' ).replace( /\//g, '_' ).replace( /=+$/, '' );
+const CREDENTIALS = '/wppack/v1/passkey/credentials';
+
+const VIEW = {
+	type: 'table',
+	titleField: 'deviceName',
+	fields: [ 'backupEligible', 'createdAt', 'lastUsedAt' ],
+	layout: { enableMoving: false },
+};
+
+const getFields = () =>
+	[
+		{
+			id: 'deviceName',
+			label: __( 'Name', 'wppack-passkey-login' ),
+			type: 'text',
+			getValue: ( { item } ) =>
+				item.deviceName || __( 'Unnamed', 'wppack-passkey-login' ),
+		},
+		{
+			id: 'backupEligible',
+			label: __( 'Type', 'wppack-passkey-login' ),
+			getValue: ( { item } ) =>
+				item.backupEligible
+					? __( 'Synced', 'wppack-passkey-login' )
+					: __( 'Device-bound', 'wppack-passkey-login' ),
+		},
+		{
+			id: 'createdAt',
+			label: __( 'Registered', 'wppack-passkey-login' ),
+			type: 'date',
+		},
+		{
+			id: 'lastUsedAt',
+			label: __( 'Last Used', 'wppack-passkey-login' ),
+			type: 'date',
+		},
+	].map( ( field ) => ( {
+		enableSorting: false,
+		enableHiding: false,
+		filterBy: false,
+		...field,
+	} ) );
+
+const RENAME_FORM = { fields: [ 'deviceName' ] };
+
+const getRenameFields = () => [
+	{
+		id: 'deviceName',
+		label: __( 'Name', 'wppack-passkey-login' ),
+		type: 'text',
+		isValid: { required: true },
+	},
+];
+
+function DialogActions( { children, onCancel } ) {
+	return (
+		<Stack justify="flex-end" gap="sm">
+			<Button variant="minimal" tone="neutral" onClick={ onCancel }>
+				{ __( 'Cancel', 'wppack-passkey-login' ) }
+			</Button>
+			{ children }
+		</Stack>
+	);
 }
 
-function b64urlDecode( str ) {
-	let s = str.replace( /-/g, '+' ).replace( /_/g, '/' );
-	while ( s.length % 4 ) {
-		s += '=';
-	}
-	const binary = atob( s );
-	const bytes = new Uint8Array( binary.length );
-	for ( let i = 0; i < binary.length; i++ ) {
-		bytes[ i ] = binary.charCodeAt( i );
-	}
-	return bytes.buffer;
+function RenameDialog( { passkey, onSubmit, onClose } ) {
+	const [ data, setData ] = useState( {
+		deviceName: passkey.deviceName ?? '',
+	} );
+	const fields = useMemo( getRenameFields, [] );
+	const { validity, isValid } = useFormValidity( data, fields, RENAME_FORM );
+
+	return (
+		<form
+			onSubmit={ ( event ) => {
+				event.preventDefault();
+				onSubmit( data );
+				onClose();
+			} }
+		>
+			<Stack direction="column" gap="xl">
+				<DataForm
+					data={ data }
+					fields={ fields }
+					form={ RENAME_FORM }
+					validity={ validity }
+					onChange={ setData }
+				/>
+				<DialogActions onCancel={ onClose }>
+					<Button type="submit" disabled={ ! isValid }>
+						{ __( 'Save', 'wppack-passkey-login' ) }
+					</Button>
+				</DialogActions>
+			</Stack>
+		</form>
+	);
 }
 
-function formatDate( dateStr ) {
-	if ( ! dateStr ) {
-		return '—';
-	}
-	try {
-		return new Date( dateStr ).toLocaleDateString( undefined, {
-			year: 'numeric',
-			month: 'short',
-			day: 'numeric',
-		} );
-	} catch {
-		return dateStr;
-	}
+function DeleteDialog( { onConfirm, onClose } ) {
+	return (
+		<Stack direction="column" gap="xl">
+			<Text>
+				{ __(
+					'Are you sure you want to delete this passkey? This action cannot be undone.',
+					'wppack-passkey-login'
+				) }
+			</Text>
+			<DialogActions onCancel={ onClose }>
+				<Button
+					onClick={ () => {
+						onConfirm();
+						onClose();
+					} }
+				>
+					{ __( 'Delete', 'wppack-passkey-login' ) }
+				</Button>
+			</DialogActions>
+		</Stack>
+	);
 }
 
-export default function App() {
-	const [ credentials, setCredentials ] = useState( [] );
-	const [ loading, setLoading ] = useState( true );
+/**
+ * The passkeys of the current user.
+ *
+ * @param {Object} props
+ * @param {number} props.maxPasskeys How many passkeys a user can register.
+ */
+export default function App( { maxPasskeys } ) {
+	const [ passkeys, setPasskeys ] = useState( null );
 	const [ notice, setNotice ] = useState( null );
-	const [ registering, setRegistering ] = useState( false );
-	const [ editingCred, setEditingCred ] = useState( null );
-	const [ editName, setEditName ] = useState( '' );
-	const [ deletingId, setDeletingId ] = useState( null );
+	const [ isRegistering, setIsRegistering ] = useState( false );
+	const fields = useMemo( getFields, [] );
 
-	const fetchCredentials = useCallback( () => {
-		setLoading( true );
-		apiFetch( { path: '/wppack/v1/passkey/credentials' } )
-			.then( ( data ) => {
-				setCredentials( Array.isArray( data ) ? data : [] );
-				setLoading( false );
-			} )
-			.catch( () => {
-				setNotice( { type: 'error', message: __( 'Failed to load passkeys.', 'wppack-passkey-login' ) } );
-				setLoading( false );
+	const load = useCallback( async () => {
+		try {
+			setPasskeys( await apiFetch( { path: CREDENTIALS } ) );
+		} catch {
+			setPasskeys( ( current ) => current ?? [] );
+			setNotice( {
+				intent: 'error',
+				title: __( 'Failed to load passkeys.', 'wppack-passkey-login' ),
 			} );
+		}
 	}, [] );
 
 	useEffect( () => {
-		fetchCredentials();
-	}, [ fetchCredentials ] );
+		load();
+	}, [ load ] );
 
-	const handleRegister = async () => {
-		setRegistering( true );
+	/** Runs a change, reports its result and shows the new state. */
+	const change = async ( request, success, getFailure ) => {
 		setNotice( null );
 		try {
-			const options = await apiFetch( {
-				path: '/wppack/v1/passkey/register/options',
-				method: 'POST',
-			} );
-
-			const publicKey = {
-				...options,
-				challenge: b64urlDecode( options.challenge ),
-				user: {
-					...options.user,
-					id: b64urlDecode( options.user.id ),
-				},
-			};
-			if ( options.excludeCredentials ) {
-				publicKey.excludeCredentials = options.excludeCredentials.map( ( c ) => ( {
-					...c,
-					id: b64urlDecode( c.id ),
-				} ) );
-			}
-
-			const credential = await navigator.credentials.create( { publicKey } );
-
-			const attestation = {
-				id: credential.id,
-				rawId: b64urlEncode( credential.rawId ),
-				type: credential.type,
-				challengeKey: options.challengeKey,
-				response: {
-					attestationObject: b64urlEncode( credential.response.attestationObject ),
-					clientDataJSON: b64urlEncode( credential.response.clientDataJSON ),
-				},
-			};
-
-			if ( credential.response.getTransports ) {
-				attestation.response.transports = credential.response.getTransports();
-			}
-
-			await apiFetch( {
-				path: '/wppack/v1/passkey/register/verify',
-				method: 'POST',
-				data: attestation,
-			} );
-
-			setNotice( { type: 'success', message: __( 'Passkey registered successfully.', 'wppack-passkey-login' ) } );
-			fetchCredentials();
-		} catch ( err ) {
-			const msg = err.name === 'NotAllowedError'
-				? __( 'Registration was cancelled.', 'wppack-passkey-login' )
-				: __( 'Failed to register passkey.', 'wppack-passkey-login' );
-			setNotice( { type: 'error', message: msg } );
-		} finally {
-			setRegistering( false );
+			await request();
+			setNotice( success && { intent: 'success', title: success } );
+			await load();
+		} catch ( error ) {
+			setNotice( { intent: 'error', title: getFailure( error ) } );
 		}
 	};
 
-	const handleRename = () => {
-		if ( ! editingCred ) {
-			return;
-		}
-		apiFetch( {
-			path: `/wppack/v1/passkey/credentials/${ editingCred.id }`,
-			method: 'PUT',
-			data: { deviceName: editName },
-		} )
-			.then( () => {
-				setEditingCred( null );
-				setEditName( '' );
-				fetchCredentials();
-			} )
-			.catch( () => {
-				setNotice( { type: 'error', message: __( 'Failed to rename passkey.', 'wppack-passkey-login' ) } );
-			} );
+	const register = async () => {
+		setIsRegistering( true );
+		await change(
+			async () => {
+				const options = await apiFetch( {
+					path: '/wppack/v1/passkey/register/options',
+					method: 'POST',
+				} );
+
+				await apiFetch( {
+					path: '/wppack/v1/passkey/register/verify',
+					method: 'POST',
+					data: await createPasskey( options ),
+				} );
+			},
+			__( 'Passkey registered successfully.', 'wppack-passkey-login' ),
+			( { name } ) =>
+				name === 'NotAllowedError'
+					? __(
+							'Registration was cancelled.',
+							'wppack-passkey-login'
+					  )
+					: __(
+							'Failed to register passkey.',
+							'wppack-passkey-login'
+					  )
+		);
+		setIsRegistering( false );
 	};
 
-	const handleDelete = ( id ) => {
-		setDeletingId( null );
-		apiFetch( {
-			path: `/wppack/v1/passkey/credentials/${ id }`,
-			method: 'DELETE',
-		} )
-			.then( () => {
-				setNotice( { type: 'success', message: __( 'Passkey deleted.', 'wppack-passkey-login' ) } );
-				fetchCredentials();
-			} )
-			.catch( () => {
-				setNotice( { type: 'error', message: __( 'Failed to delete passkey.', 'wppack-passkey-login' ) } );
-			} );
-	};
+	const actions = [
+		{
+			id: 'rename',
+			label: __( 'Rename', 'wppack-passkey-login' ),
+			icon: pencil,
+			isPrimary: true,
+			modalHeader: __( 'Edit Passkey Name', 'wppack-passkey-login' ),
+			modalSize: 'small',
+			RenderModal: ( { items: [ passkey ], closeModal } ) => (
+				<RenameDialog
+					passkey={ passkey }
+					onSubmit={ ( data ) =>
+						change(
+							() =>
+								apiFetch( {
+									path: `${ CREDENTIALS }/${ passkey.id }`,
+									method: 'PUT',
+									data,
+								} ),
+							null,
+							() =>
+								__(
+									'Failed to rename passkey.',
+									'wppack-passkey-login'
+								)
+						)
+					}
+					onClose={ closeModal }
+				/>
+			),
+		},
+		{
+			id: 'delete',
+			label: __( 'Delete', 'wppack-passkey-login' ),
+			icon: trash,
+			isPrimary: true,
+			modalHeader: __( 'Delete Passkey', 'wppack-passkey-login' ),
+			modalSize: 'small',
+			RenderModal: ( { items: [ passkey ], closeModal } ) => (
+				<DeleteDialog
+					onConfirm={ () =>
+						change(
+							() =>
+								apiFetch( {
+									path: `${ CREDENTIALS }/${ passkey.id }`,
+									method: 'DELETE',
+								} ),
+							__( 'Passkey deleted.', 'wppack-passkey-login' ),
+							() =>
+								__(
+									'Failed to delete passkey.',
+									'wppack-passkey-login'
+								)
+						)
+					}
+					onClose={ closeModal }
+				/>
+			),
+		},
+	];
 
-	if ( loading ) {
-		return <div className="wpp-passkey-profile-loading"><Spinner /></div>;
+	if ( ! passkeys ) {
+		return <Spinner />;
 	}
 
 	return (
-		<div className="wpp-passkey-profile">
+		<Stack direction="column" align="flex-start" gap="lg">
 			{ notice && (
-				<Notice status={ notice.type } isDismissible onDismiss={ () => setNotice( null ) }>
-					{ notice.message }
-				</Notice>
-			) }
-
-			{ credentials.length > 0 && (
-				<table className="wp-list-table widefat fixed striped table-view-list">
-					<thead>
-						<tr>
-							<th className="manage-column column-name column-primary">{ __( 'Name', 'wppack-passkey-login' ) }</th>
-							<th className="manage-column column-type">{ __( 'Type', 'wppack-passkey-login' ) }</th>
-							<th className="manage-column column-created">{ __( 'Registered', 'wppack-passkey-login' ) }</th>
-							<th className="manage-column column-last_used">{ __( 'Last Used', 'wppack-passkey-login' ) }</th>
-							<th className="manage-column column-revoke">{ __( 'Actions', 'wppack-passkey-login' ) }</th>
-						</tr>
-					</thead>
-					<tbody>
-						{ credentials.map( ( cred ) => (
-							<tr key={ cred.id }>
-								<td className="name column-name has-row-actions column-primary" data-colname={ __( 'Name', 'wppack-passkey-login' ) }>
-									{ cred.deviceName || __( 'Unnamed', 'wppack-passkey-login' ) }
-									<div className="row-actions">
-										<span className="edit">
-											{ /* eslint-disable-next-line jsx-a11y/anchor-is-valid */ }
-											<a
-												href="#"
-												onClick={ ( e ) => {
-													e.preventDefault();
-													setEditingCred( cred );
-													setEditName( cred.deviceName || '' );
-												} }
-											>
-												{ __( 'Edit', 'wppack-passkey-login' ) }
-											</a>
-										</span>
-									</div>
-									<button
-										type="button"
-										className="toggle-row"
-										onClick={ ( e ) => {
-											e.currentTarget.closest( 'tr' ).classList.toggle( 'is-expanded' );
-										} }
-									>
-										<span className="screen-reader-text">{ __( 'Show more details', 'wppack-passkey-login' ) }</span>
-									</button>
-								</td>
-								<td className="type column-type" data-colname={ __( 'Type', 'wppack-passkey-login' ) }>
-									{ cred.backupEligible ? __( 'Synced', 'wppack-passkey-login' ) : __( 'Device-bound', 'wppack-passkey-login' ) }
-								</td>
-								<td className="created column-created" data-colname={ __( 'Registered', 'wppack-passkey-login' ) }>
-									{ formatDate( cred.createdAt ) }
-								</td>
-								<td className="last_used column-last_used" data-colname={ __( 'Last Used', 'wppack-passkey-login' ) }>
-									{ formatDate( cred.lastUsedAt ) }
-								</td>
-								<td className="revoke column-revoke" data-colname={ __( 'Actions', 'wppack-passkey-login' ) }>
-									<button
-										type="button"
-										className="button delete"
-										aria-label={ `${ __( 'Revoke', 'wppack-passkey-login' ) } "${ cred.deviceName || __( 'Unnamed', 'wppack-passkey-login' ) }"` }
-										onClick={ () => setDeletingId( cred.id ) }
-									>
-										{ __( 'Revoke', 'wppack-passkey-login' ) }
-									</button>
-								</td>
-							</tr>
-						) ) }
-					</tbody>
-				</table>
-			) }
-
-			{ credentials.length === 0 && (
-				<p className="wpp-passkey-empty">
-					{ __( 'No passkeys registered yet. Add one to enable passwordless login.', 'wppack-passkey-login' ) }
-				</p>
-			) }
-
-			<div className="wpp-passkey-profile-actions">
-				<button
-					type="button"
-					className="button button-secondary"
-					onClick={ handleRegister }
-					disabled={ registering || credentials.length >= ( window.wppPasskeyProfile?.maxCredentials || 3 ) }
-				>
-					{ registering ? __( 'Registering…', 'wppack-passkey-login' ) : __( 'Add Passkey', 'wppack-passkey-login' ) }
-				</button>
-			</div>
-
-			{ editingCred && (
-				<Modal
-					title={ __( 'Edit Passkey Name', 'wppack-passkey-login' ) }
-					onRequestClose={ () => setEditingCred( null ) }
-					size="small"
-				>
-					<TextControl
-						label={ __( 'Name', 'wppack-passkey-login' ) }
-						value={ editName }
-						onChange={ setEditName }
-						__nextHasNoMarginBottom
+				<Notice.Root intent={ notice.intent }>
+					<Notice.Title>{ notice.title }</Notice.Title>
+					<Notice.CloseIconButton
+						label={ __( 'Dismiss', 'wppack-passkey-login' ) }
+						onClick={ () => setNotice( null ) }
 					/>
-					<div className="wpp-passkey-modal-actions">
-						<Button
-							variant="primary"
-							onClick={ handleRename }
-						>
-							{ __( 'Save', 'wppack-passkey-login' ) }
-						</Button>
-						<Button
-							variant="tertiary"
-							onClick={ () => setEditingCred( null ) }
-						>
-							{ __( 'Cancel', 'wppack-passkey-login' ) }
-						</Button>
-					</div>
-				</Modal>
+				</Notice.Root>
 			) }
-
-			{ deletingId && (
-				<Modal
-					title={ __( 'Delete Passkey', 'wppack-passkey-login' ) }
-					onRequestClose={ () => setDeletingId( null ) }
-					size="small"
-				>
-					<p>{ __( 'Are you sure you want to delete this passkey? This action cannot be undone.', 'wppack-passkey-login' ) }</p>
-					<div className="wpp-passkey-modal-actions">
-						<Button
-							variant="primary"
-							isDestructive
-							onClick={ () => handleDelete( deletingId ) }
-						>
-							{ __( 'Delete', 'wppack-passkey-login' ) }
-						</Button>
-						<Button
-							variant="tertiary"
-							onClick={ () => setDeletingId( null ) }
-						>
-							{ __( 'Cancel', 'wppack-passkey-login' ) }
-						</Button>
-					</div>
-				</Modal>
+			{ passkeys.length > 0 ? (
+				<div className="wppack-passkey-profile__list">
+					<DataViews
+						view={ VIEW }
+						onChangeView={ () => {} }
+						fields={ fields }
+						actions={ actions }
+						data={ passkeys }
+						getItemId={ ( { id } ) => String( id ) }
+						paginationInfo={ {
+							totalItems: passkeys.length,
+							totalPages: 1,
+						} }
+						defaultLayouts={ { table: true } }
+					>
+						<DataViews.Layout />
+					</DataViews>
+				</div>
+			) : (
+				<Text>
+					{ __(
+						'No passkeys registered yet. Add one to enable passwordless login.',
+						'wppack-passkey-login'
+					) }
+				</Text>
 			) }
-		</div>
+			<Button
+				variant="outline"
+				onClick={ register }
+				loading={ isRegistering }
+				loadingAnnouncement={ __(
+					'Registering',
+					'wppack-passkey-login'
+				) }
+				disabled={ passkeys.length >= maxPasskeys }
+			>
+				{ __( 'Add Passkey', 'wppack-passkey-login' ) }
+			</Button>
+		</Stack>
 	);
 }

@@ -65,10 +65,12 @@ final class PasskeyProfileSection
 
         wp_enqueue_style(
             'wppack-passkey-login-profile',
-            plugins_url('build/scripts/profile/index' . $suffix . '.css', $this->pluginFile),
+            plugins_url('build/styles/profile/style' . $suffix . '.css', $this->pluginFile),
             ['wp-components'],
             $asset['version'],
         );
+        wp_style_add_data('wppack-passkey-login-profile', 'rtl', 'replace');
+        wp_style_add_data('wppack-passkey-login-profile', 'suffix', $suffix);
 
         wp_set_script_translations(
             'wppack-passkey-login-profile',
