@@ -273,6 +273,26 @@ final class AmazonMailerSettingsControllerTest extends TestCase
     }
 
     #[Test]
+    public function getSettingsMasksSecretsOfSavedFields(): void
+    {
+        update_option(AmazonMailerConfiguration::OPTION_NAME, [
+            'dsn' => 'ses+api://KEY:SECRET@default?region=us-east-1',
+            'provider' => 'ses+api',
+            'fields' => ['accessKey' => 'KEY', 'secretKey' => 'SECRET', 'region' => 'us-east-1'],
+        ]);
+
+        $response = $this->controller->getSettings();
+
+        /** @var array<string, mixed> $data */
+        $data = json_decode($response->content, true);
+
+        self::assertSame(
+            ['accessKey' => 'KEY', 'secretKey' => AmazonMailerConfiguration::MASKED_VALUE, 'region' => 'us-east-1'],
+            $data['fields'],
+        );
+    }
+
+    #[Test]
     public function saveSettingsHandlesUnknownProvider(): void
     {
         $request = new \WP_REST_Request('POST');

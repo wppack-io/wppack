@@ -122,7 +122,7 @@ final class AmazonMailerSettingsController extends AbstractRestController
             'scheme' => 'dsn',
             'label' => 'DSN (Direct Input)',
             'fields' => [
-                ['name' => 'dsn', 'label' => 'DSN', 'type' => 'text', 'required' => true, 'default' => null, 'help' => 'e.g., ses+api://KEY:SECRET@default?region=us-east-1'],
+                ['name' => 'dsn', 'label' => 'DSN', 'type' => 'password', 'required' => true, 'default' => null, 'help' => 'e.g., ses+api://KEY:SECRET@default?region=us-east-1'],
             ],
         ];
 
@@ -136,10 +136,12 @@ final class AmazonMailerSettingsController extends AbstractRestController
             $awsRegion = getenv('AWS_DEFAULT_REGION') ?: (getenv('AWS_REGION') ?: '');
         }
 
+        $provider = $saved['provider'] ?? '';
+
         return [
             'dsn' => $maskedDsn,
-            'provider' => $saved['provider'] ?? '',
-            'fields' => $saved['fields'] ?? [],
+            'provider' => $provider,
+            'fields' => $this->maskFields($saved['fields'] ?? [], $definitions[$provider]['fields'] ?? []),
             'source' => $source,
             'readonly' => $source === 'constant',
             'definitions' => $definitions,
@@ -183,6 +185,27 @@ final class AmazonMailerSettingsController extends AbstractRestController
         }
 
         return $result;
+    }
+
+    /**
+     * Replaces the secrets among the field values, so that they never reach
+     * the browser. persistOptions() puts the stored ones back.
+     *
+     * @param array<string, mixed>       $values
+     * @param list<array<string, mixed>> $fields
+     *
+     * @return array<string, mixed>
+     */
+    private function maskFields(array $values, array $fields): array
+    {
+        foreach ($fields as $field) {
+            $name = $field['name'];
+            if ($field['type'] === 'password' && isset($values[$name]) && $values[$name] !== '') {
+                $values[$name] = AmazonMailerConfiguration::MASKED_VALUE;
+            }
+        }
+
+        return $values;
     }
 
     /**
@@ -244,8 +267,8 @@ final class AmazonMailerSettingsController extends AbstractRestController
                 /** @var array<string, string> $stringFields */
                 $stringFields = [];
                 foreach ($fields as $k => $v) {
-                    if (\is_string($k) && \is_string($v)) {
-                        $stringFields[$k] = $v;
+                    if (\is_string($k) && \is_scalar($v)) {
+                        $stringFields[$k] = (string) $v;
                     }
                 }
 
