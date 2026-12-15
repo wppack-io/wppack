@@ -122,6 +122,29 @@ final class CachedQueryTranslatorTest extends TestCase
     }
 
     #[Test]
+    public function schemaStatementsAreNotCachedAndDropWhatIs(): void
+    {
+        $inner = new class implements QueryTranslatorInterface {
+            public int $calls = 0;
+            public function translate(string $sql): array
+            {
+                ++$this->calls;
+
+                return [$sql];
+            }
+        };
+
+        $cached = new CachedQueryTranslator($inner);
+        $cached->translate('INSERT INTO t (a) VALUES (1)');
+        $cached->translate('ALTER TABLE t ADD UNIQUE (a)');
+        self::assertSame(0, $cached->size());
+
+        $cached->translate('ALTER TABLE t ADD UNIQUE (a)');
+        $cached->translate('INSERT INTO t (a) VALUES (1)');
+        self::assertSame(4, $inner->calls);
+    }
+
+    #[Test]
     public function sizeReportsEntryCount(): void
     {
         $inner = new class implements QueryTranslatorInterface {

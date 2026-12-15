@@ -27,6 +27,9 @@ namespace WPPack\Component\Database\Translator;
  * Translator exceptions (parser failures, unsupported features) are
  * cached too so a batch of identical bad queries doesn't burn parse
  * cycles — the cached exception is rethrown each time.
+ *
+ * Schema statements are not cached, and drop everything that is: what an
+ * upsert or MODIFY COLUMN translates to depends on the table as it is.
  */
 final class CachedQueryTranslator implements QueryTranslatorInterface
 {
@@ -45,6 +48,12 @@ final class CachedQueryTranslator implements QueryTranslatorInterface
 
     public function translate(string $sql): array
     {
+        if (preg_match('/^\s*(?:CREATE|ALTER|DROP|RENAME|TRUNCATE)\b/i', $sql)) {
+            $this->clear();
+
+            return $this->inner->translate($sql);
+        }
+
         if (\array_key_exists($sql, $this->cache)) {
             // Bump to the tail (LRU recency): remove + re-insert.
             $hit = $this->cache[$sql];
