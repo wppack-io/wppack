@@ -39,18 +39,6 @@ component_management:
       name: Option
       paths:
         - src/Component/Option/src/**
-    - component_id: secret
-      name: Secret
-      paths:
-        - src/Component/Secret/src/**
-    - component_id: secrets_manager_secret
-      name: SecretsManagerSecret
-      paths:
-        - src/Component/Secret/Bridge/SecretsManager/src/**
-    - component_id: parameter_store_secret
-      name: ParameterStoreSecret
-      paths:
-        - src/Component/Secret/Bridge/ParameterStore/src/**
     - component_id: transient
       name: Transient
       paths:

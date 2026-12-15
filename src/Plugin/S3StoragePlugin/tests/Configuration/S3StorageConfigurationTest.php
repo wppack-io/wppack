@@ -377,4 +377,10 @@ final class S3StorageConfigurationTest extends TestCase
     {
         self::assertSame('wppack_storage', S3StorageConfiguration::OPTION_NAME);
     }
+
+    #[Test]
+    public function maskedValueConstant(): void
+    {
+        self::assertSame('********', S3StorageConfiguration::MASKED_VALUE);
+    }
 }

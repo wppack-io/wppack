@@ -21,7 +21,6 @@ use WPPack\Component\Rest\Attribute\RestRoute;
 use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
 use WPPack\Component\Sanitizer\Sanitizer;
-use WPPack\Component\Secret\SecretSettings;
 use WPPack\Component\Security\Bridge\SAML\Configuration\SpMetadataExporter;
 use WPPack\Component\Site\BlogContext;
 use WPPack\Component\Site\BlogContextInterface;
@@ -34,6 +33,8 @@ final class SamlLoginSettingsController extends AbstractRestController
     private const OPTION_NAME = 'wppack_saml_login';
 
     private const SENSITIVE_FIELDS = ['idpX509Cert', 'idpCertFingerprint'];
+
+    private const MASKED_VALUE = '********';
 
     private const URL_FIELDS = ['idpSsoUrl', 'idpSloUrl', 'spEntityId'];
 
@@ -122,7 +123,7 @@ final class SamlLoginSettingsController extends AbstractRestController
 
             $value = $this->configuration->{$name};
             if (\in_array($name, self::SENSITIVE_FIELDS, true) && $value !== null && $value !== '') {
-                $value = SecretSettings::MASK;
+                $value = self::MASKED_VALUE;
             }
 
             $result[$name] = [
@@ -157,7 +158,7 @@ final class SamlLoginSettingsController extends AbstractRestController
                 continue;
             }
 
-            if (\in_array($name, self::SENSITIVE_FIELDS, true) && $input[$name] === SecretSettings::MASK) {
+            if (\in_array($name, self::SENSITIVE_FIELDS, true) && $input[$name] === self::MASKED_VALUE) {
                 continue;
             }
 

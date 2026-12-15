@@ -23,12 +23,13 @@ use WPPack\Component\Rest\AbstractRestController;
 use WPPack\Component\Rest\Attribute\RestRoute;
 use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
-use WPPack\Component\Secret\SecretSettings;
 
 #[RestRoute(namespace: 'wppack/v1/monitoring')]
 #[IsGranted('manage_options')]
 final class MonitoringSettingsController extends AbstractRestController
 {
+    private const MASKED_VALUE = '********';
+
     public function __construct(
         private readonly MonitoringStore $store,
         private readonly MonitoringRegistry $registry,
@@ -238,7 +239,12 @@ final class MonitoringSettingsController extends AbstractRestController
      */
     private function serializeProviderWithMask(MonitoringProvider $provider): array
     {
-        $settings = SecretSettings::mask($provider->settings->toArray(), $provider->settings::sensitiveFields());
+        $settings = $provider->settings->toArray();
+        foreach ($provider->settings::sensitiveFields() as $field) {
+            if (isset($settings[$field]) && $settings[$field] !== '') {
+                $settings[$field] = self::MASKED_VALUE;
+            }
+        }
 
         return [
             'id' => $provider->id,

@@ -105,7 +105,6 @@ src/Plugin/OAuthLoginPlugin/
 | wppack/event-dispatcher | イベントシステム |
 | wppack/dependency-injection | DI コンテナ |
 | wppack/kernel | プラグインブートストラップ（PluginInterface） |
-| wppack/secret | 設定に含まれる秘密情報のマスクと暗号化（`SecretSettings`） |
 
 ## 名前空間
 
@@ -383,7 +382,7 @@ define('OAUTH_PROVIDERS', [
 - **ボタン表示モード**: アイコン+テキスト / アイコン左寄せ+テキスト / アイコンのみ / テキストのみ
 - **ボタンプレビュー**: 選択したスタイルのリアルタイムプレビュー
 
-定数（`OAUTH_PROVIDERS` 等）で定義されたプロバイダーは管理画面から編集できません（読み取り専用として表示されます）。`wp_options` で定義されたプロバイダーは GUI から編集可能です。[`WPPACK_SECRET_KEY`](../components/secret/README.md#鍵の設定) を設定すると、`client_secret` は暗号化して保存されます。
+定数（`OAUTH_PROVIDERS` 等）で定義されたプロバイダーは管理画面から編集できません（読み取り専用として表示されます）。`wp_options` で定義されたプロバイダーは GUI から編集可能です。
 
 ## セキュリティ考慮事項
 

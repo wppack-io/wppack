@@ -16,19 +16,13 @@ namespace WPPack\Plugin\S3StoragePlugin\Tests\Admin;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use WPPack\Component\HttpFoundation\JsonResponse;
 use WPPack\Component\Rest\AbstractRestController;
-use WPPack\Component\Secret\Encryption\SecretKey;
-use WPPack\Component\Secret\SecretSettings;
 use WPPack\Plugin\S3StoragePlugin\Admin\S3StorageSettingsController;
 use WPPack\Plugin\S3StoragePlugin\Configuration\S3StorageConfiguration;
-use WPPack\Tests\Support\SecretKeyTrait;
 
 #[CoversClass(S3StorageSettingsController::class)]
 final class S3StorageSettingsControllerTest extends TestCase
 {
-    use SecretKeyTrait;
-
     private S3StorageSettingsController $controller;
 
     protected function setUp(): void
@@ -165,7 +159,7 @@ final class S3StorageSettingsControllerTest extends TestCase
                 'bucket' => 'test-bucket',
                 'region' => 'us-east-1',
                 'accessKey' => 'AKIA',
-                'secretKey' => SecretSettings::MASK,
+                'secretKey' => S3StorageConfiguration::MASKED_VALUE,
             ],
             'cdnUrl' => null,
             'readonly' => false,
@@ -264,7 +258,7 @@ final class S3StorageSettingsControllerTest extends TestCase
                 [
                     'uri' => 's3://test-bucket',
                     'provider' => 's3',
-                    'fields' => ['bucket' => 'test-bucket', 'region' => 'eu-west-1', 'accessKey' => 'AKIA', 'secretKey' => SecretSettings::MASK],
+                    'fields' => ['bucket' => 'test-bucket', 'region' => 'eu-west-1', 'accessKey' => 'AKIA', 'secretKey' => S3StorageConfiguration::MASKED_VALUE],
                     'cdnUrl' => '',
                 ],
             ],
@@ -464,48 +458,5 @@ final class S3StorageSettingsControllerTest extends TestCase
         $data = json_decode($response->content, true);
 
         self::assertSame('custom/path', $data['uploadsPath']);
-    }
-
-    #[Test]
-    public function dsnsAreEncryptedAndSurviveAMaskedSave(): void
-    {
-        self::useSecretKey(SecretKey::generate());
-
-        foreach (['s3cret', SecretSettings::MASK] as $secret) {
-            $response = $this->saveStorage($secret);
-
-            self::assertSame(200, $response->statusCode);
-            self::assertStringNotContainsString('s3cret', $response->content);
-            self::assertNoPlainText('s3cret', get_option(S3StorageConfiguration::OPTION_NAME));
-            self::assertTrue(S3StorageConfiguration::hasConfiguration());
-            self::assertSame('s3cret', S3StorageConfiguration::fromEnvironmentOrOptions()->secretAccessKey);
-        }
-    }
-
-    #[Test]
-    public function aSaveWithoutTheKeyFailsAndKeepsTheStorages(): void
-    {
-        self::useSecretKey(SecretKey::generate());
-        $this->saveStorage('s3cret');
-        $stored = get_option(S3StorageConfiguration::OPTION_NAME);
-
-        self::useSecretKey(null);
-
-        self::assertFalse(@S3StorageConfiguration::hasConfiguration());
-        self::assertSame(400, $this->saveStorage('other')->statusCode);
-        self::assertSame($stored, get_option(S3StorageConfiguration::OPTION_NAME));
-    }
-
-    private function saveStorage(string $secret): JsonResponse
-    {
-        $request = new \WP_REST_Request('POST');
-        $request->set_header('Content-Type', 'application/json');
-        $request->set_body((string) json_encode(['storages' => [[
-            'uri' => 's3://test-bucket',
-            'provider' => 's3',
-            'fields' => ['bucket' => 'test-bucket', 'region' => 'eu-west-1', 'accessKey' => 'AKIA', 'secretKey' => $secret],
-        ]]]));
-
-        return $this->controller->saveSettings($request);
     }
 }

@@ -181,7 +181,6 @@ final class CustomScimMapper
 | wppack/http-foundation | Request/Response 抽象化 |
 | wppack/kernel | プラグインブートストラップ（PluginInterface） |
 | wppack/rest | REST API エンドポイント登録（RestRegistry） |
-| wppack/secret | 設定に含まれる秘密情報のマスクと暗号化（`SecretSettings`） |
 | wppack/site | マルチサイト対応（BlogSwitcher） |
 | wppack/user | ユーザーリポジトリ（UserRepositoryInterface） |
 
@@ -298,9 +297,8 @@ define('SCIM_BEARER_TOKEN', 'your-onelogin-provisioning-token');
 
 - `#[IsGranted('manage_options')]` による権限チェック
 - PHP 定数/環境変数で設定されている項目は readonly 表示
-- Bearer トークンは API レスポンスでマスク（`SecretSettings::MASK`）
+- Bearer トークンは API レスポンスでマスク（`ScimConfiguration::MASKED_VALUE`）
 - マスク値がそのまま送信された場合は既存値を保持
-- [`WPPACK_SECRET_KEY`](../components/secret/README.md#鍵の設定) を設定すると、`wp_options` に暗号化して保存
 
 ### REST API エンドポイント
 

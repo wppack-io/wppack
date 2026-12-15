@@ -332,6 +332,12 @@ final class RedisCacheConfigurationTest extends TestCase
     }
 
     #[Test]
+    public function maskedValueConstant(): void
+    {
+        self::assertSame('********', RedisCacheConfiguration::MASKED_VALUE);
+    }
+
+    #[Test]
     public function fromEnvironmentOrOptionsReadsAllGlobalOptionsFromWpOptions(): void
     {
         update_option(RedisCacheConfiguration::OPTION_NAME, [

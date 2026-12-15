@@ -16,11 +16,12 @@ namespace WPPack\Plugin\S3StoragePlugin\Configuration;
 use WPPack\Component\Dsn\Dsn;
 use WPPack\Component\Dsn\Exception\InvalidDsnException;
 use WPPack\Component\Media\Storage\StorageConfiguration;
-use WPPack\Component\Secret\SecretSettings;
 
 final readonly class S3StorageConfiguration
 {
     public const OPTION_NAME = 'wppack_storage';
+
+    public const MASKED_VALUE = '********';
 
     public function __construct(
         #[\SensitiveParameter]
@@ -101,7 +102,7 @@ final readonly class S3StorageConfiguration
 
         if ($primaryUri !== '' && isset($storages[$primaryUri]) && \is_array($storages[$primaryUri])) {
             $storage = $storages[$primaryUri];
-            $storageDsn = self::savedDsn($primaryUri, $storage);
+            $storageDsn = $storage['dsn'] ?? '';
 
             if ($storageDsn !== '') {
                 $parts = self::parseDsn($storageDsn);
@@ -139,26 +140,10 @@ final readonly class S3StorageConfiguration
         if ($primaryUri !== '' && isset($storages[$primaryUri]) && \is_array($storages[$primaryUri])) {
             $storage = $storages[$primaryUri];
 
-            return self::savedDsn($primaryUri, $storage) !== '';
+            return isset($storage['dsn']) && $storage['dsn'] !== '';
         }
 
         return false;
-    }
-
-    /**
-     * @param array<string, mixed> $storage
-     */
-    private static function savedDsn(string $uri, array $storage): string
-    {
-        return SecretSettings::fromEnvironment(self::OPTION_NAME)->read($storage['dsn'] ?? '', self::dsnPath($uri));
-    }
-
-    /**
-     * Where in the option the DSN of a storage is.
-     */
-    public static function dsnPath(string $uri): string
-    {
-        return "storages.{$uri}.dsn";
     }
 
     public function toStorageConfiguration(): StorageConfiguration

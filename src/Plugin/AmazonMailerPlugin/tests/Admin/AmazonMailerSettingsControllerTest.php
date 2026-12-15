@@ -16,19 +16,13 @@ namespace WPPack\Plugin\AmazonMailerPlugin\Tests\Admin;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use WPPack\Component\HttpFoundation\JsonResponse;
 use WPPack\Component\Rest\AbstractRestController;
-use WPPack\Component\Secret\Encryption\SecretKey;
-use WPPack\Component\Secret\SecretSettings;
 use WPPack\Plugin\AmazonMailerPlugin\Admin\AmazonMailerSettingsController;
 use WPPack\Plugin\AmazonMailerPlugin\Configuration\AmazonMailerConfiguration;
-use WPPack\Tests\Support\SecretKeyTrait;
 
 #[CoversClass(AmazonMailerSettingsController::class)]
 final class AmazonMailerSettingsControllerTest extends TestCase
 {
-    use SecretKeyTrait;
-
     private AmazonMailerSettingsController $controller;
 
     protected function setUp(): void
@@ -95,7 +89,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
         $data = json_decode($response->content, true);
 
         self::assertSame('option', $data['source']);
-        self::assertStringContainsString(SecretSettings::MASK, $data['dsn']);
+        self::assertStringContainsString(AmazonMailerConfiguration::MASKED_VALUE, $data['dsn']);
         self::assertStringNotContainsString('SECRET', $data['dsn']);
     }
 
@@ -115,7 +109,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
 
         self::assertSame('constant', $data['source']);
         self::assertTrue($data['readonly']);
-        self::assertSame(SecretSettings::MASK, $data['dsn']);
+        self::assertSame(AmazonMailerConfiguration::MASKED_VALUE, $data['dsn']);
 
         putenv('MAILER_DSN');
     }
@@ -185,7 +179,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
         $request->set_header('Content-Type', 'application/json');
         $request->set_body(json_encode([
             'provider' => 'dsn',
-            'fields' => ['dsn' => SecretSettings::MASK],
+            'fields' => ['dsn' => AmazonMailerConfiguration::MASKED_VALUE],
         ]));
 
         $this->controller->saveSettings($request);
@@ -269,7 +263,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
         $request->set_header('Content-Type', 'application/json');
         $request->set_body(json_encode([
             'provider' => 'ses+api',
-            'fields' => ['accessKey' => 'KEY', 'secretKey' => SecretSettings::MASK, 'region' => 'us-east-1'],
+            'fields' => ['accessKey' => 'KEY', 'secretKey' => AmazonMailerConfiguration::MASKED_VALUE, 'region' => 'us-east-1'],
         ]));
 
         $this->controller->saveSettings($request);
@@ -293,7 +287,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
         $data = json_decode($response->content, true);
 
         self::assertSame(
-            ['accessKey' => 'KEY', 'secretKey' => SecretSettings::MASK, 'region' => 'us-east-1'],
+            ['accessKey' => 'KEY', 'secretKey' => AmazonMailerConfiguration::MASKED_VALUE, 'region' => 'us-east-1'],
             $data['fields'],
         );
     }
@@ -379,75 +373,5 @@ final class AmazonMailerSettingsControllerTest extends TestCase
         $saved = get_option(AmazonMailerConfiguration::OPTION_NAME);
         self::assertStringStartsWith('smtp://', $saved['dsn']);
         self::assertStringContainsString('smtp.example.com', $saved['dsn']);
-    }
-
-    #[Test]
-    public function secretsAreEncryptedAndSurviveAMaskedSave(): void
-    {
-        self::useSecretKey(SecretKey::generate());
-
-        $this->save('ses+api', ['accessKey' => 'KEY', 'region' => 'us-east-1', 'secretKey' => 'S3CRET']);
-        self::assertNoPlainText('S3CRET', get_option(AmazonMailerConfiguration::OPTION_NAME));
-        self::assertStringContainsString('S3CRET', AmazonMailerConfiguration::fromEnvironmentOrOptions()->dsn);
-
-        $response = $this->save('ses+api', ['accessKey' => 'KEY', 'region' => 'eu-west-1', 'secretKey' => SecretSettings::MASK]);
-        self::assertStringNotContainsString('wppack-secret', $response->content);
-        self::assertStringContainsString('S3CRET', AmazonMailerConfiguration::fromEnvironmentOrOptions()->dsn);
-        self::assertStringContainsString('eu-west-1', AmazonMailerConfiguration::fromEnvironmentOrOptions()->dsn);
-    }
-
-    #[Test]
-    public function plainTextOfAnEarlierVersionIsEncryptedOnTheNextSave(): void
-    {
-        $this->save('ses+api', ['accessKey' => 'KEY', 'region' => 'us-east-1', 'secretKey' => 'S3CRET']);
-        self::assertStringContainsString('S3CRET', (string) json_encode(get_option(AmazonMailerConfiguration::OPTION_NAME)));
-
-        self::useSecretKey(SecretKey::generate());
-        self::assertStringContainsString('S3CRET', AmazonMailerConfiguration::fromEnvironmentOrOptions()->dsn);
-
-        $this->save('ses+api', ['accessKey' => 'KEY', 'region' => 'eu-west-1', 'secretKey' => SecretSettings::MASK]);
-        self::assertNoPlainText('S3CRET', get_option(AmazonMailerConfiguration::OPTION_NAME));
-        self::assertStringContainsString('S3CRET', AmazonMailerConfiguration::fromEnvironmentOrOptions()->dsn);
-    }
-
-    #[Test]
-    public function aDsnIsEncryptedAndStoredOnce(): void
-    {
-        self::useSecretKey(SecretKey::generate());
-
-        $this->save('dsn', ['dsn' => 'ses+api://user:S3CRET@localhost']);
-        $stored = get_option(AmazonMailerConfiguration::OPTION_NAME);
-        self::assertNoPlainText('S3CRET', $stored);
-        self::assertSame(SecretSettings::MASK, $stored['fields']['dsn']);
-
-        $this->save('dsn', ['dsn' => SecretSettings::MASK]);
-        self::assertSame('ses+api://user:S3CRET@localhost', AmazonMailerConfiguration::fromEnvironmentOrOptions()->dsn);
-    }
-
-    #[Test]
-    public function aSaveWithoutTheKeyFailsAndKeepsTheSecrets(): void
-    {
-        self::useSecretKey(SecretKey::generate());
-        $this->save('ses+api', ['accessKey' => 'KEY', 'region' => 'us-east-1', 'secretKey' => 'S3CRET']);
-        $stored = get_option(AmazonMailerConfiguration::OPTION_NAME);
-
-        self::useSecretKey(null);
-        $response = $this->save('ses+api', ['accessKey' => 'KEY', 'region' => 'eu-west-1', 'secretKey' => SecretSettings::MASK]);
-
-        self::assertSame(400, $response->statusCode);
-        self::assertStringContainsString('WPPACK_SECRET_KEY', $response->content);
-        self::assertSame($stored, get_option(AmazonMailerConfiguration::OPTION_NAME));
-    }
-
-    /**
-     * @param array<string, string> $fields
-     */
-    private function save(string $provider, array $fields): JsonResponse
-    {
-        $request = new \WP_REST_Request('POST');
-        $request->set_header('Content-Type', 'application/json');
-        $request->set_body((string) json_encode(['provider' => $provider, 'fields' => $fields]));
-
-        return $this->controller->saveSettings($request);
     }
 }

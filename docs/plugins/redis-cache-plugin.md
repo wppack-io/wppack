@@ -73,7 +73,6 @@ src/Plugin/RedisCachePlugin/
 | wppack/elasticache-auth | ElastiCache IAM 認証（ElastiCacheIamTokenGenerator） |
 | wppack/dependency-injection | DI コンテナ |
 | wppack/kernel | プラグインブートストラップ（PluginInterface） |
-| wppack/secret | 設定に含まれる秘密情報のマスクと暗号化（`SecretSettings`） |
 | wppack/hook | WordPress フック統合 |
 
 ## 名前空間
@@ -100,8 +99,6 @@ define('WPPACK_CACHE_ASYNC_FLUSH', true);           // DEL の代わりに UNLIN
 define('WPPACK_CACHE_COMPRESSION', 'zstd');         // 圧縮: 'none', 'zstd', 'lz4', 'lzf'
 define('WPPACK_CACHE_ENABLED', false);              // ドロップイン無効化（キルスイッチ）
 ```
-
-定数や環境変数の代わりに設定画面で保存した DSN とパスワードは、[`WPPACK_SECRET_KEY`](../components/secret/README.md#鍵の設定) を設定すると `wp_options` に暗号化して保存されます。
 
 ### DSN フォーマット
 

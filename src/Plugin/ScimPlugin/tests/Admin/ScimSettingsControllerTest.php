@@ -18,17 +18,12 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Rest\AbstractRestController;
 use WPPack\Component\Role\RoleProvider;
-use WPPack\Component\Secret\Encryption\SecretKey;
-use WPPack\Component\Secret\SecretSettings;
 use WPPack\Plugin\ScimPlugin\Admin\ScimSettingsController;
 use WPPack\Plugin\ScimPlugin\Configuration\ScimConfiguration;
-use WPPack\Tests\Support\SecretKeyTrait;
 
 #[CoversClass(ScimSettingsController::class)]
 final class ScimSettingsControllerTest extends TestCase
 {
-    use SecretKeyTrait;
-
     private ScimSettingsController $controller;
 
     protected function setUp(): void
@@ -97,7 +92,7 @@ final class ScimSettingsControllerTest extends TestCase
 
         self::assertSame('option', $data['settings']['bearerToken']['source']);
         // Bearer token should be masked
-        self::assertSame(SecretSettings::MASK, $data['settings']['bearerToken']['value']);
+        self::assertSame(ScimConfiguration::MASKED_VALUE, $data['settings']['bearerToken']['value']);
         self::assertFalse($data['settings']['autoProvision']['value']);
         self::assertSame(50, $data['settings']['maxResults']['value']);
     }
@@ -131,7 +126,7 @@ final class ScimSettingsControllerTest extends TestCase
         $request = new \WP_REST_Request('POST');
         $request->set_header('Content-Type', 'application/json');
         $request->set_body(json_encode([
-            'bearerToken' => SecretSettings::MASK,
+            'bearerToken' => ScimConfiguration::MASKED_VALUE,
         ]));
 
         $this->controller->saveSettings($request);
@@ -218,42 +213,5 @@ final class ScimSettingsControllerTest extends TestCase
 
         $saved = get_option(ScimConfiguration::OPTION_NAME);
         self::assertSame('subscriber', $saved['defaultRole']);
-    }
-
-    #[Test]
-    public function theTokenIsEncryptedAndSurvivesAMaskedSave(): void
-    {
-        self::useSecretKey(SecretKey::generate());
-
-        foreach (['s3cret-token', SecretSettings::MASK] as $token) {
-            $request = new \WP_REST_Request('POST');
-            $request->set_header('Content-Type', 'application/json');
-            $request->set_body((string) json_encode(['bearerToken' => $token]));
-            $response = $this->controller->saveSettings($request);
-
-            $data = json_decode($response->content, true);
-            self::assertSame(SecretSettings::MASK, $data['settings']['bearerToken']['value']);
-            self::assertNoPlainText('s3cret-token', get_option(ScimConfiguration::OPTION_NAME));
-            self::assertTrue(ScimConfiguration::hasToken());
-            self::assertSame('s3cret-token', ScimConfiguration::fromEnvironmentOrOptions()->bearerToken);
-        }
-    }
-
-    #[Test]
-    public function withoutTheKeyThereIsNoTokenButItIsKept(): void
-    {
-        self::useSecretKey(SecretKey::generate());
-        $request = new \WP_REST_Request('POST');
-        $request->set_header('Content-Type', 'application/json');
-        $request->set_body('{"bearerToken":"s3cret-token"}');
-        $this->controller->saveSettings($request);
-        $stored = get_option(ScimConfiguration::OPTION_NAME);
-
-        self::useSecretKey(null);
-        self::assertFalse(@ScimConfiguration::hasToken());
-
-        $request->set_body((string) json_encode(['bearerToken' => SecretSettings::MASK]));
-        $this->controller->saveSettings($request);
-        self::assertSame($stored, get_option(ScimConfiguration::OPTION_NAME));
     }
 }

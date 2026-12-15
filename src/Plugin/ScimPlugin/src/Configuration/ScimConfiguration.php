@@ -13,11 +13,11 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\ScimPlugin\Configuration;
 
-use WPPack\Component\Secret\SecretSettings;
-
 final readonly class ScimConfiguration
 {
     public const OPTION_NAME = 'wppack_scim';
+
+    public const MASKED_VALUE = '********';
 
     public function __construct(
         #[\SensitiveParameter]
@@ -57,7 +57,7 @@ final readonly class ScimConfiguration
         $raw = get_option(self::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
-        $token = self::resolveString('SCIM_BEARER_TOKEN', null, '') ?: self::savedToken($saved);
+        $token = self::resolveString('SCIM_BEARER_TOKEN', $saved['bearerToken'] ?? '', '');
         if ($token === '') {
             throw new \RuntimeException('SCIM_BEARER_TOKEN is not configured.');
         }
@@ -89,15 +89,7 @@ final readonly class ScimConfiguration
         $raw = get_option(self::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
-        return self::savedToken($saved) !== '';
-    }
-
-    /**
-     * @param array<string, mixed> $saved
-     */
-    private static function savedToken(array $saved): string
-    {
-        return SecretSettings::fromEnvironment(self::OPTION_NAME)->read($saved['bearerToken'] ?? '', 'bearerToken');
+        return isset($saved['bearerToken']) && $saved['bearerToken'] !== '';
     }
 
     private static function resolveString(string $constName, mixed $optionValue, string $default): string

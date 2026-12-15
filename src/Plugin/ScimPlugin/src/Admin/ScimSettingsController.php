@@ -20,7 +20,6 @@ use WPPack\Component\Rest\Attribute\RestRoute;
 use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
 use WPPack\Component\Role\RoleProvider;
-use WPPack\Component\Secret\SecretSettings;
 use WPPack\Component\Site\BlogContext;
 use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Plugin\ScimPlugin\Configuration\ScimConfiguration;
@@ -89,7 +88,7 @@ final class ScimSettingsController extends AbstractRestController
 
             // Mask sensitive fields
             if (isset($meta['sensitive']) && $value !== '' && $value !== false) {
-                $value = SecretSettings::MASK;
+                $value = ScimConfiguration::MASKED_VALUE;
             }
 
             // Cast booleans
@@ -135,10 +134,13 @@ final class ScimSettingsController extends AbstractRestController
             'maxResults' => 'SCIM_MAX_RESULTS',
         ];
 
-        $input = SecretSettings::keep($input, $saved, ['bearerToken']);
-
         foreach ($fieldMap as $key => $constName) {
             if (\defined($constName) || !\array_key_exists($key, $input)) {
+                continue;
+            }
+
+            // Skip masked token
+            if ($key === 'bearerToken' && $input[$key] === ScimConfiguration::MASKED_VALUE) {
                 continue;
             }
 
@@ -156,10 +158,6 @@ final class ScimSettingsController extends AbstractRestController
             }
 
             $saved[$key] = $input[$key];
-        }
-
-        if (\is_string($saved['bearerToken'] ?? null)) {
-            $saved['bearerToken'] = SecretSettings::fromEnvironment(ScimConfiguration::OPTION_NAME)->encrypt($saved['bearerToken'], 'bearerToken');
         }
 
         $this->optionManager->update(ScimConfiguration::OPTION_NAME, $saved);

@@ -20,7 +20,6 @@ use WPPack\Component\Rest\Attribute\RestRoute;
 use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
 use WPPack\Component\Sanitizer\Sanitizer;
-use WPPack\Component\Secret\SecretSettings;
 use WPPack\Component\Security\Bridge\OAuth\Assets\ProviderIcons;
 use WPPack\Component\Security\Bridge\OAuth\Provider\ProviderRegistry;
 use WPPack\Component\Site\BlogContext;
@@ -32,6 +31,8 @@ use WPPack\Plugin\OAuthLoginPlugin\Configuration\ProviderConfiguration;
 #[IsGranted('manage_options')]
 final class OAuthLoginSettingsController extends AbstractRestController
 {
+    private const PROVIDER_SENSITIVE_FIELDS = ['client_secret'];
+
     private const PROVIDER_URL_FIELDS = ['discovery_url'];
 
     public function __construct(
@@ -169,7 +170,7 @@ final class OAuthLoginSettingsController extends AbstractRestController
         $fields = [
             'type' => $provider->type,
             'client_id' => $provider->clientId,
-            'client_secret' => SecretSettings::MASK,
+            'client_secret' => OAuthLoginConfiguration::MASKED_VALUE,
             'label' => $provider->label,
             'tenant_id' => $provider->tenantId,
             'domain' => $provider->domain,
@@ -244,7 +245,18 @@ final class OAuthLoginSettingsController extends AbstractRestController
                     }
                 }
 
-                $savedProviders[$name] = SecretSettings::keep($providerInput, $savedProviders[$name] ?? [], OAuthLoginConfiguration::SECRET_FIELDS);
+                // Skip masked sensitive fields
+                foreach (self::PROVIDER_SENSITIVE_FIELDS as $sensitiveField) {
+                    if (isset($providerInput[$sensitiveField]) && $providerInput[$sensitiveField] === OAuthLoginConfiguration::MASKED_VALUE) {
+                        if (isset($savedProviders[$name][$sensitiveField])) {
+                            $providerInput[$sensitiveField] = $savedProviders[$name][$sensitiveField];
+                        } else {
+                            unset($providerInput[$sensitiveField]);
+                        }
+                    }
+                }
+
+                $savedProviders[$name] = $providerInput;
             }
 
             $saved['providers'] = $savedProviders;
@@ -287,11 +299,7 @@ final class OAuthLoginSettingsController extends AbstractRestController
             $saved['providers'] = $providers;
         }
 
-        $secrets = SecretSettings::fromEnvironment(OAuthLoginConfiguration::OPTION_NAME);
-        foreach ($saved['providers'] ?? [] as $name => $provider) {
-            $saved['providers'][$name] = $secrets->encryptFields($provider, OAuthLoginConfiguration::SECRET_FIELDS, "providers.{$name}");
-        }
-
         $this->optionManager->update(OAuthLoginConfiguration::OPTION_NAME, $saved);
+
     }
 }

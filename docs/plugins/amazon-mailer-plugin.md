@@ -101,7 +101,6 @@ src/Plugin/AmazonMailerPlugin/
 | wppack/kernel | プラグインブートストラップ（PluginInterface） |
 | wppack/hook | WordPress フック統合 |
 | wppack/option | WordPress options ラッパー（`OptionManager`、送信抑制リスト保存） |
-| wppack/secret | 設定に含まれる秘密情報のマスクと暗号化（`SecretSettings`） |
 | wppack/messenger | メッセージバス（バウンス/苦情ハンドラ） |
 
 ## 名前空間
@@ -361,9 +360,8 @@ final readonly class CustomBounceHandler
 
 - `#[IsGranted('manage_options')]` による権限チェック
 - `MAILER_DSN` が定数/環境変数で設定されている場合は readonly 表示
-- パスワード部分は API レスポンスでマスク（`SecretSettings::MASK`）
+- パスワード部分は API レスポンスでマスク（`AmazonMailerConfiguration::MASKED_VALUE`）
 - マスク値がそのまま送信された場合は既存値を保持
-- [`WPPACK_SECRET_KEY`](../components/secret/README.md#鍵の設定) を設定すると、`wp_options` に暗号化して保存
 
 ### REST API エンドポイント
 
