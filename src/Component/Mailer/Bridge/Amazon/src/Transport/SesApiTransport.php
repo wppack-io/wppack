@@ -68,6 +68,18 @@ final class SesApiTransport extends AbstractApiTransport
         );
     }
 
+    /**
+     * SES wants non-ASCII names as MIME encoded words.
+     */
+    protected function formatAddress(array $addr): string
+    {
+        if (preg_match('/[^\x20-\x7E]/', $addr[1])) {
+            return sprintf('=?UTF-8?B?%s?= <%s>', base64_encode($addr[1]), $addr[0]);
+        }
+
+        return parent::formatAddress($addr);
+    }
+
     private function extractMessageId(\AsyncAws\Ses\Result\SendEmailResponse $result): string
     {
         $messageId = $result->getMessageId();
@@ -159,5 +171,4 @@ final class SesApiTransport extends AbstractApiTransport
 
         return $attachments;
     }
-
 }

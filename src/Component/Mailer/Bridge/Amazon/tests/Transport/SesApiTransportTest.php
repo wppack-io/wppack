@@ -62,6 +62,31 @@ final class SesApiTransportTest extends TestCase
     }
 
     #[Test]
+    public function nonAsciiNamesAreMimeEncoded(): void
+    {
+        $capturedRequest = null;
+        $sesClient = $this->createMock(SesClient::class);
+        $sesClient->method('sendEmail')
+            ->willReturnCallback(function (SendEmailRequest $request) use (&$capturedRequest) {
+                $capturedRequest = $request;
+                $response = $this->createMock(SendEmailResponse::class);
+                $response->method('getMessageId')->willReturn('id');
+
+                return $response;
+            });
+
+        $phpMailer = new PhpMailer(true);
+        $phpMailer->setFrom('from@example.com', "\u{5dee}\u{51fa}\u{4eba}");
+        $phpMailer->addAddress('to@example.com', 'Plain "Name"');
+        $phpMailer->Body = 'Hello';
+        (new SesApiTransport($sesClient))->send($phpMailer);
+
+        self::assertInstanceOf(SendEmailRequest::class, $capturedRequest);
+        self::assertSame('=?UTF-8?B?5beu5Ye65Lq6?= <from@example.com>', $capturedRequest->getFromEmailAddress());
+        self::assertSame(['"Plain \\"Name\\"" <to@example.com>'], $capturedRequest->getDestination()?->getToAddresses());
+    }
+
+    #[Test]
     public function sendWithConfigurationSet(): void
     {
         $capturedRequest = null;

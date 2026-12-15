@@ -142,4 +142,37 @@ final class SesHttpTransportTest extends TestCase
         $this->expectExceptionMessage('no message ID');
         $transport->send($phpMailer);
     }
+
+    #[Test]
+    public function everyRecipientIsInTheDestination(): void
+    {
+        $capturedRequest = null;
+        $sesClient = $this->createMock(SesClient::class);
+        $sesClient->method('sendEmail')
+            ->willReturnCallback(function (SendEmailRequest $request) use (&$capturedRequest) {
+                $capturedRequest = $request;
+                $response = $this->createMock(SendEmailResponse::class);
+                $response->method('getMessageId')->willReturn('id');
+
+                return $response;
+            });
+
+        $transport = new SesHttpTransport($sesClient);
+        $phpMailer = new PhpMailer(true);
+        $phpMailer->setTransport($transport);
+        $phpMailer->setFrom('from@example.com', 'From');
+        $phpMailer->addAddress('to@example.com', 'To');
+        $phpMailer->addCC('cc@example.com');
+        $phpMailer->addBCC('bcc@example.com');
+        $phpMailer->Body = 'Hello';
+        $phpMailer->send();
+
+        self::assertInstanceOf(SendEmailRequest::class, $capturedRequest);
+        self::assertSame('from@example.com', $capturedRequest->getFromEmailAddress());
+        self::assertSame(['to@example.com'], $capturedRequest->getDestination()?->getToAddresses());
+        self::assertSame(['cc@example.com'], $capturedRequest->getDestination()->getCcAddresses());
+        self::assertSame(['bcc@example.com'], $capturedRequest->getDestination()->getBccAddresses());
+        // Nobody else may see who was in Bcc.
+        self::assertStringNotContainsString('bcc@example.com', (string) $capturedRequest->getContent()?->getRaw()?->getData());
+    }
 }

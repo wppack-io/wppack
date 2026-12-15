@@ -35,7 +35,15 @@ final class SesHttpTransport extends AbstractTransport
     {
         $mime = $phpMailer->getSentMIMEMessage();
 
+        // The MIME message has no Bcc header, so SES must be told about
+        // every recipient. Names are taken from the MIME headers.
         $request = [
+            'FromEmailAddress' => $phpMailer->From,
+            'Destination' => [
+                'ToAddresses' => self::emails($phpMailer->getToAddresses()),
+                'CcAddresses' => self::emails($phpMailer->getCcAddresses()),
+                'BccAddresses' => self::emails($phpMailer->getBccAddresses()),
+            ],
             'Content' => ['Raw' => ['Data' => $mime]],
         ];
 
@@ -56,4 +64,13 @@ final class SesHttpTransport extends AbstractTransport
         $phpMailer->setLastMessageId($messageId);
     }
 
+    /**
+     * @param array<int, array<int, mixed>> $addresses
+     *
+     * @return list<string>
+     */
+    private static function emails(array $addresses): array
+    {
+        return array_values(array_filter(array_column($addresses, 0), \is_string(...)));
+    }
 }
