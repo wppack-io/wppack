@@ -142,14 +142,23 @@ DSN-driven factory (Database driver / Mailer transport / Cache adapter)
 - UI は `@wordpress/dataviews`(DataForm / DataViews)と
   `@wordpress/admin-ui`(`Page`)を基本にする
   - [How to use DataForm to create plugin settings pages](https://developer.wordpress.org/news/2026/01/how-to-use-dataform-to-create-plugin-settings-pages/)
+- 設定画面は共有パッケージ `@wppack/settings`
+  (`src/Component/Admin/packages/settings`)の `useSettings` / `SettingsPage` で
+  組む。読み込み・保存・通知・検証・秘密情報・固定値の表示はここにまとめ、
+  プラグインにはフィールド定義とレイアウトだけを書く
+- `@wordpress/*` のバージョンは WordPress 7.2 の core と揃えて `~` で固定する
 - 設定 CRUD は独自 REST API endpoint (`/wppack/v1/...`) を `apiFetch({ path })`
   で呼ぶ(nonce は core の apiFetch が付与)。初回表示に使う GET は
   `getPreloadPaths()` でページに埋め込む
-- センシティブフィールド(証明書・鍵)は API レスポンスでマスク
-- 定数由来フィールドは readonly 表示
-- `build/` はコミットする。JS を変えたら `npm run build` → `npm run make-pot`
-  → (翻訳更新後) `npm run make-json`
-- **`npm install` は常に `--ignore-scripts` を付ける**(各プラグインの
+- センシティブフィールド(証明書・鍵)は API レスポンスでマスク(`********`)。
+  マスクのまま送られた値は保存済みの値を保ち、空文字は削除する
+- 定数・環境変数由来のフィールドは readonly 表示
+- `build/` と `languages/` はコミットする。JS を変えたら `npm run build` →
+  `bin/translations` → `.po` の空の訳を埋めてもう一度 `bin/translations`
+  (GNU gettext が必要)。共有パッケージ、`#[AsAdminPage]` の名前、監視ブリッジの
+  文言は `makepot` では拾えないため、`npm run make-pot` を直接使わない
+- **`npm install` はリポジトリのルートで、常に `--ignore-scripts` を付けて
+  実行する**(プラグインは npm workspaces。ルートと各プラグインの
   `.npmrc` に `ignore-scripts=true` を置く)。依存からの任意スクリプト
   実行を防止。
 

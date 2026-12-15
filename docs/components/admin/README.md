@@ -185,7 +185,32 @@ function RouterLink( { href, ...props } ) {
 >
 ```
 
-boot の外に出す UI（ユーザープロフィール画面への埋め込みなど）は、`packages/<name>/package.json` に `"wpScript": true` と `"module": "src/index.jsx"` を書くと、同じ `wp-build` で通常スクリプト（`build/scripts/<name>/index.min.js` と `.css`、`.asset.php`）としてビルドされます。
+boot の外に出す UI（ユーザープロフィール画面への埋め込みなど）は、`packages/<name>/package.json` に `"wpScript": true` と `"module": "src/index.jsx"` を書くと、同じ `wp-build` で通常スクリプト（`build/scripts/<name>/index.min.js` と `.asset.php`）としてビルドされます。スタイルは `src/*.scss` に書くと `build/styles/<name>/` に出力され、RTL 版も作られます。この画面には core の `wp-editor` スタイルがないため、DataViews を使う場合は `@use "pkg:@wordpress/dataviews/build-style/style.css";` で取り込みます（ルートでは core の `@wordpress/boot` が読み込むので不要です）。
+
+#### 設定画面
+
+WPPack のプラグインは、共有パッケージ `@wppack/settings`（`src/Component/Admin/packages/settings`）で設定画面を組みます。GET と POST が同じ形を返す REST エンドポイントがあれば、残りはフィールドの定義です。
+
+```jsx
+import { SettingsPage, secretControl, section, useSettings } from '@wppack/settings';
+
+const fields = [
+	{ id: 'enabled', label: __( 'Enabled', 'my-plugin' ), type: 'boolean', Edit: 'toggle' },
+	{ id: 'apiKey', label: __( 'API Key', 'my-plugin' ), type: 'text', Edit: secretControl( 'my-plugin' ) },
+];
+```
+
+| エクスポート | 用途 |
+|-------------|------|
+| `useSettings` / `SettingsPage` | 読み込み、編集、保存、結果の通知 |
+| `section` | カード 1 枚分のレイアウト |
+| `secretControl` | 保存済みの値をブラウザに送らない秘密情報の入力欄 |
+| `lockedFields` | 定数・環境変数で決まっている項目の表示 |
+| `collectionControl` | 一覧（DataViews）とダイアログ（DataForm）で編集するリスト |
+| `definitionFields` ほか | PHP の接続定義（`AdapterDefinition` など）からフィールドを作る |
+| `RequestButton` / `PageNotice` | ヘッダーの操作ボタンと結果の通知 |
+
+`Edit` に渡すコンポーネントはコンポーネントの外か `useMemo` で作ります。描画のたびに作り直すと入力欄のフォーカスが外れます。
 
 ### Templating 連携
 
