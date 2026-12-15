@@ -132,6 +132,9 @@ menus / blocks / feeds)。
 | [OAuthSecurity](./security/oauth-security.md) | `wppack/oauth-security` | OAuth 2.0 / OpenID Connect 認証ブリッジ |
 | [PasskeySecurity](./security/passkey-security.md) | `wppack/passkey-security` | WebAuthn/Passkey 認証ブリッジ |
 | [Nonce](./nonce/) | `wppack/nonce` | CSRF トークン管理 |
+| [Secret](./secret/) | `wppack/secret` | 秘密情報の暗号化保存と設定画面でのマスク |
+| [SecretsManagerSecret](./secret/secrets-manager-secret.md) | `wppack/secrets-manager-secret` | AWS Secrets Manager ストア |
+| [ParameterStoreSecret](./secret/parameter-store-secret.md) | `wppack/parameter-store-secret` | AWS Systems Manager Parameter Store ストア |
 | [Scim](./scim/) | `wppack/scim` | SCIM 2.0 プロビジョニング |
 | [Site](./site/) | `wppack/site` | マルチサイト管理（ブログ切替・コンテキスト・サイト照会） |
 

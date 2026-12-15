@@ -108,7 +108,7 @@ $GLOBALS['wp_theme_directories'] = [
 | valkey-sentinel | `valkey/valkey:8` | 6380-6381, 26379-26381 | RedisCache の Sentinel モード（master 1、replica 1、sentinel 3） |
 | memcached | `memcached:1.6` | 11211 | MemcachedCache |
 | dynamodb | `amazon/dynamodb-local` | 8000 | DynamoDbCache |
-| aws-emulator | `docker/aws-emulator` | 9297 | S3、SQS、SES、EventBridge Scheduler、CloudWatch、RDS Data API |
+| aws-emulator | `docker/aws-emulator` | 9297 | S3、SQS、SES、EventBridge Scheduler、CloudWatch、RDS Data API、Secrets Manager、Parameter Store |
 | dsql | `docker/dsqlproxy` | 5434 | Aurora DSQL ドライバ |
 
 Apple container が無い環境では `docker compose up -d --wait` を使います。`docker-compose.yml` には aws-emulator と dsql が無いため、そのテストは skip されます。CI も同じです。

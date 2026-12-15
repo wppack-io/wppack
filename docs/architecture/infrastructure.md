@@ -23,6 +23,7 @@
 | メッセージング | Messenger | Amazon SQS + AWS Lambda | — | — | — |
 | スケジューラー | Scheduler | Amazon EventBridge | — | — | — |
 | ストレージ | Media/Filesystem | Amazon S3 | — | — | — |
+| 秘密情報 | Secret | AWS Secrets Manager, AWS Systems Manager Parameter Store | — | — | `wp_options`（暗号化） |
 
 ### AWS SDK
 
