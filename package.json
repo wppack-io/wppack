@@ -1,0 +1,13 @@
+{
+  "name": "wppack",
+  "private": true,
+  "workspaces": [
+    "src/Component/Admin/packages/*",
+    "src/Plugin/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "make-pot": "npm run make-pot --workspaces --if-present",
+    "make-json": "npm run make-json --workspaces --if-present"
+  }
+}

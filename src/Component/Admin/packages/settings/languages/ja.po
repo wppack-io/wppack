@@ -1,0 +1,59 @@
+msgid ""
+msgstr ""
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Failed to load settings."
+msgstr "設定を読み込めませんでした。"
+
+msgid "Settings saved."
+msgstr "設定を保存しました。"
+
+msgid "Failed to save settings."
+msgstr "設定を保存できませんでした。"
+
+msgid "Close"
+msgstr "閉じる"
+
+msgid "Cancel"
+msgstr "キャンセル"
+
+msgid "Apply"
+msgstr "適用"
+
+msgid "Edit"
+msgstr "編集"
+
+msgid "View"
+msgstr "表示"
+
+msgid "Move up"
+msgstr "上へ移動"
+
+msgid "Move down"
+msgstr "下へ移動"
+
+msgid "Remove"
+msgstr "削除"
+
+msgid "Add"
+msgstr "追加"
+
+msgid "Set by an environment variable"
+msgstr "環境変数で設定されています"
+
+msgid "Set in the configuration"
+msgstr "設定ファイルで設定されています"
+
+msgid "Dismiss"
+msgstr "閉じる"
+
+msgid "Saving"
+msgstr "保存中"
+
+msgid "Save"
+msgstr "保存"
+

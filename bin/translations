@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Updates the translations of the plugins from their sources.
+#
+#   bin/translations             all plugins
+#   bin/translations ScimPlugin  only this one
+#
+# Writes languages/*.pot, adds new texts to the .po files and drops those that
+# are gone, and compiles .mo and the .json files of the built scripts. Run it
+# after `npm run build`, and once more after translating. Needs GNU gettext.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+shared=$PWD/src/Component/Admin/packages/settings
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# makepot only finds literal text domains. The shared package receives its
+# text domain from the plugin; the names of the admin pages and the texts of the
+# monitoring bridges are declared in PHP and translated later. All three are
+# collected here.
+(cd "$shared/src" && xgettext -L JavaScript --from-code=UTF-8 \
+  -k -k__:1 -k_n:1,2 -k_x:1,2c --add-comments=translators --no-location \
+  -o "$tmp/settings.pot" ./*.js ./*.jsx)
+
+pot_header='msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\n"'
+
+page_texts() { # page_texts <plugin directory>
+  echo "$pot_header"
+  sed -nE "s/^ +(label|menuLabel): '(.*)',\$/\\2/p" "$1"/src/Admin/*Page.php | sort -u |
+    while IFS= read -r text; do printf '\nmsgid "%s"\nmsgstr ""\n' "$text"; done
+}
+
+bridge_texts() {
+  echo "$pot_header"
+
+  php -r '
+    require "vendor/autoload.php";
+    use WPPack\Component\Monitoring\Bridge\CloudWatch\CloudWatchMetricProvider;
+    use WPPack\Component\Monitoring\Bridge\Cloudflare\CloudflareMetricProvider;
+
+    $texts = ["Mock"];
+    foreach ([new CloudWatchMetricProvider(), new CloudflareMetricProvider()] as $bridge) {
+        $metadata = [
+            "label" => $bridge->getLabel(),
+            "fields" => $bridge->getFormFields(),
+            "templates" => $bridge->getTemplates(),
+            "dimensions" => ["items" => array_values($bridge->getDimensionLabels())],
+            "guide" => $bridge->getSetupGuide(),
+        ];
+        // The regions of a select are names, not texts.
+        foreach ($metadata["fields"] as &$field) {
+            unset($field["elements"]);
+        }
+        unset($field);
+
+        $collect = static function (array $data) use (&$collect, &$texts): void {
+            foreach ($data as $key => $value) {
+                if (is_array($value)) {
+                    $key === "items" ? array_push($texts, ...$value) : $collect($value);
+                } elseif (in_array($key, ["label", "description", "dimensionLabel", "buttonLabel", "title", "text"], true)) {
+                    $texts[] = $value;
+                }
+            }
+        };
+        $collect($metadata);
+    }
+
+    foreach (array_unique(array_filter($texts)) as $text) {
+        echo "\nmsgid ", json_encode($text, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\nmsgstr \"\"\n";
+    }
+  '
+}
+
+update() { # update <plugin directory>
+  local pot sources=("$tmp/settings.pot" "$tmp/pages.pot")
+  pot=$(echo "$1"/languages/*.pot)
+  echo "$(basename "$1")"
+
+  npm run make-pot --silent --prefix "$1" >"$tmp/log" 2>&1 || { cat "$tmp/log"; return 1; }
+  rm -f "$1/audit.log"
+
+  page_texts "$1" >"$tmp/pages.pot"
+  if [ "$(basename "$1")" = MonitoringPlugin ]; then
+    bridge_texts >"$tmp/bridges.pot"
+    sources+=("$tmp/bridges.pot")
+  fi
+
+  msgcat --use-first --no-wrap -o "$pot" "$pot" "${sources[@]}"
+
+  local po
+  for po in "${pot%.pot}"-*.po; do
+    msgmerge --quiet --no-fuzzy-matching --no-location --no-wrap \
+      -C "$shared/languages/${po##*-}" -o "$tmp/merged.po" "$po" "$pot"
+    msgattrib --no-obsolete --no-wrap -o "$po" "$tmp/merged.po"
+    msgfmt --check-format -o "${po%.po}.mo" "$po"
+    msgfmt --statistics -o /dev/null "$po"
+  done
+
+  npm run make-json --silent --prefix "$1" >"$tmp/log" 2>&1 || { cat "$tmp/log"; return 1; }
+}
+
+if [ $# -gt 0 ]; then
+  for name in "$@"; do update "src/Plugin/$name"; done
+else
+  for package in src/Plugin/*/package.json; do update "$(dirname "$package")"; done
+fi

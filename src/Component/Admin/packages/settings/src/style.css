@@ -1,0 +1,35 @@
+/* The styles of DataViews come with the `wp-editor` style of WordPress, which `@wordpress/boot` depends on. */
+.wppack-settings {
+	max-width: 720px;
+	width: 100%;
+	margin-inline: auto;
+}
+
+.wppack-settings__collection {
+	width: 100%;
+}
+
+.wppack-settings__collection .dataviews-view-table__cell-content-wrapper {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.wppack-settings__empty {
+	color: var(--wpds-color-foreground-content-neutral-weak);
+}
+
+.wppack-settings__secret-action {
+	flex-shrink: 0;
+	white-space: nowrap;
+}
+
+/* Saving is possible from anywhere on the page, so its result has to be visible there. */
+.wppack-settings__notices {
+	position: sticky;
+	inset-block-start: var(--wpds-dimension-gap-lg, 16px);
+	z-index: 1;
+}
+
+.wppack-settings__notices:empty {
+	display: none;
+}
