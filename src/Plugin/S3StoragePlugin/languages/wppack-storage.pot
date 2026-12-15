@@ -6,9 +6,9 @@ msgstr ""
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-storage\n"
 "MIME-Version: 1.0\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Content-Type: text/plain; charset=iso-8859-1\n"
+"Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-10-31T00:34:14.670Z\n"
+"POT-Creation-Date: 2026-12-15T08:25:09.021Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -16,113 +16,132 @@ msgstr ""
 "Language: en\n"
 "X-Domain: wppack-storage\n"
 
-#: wppack-storage.php
 #. Name of the plugin
+#: wppack-storage.php
 msgid "@wppack/s3-storage-plugin"
 msgstr ""
 
-#: wppack-storage.php
 #. Author of the plugin
+#: wppack-storage.php
 msgid "WPPack"
 msgstr ""
 
-#: routes/settings/App.jsx:23
-msgid "Constant"
-msgstr ""
-
-#: routes/settings/App.jsx:24
-msgid "Saved"
-msgstr ""
-
-#: routes/settings/App.jsx:165
-#: routes/settings/App.jsx:478
+#: routes/settings/storage-control.jsx:34
+#: routes/settings/storage-control.jsx:108
 msgid "Provider"
 msgstr ""
 
-#: routes/settings/App.jsx:250
+#: routes/settings/storage-control.jsx:56
+msgid "This storage already exists."
+msgstr ""
+
+#: routes/settings/storage-control.jsx:68
+#: routes/settings/storage-control.jsx:122
 msgid "CDN URL"
 msgstr ""
 
-#: routes/settings/App.jsx:252
-#: routes/settings/App.jsx:258
+#: routes/settings/storage-control.jsx:69
 msgid "CDN base URL for public file access."
 msgstr ""
 
-#: routes/settings/App.jsx:290
-msgid "This storage is defined via constant and cannot be edited."
-msgstr ""
-
-#: routes/settings/App.jsx:311
-msgid "Delete Storage Settings"
-msgstr ""
-
-#: routes/settings/App.jsx:353
-msgid "Failed to load settings."
-msgstr ""
-
-#: routes/settings/App.jsx:383
-msgid "Settings saved."
-msgstr ""
-
-#: routes/settings/App.jsx:386
-msgid "Failed to save settings."
-msgstr ""
-
-#: routes/settings/App.jsx:416
-msgid "A storage with this URI already exists."
-msgstr ""
-
-#: routes/settings/App.jsx:458
-msgid "? Select Provider ?"
-msgstr ""
-
-#: routes/settings/App.jsx:465
-msgid "? Select ?"
-msgstr ""
-
-#: routes/settings/App.jsx:509
-msgid "Root Path"
-msgstr ""
-
-#: routes/settings/App.jsx:557
-#: routes/settings/App.jsx:564
-msgid "URI Preview"
-msgstr ""
-
-#: routes/settings/App.jsx:579
-#: routes/settings/App.jsx:688
+#: routes/settings/storage-control.jsx:95
 msgid "Add Storage"
 msgstr ""
 
-#: routes/settings/App.jsx:594
-msgid "Primary Storage"
+#: routes/settings/storage-control.jsx:96
+msgid "No storage yet. Media is kept on this server."
 msgstr ""
 
-#: routes/settings/App.jsx:596
-#: routes/settings/App.jsx:601
-msgid "The storage used for WordPress media uploads."
+#: routes/settings/storage-control.jsx:103
+msgid "Name"
 msgstr ""
 
-#: routes/settings/App.jsx:611
+#: routes/settings/storage-control.jsx:114
+msgid "Use"
+msgstr ""
+
+#: routes/settings/storage-control.jsx:118
+msgid "Primary"
+msgstr ""
+
+#: routes/settings/storage-control.jsx:136
+msgid "Make primary"
+msgstr ""
+
+#: routes/settings/App.jsx:20 routes/settings/App.jsx:38
+msgid "Storages"
+msgstr ""
+
+#: routes/settings/App.jsx:25
 msgid "Uploads Path"
 msgstr ""
 
-#: routes/settings/App.jsx:613
+#: routes/settings/App.jsx:26
 msgid "Path prefix for uploaded files (e.g. wp-content/uploads)."
 msgstr ""
 
-#: routes/settings/App.jsx:620
-msgid "Settings"
+#: routes/settings/App.jsx:41
+msgid "The primary storage is used for WordPress media uploads."
 msgstr ""
 
-#: routes/settings/App.jsx:646
+#: routes/settings/App.jsx:47
+msgid "Uploads"
+msgstr ""
+
+#: routes/settings/App.jsx:74
 msgid "Storage Settings"
 msgstr ""
 
-#: routes/settings/App.jsx:710
-msgid "Saving?"
+msgid "Failed to load settings."
 msgstr ""
 
-#: routes/settings/App.jsx:710
-msgid "Save Settings"
+msgid "Settings saved."
+msgstr ""
+
+msgid "Failed to save settings."
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Apply"
+msgstr ""
+
+msgid "Edit"
+msgstr ""
+
+msgid "View"
+msgstr ""
+
+msgid "Move up"
+msgstr ""
+
+msgid "Move down"
+msgstr ""
+
+msgid "Remove"
+msgstr ""
+
+msgid "Add"
+msgstr ""
+
+msgid "Set by an environment variable"
+msgstr ""
+
+msgid "Set in the configuration"
+msgstr ""
+
+msgid "Dismiss"
+msgstr ""
+
+msgid "Saving"
+msgstr ""
+
+msgid "Save"
+msgstr ""
+
+msgid "Storage"
 msgstr ""
