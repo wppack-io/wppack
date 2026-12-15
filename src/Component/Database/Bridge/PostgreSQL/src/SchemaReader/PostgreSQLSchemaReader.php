@@ -39,7 +39,7 @@ final class PostgreSQLSchemaReader implements SchemaReaderInterface
     public function getTableNames(DatabaseManager $db): array
     {
         $rows = $db->fetchAllAssociative(
-            "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name",
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY table_name",
         );
 
         return array_column($rows, 'table_name');
@@ -64,9 +64,13 @@ final class PostgreSQLSchemaReader implements SchemaReaderInterface
         $quoted = $db->quoteIdentifier($tableName);
         $offset = 0;
 
+        // Pages only add up in an order that does not change between them.
+        $key = array_map($db->quoteIdentifier(...), $this->getPrimaryKey($db, $tableName) ?? []);
+        $order = $key !== [] ? implode(', ', $key) : 'ctid';
+
         do {
             $rows = $db->fetchAllAssociative(
-                \sprintf('SELECT * FROM %s ORDER BY 1 LIMIT %d OFFSET %d', $quoted, $batchSize, $offset),
+                \sprintf('SELECT * FROM %s ORDER BY %s LIMIT %d OFFSET %d', $quoted, $order, $batchSize, $offset),
             );
 
             if ($rows === []) {
@@ -87,9 +91,9 @@ final class PostgreSQLSchemaReader implements SchemaReaderInterface
         $rows = $db->fetchAllAssociative(
             $db->prepare(
                 'SELECT column_name, data_type, character_maximum_length, numeric_precision, numeric_scale, '
-                . 'is_nullable, column_default '
+                . 'is_nullable, column_default, is_identity '
                 . 'FROM information_schema.columns '
-                . "WHERE table_schema = 'public' AND table_name = %s "
+                . "WHERE table_schema = current_schema() AND table_name = %s "
                 . 'ORDER BY ordinal_position',
                 $tableName,
             ),
@@ -128,7 +132,7 @@ final class PostgreSQLSchemaReader implements SchemaReaderInterface
                 . '  ON tc.constraint_name = kcu.constraint_name '
                 . '  AND tc.table_schema = kcu.table_schema '
                 . "WHERE tc.constraint_type = 'PRIMARY KEY' "
-                . "  AND tc.table_schema = 'public' "
+                . "  AND tc.table_schema = current_schema() "
                 . '  AND tc.table_name = %s '
                 . 'ORDER BY kcu.ordinal_position',
                 $tableName,
@@ -170,7 +174,7 @@ final class PostgreSQLSchemaReader implements SchemaReaderInterface
     }
 
     /**
-     * Detect if a column uses a sequence (serial/bigserial).
+     * Detect if a column is an identity column or uses a sequence (serial/bigserial).
      *
      * @param array<string, mixed> $row
      */
@@ -178,7 +182,7 @@ final class PostgreSQLSchemaReader implements SchemaReaderInterface
     {
         $default = $row['column_default'] ?? '';
 
-        return \is_string($default) && str_starts_with($default, 'nextval(');
+        return ($row['is_identity'] ?? 'NO') === 'YES' || (\is_string($default) && str_starts_with($default, 'nextval('));
     }
 
     /**
@@ -196,11 +200,7 @@ final class PostgreSQLSchemaReader implements SchemaReaderInterface
         }
 
         // Strip type casts (e.g., 'value'::character varying)
-        if (str_contains($default, '::')) {
-            $default = substr($default, 0, (int) strpos($default, '::'));
-        }
-
-        return $default;
+        return (string) preg_replace('/::[a-z ]+(?:\([\d,]+\))?(?: with(?:out)? time zone)?$/', '', $default);
     }
 
     /**
