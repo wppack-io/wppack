@@ -73,12 +73,14 @@ final class S3StorageSettingsControllerTest extends TestCase
         self::assertArrayHasKey('s3', $data['definitions']);
         self::assertSame('Amazon S3', $data['definitions']['s3']['label']);
         self::assertSame('s3', $data['definitions']['s3']['scheme']);
-        self::assertSame([
-            ['name' => 'bucket', 'label' => 'Bucket'],
-            ['name' => 'region', 'label' => 'Region'],
-            ['name' => 'accessKey', 'label' => 'Access Key', 'sensitive' => true],
-            ['name' => 'secretKey', 'label' => 'Secret Key', 'sensitive' => true],
-        ], $data['definitions']['s3']['fields']);
+        self::assertSame(
+            ['bucket', 'region', 'accessKey', 'secretKey', 'endpoint'],
+            array_column($data['definitions']['s3']['fields'], 'name'),
+        );
+        self::assertSame(
+            [true, false, false, false, false],
+            array_column($data['definitions']['s3']['fields'], 'isIdentifier'),
+        );
     }
 
     #[Test]
@@ -113,7 +115,7 @@ final class S3StorageSettingsControllerTest extends TestCase
         $data = json_decode($response->content, true);
 
         self::assertSame('option', $data['source']);
-        self::assertArrayHasKey('s3://test-bucket', $data['storages']);
+        self::assertSame('s3://test-bucket', $data['storages'][0]['uri']);
     }
 
     #[Test]
@@ -127,8 +129,8 @@ final class S3StorageSettingsControllerTest extends TestCase
         $data = json_decode($response->content, true);
 
         self::assertSame('constant', $data['source']);
-        self::assertArrayHasKey('s3://env-bucket', $data['storages']);
-        self::assertTrue($data['storages']['s3://env-bucket']['readonly']);
+        self::assertSame('s3://env-bucket', $data['storages'][0]['uri']);
+        self::assertTrue($data['storages'][0]['readonly']);
     }
 
     #[Test]
@@ -150,10 +152,18 @@ final class S3StorageSettingsControllerTest extends TestCase
         /** @var array<string, mixed> $data */
         $data = json_decode($response->content, true);
 
-        self::assertSame(
-            's3://********:********@test-bucket?region=us-east-1',
-            $data['storages']['s3://test-bucket']['dsn'],
-        );
+        self::assertSame([
+            'uri' => 's3://test-bucket',
+            'provider' => 's3',
+            'fields' => [
+                'bucket' => 'test-bucket',
+                'region' => 'us-east-1',
+                'accessKey' => 'AKIA',
+                'secretKey' => S3StorageConfiguration::MASKED_VALUE,
+            ],
+            'cdnUrl' => null,
+            'readonly' => false,
+        ], $data['storages'][0]);
     }
 
     #[Test]
@@ -175,7 +185,7 @@ final class S3StorageSettingsControllerTest extends TestCase
         /** @var array<string, mixed> $data */
         $data = json_decode($response->content, true);
 
-        self::assertSame('https://cdn.example.com', $data['storages']['s3://test-bucket']['cdnUrl']);
+        self::assertSame('https://cdn.example.com', $data['storages'][0]['cdnUrl']);
     }
 
     #[Test]
@@ -208,8 +218,9 @@ final class S3StorageSettingsControllerTest extends TestCase
         $request->set_header('Content-Type', 'application/json');
         $request->set_body(json_encode([
             'storages' => [
-                's3://new-bucket' => [
-                    'dsn' => 's3://AKIA:secret@new-bucket?region=ap-northeast-1',
+                [
+                    'provider' => 's3',
+                    'fields' => ['bucket' => 'new-bucket', 'region' => 'ap-northeast-1', 'accessKey' => 'AKIA', 'secretKey' => 'secret'],
                     'cdnUrl' => 'https://cdn.example.com',
                 ],
             ],
@@ -228,7 +239,7 @@ final class S3StorageSettingsControllerTest extends TestCase
     }
 
     #[Test]
-    public function saveSettingsRestoresMaskedDsn(): void
+    public function saveSettingsChangesRegionAndKeepsMaskedSecret(): void
     {
         update_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [
@@ -245,8 +256,10 @@ final class S3StorageSettingsControllerTest extends TestCase
         $request->set_header('Content-Type', 'application/json');
         $request->set_body(json_encode([
             'storages' => [
-                's3://test-bucket' => [
-                    'dsn' => 's3://********:********@test-bucket?region=us-east-1',
+                [
+                    'uri' => 's3://test-bucket',
+                    'provider' => 's3',
+                    'fields' => ['bucket' => 'test-bucket', 'region' => 'eu-west-1', 'accessKey' => 'AKIA', 'secretKey' => S3StorageConfiguration::MASKED_VALUE],
                     'cdnUrl' => '',
                 ],
             ],
@@ -258,9 +271,45 @@ final class S3StorageSettingsControllerTest extends TestCase
 
         $saved = get_option(S3StorageConfiguration::OPTION_NAME);
         self::assertSame(
-            's3://AKIA:original-secret@test-bucket?region=us-east-1',
+            's3://AKIA:original-secret@test-bucket?region=eu-west-1',
             $saved['storages']['s3://test-bucket']['dsn'],
         );
+    }
+
+    #[Test]
+    public function saveSettingsKeepsUnchangedDsn(): void
+    {
+        $dsn = 's3://AKIA:secret@test-bucket?region=us-east-1&public_url=https%3A%2F%2Fpublic.example.com';
+        update_option(S3StorageConfiguration::OPTION_NAME, [
+            'storages' => ['s3://test-bucket' => ['dsn' => $dsn, 'cdnUrl' => null, 'readonly' => false]],
+            'primary' => 's3://test-bucket',
+        ]);
+
+        /** @var array<string, mixed> $data */
+        $data = json_decode($this->controller->getSettings()->content, true);
+
+        $request = new \WP_REST_Request('POST');
+        $request->set_header('Content-Type', 'application/json');
+        $request->set_body((string) json_encode($data));
+
+        self::assertSame(200, $this->controller->saveSettings($request)->statusCode);
+        self::assertSame($dsn, get_option(S3StorageConfiguration::OPTION_NAME)['storages']['s3://test-bucket']['dsn']);
+    }
+
+    #[Test]
+    public function saveSettingsRejectsIncompleteStorage(): void
+    {
+        $request = new \WP_REST_Request('POST');
+        $request->set_header('Content-Type', 'application/json');
+        $request->set_body((string) json_encode([
+            'storages' => [['provider' => 's3', 'fields' => ['region' => 'us-east-1']]],
+        ]));
+
+        $response = $this->controller->saveSettings($request);
+
+        self::assertSame(400, $response->statusCode);
+        self::assertSame(['error' => 'Bucket is required.'], json_decode($response->content, true));
+        self::assertFalse(get_option(S3StorageConfiguration::OPTION_NAME));
     }
 
     #[Test]
@@ -270,8 +319,10 @@ final class S3StorageSettingsControllerTest extends TestCase
         $request->set_header('Content-Type', 'application/json');
         $request->set_body(json_encode([
             'storages' => [
-                's3://readonly-bucket' => [
-                    'dsn' => 's3://readonly-bucket?region=us-east-1',
+                [
+                    'uri' => 's3://readonly-bucket',
+                    'provider' => 's3',
+                    'fields' => ['bucket' => 'readonly-bucket', 'region' => 'us-east-1'],
                     'cdnUrl' => null,
                     'readonly' => true,
                 ],
@@ -324,8 +375,10 @@ final class S3StorageSettingsControllerTest extends TestCase
         $request->set_header('Content-Type', 'application/json');
         $request->set_body(json_encode([
             'storages' => [
-                's3://bucket1' => [
-                    'dsn' => 's3://bucket1?region=us-east-1',
+                [
+                    'uri' => 's3://bucket1',
+                    'provider' => 's3',
+                    'fields' => ['bucket' => 'bucket1', 'region' => 'us-east-1'],
                     'cdnUrl' => '',
                 ],
             ],
@@ -348,12 +401,16 @@ final class S3StorageSettingsControllerTest extends TestCase
         $request->set_header('Content-Type', 'application/json');
         $request->set_body(json_encode([
             'storages' => [
-                's3://media-bucket' => [
-                    'dsn' => 's3://media-bucket?region=us-east-1',
+                [
+                    'uri' => 's3://media-bucket',
+                    'provider' => 's3',
+                    'fields' => ['bucket' => 'media-bucket', 'region' => 'us-east-1'],
                     'cdnUrl' => '',
                 ],
-                's3://backup-bucket' => [
-                    'dsn' => 's3://backup-bucket?region=eu-west-1',
+                [
+                    'uri' => 's3://backup-bucket',
+                    'provider' => 's3',
+                    'fields' => ['bucket' => 'backup-bucket', 'region' => 'eu-west-1'],
                     'cdnUrl' => '',
                 ],
             ],
@@ -390,7 +447,7 @@ final class S3StorageSettingsControllerTest extends TestCase
         /** @var array<string, mixed> $data */
         $data = json_decode($response->content, true);
 
-        self::assertSame('s3://test-bucket', $data['storages']['s3://test-bucket']['uri']);
+        self::assertSame('s3://test-bucket', $data['storages'][0]['uri']);
     }
 
     #[Test]
@@ -405,27 +462,5 @@ final class S3StorageSettingsControllerTest extends TestCase
         $data = json_decode($response->content, true);
 
         self::assertSame('custom/path', $data['uploadsPath']);
-    }
-
-    #[Test]
-    public function getSettingsDsnWithoutCredentialsNotMasked(): void
-    {
-        update_option(S3StorageConfiguration::OPTION_NAME, [
-            'storages' => [
-                's3://test-bucket' => [
-                    'dsn' => 's3://test-bucket?region=us-east-1',
-                    'cdnUrl' => null,
-                    'readonly' => false,
-                ],
-            ],
-            'primary' => 's3://test-bucket',
-        ]);
-
-        $response = $this->controller->getSettings();
-
-        /** @var array<string, mixed> $data */
-        $data = json_decode($response->content, true);
-
-        self::assertSame('s3://test-bucket?region=us-east-1', $data['storages']['s3://test-bucket']['dsn']);
     }
 }

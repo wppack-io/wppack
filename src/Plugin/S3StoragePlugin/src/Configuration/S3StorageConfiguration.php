@@ -34,6 +34,7 @@ final readonly class S3StorageConfiguration
         public ?string $accessKeyId = null,
         #[\SensitiveParameter]
         public ?string $secretAccessKey = null,
+        public ?string $endpoint = null,
     ) {}
 
     /**
@@ -41,7 +42,7 @@ final readonly class S3StorageConfiguration
      *
      * DSN format: s3://accessKey:secretKey@bucket?region=ap-northeast-1
      *
-     * @return array{scheme: string, bucket: string, region: string, accessKeyId: ?string, secretAccessKey: ?string}
+     * @return array{scheme: string, bucket: string, region: string, accessKeyId: ?string, secretAccessKey: ?string, endpoint: ?string}
      */
     public static function parseDsn(#[\SensitiveParameter] string $dsn): array
     {
@@ -62,6 +63,7 @@ final readonly class S3StorageConfiguration
             'region' => $parsed->getOption('region', 'us-east-1'),
             'accessKeyId' => $parsed->getUser(),
             'secretAccessKey' => $parsed->getPassword(),
+            'endpoint' => $parsed->getOption('endpoint'),
         ];
     }
 
@@ -87,6 +89,7 @@ final readonly class S3StorageConfiguration
                 uploadsPath: $uploadsPath,
                 accessKeyId: $parts['accessKeyId'],
                 secretAccessKey: $parts['secretAccessKey'],
+                endpoint: $parts['endpoint'],
             );
         }
 
@@ -112,6 +115,7 @@ final readonly class S3StorageConfiguration
                     cdnUrl: isset($storage['cdnUrl']) && $storage['cdnUrl'] !== '' ? (string) $storage['cdnUrl'] : null,
                     accessKeyId: $parts['accessKeyId'] !== '' ? $parts['accessKeyId'] : null,
                     secretAccessKey: $parts['secretAccessKey'] !== '' ? $parts['secretAccessKey'] : null,
+                    endpoint: $parts['endpoint'],
                 );
             }
         }
@@ -150,64 +154,6 @@ final readonly class S3StorageConfiguration
             prefix: $this->uploadsPath,
             cdnUrl: $this->cdnUrl,
         );
-    }
-
-    /**
-     * Build a URI for display (without credentials).
-     *
-     * e.g. "s3://my-bucket"
-     */
-    public static function buildUri(string $bucket): string
-    {
-        return 's3://' . $bucket;
-    }
-
-    /**
-     * Mask credentials in a DSN string for API responses.
-     */
-    public static function maskDsn(#[\SensitiveParameter] string $dsn): string
-    {
-        try {
-            $parsed = Dsn::fromString($dsn);
-        } catch (InvalidDsnException) {
-            return $dsn;
-        }
-
-        $host = $parsed->getHost();
-        if ($host === null) {
-            return $dsn;
-        }
-
-        $masked = $parsed->getScheme() . '://';
-
-        $user = $parsed->getUser();
-        if ($user !== null && $user !== '') {
-            $masked .= self::MASKED_VALUE;
-            $password = $parsed->getPassword();
-            if ($password !== null && $password !== '') {
-                $masked .= ':' . self::MASKED_VALUE;
-            }
-            $masked .= '@';
-        }
-
-        $masked .= $host;
-
-        $options = $parsed->getOptions();
-        if ($options !== []) {
-            $pairs = [];
-            foreach ($options as $key => $value) {
-                if (\is_array($value)) {
-                    foreach ($value as $v) {
-                        $pairs[] = rawurlencode((string) $key) . '[]=' . rawurlencode($v);
-                    }
-                } else {
-                    $pairs[] = rawurlencode((string) $key) . '=' . rawurlencode($value);
-                }
-            }
-            $masked .= '?' . implode('&', $pairs);
-        }
-
-        return $masked;
     }
 
     /**

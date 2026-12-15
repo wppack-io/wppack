@@ -368,6 +368,19 @@ final class S3StoragePluginServiceProviderTest extends TestCase
     }
 
     #[Test]
+    public function createS3ClientWithEndpoint(): void
+    {
+        $client = S3StoragePluginServiceProvider::createS3Client(new S3StorageConfiguration(
+            dsn: 's3://my-bucket?region=us-east-1&endpoint=http%3A%2F%2Flocalhost%3A9000',
+            bucket: 'my-bucket',
+            region: 'us-east-1',
+            endpoint: 'http://localhost:9000',
+        ));
+
+        self::assertSame('http://localhost:9000', $client->getConfiguration()->get('endpoint'));
+    }
+
+    #[Test]
     public function createS3StorageAdapterReturnsAdapterInstance(): void
     {
         $s3Client = new S3Client(['region' => 'us-east-1']);

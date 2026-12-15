@@ -16,6 +16,7 @@ namespace WPPack\Component\Storage\Tests\Adapter;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\Dsn\Dsn;
 use WPPack\Component\Storage\Adapter\StorageAdapterDefinition;
 use WPPack\Component\Storage\Adapter\StorageAdapterField;
 
@@ -50,6 +51,30 @@ final class StorageAdapterDefinitionTest extends TestCase
             new StorageAdapterField('path', 'Path', dsnPart: 'path'),
         ]);
         self::assertSame('local://default/var/uploads', $def->buildDsn(['path' => 'var/uploads']));
+    }
+
+    #[Test]
+    public function parseDsnReadsBackWhatBuildDsnWrote(): void
+    {
+        $def = new StorageAdapterDefinition('any', 'Any', [
+            new StorageAdapterField('key', 'Key', dsnPart: 'user'),
+            new StorageAdapterField('secret', 'Secret', type: 'password', dsnPart: 'password'),
+            new StorageAdapterField('host', 'Host', dsnPart: 'host'),
+            new StorageAdapterField('port', 'Port', type: 'number', dsnPart: 'port'),
+            new StorageAdapterField('path', 'Path', dsnPart: 'path'),
+            new StorageAdapterField('endpoint', 'Endpoint', dsnPart: 'option:endpoint'),
+        ]);
+        $values = [
+            'key' => 'AKID',
+            'secret' => 'a/b+c=d@e:f',
+            'host' => 'example.com',
+            'port' => '9000',
+            'path' => 'dir/sub',
+            'endpoint' => 'http://localhost:9000/?a=b&c',
+        ];
+
+        self::assertSame($values, $def->parseDsn(Dsn::fromString($def->buildDsn($values))));
+        self::assertSame(['host' => 'h'], $def->parseDsn(Dsn::fromString('any://h?unknown=1')));
     }
 
     #[Test]

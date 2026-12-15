@@ -451,8 +451,6 @@ final readonly class S3StorageConfiguration
     public static function fromEnvironmentOrOptions(): self;
     public static function hasConfiguration(): bool;
     public static function parseDsn(string $dsn): array;
-    public static function maskDsn(string $dsn): string;
-    public static function buildUri(string $bucket): string;
     public function toStorageConfiguration(): StorageConfiguration;
 }
 ```
@@ -471,6 +469,7 @@ s3://accessKey:secretKey@bucket?region=ap-northeast-1
 - `accessKey:secretKey` — AWS 認証情報（省略可。省略時は IAM ロール等を使用）
 - `bucket` — S3 バケット名
 - `region` — AWS リージョン（省略時は `us-east-1`）
+- `endpoint` — カスタムエンドポイントの URL（省略可。MinIO や Cloudflare R2 など S3 互換ストレージ向け）
 
 ## 設定
 

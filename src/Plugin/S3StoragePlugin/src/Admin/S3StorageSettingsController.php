@@ -21,6 +21,9 @@ use WPPack\Component\Rest\Attribute\RestRoute;
 use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
 use WPPack\Component\Storage\Adapter\LocalStorageAdapterFactory;
+use WPPack\Component\Storage\Adapter\StorageAdapterDefinition;
+use WPPack\Component\Storage\Adapter\StorageAdapterFactoryInterface;
+use WPPack\Component\Storage\Adapter\StorageAdapterField;
 use WPPack\Component\Storage\Bridge\Azure\AzureStorageAdapterFactory;
 use WPPack\Component\Storage\Bridge\Gcs\GcsStorageAdapterFactory;
 use WPPack\Component\Storage\Bridge\S3\S3StorageAdapterFactory;
@@ -30,65 +33,13 @@ use WPPack\Plugin\S3StoragePlugin\Configuration\S3StorageConfiguration;
 #[IsGranted('manage_options')]
 final class S3StorageSettingsController extends AbstractRestController
 {
-    /**
-     * Provider definitions for the settings UI.
-     *
-     * @return array<string, array<string, mixed>>
-     */
-    private function getProviderDefinitions(): array
-    {
-        $definitions = [];
-
-        if (class_exists(S3StorageAdapterFactory::class)) {
-            $definitions['s3'] = [
-                'label' => 'Amazon S3',
-                'scheme' => 's3',
-                'fields' => [
-                    ['name' => 'bucket', 'label' => 'Bucket'],
-                    ['name' => 'region', 'label' => 'Region'],
-                    ['name' => 'accessKey', 'label' => 'Access Key', 'sensitive' => true],
-                    ['name' => 'secretKey', 'label' => 'Secret Key', 'sensitive' => true],
-                ],
-            ];
-        }
-
-        if (class_exists(AzureStorageAdapterFactory::class)) {
-            $definitions['azure'] = [
-                'label' => 'Azure Blob Storage',
-                'scheme' => 'azure',
-                'fields' => [
-                    ['name' => 'account', 'label' => 'Account'],
-                    ['name' => 'container', 'label' => 'Container'],
-                    ['name' => 'accountKey', 'label' => 'Account Key', 'sensitive' => true],
-                    ['name' => 'connectionString', 'label' => 'Connection String', 'sensitive' => true],
-                ],
-            ];
-        }
-
-        if (class_exists(GcsStorageAdapterFactory::class)) {
-            $definitions['gcs'] = [
-                'label' => 'Google Cloud Storage',
-                'scheme' => 'gcs',
-                'fields' => [
-                    ['name' => 'bucket', 'label' => 'Bucket'],
-                    ['name' => 'project', 'label' => 'Project'],
-                    ['name' => 'keyFile', 'label' => 'Key File', 'sensitive' => true],
-                ],
-            ];
-        }
-
-        if (class_exists(LocalStorageAdapterFactory::class)) {
-            $definitions['local'] = [
-                'label' => 'Local Filesystem',
-                'scheme' => 'local',
-                'fields' => [
-                    ['name' => 'rootDir', 'label' => 'Root Directory'],
-                ],
-            ];
-        }
-
-        return $definitions;
-    }
+    /** @var list<class-string<StorageAdapterFactoryInterface>> */
+    private const FACTORIES = [
+        S3StorageAdapterFactory::class,
+        AzureStorageAdapterFactory::class,
+        GcsStorageAdapterFactory::class,
+        LocalStorageAdapterFactory::class,
+    ];
 
     #[RestRoute(route: '/settings', methods: HttpMethod::GET)]
     public function getSettings(): JsonResponse
@@ -102,12 +53,11 @@ final class S3StorageSettingsController extends AbstractRestController
         /** @var array<string, mixed> $params */
         $params = $request->get_json_params();
 
-        $error = $this->validateDsns($params);
-        if ($error !== null) {
-            return $this->json(['error' => $error], 400);
+        try {
+            $this->persistOptions($params);
+        } catch (\InvalidArgumentException $e) {
+            return $this->json(['error' => $e->getMessage()], 400);
         }
-
-        $this->persistOptions($params);
 
         return $this->json($this->buildResponse());
     }
@@ -120,45 +70,163 @@ final class S3StorageSettingsController extends AbstractRestController
         $raw = get_option(S3StorageConfiguration::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
-        $storages = $saved['storages'] ?? [];
+        $storages = $this->readStorages($saved);
         $primary = $saved['primary'] ?? '';
         $uploadsPath = $saved['uploadsPath'] ?? 'wp-content/uploads';
-
-        // Source detection
-        $source = 'default';
-        $constantStorage = null;
+        $source = $storages === [] ? 'default' : 'option';
+        $constantUploadsPath = null;
 
         $constantDsn = $this->getConstantDsn();
         if ($constantDsn !== null) {
             $source = 'constant';
-            $constantStorage = $this->buildConstantStorage($constantDsn);
-            $constantUri = $constantStorage['uri'];
+            $constantUri = $this->buildUri($constantDsn);
+            $storages[$constantUri] = ['dsn' => $constantDsn, 'cdnUrl' => null, 'readonly' => true];
 
-            // Inject constant storage and override primary
-            $storages[$constantUri] = $constantStorage;
             if ($primary === '') {
                 $primary = $constantUri;
             }
 
-            // Read uploads path from constant/env if available
-            $constUploadsPath = $this->getConstantUploadsPath();
-            if ($constUploadsPath !== null) {
-                $uploadsPath = $constUploadsPath;
-            }
-        } elseif (!empty($storages)) {
-            $source = 'option';
+            $constantUploadsPath = $this->getConstantUploadsPath();
         }
 
-        // Mask sensitive fields in storages
-        $maskedStorages = $this->maskStorages($storages);
+        $items = [];
+        foreach ($storages as $uri => $storage) {
+            $items[] = $this->serializeStorage((string) $uri, $storage);
+        }
 
         return [
-            'storages' => $maskedStorages,
+            'storages' => $items,
             'primary' => $primary,
-            'uploadsPath' => $uploadsPath,
+            'uploadsPath' => $constantUploadsPath ?? $uploadsPath,
+            'uploadsPathReadonly' => $constantUploadsPath !== null,
             'source' => $source,
-            'definitions' => $this->getProviderDefinitions(),
+            'definitions' => array_map($this->serializeDefinition(...), $this->getDefinitions()),
         ];
+    }
+
+    /**
+     * @return array<string, StorageAdapterDefinition>
+     */
+    private function getDefinitions(): array
+    {
+        $definitions = [];
+
+        foreach (self::FACTORIES as $factory) {
+            if (!class_exists($factory)) {
+                continue;
+            }
+
+            foreach ($factory::definitions() as $definition) {
+                $definitions[$definition->scheme] = $definition;
+            }
+        }
+
+        return $definitions;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializeDefinition(StorageAdapterDefinition $definition): array
+    {
+        return [
+            'scheme' => $definition->scheme,
+            'label' => $definition->label,
+            'fields' => array_map(fn(StorageAdapterField $field): array => [
+                'name' => $field->name,
+                'label' => $field->label,
+                'type' => $field->type,
+                'required' => $field->required,
+                'default' => $field->default,
+                'help' => $field->help,
+                'options' => $field->options,
+                'conditional' => $field->conditional,
+                'isIdentifier' => $this->isIdentifier($field),
+            ], $definition->fields),
+        ];
+    }
+
+    /**
+     * Whether a field is part of the URI that identifies a storage.
+     */
+    private function isIdentifier(StorageAdapterField $field): bool
+    {
+        return \in_array($field->dsnPart, ['host', 'port', 'path'], true);
+    }
+
+    /**
+     * @param array{dsn: string, cdnUrl: ?string, readonly: bool} $storage
+     *
+     * @return array<string, mixed>
+     */
+    private function serializeStorage(string $uri, array $storage): array
+    {
+        $definition = $this->findDefinition($storage['dsn']);
+        $fields = $definition?->parseDsn(Dsn::fromString($storage['dsn'])) ?? [];
+
+        foreach ($definition->fields ?? [] as $field) {
+            if ($field->type === 'password' && isset($fields[$field->name])) {
+                $fields[$field->name] = S3StorageConfiguration::MASKED_VALUE;
+            }
+        }
+
+        return [
+            'uri' => $uri,
+            'provider' => $definition->scheme ?? '',
+            'fields' => $fields,
+            'cdnUrl' => $storage['cdnUrl'],
+            'readonly' => $storage['readonly'],
+        ];
+    }
+
+    private function findDefinition(#[\SensitiveParameter] string $dsn): ?StorageAdapterDefinition
+    {
+        try {
+            return $this->getDefinitions()[Dsn::fromString($dsn)->getScheme()] ?? null;
+        } catch (InvalidDsnException) {
+            return null;
+        }
+    }
+
+    /**
+     * The DSN without credentials and options, e.g. "s3://my-bucket".
+     */
+    private function buildUri(#[\SensitiveParameter] string $dsn): string
+    {
+        try {
+            $parsed = Dsn::fromString($dsn);
+        } catch (InvalidDsnException) {
+            throw new \InvalidArgumentException('Invalid DSN format.');
+        }
+
+        $port = $parsed->getPort();
+
+        return $parsed->getScheme() . '://' . $parsed->getHost() . ($port !== null ? ':' . $port : '') . $parsed->getPath();
+    }
+
+    /**
+     * @param array<string, mixed> $saved
+     *
+     * @return array<string, array{dsn: string, cdnUrl: ?string, readonly: bool}>
+     */
+    private function readStorages(array $saved): array
+    {
+        $storages = [];
+
+        foreach (\is_array($saved['storages'] ?? null) ? $saved['storages'] : [] as $uri => $storage) {
+            if (!\is_array($storage) || !\is_string($storage['dsn'] ?? null) || $storage['dsn'] === '') {
+                continue;
+            }
+
+            $cdnUrl = $storage['cdnUrl'] ?? null;
+            $storages[(string) $uri] = [
+                'dsn' => $storage['dsn'],
+                'cdnUrl' => \is_string($cdnUrl) && $cdnUrl !== '' ? $cdnUrl : null,
+                'readonly' => false,
+            ];
+        }
+
+        return $storages;
     }
 
     /**
@@ -194,138 +262,89 @@ final class S3StorageSettingsController extends AbstractRestController
     }
 
     /**
-     * @return array<string, mixed>
-     */
-    private function buildConstantStorage(string $dsn): array
-    {
-        $parts = S3StorageConfiguration::parseDsn($dsn);
-        $uri = S3StorageConfiguration::buildUri($parts['bucket']);
-
-        return [
-            'dsn' => $dsn,
-            'cdnUrl' => null,
-            'readonly' => true,
-            'uri' => $uri,
-        ];
-    }
-
-    /**
-     * @param array<string, mixed> $storages
-     * @return array<string, mixed>
-     */
-    private function maskStorages(array $storages): array
-    {
-        $masked = [];
-
-        foreach ($storages as $uri => $storage) {
-            $dsn = $storage['dsn'] ?? '';
-            $maskedDsn = $dsn !== '' ? S3StorageConfiguration::maskDsn($dsn) : '';
-
-            $masked[$uri] = [
-                'dsn' => $maskedDsn,
-                'cdnUrl' => $storage['cdnUrl'] ?? null,
-                'readonly' => $storage['readonly'] ?? false,
-                'uri' => $storage['uri'] ?? (string) $uri,
-            ];
-        }
-
-        return $masked;
-    }
-
-    /**
      * @param array<string, mixed> $input
-     */
-    private function validateDsns(array $input): ?string
-    {
-        $storages = isset($input['storages']) && \is_array($input['storages']) ? $input['storages'] : [];
-
-        foreach ($storages as $storage) {
-            if (!\is_array($storage)) {
-                continue;
-            }
-
-            $dsn = isset($storage['dsn']) && \is_string($storage['dsn']) ? $storage['dsn'] : '';
-
-            if ($dsn !== '' && !$this->isMaskedDsn($dsn)) {
-                try {
-                    Dsn::fromString($dsn);
-                } catch (InvalidDsnException) {
-                    return 'Invalid DSN format.';
-                }
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * @param array<string, mixed> $input
+     *
+     * @throws \InvalidArgumentException if a storage is incomplete
      */
     private function persistOptions(array $input): void
     {
         $raw = get_option(S3StorageConfiguration::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
-        $existingStorages = $saved['storages'] ?? [];
+        $existing = $this->readStorages($saved);
 
-        $inputStorages = isset($input['storages']) && \is_array($input['storages']) ? $input['storages'] : [];
-        $inputPrimary = isset($input['primary']) && \is_string($input['primary']) ? $input['primary'] : '';
-        $inputUploadsPath = isset($input['uploadsPath']) && \is_string($input['uploadsPath']) ? $input['uploadsPath'] : 'wp-content/uploads';
-
-        $newStorages = [];
-
-        foreach ($inputStorages as $uri => $storage) {
-            if (!\is_string($uri) || !\is_array($storage)) {
+        $storages = [];
+        foreach (\is_array($input['storages'] ?? null) ? $input['storages'] : [] as $storage) {
+            // The storage of STORAGE_DSN is not saved.
+            if (!\is_array($storage) || !empty($storage['readonly'])) {
                 continue;
             }
 
-            // Skip constant-defined storages (they are readonly)
-            if (isset($storage['readonly']) && $storage['readonly']) {
-                continue;
-            }
+            $uri = \is_string($storage['uri'] ?? null) ? $storage['uri'] : '';
+            $dsn = $this->buildStorageDsn($storage, $existing[$uri]['dsn'] ?? null);
+            $storageUri = $this->buildUri($dsn);
+            $cdnUrl = $storage['cdnUrl'] ?? null;
 
-            $dsn = isset($storage['dsn']) && \is_string($storage['dsn']) ? $storage['dsn'] : '';
-            $cdnUrl = isset($storage['cdnUrl']) && \is_string($storage['cdnUrl']) ? $storage['cdnUrl'] : '';
-
-            // Restore masked DSN from existing saved data
-            if ($dsn !== '' && $this->isMaskedDsn($dsn) && isset($existingStorages[$uri])) {
-                $dsn = $existingStorages[$uri]['dsn'] ?? '';
-            }
-
-            // Build URI from DSN if possible
-            $storageUri = (string) $uri;
-            if ($dsn !== '' && !$this->isMaskedDsn($dsn)) {
-                try {
-                    $parts = S3StorageConfiguration::parseDsn($dsn);
-                    $storageUri = S3StorageConfiguration::buildUri($parts['bucket']);
-                } catch (\InvalidArgumentException) {
-                    // Keep original URI if DSN is invalid
-                }
-            }
-
-            $newStorages[$storageUri] = [
+            $storages[$storageUri] = [
                 'dsn' => $dsn,
-                'cdnUrl' => $cdnUrl !== '' ? $cdnUrl : null,
+                'cdnUrl' => \is_string($cdnUrl) && $cdnUrl !== '' ? $cdnUrl : null,
                 'readonly' => false,
                 'uri' => $storageUri,
             ];
         }
 
-        // Update primary if its URI changed due to DSN re-parsing
-        $newPrimary = $inputPrimary;
-
-        $saved['storages'] = $newStorages;
-        $saved['primary'] = $newPrimary;
-        $saved['uploadsPath'] = $inputUploadsPath;
+        $saved['storages'] = $storages;
+        $saved['primary'] = \is_string($input['primary'] ?? null) ? $input['primary'] : '';
+        if ($this->getConstantUploadsPath() === null) {
+            $saved['uploadsPath'] = \is_string($input['uploadsPath'] ?? null) ? $input['uploadsPath'] : 'wp-content/uploads';
+        }
 
         update_option(S3StorageConfiguration::OPTION_NAME, $saved);
     }
 
     /**
-     * Check if a DSN string contains masked values.
+     * Builds the DSN of a submitted storage, with the stored secrets in place
+     * of the masked ones.
+     *
+     * @param array<string, mixed> $storage
      */
-    private function isMaskedDsn(string $dsn): bool
+    private function buildStorageDsn(array $storage, #[\SensitiveParameter] ?string $currentDsn): string
     {
-        return str_contains($dsn, S3StorageConfiguration::MASKED_VALUE);
+        $provider = \is_string($storage['provider'] ?? null) ? $storage['provider'] : '';
+        $definition = $this->getDefinitions()[$provider] ?? null;
+        if ($definition === null) {
+            throw new \InvalidArgumentException(sprintf('Unknown storage provider "%s".', $provider));
+        }
+
+        $current = $currentDsn !== null ? $definition->parseDsn(Dsn::fromString($currentDsn)) : [];
+        $submitted = \is_array($storage['fields'] ?? null) ? $storage['fields'] : [];
+
+        $values = [];
+        foreach ($definition->fields as $field) {
+            $value = $submitted[$field->name] ?? '';
+            $value = \is_scalar($value) ? (string) $value : '';
+
+            if ($value === S3StorageConfiguration::MASKED_VALUE) {
+                $value = $current[$field->name] ?? '';
+            }
+
+            if ($value !== '') {
+                $values[$field->name] = $value;
+            }
+        }
+
+        // An unchanged DSN is kept as it is: one saved by other means can
+        // have options no field describes.
+        if ($currentDsn !== null && $values === $current) {
+            return $currentDsn;
+        }
+
+        foreach ($definition->fields as $field) {
+            if ($field->required && !isset($values[$field->name])) {
+                throw new \InvalidArgumentException(sprintf('%s is required.', $field->label));
+            }
+        }
+
+        return $definition->buildDsn($values);
     }
 
     private function getEnvValue(string $name): ?string

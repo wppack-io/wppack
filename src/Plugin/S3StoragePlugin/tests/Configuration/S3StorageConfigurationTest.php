@@ -63,6 +63,15 @@ final class S3StorageConfigurationTest extends TestCase
     }
 
     #[Test]
+    public function parseDsnWithEndpoint(): void
+    {
+        $result = S3StorageConfiguration::parseDsn('s3://my-bucket?endpoint=http%3A%2F%2Flocalhost%3A9000');
+
+        self::assertSame('http://localhost:9000', $result['endpoint']);
+        self::assertNull(S3StorageConfiguration::parseDsn('s3://my-bucket')['endpoint']);
+    }
+
+    #[Test]
     public function parseDsnDefaultsRegionToUsEast1(): void
     {
         $dsn = 's3://my-bucket';
@@ -90,58 +99,6 @@ final class S3StorageConfigurationTest extends TestCase
 
         self::assertSame('key/with/slashes', $result['accessKeyId']);
         self::assertSame('secret@with@at', $result['secretAccessKey']);
-    }
-
-    // ──────────────────────────────────────────────
-    // maskDsn
-    // ──────────────────────────────────────────────
-
-    #[Test]
-    public function maskDsnMasksCredentials(): void
-    {
-        $dsn = 's3://AKIAEXAMPLE:secretkey@my-bucket?region=ap-northeast-1';
-
-        $masked = S3StorageConfiguration::maskDsn($dsn);
-
-        self::assertSame('s3://********:********@my-bucket?region=ap-northeast-1', $masked);
-    }
-
-    #[Test]
-    public function maskDsnWithoutCredentials(): void
-    {
-        $dsn = 's3://my-bucket?region=us-west-2';
-
-        $masked = S3StorageConfiguration::maskDsn($dsn);
-
-        self::assertSame('s3://my-bucket?region=us-west-2', $masked);
-    }
-
-    #[Test]
-    public function maskDsnWithUserOnlyNoPassword(): void
-    {
-        $dsn = 's3://AKIAEXAMPLE@my-bucket?region=eu-west-1';
-
-        $masked = S3StorageConfiguration::maskDsn($dsn);
-
-        self::assertSame('s3://********@my-bucket?region=eu-west-1', $masked);
-    }
-
-    #[Test]
-    public function maskDsnReturnsOriginalForInvalidDsn(): void
-    {
-        $dsn = 'invalid';
-
-        self::assertSame('invalid', S3StorageConfiguration::maskDsn($dsn));
-    }
-
-    // ──────────────────────────────────────────────
-    // buildUri
-    // ──────────────────────────────────────────────
-
-    #[Test]
-    public function buildUriReturnsBucketUri(): void
-    {
-        self::assertSame('s3://my-bucket', S3StorageConfiguration::buildUri('my-bucket'));
     }
 
     // ──────────────────────────────────────────────

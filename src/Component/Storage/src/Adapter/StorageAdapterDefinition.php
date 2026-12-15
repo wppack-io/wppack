@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Storage\Adapter;
 
+use WPPack\Component\Dsn\Dsn;
+
 /**
  * Self-describing metadata for a storage adapter type.
  */
@@ -88,5 +90,35 @@ final readonly class StorageAdapterDefinition
         $query = $options !== [] ? '?' . http_build_query($options, '', '&', \PHP_QUERY_RFC3986) : '';
 
         return $scheme . '://' . $auth . $hostStr . $portStr . $pathStr . $query;
+    }
+
+    /**
+     * Reads the field values back from a DSN built by buildDsn().
+     *
+     * Parts of the DSN no field describes are left out.
+     *
+     * @return array<string, string>
+     */
+    public function parseDsn(#[\SensitiveParameter] Dsn $dsn): array
+    {
+        $values = [];
+
+        foreach ($this->fields as $field) {
+            $value = match (true) {
+                $field->dsnPart === 'user' => $dsn->getUser(),
+                $field->dsnPart === 'password' => $dsn->getPassword(),
+                $field->dsnPart === 'host' => $dsn->getHost(),
+                $field->dsnPart === 'port' => $dsn->getPort(),
+                $field->dsnPart === 'path' => ltrim($dsn->getPath() ?? '', '/'),
+                $field->dsnPart !== null && str_starts_with($field->dsnPart, 'option:') => $dsn->getOption(substr($field->dsnPart, 7)),
+                default => null,
+            };
+
+            if (\is_scalar($value) && $value !== '') {
+                $values[$field->name] = (string) $value;
+            }
+        }
+
+        return $values;
     }
 }

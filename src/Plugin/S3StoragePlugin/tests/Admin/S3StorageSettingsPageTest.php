@@ -85,22 +85,6 @@ final class S3StorageSettingsPageTest extends TestCase
     }
 
     #[Test]
-    public function enqueueExposesScriptData(): void
-    {
-        $build = $this->createBootBuild('wppack-storage', [
-            ['name' => 'settings', 'path' => '/', 'page' => 'wppack-storage', 'content' => []],
-        ]);
-
-        $page = new S3StorageSettingsPage();
-        $page->setPluginFile(\dirname($build) . '/wppack-s3-storage.php');
-        (new \ReflectionMethod($page, 'enqueue'))->invoke($page);
-
-        $data = apply_filters('script_module_data_wppack-storage', []);
-        self::assertIsArray($data);
-        self::assertArrayHasKey('awsRegions', $data);
-    }
-
-    #[Test]
     public function shippedBuildMatchesPage(): void
     {
         // Guards the committed wp-build output: route pages must match

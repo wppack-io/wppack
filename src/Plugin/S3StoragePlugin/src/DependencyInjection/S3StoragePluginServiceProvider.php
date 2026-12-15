@@ -264,6 +264,10 @@ final class S3StoragePluginServiceProvider implements ServiceProviderInterface
     {
         $options = ['region' => $config->region];
 
+        if ($config->endpoint !== null) {
+            $options['endpoint'] = $config->endpoint;
+        }
+
         if ($config->accessKeyId !== null && $config->secretAccessKey !== null) {
             $options['accessKeyId'] = $config->accessKeyId;
             $options['accessKeySecret'] = $config->secretAccessKey;
