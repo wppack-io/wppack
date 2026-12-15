@@ -3,13 +3,12 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: @wppack/saml-login-plugin 1.0.0\n"
-"Report-Msgid-Bugs-To: "
-"https://wordpress.org/support/plugins/wppack-saml-login\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-saml-login\n"
 "MIME-Version: 1.0\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Content-Type: text/plain; charset=iso-8859-1\n"
+"Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-10-31T00:34:14.444Z\n"
+"POT-Creation-Date: 2026-12-15T08:25:25.292Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -17,13 +16,13 @@ msgstr ""
 "Language: en\n"
 "X-Domain: wppack-saml-login\n"
 
-#: wppack-saml-login.php
 #. Name of the plugin
+#: wppack-saml-login.php
 msgid "@wppack/saml-login-plugin"
 msgstr ""
 
-#: wppack-saml-login.php
 #. Author of the plugin
+#: wppack-saml-login.php
 msgid "WPPack"
 msgstr ""
 
@@ -35,167 +34,204 @@ msgstr ""
 msgid "or"
 msgstr ""
 
-#: routes/settings/App.jsx:24
-msgid "Constant"
-msgstr ""
-
-#: routes/settings/App.jsx:25
-msgid "Env"
-msgstr ""
-
-#: routes/settings/App.jsx:26
-msgid "Saved"
-msgstr ""
-
-#: routes/settings/App.jsx:91
-msgid "Failed to load settings."
-msgstr ""
-
-#: routes/settings/App.jsx:110
-msgid "Settings saved."
-msgstr ""
-
-#: routes/settings/App.jsx:116
-msgid "Failed to save settings."
-msgstr ""
-
-#: routes/settings/App.jsx:139
-msgid "Failed to download metadata. Ensure SAML is configured."
-msgstr ""
-
-#: routes/settings/App.jsx:180
-#: routes/settings/App.jsx:321
+#: routes/settings/App.jsx:39 routes/settings/App.jsx:59
 msgid "Entity ID"
 msgstr ""
 
-#: routes/settings/App.jsx:203
+#: routes/settings/App.jsx:40
 msgid "SSO URL"
 msgstr ""
 
-#: routes/settings/App.jsx:226
+#: routes/settings/App.jsx:43
 msgid "SLO URL"
 msgstr ""
 
-#: routes/settings/App.jsx:242
+#: routes/settings/App.jsx:45
 msgid "Single Logout URL (optional)"
 msgstr ""
 
-#: routes/settings/App.jsx:253
+#: routes/settings/App.jsx:47
 msgid "X.509 Certificate"
 msgstr ""
 
-#: routes/settings/App.jsx:275
-msgid "PEM format. Leave as masked to keep current value."
+#: routes/settings/App.jsx:48
+msgid "PEM format."
 msgstr ""
 
-#: routes/settings/App.jsx:286
+#: routes/settings/App.jsx:53
 msgid "Certificate Fingerprint"
 msgstr ""
 
-#: routes/settings/App.jsx:302
-msgid "Leave as masked to keep current value."
-msgstr ""
-
-#: routes/settings/App.jsx:337
+#: routes/settings/App.jsx:60
 msgid "Defaults to site URL if empty."
 msgstr ""
 
-#: routes/settings/App.jsx:348
+#: routes/settings/App.jsx:65
 msgid "Metadata Path"
 msgstr ""
 
-#: routes/settings/App.jsx:371
+#: routes/settings/App.jsx:68
 msgid "ACS Path"
 msgstr ""
 
-#: routes/settings/App.jsx:394
+#: routes/settings/App.jsx:69
 msgid "SLO Path"
 msgstr ""
 
-#: routes/settings/App.jsx:417
+#: routes/settings/App.jsx:70
 msgid "NameID Format"
 msgstr ""
 
-#: routes/settings/App.jsx:442
-msgid "SP Metadata Download"
+#: routes/settings/App.jsx:74
+msgid "Unspecified"
 msgstr ""
 
-#: routes/settings/App.jsx:449
-msgid "Download SP Metadata"
+#: routes/settings/App.jsx:78
+msgid "Email Address"
 msgstr ""
 
-#: routes/settings/App.jsx:464
+#: routes/settings/App.jsx:82
+msgid "Persistent"
+msgstr ""
+
+#: routes/settings/App.jsx:86
+msgid "Transient"
+msgstr ""
+
+#: routes/settings/App.jsx:95
 msgid "Strict Mode"
 msgstr ""
 
-#: routes/settings/App.jsx:486
+#: routes/settings/App.jsx:96
+msgid "Reject responses that do not follow the SAML specification."
+msgstr ""
+
+#: routes/settings/App.jsx:103
 msgid "Require Signed Assertions"
 msgstr ""
 
-#: routes/settings/App.jsx:519
+#: routes/settings/App.jsx:110
 msgid "Auto-create Users"
 msgstr ""
 
-#: routes/settings/App.jsx:541
+#: routes/settings/App.jsx:111
+msgid "Create a WordPress user on the first login."
+msgstr ""
+
+#: routes/settings/App.jsx:118
 msgid "Email Attribute"
 msgstr ""
 
-#: routes/settings/App.jsx:564
+#: routes/settings/App.jsx:122
 msgid "First Name Attribute"
 msgstr ""
 
-#: routes/settings/App.jsx:587
+#: routes/settings/App.jsx:126
 msgid "Last Name Attribute"
 msgstr ""
 
-#: routes/settings/App.jsx:610
+#: routes/settings/App.jsx:130
 msgid "Display Name Attribute"
 msgstr ""
 
-#: routes/settings/App.jsx:641
+#: routes/settings/App.jsx:137
 msgid "SSO Only Mode"
 msgstr ""
 
-#: routes/settings/App.jsx:656
+#: routes/settings/App.jsx:138
 msgid "Disable WordPress login form and redirect to SAML IdP."
 msgstr ""
 
-#: routes/settings/App.jsx:667
+#: routes/settings/App.jsx:143
 msgid "Debug Mode"
 msgstr ""
 
-#: routes/settings/App.jsx:689
+#: routes/settings/App.jsx:146
 msgid "Allow Repeat Attribute Name"
 msgstr ""
 
-#: routes/settings/App.jsx:733
+#: routes/settings/App.jsx:155
 msgid "Identity Provider (IdP)"
 msgstr ""
 
-#: routes/settings/App.jsx:742
+#: routes/settings/App.jsx:160
 msgid "Service Provider (SP)"
 msgstr ""
 
-#: routes/settings/App.jsx:751
+#: routes/settings/App.jsx:165
 msgid "Security"
 msgstr ""
 
-#: routes/settings/App.jsx:757
+#: routes/settings/App.jsx:170
 msgid "User Provisioning"
 msgstr ""
 
-#: routes/settings/App.jsx:766
+#: routes/settings/App.jsx:175
 msgid "Advanced"
 msgstr ""
 
-#: routes/settings/App.jsx:788
+#: routes/settings/App.jsx:225
 msgid "SAML Login Settings"
 msgstr ""
 
-#: routes/settings/App.jsx:817
-msgid "Saving?"
+#: routes/settings/App.jsx:238
+msgid "Failed to download metadata. Ensure SAML is configured."
 msgstr ""
 
-#: routes/settings/App.jsx:818
-msgid "Save Settings"
+#: routes/settings/App.jsx:244
+msgid "Download SP Metadata"
+msgstr ""
+
+msgid "Failed to load settings."
+msgstr ""
+
+msgid "Settings saved."
+msgstr ""
+
+msgid "Failed to save settings."
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Apply"
+msgstr ""
+
+msgid "Edit"
+msgstr ""
+
+msgid "View"
+msgstr ""
+
+msgid "Move up"
+msgstr ""
+
+msgid "Move down"
+msgstr ""
+
+msgid "Remove"
+msgstr ""
+
+msgid "Add"
+msgstr ""
+
+msgid "Set by an environment variable"
+msgstr ""
+
+msgid "Set in the configuration"
+msgstr ""
+
+msgid "Dismiss"
+msgstr ""
+
+msgid "Saving"
+msgstr ""
+
+msgid "Save"
+msgstr ""
+
+msgid "SAML Login"
 msgstr ""
