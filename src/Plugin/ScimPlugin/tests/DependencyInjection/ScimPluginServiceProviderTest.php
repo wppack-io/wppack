@@ -62,7 +62,28 @@ final class ScimPluginServiceProviderTest extends TestCase
         $factory = $definition->getFactory();
         self::assertNotNull($factory);
         self::assertSame(ScimConfiguration::class, $factory[0]);
-        self::assertSame('fromEnvironment', $factory[1]);
+        self::assertSame('fromEnvironmentOrOptions', $factory[1]);
+    }
+
+    #[Test]
+    public function configurationReadsTokenSavedOnSettingsPage(): void
+    {
+        if (\defined('SCIM_BEARER_TOKEN')) {
+            self::markTestSkipped('SCIM_BEARER_TOKEN is already defined.');
+        }
+
+        update_option(ScimConfiguration::OPTION_NAME, ['bearerToken' => 'saved-token']);
+
+        try {
+            $this->provider->register($this->builder);
+
+            /** @var callable(): ScimConfiguration $factory */
+            $factory = $this->builder->findDefinition(ScimConfiguration::class)->getFactory();
+
+            self::assertSame('saved-token', $factory()->bearerToken);
+        } finally {
+            delete_option(ScimConfiguration::OPTION_NAME);
+        }
     }
 
     #[Test]

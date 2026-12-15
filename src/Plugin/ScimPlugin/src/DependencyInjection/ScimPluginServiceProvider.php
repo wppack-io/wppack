@@ -121,7 +121,7 @@ final class ScimPluginServiceProvider implements ServiceProviderInterface
 
         // Configuration
         $builder->register(ScimConfiguration::class)
-            ->setFactory([ScimConfiguration::class, 'fromEnvironment']);
+            ->setFactory([ScimConfiguration::class, 'fromEnvironmentOrOptions']);
 
         // ServiceProviderConfig (with maxResults from config)
         $builder->register(ServiceProviderConfig::class)
