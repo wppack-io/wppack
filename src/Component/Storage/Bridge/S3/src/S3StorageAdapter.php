@@ -267,7 +267,8 @@ final class S3StorageAdapter extends AbstractStorageAdapter
     {
         $this->s3Client->copyObject(new CopyObjectRequest([
             'Bucket' => $this->bucket,
-            'CopySource' => $this->bucket . '/' . $this->prefixPath($source),
+            // Sent as a header, which async-aws does not encode.
+            'CopySource' => $this->bucket . '/' . str_replace('%2F', '/', rawurlencode($this->prefixPath($source))),
             'Key' => $this->prefixPath($destination),
         ]))->resolve();
     }

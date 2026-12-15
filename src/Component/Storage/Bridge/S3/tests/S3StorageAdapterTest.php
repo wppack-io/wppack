@@ -204,13 +204,13 @@ final class S3StorageAdapterTest extends TestCase
         $s3Client->expects($this->once())
             ->method('copyObject')
             ->with($this->callback(function ($input) {
-                return $input->getCopySource() === 'my-bucket/source.txt'
+                return $input->getCopySource() === 'my-bucket/a%20b/100%25%2B1.txt'
                     && $input->getKey() === 'dest.txt';
             }))
             ->willReturn(ResultMockFactory::create(CopyObjectOutput::class));
 
         $adapter = new S3StorageAdapter($s3Client, 'my-bucket');
-        $adapter->copy('source.txt', 'dest.txt');
+        $adapter->copy('a b/100%+1.txt', 'dest.txt');
     }
 
     #[Test]
