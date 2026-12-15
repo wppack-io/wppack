@@ -105,9 +105,13 @@ final class PreparedBank
                     foreach ($this->entries[$id] as $value) {
                         $params[] = $value;
                     }
-
-                    unset($this->entries[$id]);
                 }
+            }
+
+            // Only now: one statement can hold the same fragment twice, as
+            // WP_Query's does for the status of each of several post types.
+            foreach ($matches[1] as $id) {
+                unset($this->entries[$id]);
             }
         }
 

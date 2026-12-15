@@ -68,6 +68,23 @@ final class PreparedBankTest extends TestCase
         self::assertSame('/*WPP:abc123def456*/', $bank->markerFor('abc123def456'));
     }
 
+    /**
+     * WP_Query prepares the status clause once per post type since WordPress
+     * 7.2, so the same fragment is in the statement several times.
+     */
+    #[Test]
+    public function consumeReturnsParamsForEachOccurrenceOfAMarker(): void
+    {
+        $bank = new PreparedBank();
+        $bank->store('aaaaaaaaaaaaaaaa', ['x']);
+
+        [$sql, $params] = $bank->consume('a = ?/*WPP:aaaaaaaaaaaaaaaa*/ OR a = ?/*WPP:aaaaaaaaaaaaaaaa*/');
+
+        self::assertSame('a = ? OR a = ?', $sql);
+        self::assertSame(['x', 'x'], $params);
+        self::assertSame(0, $bank->size());
+    }
+
     #[Test]
     public function consumeExtractsParamsInAppearanceOrder(): void
     {
