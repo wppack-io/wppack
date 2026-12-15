@@ -51,6 +51,9 @@ wait_for() { # wait_for <service> <command...>
 }
 
 in_container() { container exec "$prefix-$1" "${@:2}"; }
+# Under load, connections through the published ports get dropped, which those to
+# the container's own address do not.
+address_of() { container list 2>/dev/null | awk -v id="$prefix-$1" '$1 == id { sub("/.*", "", $6); print $6 }' || true; }
 port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 sentinel_ready() { in_container valkey-sentinel valkey-cli -p 26379 sentinel get-master-addr-by-name mymaster | grep -q 6380; }
 cluster_ready() { in_container valkey-cluster valkey-cli -p 7010 cluster info | grep -q cluster_state:ok; }
@@ -129,10 +132,14 @@ case "${1:-}" in
   down) down ;;
   status) container list -a | grep -E "^(ID|$prefix-)" ;;
   env)
+    mysql=$(address_of mysql)
+    dsql=$(address_of dsql)
+    dsql=${dsql:+$dsql:5432}
     cat <<ENV
+export WPPACK_TEST_DB_HOST=${mysql:+$mysql:3306}
 export WPPACK_TEST_AWS_ENDPOINT=https://127.0.0.1:9297
 export WPPACK_TEST_AWS_CA=$aws_dir/ca.pem
-export WPPACK_TEST_DSQL_DSN=pgsql://wppack:wppack@127.0.0.1:5434/wppack_dsql
+export WPPACK_TEST_DSQL_DSN=pgsql://wppack:wppack@${dsql:-127.0.0.1:5434}/wppack_dsql
 ENV
     ;;
   *) sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 2 ;;

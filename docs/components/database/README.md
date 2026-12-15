@@ -884,6 +884,7 @@ new PostgreSQLDriver(host: 'localhost', ..., persistent: true);  // pg_pconnect 
 | `WPPACK_DB_SLOW_QUERY_MS` | - | 正数値で設定した ms 以上のクエリを warning に昇格 |
 | `WPPACK_DB_QUERIES_MAX` | `10000` | SAVEQUERIES 下での `$wpdb->queries[]` 保持上限 |
 | `WPPACK_TEST_DB_PORT` | `3306` | テスト用 MySQL port (CI matrix で使用) |
+| `WPPACK_TEST_DB_HOST` | `192.168.70.76:3306` | テスト用 MySQL の `host:port`。`WPPACK_TEST_DB_PORT` より優先。`bin/test-services env` がコンテナの IP を出力 |
 
 ### Aurora DSQL 固有の運用
 
