@@ -1,16 +1,23 @@
 msgid ""
 msgstr ""
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-monitoring\n"
+"POT-Creation-Date: 2026-12-15T08:23:32.652Z\n"
 "Language: ja\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#. Name of the plugin
+msgid "@wppack/monitoring-plugin"
+msgstr ""
+
+#. Author of the plugin
+msgid "WPPack"
+msgstr ""
+
 msgid "Infrastructure Monitoring"
 msgstr "インフラ モニタリング"
-
-msgid "Monitoring"
-msgstr "モニタリング"
 
 msgid "Dashboard"
 msgstr "ダッシュボード"
@@ -18,53 +25,23 @@ msgstr "ダッシュボード"
 msgid "Settings"
 msgstr "設定"
 
-msgid "Refresh"
-msgstr "更新"
-
-msgid "Refreshing…"
-msgstr "更新中…"
-
-msgid "Failed to fetch metrics"
-msgstr "メトリクスの取得に失敗しました"
-
-msgid "No monitoring providers configured. Go to Settings to add one."
-msgstr "モニタリングプロバイダが設定されていません。設定から追加してください。"
-
-msgid "Add Provider"
-msgstr "プロバイダを追加"
-
-msgid "Add Provider from Template"
-msgstr "テンプレートからプロバイダを追加"
-
-msgid "Edit Provider"
-msgstr "プロバイダを編集"
-
-msgid "View Details"
-msgstr "詳細を表示"
-
-msgid "Delete"
-msgstr "削除"
-
-msgid "Save"
-msgstr "保存"
-
-msgid "This provider is managed by a plugin and cannot be edited."
-msgstr "このプロバイダはプラグインによって管理されており、編集できません。"
+msgid "Copy"
+msgstr "コピー"
 
 msgid "Label"
 msgstr "ラベル"
 
 msgid "Provider"
-msgstr "プロバイダ"
+msgstr "プロバイダー"
 
 msgid "Region"
 msgstr "リージョン"
 
-msgid "Source"
-msgstr "ソース"
-
 msgid "Metrics"
 msgstr "メトリクス"
+
+msgid "Source"
+msgstr "ソース"
 
 msgid "Plugin"
 msgstr "プラグイン"
@@ -72,65 +49,78 @@ msgstr "プラグイン"
 msgid "Custom"
 msgstr "カスタム"
 
-msgid "CloudWatch"
-msgstr "CloudWatch"
+msgid "%d provider synced with templates."
+msgid_plural "%d providers synced with templates."
+msgstr[0] "%d 件のプロバイダーをテンプレートと同期しました。"
 
-msgid "AWS CloudWatch"
-msgstr "AWS CloudWatch"
+msgid "All providers are up to date."
+msgstr "すべてのプロバイダーは最新です。"
 
-msgid "Cloudflare"
-msgstr "Cloudflare"
+msgid "“%s” and its metrics disappear from the dashboard."
+msgstr "「%s」とそのメトリクスがダッシュボードに表示されなくなります。"
 
-msgid "Mock"
-msgstr "モック"
+msgid "Cancel"
+msgstr "キャンセル"
 
-msgid "Mock (AWS)"
-msgstr "モック (AWS)"
+msgid "Delete"
+msgstr "削除"
 
-msgid "Mock (Cloudflare)"
-msgstr "モック (Cloudflare)"
+msgid "Failed to load the providers."
+msgstr "プロバイダーを読み込めませんでした。"
 
-msgid "Dimensions"
-msgstr "ディメンション"
+msgid "Provider saved."
+msgstr "プロバイダーを保存しました。"
 
-msgid "General"
-msgstr "一般"
+msgid "Failed to save the provider."
+msgstr "プロバイダーを保存できませんでした。"
 
-msgid "AWS Credentials"
-msgstr "AWS 認証情報"
+msgid "Provider deleted."
+msgstr "プロバイダーを削除しました。"
 
-msgid "Cloudflare Credentials"
-msgstr "Cloudflare 認証情報"
+msgid "Failed to delete the provider."
+msgstr "プロバイダーを削除できませんでした。"
 
-msgid "%s Credentials"
-msgstr "%s 認証情報"
+msgid "Edit"
+msgstr "編集"
 
-msgid "Credentials"
-msgstr "認証情報"
+msgid "View Details"
+msgstr "詳細を表示"
 
-msgid "Access Key ID"
-msgstr "アクセスキー ID"
+msgid "Delete Provider"
+msgstr "プロバイダーの削除"
 
-msgid "Secret Access Key"
-msgstr "シークレットアクセスキー"
+msgid "Failed to sync the templates."
+msgstr "テンプレートを同期できませんでした。"
 
-msgid "Optional — falls back to IAM role"
-msgstr "オプション — IAM ロールにフォールバック"
+msgid "Sync Templates"
+msgstr "テンプレート同期"
 
-msgid "API Token"
-msgstr "API トークン"
+msgid "Add Provider"
+msgstr "プロバイダーを追加"
 
-msgid "Cloudflare API Token with Zone Analytics permission"
-msgstr "Zone Analytics 権限を持つ Cloudflare API トークン"
+msgid "Template"
+msgstr "テンプレート"
+
+msgid "This provider is managed by a plugin and cannot be edited."
+msgstr "このプロバイダーはプラグインによって管理されており、編集できません。"
+
+msgid "Close"
+msgstr "閉じる"
+
+msgid "Saving"
+msgstr "保存中"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Metric"
+msgstr "メトリクス名"
 
 msgid "Description"
 msgstr "説明"
 
-msgid "Namespace"
-msgstr "名前空間"
-
-msgid "Metric"
-msgstr "メトリクス名"
+msgid "Name"
+msgstr "名前"
 
 msgid "Stat"
 msgstr "統計"
@@ -138,221 +128,199 @@ msgstr "統計"
 msgid "Unit"
 msgstr "単位"
 
-msgid "Sync Templates"
-msgstr "テンプレート同期"
+msgid "Time"
+msgstr "日時"
 
-msgid " providers synced with templates."
-msgstr " 件のプロバイダをテンプレートと同期しました。"
+msgid "Value"
+msgstr "値"
 
-msgid "All providers are up to date."
-msgstr "すべてのプロバイダは最新です。"
+msgid "Latest"
+msgstr "最新値"
 
-msgid "Copy"
-msgstr "コピー"
+msgid "Average"
+msgstr "平均"
 
-msgid "Template"
-msgstr "テンプレート"
+msgid "Min"
+msgstr "最小"
 
-msgid "— Select template —"
-msgstr "— テンプレートを選択 —"
+msgid "Max"
+msgstr "最大"
 
-msgid "AWS IAM Policy"
-msgstr "AWS IAM ポリシー"
+msgid "Chart"
+msgstr "グラフ"
 
-msgid "IAM Policy"
-msgstr "IAM ポリシー"
+msgid "Table"
+msgstr "表"
 
-msgid "The following IAM permission is required for metric data retrieval."
-msgstr "メトリクスデータの取得に以下の IAM 権限が必要です。"
+msgid "Error:"
+msgstr "エラー:"
 
-msgid "Note: cloudwatch:GetMetricData does not support resource-level restrictions. Resource must be \"*\" per AWS specification."
-msgstr "注: cloudwatch:GetMetricData はリソースレベルの制限をサポートしていません。AWS の仕様上、Resource は \"*\" にする必要があります。"
+msgid "Failed to fetch metrics"
+msgstr "メトリクスの取得に失敗しました"
 
-msgid "Cloudflare API Token"
-msgstr "Cloudflare API トークン"
+msgid "Last updated: %s"
+msgstr "最終更新: %s"
 
-msgid "Cloudflare API Token Setup"
-msgstr "Cloudflare API トークンの設定"
+msgid "Refreshing"
+msgstr "更新中"
 
-msgid "Cloudflare analytics data is retrieved via API Token. We recommend creating an Account API Token, which allows monitoring all zones in the account with a single token."
-msgstr "Cloudflare のアナリティクスデータは API トークンを使って取得します。アカウント API トークンの作成を推奨します。1つのトークンでアカウント内の全ゾーンをモニタリングできます。"
+msgid "Refresh"
+msgstr "更新"
 
-msgid "Creating an Account API Token (Recommended)"
-msgstr "アカウント API トークンの作成（推奨）"
+msgid "No provider yet"
+msgstr "プロバイダーがありません"
 
-msgid "Go to the Cloudflare dashboard and navigate to"
-msgstr "Cloudflare ダッシュボードにアクセスし、以下に移動します"
+msgid "No monitoring providers configured. Go to Settings to add one."
+msgstr "モニタリングプロバイダーが設定されていません。設定から追加してください。"
 
-msgid "Click \"Create Token\""
-msgstr "「Create Token」をクリックします"
+msgid "Not enough data points."
+msgstr "データポイントが不足しています。"
 
-msgid "Select \"Create Custom Token\""
-msgstr "「Create Custom Token」を選択します"
+msgid "Last %d hour"
+msgid_plural "Last %d hours"
+msgstr[0] "過去 %d 時間"
 
-msgid "Set the following permissions:"
-msgstr "以下の権限を設定します:"
+msgid "Last %d day"
+msgid_plural "Last %d days"
+msgstr[0] "過去 %d 日"
 
-msgid "Under \"Account Resources\", select the target account"
-msgstr "「Account Resources」で対象のアカウントを選択します"
+msgid "Period"
+msgstr "期間"
 
-msgid "Under \"Zone Resources\", select \"All zones\" (or specific zones)"
-msgstr "「Zone Resources」で「All zones」を選択します（または特定のゾーン）"
+msgid "Failed to load settings."
+msgstr "設定を読み込めませんでした。"
 
-msgid "Click \"Continue to summary\", then \"Create Token\""
-msgstr "「Continue to summary」をクリックし、「Create Token」をクリックします"
+msgid "Settings saved."
+msgstr "設定を保存しました。"
 
-msgid "Copy the token and paste it into the API Token field when adding a Cloudflare provider"
-msgstr "トークンをコピーし、Cloudflare プロバイダ追加時の API Token フィールドに貼り付けます"
+msgid "Failed to save settings."
+msgstr "設定を保存できませんでした。"
 
-msgid "Tip: A single API Token can be reused across multiple Cloudflare providers (Zone analytics, WAF, etc.) as long as it has the required permissions."
-msgstr "ヒント: 必要な権限があれば、1つの API トークンを複数の Cloudflare プロバイダ（Zone アナリティクス、WAF など）で共有できます。"
+msgid "Apply"
+msgstr "適用"
 
-msgid "Finding Your Zone ID"
-msgstr "Zone ID の確認方法"
+msgid "View"
+msgstr "表示"
 
-msgid "The Zone ID is shown on the right sidebar of your domain's Overview page in the Cloudflare dashboard, under the \"API\" section."
-msgstr "Zone ID は Cloudflare ダッシュボードのドメイン概要ページの右サイドバー「API」セクションに表示されています。"
+msgid "Move up"
+msgstr "上へ移動"
 
-msgid "Requests"
-msgstr "リクエスト"
+msgid "Move down"
+msgstr "下へ移動"
 
-msgid "Total HTTP requests"
-msgstr "HTTP リクエスト合計"
+msgid "Remove"
+msgstr "削除"
 
-msgid "Total requests"
-msgstr "リクエスト合計"
+msgid "Add"
+msgstr "追加"
 
-msgid "Cached Requests"
-msgstr "キャッシュ済みリクエスト"
+msgid "Set by an environment variable"
+msgstr "環境変数で設定されています"
 
-msgid "Requests served from cache"
-msgstr "キャッシュから配信されたリクエスト"
+msgid "Set in the configuration"
+msgstr "設定ファイルで設定されています"
 
-msgid "Data Transfer"
-msgstr "データ転送"
+msgid "Dismiss"
+msgstr "閉じる"
 
-msgid "Total data transfer"
-msgstr "データ転送合計"
+msgid "Monitoring"
+msgstr "モニタリング"
 
-msgid "Cached Transfer"
-msgstr "キャッシュ済み転送"
+msgid "Mock"
+msgstr "モック"
 
-msgid "Data transfer served from cache"
-msgstr "キャッシュから配信されたデータ転送"
+msgid "AWS CloudWatch"
+msgstr "AWS CloudWatch"
 
-msgid "SSL Requests"
-msgstr "SSL リクエスト"
+msgid "Access Key ID"
+msgstr "アクセスキー ID"
 
-msgid "HTTPS requests"
-msgstr "HTTPS リクエスト"
+msgid "Optional — falls back to IAM role"
+msgstr "オプション — IAM ロールにフォールバック"
 
-msgid "SSL Bandwidth"
-msgstr "SSL データ転送"
+msgid "Secret Access Key"
+msgstr "シークレットアクセスキー"
 
-msgid "HTTPS bandwidth"
-msgstr "HTTPS データ転送"
+msgid "EC2"
+msgstr "EC2"
 
-msgid "Threats"
-msgstr "脅威"
-
-msgid "Total threats blocked"
-msgstr "ブロックされた脅威の合計"
-
-msgid "Page Views"
-msgstr "ページビュー"
-
-msgid "Total page views"
-msgstr "ページビュー合計"
-
-msgid "Unique Visitors"
-msgstr "ユニーク訪問者"
-
-msgid "Unique visitors"
-msgstr "ユニーク訪問者"
-
-msgid "Cache Rate"
-msgstr "キャッシュ率"
-
-msgid "Percentage of requests served from cache"
-msgstr "キャッシュから配信されたリクエストの割合"
-
-msgid "3xx Redirects"
-msgstr "3xx リダイレクト"
-
-msgid "Redirect responses"
-msgstr "リダイレクトレスポンス"
-
-msgid "2xx Responses"
-msgstr "2xx レスポンス"
-
-msgid "Successful responses"
-msgstr "成功レスポンス"
-
-msgid "4xx Errors"
-msgstr "4xx エラー"
-
-msgid "Client error responses"
-msgstr "クライアントエラーレスポンス"
-
-msgid "5xx Errors"
-msgstr "5xx エラー"
-
-msgid "Server error responses"
-msgstr "サーバーエラーレスポンス"
-
-msgid "WAF Events"
-msgstr "WAF イベント"
-
-msgid "Total firewall events"
-msgstr "ファイアウォールイベント合計"
-
-msgid "WAF Blocked"
-msgstr "WAF ブロック"
-
-msgid "Requests blocked by WAF"
-msgstr "WAF によってブロックされたリクエスト"
-
-msgid "JS Challenged"
-msgstr "JS チャレンジ"
-
-msgid "Requests given JS challenge"
-msgstr "JS チャレンジが発行されたリクエスト"
-
-msgid "Managed Challenge"
-msgstr "マネージドチャレンジ"
-
-msgid "Requests given managed challenge"
-msgstr "マネージドチャレンジが発行されたリクエスト"
-
-msgid "Zone ID"
-msgstr "Zone ID"
-
-msgid "Bucket Name"
-msgstr "バケット名"
-
-msgid "Bucket Size"
-msgstr "バケットサイズ"
-
-msgid "Total bucket size"
-msgstr "バケットサイズ合計"
-
-msgid "Object Count"
-msgstr "オブジェクト数"
-
-msgid "Total number of objects"
-msgstr "オブジェクト数合計"
-
-msgid "DB Instance ID"
-msgstr "DB インスタンス ID"
-
-msgid "DB Cluster ID"
-msgstr "DB クラスター ID"
+msgid "Instance ID"
+msgstr "インスタンス ID"
 
 msgid "CPU Utilization"
 msgstr "CPU 使用率"
 
 msgid "CPU usage percentage"
 msgstr "CPU 使用率"
+
+msgid "Network In"
+msgstr "ネットワーク受信"
+
+msgid "Network bytes received"
+msgstr "受信バイト数"
+
+msgid "Network Out"
+msgstr "ネットワーク送信"
+
+msgid "Network bytes sent"
+msgstr "送信バイト数"
+
+msgid "Status Check"
+msgstr "ステータスチェック"
+
+msgid "Instance status check failures"
+msgstr "インスタンスステータスチェック失敗"
+
+msgid "ECS"
+msgstr "ECS"
+
+msgid "Cluster Name"
+msgstr "クラスター名"
+
+msgid "Cluster CPU utilization"
+msgstr "クラスター CPU 使用率"
+
+msgid "Memory Utilization"
+msgstr "メモリ使用率"
+
+msgid "Cluster memory utilization"
+msgstr "クラスターメモリ使用率"
+
+msgid "Lambda"
+msgstr "Lambda"
+
+msgid "Function Name"
+msgstr "関数名"
+
+msgid "Invocations"
+msgstr "呼び出し回数"
+
+msgid "Function invocations"
+msgstr "関数の呼び出し回数"
+
+msgid "Duration"
+msgstr "実行時間"
+
+msgid "Execution time"
+msgstr "実行時間"
+
+msgid "Errors"
+msgstr "エラー"
+
+msgid "Function errors"
+msgstr "関数エラー"
+
+msgid "Throttles"
+msgstr "スロットル"
+
+msgid "Throttled invocations"
+msgstr "スロットルされた呼び出し"
+
+msgid "RDS / Aurora"
+msgstr "RDS / Aurora"
+
+msgid "DB Instance ID"
+msgstr "DB インスタンス ID"
 
 msgid "DB Connections"
 msgstr "DB 接続数"
@@ -384,11 +352,17 @@ msgstr "書き込み IOPS"
 msgid "Write I/O operations per second"
 msgstr "1秒あたりの書き込み I/O 操作"
 
-msgid "Storage Used"
-msgstr "使用済みストレージ"
+msgid "Aurora Cluster"
+msgstr "Aurora クラスター"
 
-msgid "Cluster storage volume size"
-msgstr "クラスターストレージボリュームサイズ"
+msgid "DB Cluster ID"
+msgstr "DB クラスター ID"
+
+msgid "ACU"
+msgstr "ACU"
+
+msgid "Current Aurora Capacity Units (Serverless)"
+msgstr "現在の Aurora キャパシティユニット (サーバーレス)"
 
 msgid "ACU Utilization"
 msgstr "ACU 使用率"
@@ -396,11 +370,14 @@ msgstr "ACU 使用率"
 msgid "ACU usage percentage (Serverless)"
 msgstr "ACU 使用率 (サーバーレス)"
 
-msgid "ACU"
-msgstr "ACU"
+msgid "Storage Used"
+msgstr "使用済みストレージ"
 
-msgid "Current Aurora Capacity Units (Serverless)"
-msgstr "現在の Aurora キャパシティユニット (サーバーレス)"
+msgid "Cluster storage volume size"
+msgstr "クラスターストレージボリュームサイズ"
+
+msgid "ElastiCache (Redis)"
+msgstr "ElastiCache (Redis)"
 
 msgid "Cache Cluster ID"
 msgstr "キャッシュクラスター ID"
@@ -435,98 +412,8 @@ msgstr "メモリ使用率"
 msgid "Memory usage percentage"
 msgstr "メモリ使用率"
 
-msgid "Distribution ID"
-msgstr "ディストリビューション ID"
-
-msgid "Downloaded"
-msgstr "ダウンロード"
-
-msgid "Bytes downloaded"
-msgstr "ダウンロードバイト数"
-
-msgid "4xx Error Rate"
-msgstr "4xx エラー率"
-
-msgid "Client error rate"
-msgstr "クライアントエラー率"
-
-msgid "5xx Error Rate"
-msgstr "5xx エラー率"
-
-msgid "Server error rate"
-msgstr "サーバーエラー率"
-
-msgid "Errors"
-msgstr "エラー"
-
-msgid "Function Name"
-msgstr "関数名"
-
-msgid "Invocations"
-msgstr "呼び出し回数"
-
-msgid "Function invocations"
-msgstr "関数の呼び出し回数"
-
-msgid "Duration"
-msgstr "実行時間"
-
-msgid "Execution time"
-msgstr "実行時間"
-
-msgid "Function errors"
-msgstr "関数エラー"
-
-msgid "Throttles"
-msgstr "スロットル"
-
-msgid "Throttled invocations"
-msgstr "スロットルされた呼び出し"
-
-msgid "Queue Name"
-msgstr "キュー名"
-
-msgid "Messages Sent"
-msgstr "送信メッセージ"
-
-msgid "Messages sent to queue"
-msgstr "キューに送信されたメッセージ"
-
-msgid "Queue Depth"
-msgstr "キュー深度"
-
-msgid "Messages in queue"
-msgstr "キュー内のメッセージ数"
-
-msgid "Oldest Message"
-msgstr "最も古いメッセージの経過時間"
-
-msgid "Age of oldest message"
-msgstr "キュー内で最も古い未処理メッセージの経過時間"
-
-msgid "Instance ID"
-msgstr "インスタンス ID"
-
-msgid "Network In"
-msgstr "ネットワーク受信"
-
-msgid "Network bytes received"
-msgstr "受信バイト数"
-
-msgid "Network Out"
-msgstr "ネットワーク送信"
-
-msgid "Network bytes sent"
-msgstr "送信バイト数"
-
-msgid "Status Check"
-msgstr "ステータスチェック"
-
-msgid "Instance status check failures"
-msgstr "インスタンスステータスチェック失敗"
-
-msgid "Storage Type"
-msgstr "ストレージタイプ"
+msgid "DynamoDB"
+msgstr "DynamoDB"
 
 msgid "Table Name"
 msgstr "テーブル名"
@@ -567,6 +454,9 @@ msgstr "ユーザーエラー"
 msgid "Client-side errors"
 msgstr "クライアント側エラー"
 
+msgid "ALB"
+msgstr "ALB"
+
 msgid "Load Balancer"
 msgstr "ロードバランサー"
 
@@ -579,11 +469,23 @@ msgstr "ターゲットレスポンスタイム"
 msgid "Request Count"
 msgstr "リクエスト数"
 
+msgid "Total requests"
+msgstr "リクエスト合計"
+
+msgid "2xx Responses"
+msgstr "2xx レスポンス"
+
 msgid "Successful target responses"
 msgstr "ターゲットの成功レスポンス"
 
+msgid "4xx Errors"
+msgstr "4xx エラー"
+
 msgid "Client error target responses"
 msgstr "ターゲットのクライアントエラーレスポンス"
+
+msgid "5xx Errors"
+msgstr "5xx エラー"
 
 msgid "Server error target responses"
 msgstr "ターゲットのサーバーエラーレスポンス"
@@ -599,6 +501,36 @@ msgstr "異常なホスト"
 
 msgid "Unhealthy target count"
 msgstr "異常なターゲット数"
+
+msgid "CloudFront"
+msgstr "CloudFront"
+
+msgid "Distribution ID"
+msgstr "ディストリビューション ID"
+
+msgid "Requests"
+msgstr "リクエスト"
+
+msgid "Downloaded"
+msgstr "ダウンロード"
+
+msgid "Bytes downloaded"
+msgstr "ダウンロードバイト数"
+
+msgid "4xx Error Rate"
+msgstr "4xx エラー率"
+
+msgid "Client error rate"
+msgstr "クライアントエラー率"
+
+msgid "5xx Error Rate"
+msgstr "5xx エラー率"
+
+msgid "Server error rate"
+msgstr "サーバーエラー率"
+
+msgid "NAT Gateway"
+msgstr "NAT ゲートウェイ"
 
 msgid "NAT Gateway ID"
 msgstr "NAT ゲートウェイ ID"
@@ -633,23 +565,53 @@ msgstr "アクティブ接続"
 msgid "Active connections"
 msgstr "アクティブな接続数"
 
-msgid "Cluster Name"
-msgstr "クラスター名"
+msgid "S3"
+msgstr "S3"
 
-msgid "Cluster CPU utilization"
-msgstr "クラスター CPU 使用率"
+msgid "Bucket Name"
+msgstr "バケット名"
 
-msgid "Memory Utilization"
-msgstr "メモリ使用率"
+msgid "Bucket Size"
+msgstr "バケットサイズ"
 
-msgid "Cluster memory utilization"
-msgstr "クラスターメモリ使用率"
+msgid "Total bucket size"
+msgstr "バケットサイズ合計"
+
+msgid "Object Count"
+msgstr "オブジェクト数"
+
+msgid "Total number of objects"
+msgstr "オブジェクト数合計"
+
+msgid "SQS"
+msgstr "SQS"
+
+msgid "Queue Name"
+msgstr "キュー名"
+
+msgid "Messages Sent"
+msgstr "送信メッセージ"
+
+msgid "Messages sent to queue"
+msgstr "キューに送信されたメッセージ"
+
+msgid "Queue Depth"
+msgstr "キュー深度"
+
+msgid "Messages in queue"
+msgstr "キュー内のメッセージ数"
+
+msgid "Oldest Message"
+msgstr "最も古いメッセージの経過時間"
+
+msgid "Age of oldest message"
+msgstr "キュー内で最も古い未処理メッセージの経過時間"
+
+msgid "AWS WAF"
+msgstr "AWS WAF"
 
 msgid "Web ACL Name"
 msgstr "Web ACL 名"
-
-msgid "Rule"
-msgstr "ルール"
 
 msgid "Allowed Requests"
 msgstr "許可されたリクエスト"
@@ -657,35 +619,188 @@ msgstr "許可されたリクエスト"
 msgid "Requests allowed by WAF"
 msgstr "WAF によって許可されたリクエスト"
 
+msgid "Blocked Requests"
+msgstr "ブロックしたリクエスト"
+
+msgid "Requests blocked by WAF"
+msgstr "WAF によってブロックされたリクエスト"
+
 msgid "Counted Requests"
 msgstr "カウントされたリクエスト"
 
 msgid "Requests in count mode"
 msgstr "カウントモードのリクエスト"
 
-msgid "Last updated:"
-msgstr "最終更新:"
+msgid "Storage Type"
+msgstr "ストレージタイプ"
 
-msgid "Latest"
-msgstr "最新値"
+msgid "Rule"
+msgstr "ルール"
 
-msgid "Average"
-msgstr "平均"
+msgid "AWS IAM Policy"
+msgstr "AWS IAM ポリシー"
 
-msgid "Min"
-msgstr "最小"
+msgid "IAM Policy"
+msgstr "IAM ポリシー"
 
-msgid "Max"
-msgstr "最大"
+msgid "The following IAM permission is required for metric data retrieval."
+msgstr "メトリクスデータの取得に以下の IAM 権限が必要です。"
 
-msgid "Data Points"
-msgstr "データポイント数"
+msgid "Note: cloudwatch:GetMetricData does not support resource-level restrictions. Resource must be \"*\" per AWS specification."
+msgstr "注: cloudwatch:GetMetricData はリソースレベルの制限をサポートしていません。AWS の仕様上、Resource は \"*\" にする必要があります。"
 
-msgid "Not enough data points."
-msgstr "データポイントが不足しています。"
+msgid "Cloudflare"
+msgstr "Cloudflare"
+
+msgid "API Token"
+msgstr "API トークン"
+
+msgid "Cloudflare API Token with Zone Analytics permission"
+msgstr "Zone Analytics 権限を持つ Cloudflare API トークン"
 
 msgid "Hostname Filter"
 msgstr "ホスト名フィルター"
 
 msgid "Filter by hostname (e.g. example.com). Comma-separated for multiple. Wildcards not supported. Leave empty for all."
 msgstr "ホスト名でフィルター（例: example.com）。複数はカンマ区切り。ワイルドカード非対応。空欄で全ホスト。"
+
+msgid "Cloudflare Zone"
+msgstr "Cloudflare ゾーン"
+
+msgid "Zone ID"
+msgstr "Zone ID"
+
+msgid "Total HTTP requests"
+msgstr "HTTP リクエスト合計"
+
+msgid "Cached Requests"
+msgstr "キャッシュ済みリクエスト"
+
+msgid "Requests served from cache"
+msgstr "キャッシュから配信されたリクエスト"
+
+msgid "Cache Rate"
+msgstr "キャッシュ率"
+
+msgid "Percentage of requests served from cache"
+msgstr "キャッシュから配信されたリクエストの割合"
+
+msgid "Data Transfer"
+msgstr "データ転送"
+
+msgid "Total data transfer"
+msgstr "データ転送合計"
+
+msgid "Cached Transfer"
+msgstr "キャッシュ済み転送"
+
+msgid "Data transfer served from cache"
+msgstr "キャッシュから配信されたデータ転送"
+
+msgid "Threats"
+msgstr "脅威"
+
+msgid "Total threats blocked"
+msgstr "ブロックされた脅威の合計"
+
+msgid "Page Views"
+msgstr "ページビュー"
+
+msgid "Total page views"
+msgstr "ページビュー合計"
+
+msgid "Unique Visitors"
+msgstr "ユニーク訪問者"
+
+msgid "Unique visitors"
+msgstr "ユニーク訪問者"
+
+msgid "Successful responses"
+msgstr "成功レスポンス"
+
+msgid "3xx Redirects"
+msgstr "3xx リダイレクト"
+
+msgid "Redirect responses"
+msgstr "リダイレクトレスポンス"
+
+msgid "Client error responses"
+msgstr "クライアントエラーレスポンス"
+
+msgid "Server error responses"
+msgstr "サーバーエラーレスポンス"
+
+msgid "Cloudflare WAF"
+msgstr "Cloudflare WAF"
+
+msgid "WAF Events"
+msgstr "WAF イベント"
+
+msgid "Total firewall events"
+msgstr "ファイアウォールイベント合計"
+
+msgid "WAF Blocked"
+msgstr "WAF ブロック"
+
+msgid "JS Challenged"
+msgstr "JS チャレンジ"
+
+msgid "Requests given JS challenge"
+msgstr "JS チャレンジが発行されたリクエスト"
+
+msgid "Managed Challenge"
+msgstr "マネージドチャレンジ"
+
+msgid "Requests given managed challenge"
+msgstr "マネージドチャレンジが発行されたリクエスト"
+
+msgid "Cloudflare API Token"
+msgstr "Cloudflare API トークン"
+
+msgid "Cloudflare API Token Setup"
+msgstr "Cloudflare API トークンの設定"
+
+msgid "Cloudflare analytics data is retrieved via API Token. We recommend creating an Account API Token, which allows monitoring all zones in the account with a single token."
+msgstr "Cloudflare のアナリティクスデータは API トークンを使って取得します。アカウント API トークンの作成を推奨します。1つのトークンでアカウント内の全ゾーンをモニタリングできます。"
+
+msgid "Creating an Account API Token (Recommended)"
+msgstr "アカウント API トークンの作成（推奨）"
+
+msgid "Go to the Cloudflare dashboard and navigate to <strong>My Profile → API Tokens</strong>"
+msgstr "Cloudflare ダッシュボードで <strong>マイプロフィール → API トークン</strong> を開く"
+
+msgid "Click \"Create Token\""
+msgstr "「Create Token」をクリックします"
+
+msgid "Select \"Create Custom Token\""
+msgstr "「Create Custom Token」を選択します"
+
+msgid ""
+"Set the following permissions:\n"
+"Account — Account Analytics — Read\n"
+"Zone   — Analytics         — Read"
+msgstr ""
+"次の権限を設定:\n"
+"アカウント — アカウント分析 — 読み取り\n"
+"ゾーン — 分析 — 読み取り"
+
+msgid "Under \"Account Resources\", select the target account"
+msgstr "「Account Resources」で対象のアカウントを選択します"
+
+msgid "Under \"Zone Resources\", select \"All zones\" (or specific zones)"
+msgstr "「Zone Resources」で「All zones」を選択します（または特定のゾーン）"
+
+msgid "Click \"Continue to summary\", then \"Create Token\""
+msgstr "「Continue to summary」をクリックし、「Create Token」をクリックします"
+
+msgid "Copy the token and paste it into the API Token field when adding a Cloudflare provider"
+msgstr "トークンをコピーし、Cloudflare プロバイダー追加時の API Token フィールドに貼り付けます"
+
+msgid "Tip: A single API Token can be reused across multiple Cloudflare providers (Zone analytics, WAF, etc.) as long as it has the required permissions."
+msgstr "ヒント: 必要な権限があれば、1つの API トークンを複数の Cloudflare プロバイダー（Zone アナリティクス、WAF など）で共有できます。"
+
+msgid "Finding Your Zone ID"
+msgstr "Zone ID の確認方法"
+
+msgid "The Zone ID is shown on the right sidebar of your domain's Overview page in the Cloudflare dashboard, under the \"API\" section."
+msgstr "Zone ID は Cloudflare ダッシュボードのドメイン概要ページの右サイドバー「API」セクションに表示されています。"

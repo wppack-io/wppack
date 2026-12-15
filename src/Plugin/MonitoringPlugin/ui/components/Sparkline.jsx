@@ -1,35 +1,34 @@
-export default function Sparkline( { datapoints, height = 32 } ) {
-	if ( ! datapoints || datapoints.length < 2 ) {
-		return null;
-	}
+const WIDTH = 200;
+const HEIGHT = 32;
+const INSET = 2;
 
-	const viewWidth = 200;
-	const values = datapoints.map( ( d ) => d.value );
+/**
+ * The shape of a metric, without axes. The card that holds it prints the value.
+ *
+ * @param {Object}   props
+ * @param {number[]} props.values
+ */
+export function Sparkline( { values } ) {
 	const min = Math.min( ...values );
-	const max = Math.max( ...values );
-	const range = max - min || 1;
-
-	const points = values
-		.map( ( v, i ) => {
-			const x = ( i / ( values.length - 1 ) ) * viewWidth;
-			const y =
-				height - ( ( v - min ) / range ) * ( height - 4 ) - 2;
-			return `${ x },${ y }`;
-		} )
-		.join( ' ' );
+	const range = Math.max( ...values ) - min || 1;
 
 	return (
 		<svg
-			className="wpp-monitoring-sparkline"
-			height={ height }
-			viewBox={ `0 0 ${ viewWidth } ${ height }` }
+			className="wppack-monitoring__sparkline"
+			viewBox={ `0 0 ${ WIDTH } ${ HEIGHT }` }
 			preserveAspectRatio="none"
+			aria-hidden="true"
 		>
 			<polyline
-				fill="none"
-				stroke="currentColor"
-				strokeWidth="1.5"
-				points={ points }
+				points={ values
+					.map( ( value, index ) => [
+						( index / ( values.length - 1 ) ) * WIDTH,
+						HEIGHT -
+							INSET -
+							( ( value - min ) / range ) *
+								( HEIGHT - 2 * INSET ),
+					] )
+					.join( ' ' ) }
 			/>
 		</svg>
 	);

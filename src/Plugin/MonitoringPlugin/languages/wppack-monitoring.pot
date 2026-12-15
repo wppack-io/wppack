@@ -3,13 +3,12 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: @wppack/monitoring-plugin 1.0.0\n"
-"Report-Msgid-Bugs-To: "
-"https://wordpress.org/support/plugins/wppack-monitoring\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-monitoring\n"
 "MIME-Version: 1.0\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Content-Type: text/plain; charset=iso-8859-1\n"
+"Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-10-31T00:43:15.576Z\n"
+"POT-Creation-Date: 2026-12-15T08:23:32.652Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -17,254 +16,863 @@ msgstr ""
 "Language: en\n"
 "X-Domain: wppack-monitoring\n"
 
-#: wppack-monitoring.php
 #. Name of the plugin
+#: wppack-monitoring.php
 msgid "@wppack/monitoring-plugin"
 msgstr ""
 
-#: wppack-monitoring.php
 #. Author of the plugin
+#: wppack-monitoring.php
 msgid "WPPack"
 msgstr ""
 
-#: ui/MonitoringPage.jsx:21
+#: ui/MonitoringPage.jsx:34
 msgid "Infrastructure Monitoring"
 msgstr ""
 
-#: ui/MonitoringPage.jsx:25
+#: ui/MonitoringPage.jsx:39
 msgid "Dashboard"
 msgstr ""
 
-#: ui/MonitoringPage.jsx:26
+#: ui/MonitoringPage.jsx:41
 msgid "Settings"
 msgstr ""
 
-#: ui/pages/SettingsPage.jsx:16
-#: ui/pages/SettingsPage.jsx:195
-#: ui/pages/SettingsPage.jsx:247
-#: ui/pages/SettingsPage.jsx:597
-msgid "meta.label"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:51
-msgid "f.label"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:57
-msgid "f.description"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:74
-#: ui/pages/SettingsPage.jsx:114
-#: ui/pages/SettingsPage.jsx:499
-#: ui/pages/SettingsPage.jsx:638
-msgid "Label"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:80
-#: ui/pages/SettingsPage.jsx:117
-msgid "Provider"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:87
-msgid "Region"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:93
-msgid "Source"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:98
-#: ui/components/ProviderSection.jsx:38
-msgid "Plugin"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:101
-msgid "Custom"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:106
-#: ui/pages/SettingsPage.jsx:495
-#: ui/pages/SettingsPage.jsx:634
-msgid "Metrics"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:195
-#: ui/pages/SettingsPage.jsx:247
-msgid "%s Credentials"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:196
-#: ui/pages/SettingsPage.jsx:248
-msgid "Credentials"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:204
-#: ui/pages/SettingsPage.jsx:254
-msgid "General"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:219
-#: ui/pages/SettingsPage.jsx:266
-msgid "Dimensions"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:339
-msgid "View Details"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:349
-#: ui/pages/SettingsPage.jsx:542
-msgid "Delete"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:389
-msgid "g.buttonLabel"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:403
-msgid " providers synced with templates."
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:406
-msgid "All providers are up to date."
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:418
-msgid "Sync Templates"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:425
-#: ui/pages/SettingsPage.jsx:452
-msgid "Add Provider"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:451
-msgid "Edit Provider"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:459
-msgid "This provider is managed by a plugin and cannot be edited."
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:500
-#: ui/pages/SettingsPage.jsx:639
-msgid "Description"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:501
-#: ui/pages/SettingsPage.jsx:640
-#: ui/components/MetricDetailModal.jsx:89
-msgid "Namespace"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:502
-#: ui/pages/SettingsPage.jsx:641
-#: ui/components/MetricDetailModal.jsx:90
-msgid "Metric"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:503
-#: ui/pages/SettingsPage.jsx:642
-#: ui/components/MetricDetailModal.jsx:87
-msgid "Stat"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:504
-#: ui/pages/SettingsPage.jsx:643
-#: ui/components/MetricDetailModal.jsx:88
-msgid "Unit"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:510
-msgid "m.label"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:511
-msgid "m.description"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:531
-#: ui/pages/SettingsPage.jsx:693
-msgid "Save"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:552
-msgid "Add Provider from Template"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:562
-msgid "Template"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:593
-msgid "\\u2014 Select template \\u2014"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:708
-msgid "guide.title"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:715
-#: ui/pages/SettingsPage.jsx:717
-#: ui/pages/SettingsPage.jsx:719
-msgid "block.text"
-msgstr ""
-
-#: ui/pages/SettingsPage.jsx:727
+#: ui/settings/SetupGuide.jsx:23
 msgid "Copy"
 msgstr ""
 
-#: ui/pages/DashboardPage.jsx:41
-msgid "Failed to fetch metrics"
+#: ui/settings/Settings.jsx:32 ui/settings/ProviderForm.jsx:71
+msgid "Label"
 msgstr ""
 
-#: ui/pages/DashboardPage.jsx:81
-msgid "Last updated:"
+#: ui/settings/Settings.jsx:40 ui/settings/ProviderForm.jsx:88
+msgid "Provider"
 msgstr ""
 
-#: ui/pages/DashboardPage.jsx:91
-msgid "Refreshing\\u2026"
+#: ui/settings/Settings.jsx:49
+msgid "Region"
 msgstr ""
 
-#: ui/pages/DashboardPage.jsx:91
-msgid "Refresh"
+#: ui/settings/Settings.jsx:56
+msgid "Metrics"
 msgstr ""
 
-#: ui/pages/DashboardPage.jsx:104
-msgid "No monitoring providers configured. Go to Settings to add one."
+#: ui/settings/Settings.jsx:63
+msgid "Source"
 msgstr ""
 
-#: ui/components/MetricDetailModal.jsx:18
-#: ui/components/MetricCard.jsx:6
-msgid "metric.label"
+#: ui/settings/Settings.jsx:67 ui/settings/Settings.jsx:73
+#: ui/dashboard/ProviderCard.jsx:38
+msgid "Plugin"
 msgstr ""
 
-#: ui/components/MetricDetailModal.jsx:19
-#: ui/components/MetricCard.jsx:7
-msgid "metric.description"
+#: ui/settings/Settings.jsx:68 ui/settings/Settings.jsx:74
+msgid "Custom"
 msgstr ""
 
-#: ui/components/MetricDetailModal.jsx:79
+# %d: Number of providers.
+#: ui/settings/Settings.jsx:87
+msgid "%d provider synced with templates."
+msgid_plural "%d providers synced with templates."
+msgstr[0] ""
+msgstr[1] ""
+
+#: ui/settings/Settings.jsx:98
+msgid "All providers are up to date."
+msgstr ""
+
+# %s: Label of a provider.
+#: ui/settings/Settings.jsx:110
+msgid "“%s” and its metrics disappear from the dashboard."
+msgstr ""
+
+#: ui/settings/Settings.jsx:119 ui/settings/ProviderForm.jsx:167
+msgid "Cancel"
+msgstr ""
+
+#: ui/settings/Settings.jsx:127 ui/settings/Settings.jsx:251
+msgid "Delete"
+msgstr ""
+
+#: ui/settings/Settings.jsx:145
+msgid "Failed to load the providers."
+msgstr ""
+
+#: ui/settings/Settings.jsx:180
+msgid "Provider saved."
+msgstr ""
+
+#: ui/settings/Settings.jsx:181
+msgid "Failed to save the provider."
+msgstr ""
+
+#: ui/settings/Settings.jsx:196
+msgid "Provider deleted."
+msgstr ""
+
+#: ui/settings/Settings.jsx:197
+msgid "Failed to delete the provider."
+msgstr ""
+
+#: ui/settings/Settings.jsx:233
+msgid "Edit"
+msgstr ""
+
+#: ui/settings/Settings.jsx:242
+msgid "View Details"
+msgstr ""
+
+#: ui/settings/Settings.jsx:254
+msgid "Delete Provider"
+msgstr ""
+
+#: ui/settings/Settings.jsx:294
+msgid "Failed to sync the templates."
+msgstr ""
+
+#: ui/settings/Settings.jsx:299
+msgid "Sync Templates"
+msgstr ""
+
+#: ui/settings/Settings.jsx:302 ui/settings/Settings.jsx:322
+msgid "Add Provider"
+msgstr ""
+
+#: ui/settings/ProviderForm.jsx:15
+msgid "Template"
+msgstr ""
+
+#: ui/settings/ProviderForm.jsx:146
+msgid "This provider is managed by a plugin and cannot be edited."
+msgstr ""
+
+#: ui/settings/ProviderForm.jsx:166
+msgid "Close"
+msgstr ""
+
+#: ui/settings/ProviderForm.jsx:174
+msgid "Saving"
+msgstr ""
+
+#: ui/settings/ProviderForm.jsx:179
+msgid "Save"
+msgstr ""
+
+#: ui/settings/MetricsTable.jsx:18
+msgid "Metric"
+msgstr ""
+
+#: ui/settings/MetricsTable.jsx:23
+msgid "Description"
+msgstr ""
+
+#: ui/settings/MetricsTable.jsx:28
+msgid "Name"
+msgstr ""
+
+#: ui/settings/MetricsTable.jsx:32
+msgid "Stat"
+msgstr ""
+
+#: ui/settings/MetricsTable.jsx:33
+msgid "Unit"
+msgstr ""
+
+#: ui/dashboard/MetricDialog.jsx:25
+msgid "Time"
+msgstr ""
+
+#: ui/dashboard/MetricDialog.jsx:33
+msgid "Value"
+msgstr ""
+
+#: ui/dashboard/MetricDialog.jsx:69
 msgid "Latest"
 msgstr ""
 
-#: ui/components/MetricDetailModal.jsx:80
+#: ui/dashboard/MetricDialog.jsx:70
 msgid "Average"
 msgstr ""
 
-#: ui/components/MetricDetailModal.jsx:81
+#: ui/dashboard/MetricDialog.jsx:71
 msgid "Min"
 msgstr ""
 
-#: ui/components/MetricDetailModal.jsx:82
+#: ui/dashboard/MetricDialog.jsx:72
 msgid "Max"
 msgstr ""
 
-#: ui/components/MetricDetailModal.jsx:83
-msgid "Data Points"
+#: ui/dashboard/MetricDialog.jsx:130
+msgid "Chart"
 msgstr ""
 
-#: ui/components/DetailChart.jsx:13
+#: ui/dashboard/MetricDialog.jsx:133
+msgid "Table"
+msgstr ""
+
+#: ui/dashboard/MetricCard.jsx:54
+msgid "Error:"
+msgstr ""
+
+#: ui/dashboard/Dashboard.jsx:40
+msgid "Failed to fetch metrics"
+msgstr ""
+
+# %s: Date and time.
+#: ui/dashboard/Dashboard.jsx:54
+msgid "Last updated: %s"
+msgstr ""
+
+#: ui/dashboard/Dashboard.jsx:66
+msgid "Refreshing"
+msgstr ""
+
+#: ui/dashboard/Dashboard.jsx:71
+msgid "Refresh"
+msgstr ""
+
+#: ui/dashboard/Dashboard.jsx:84
+msgid "No provider yet"
+msgstr ""
+
+#: ui/dashboard/Dashboard.jsx:87
+msgid "No monitoring providers configured. Go to Settings to add one."
+msgstr ""
+
+#: ui/components/TimeSeriesChart.jsx:156
 msgid "Not enough data points."
+msgstr ""
+
+# %d: Number of hours.
+#: ui/components/PeriodSelect.jsx:10
+msgid "Last %d hour"
+msgid_plural "Last %d hours"
+msgstr[0] ""
+msgstr[1] ""
+
+# %d: Number of days.
+#: ui/components/PeriodSelect.jsx:20
+msgid "Last %d day"
+msgid_plural "Last %d days"
+msgstr[0] ""
+msgstr[1] ""
+
+#: ui/components/PeriodSelect.jsx:37
+msgid "Period"
+msgstr ""
+
+msgid "Failed to load settings."
+msgstr ""
+
+msgid "Settings saved."
+msgstr ""
+
+msgid "Failed to save settings."
+msgstr ""
+
+msgid "Apply"
+msgstr ""
+
+msgid "View"
+msgstr ""
+
+msgid "Move up"
+msgstr ""
+
+msgid "Move down"
+msgstr ""
+
+msgid "Remove"
+msgstr ""
+
+msgid "Add"
+msgstr ""
+
+msgid "Set by an environment variable"
+msgstr ""
+
+msgid "Set in the configuration"
+msgstr ""
+
+msgid "Dismiss"
+msgstr ""
+
+msgid "Monitoring"
+msgstr ""
+
+msgid "Mock"
+msgstr ""
+
+msgid "AWS CloudWatch"
+msgstr ""
+
+msgid "Access Key ID"
+msgstr ""
+
+msgid "Optional — falls back to IAM role"
+msgstr ""
+
+msgid "Secret Access Key"
+msgstr ""
+
+msgid "EC2"
+msgstr ""
+
+msgid "Instance ID"
+msgstr ""
+
+msgid "CPU Utilization"
+msgstr ""
+
+msgid "CPU usage percentage"
+msgstr ""
+
+msgid "Network In"
+msgstr ""
+
+msgid "Network bytes received"
+msgstr ""
+
+msgid "Network Out"
+msgstr ""
+
+msgid "Network bytes sent"
+msgstr ""
+
+msgid "Status Check"
+msgstr ""
+
+msgid "Instance status check failures"
+msgstr ""
+
+msgid "ECS"
+msgstr ""
+
+msgid "Cluster Name"
+msgstr ""
+
+msgid "Cluster CPU utilization"
+msgstr ""
+
+msgid "Memory Utilization"
+msgstr ""
+
+msgid "Cluster memory utilization"
+msgstr ""
+
+msgid "Lambda"
+msgstr ""
+
+msgid "Function Name"
+msgstr ""
+
+msgid "Invocations"
+msgstr ""
+
+msgid "Function invocations"
+msgstr ""
+
+msgid "Duration"
+msgstr ""
+
+msgid "Execution time"
+msgstr ""
+
+msgid "Errors"
+msgstr ""
+
+msgid "Function errors"
+msgstr ""
+
+msgid "Throttles"
+msgstr ""
+
+msgid "Throttled invocations"
+msgstr ""
+
+msgid "RDS / Aurora"
+msgstr ""
+
+msgid "DB Instance ID"
+msgstr ""
+
+msgid "DB Connections"
+msgstr ""
+
+msgid "Active database connections"
+msgstr ""
+
+msgid "Freeable Memory"
+msgstr ""
+
+msgid "Available RAM"
+msgstr ""
+
+msgid "Free Storage"
+msgstr ""
+
+msgid "Available storage space"
+msgstr ""
+
+msgid "Read IOPS"
+msgstr ""
+
+msgid "Read I/O operations per second"
+msgstr ""
+
+msgid "Write IOPS"
+msgstr ""
+
+msgid "Write I/O operations per second"
+msgstr ""
+
+msgid "Aurora Cluster"
+msgstr ""
+
+msgid "DB Cluster ID"
+msgstr ""
+
+msgid "ACU"
+msgstr ""
+
+msgid "Current Aurora Capacity Units (Serverless)"
+msgstr ""
+
+msgid "ACU Utilization"
+msgstr ""
+
+msgid "ACU usage percentage (Serverless)"
+msgstr ""
+
+msgid "Storage Used"
+msgstr ""
+
+msgid "Cluster storage volume size"
+msgstr ""
+
+msgid "ElastiCache (Redis)"
+msgstr ""
+
+msgid "Cache Cluster ID"
+msgstr ""
+
+msgid "Cache Hits"
+msgstr ""
+
+msgid "Successful cache lookups"
+msgstr ""
+
+msgid "Cache Misses"
+msgstr ""
+
+msgid "Unsuccessful cache lookups"
+msgstr ""
+
+msgid "Connections"
+msgstr ""
+
+msgid "Current client connections"
+msgstr ""
+
+msgid "Engine CPU"
+msgstr ""
+
+msgid "Engine thread CPU utilization"
+msgstr ""
+
+msgid "Memory Usage"
+msgstr ""
+
+msgid "Memory usage percentage"
+msgstr ""
+
+msgid "DynamoDB"
+msgstr ""
+
+msgid "Table Name"
+msgstr ""
+
+msgid "Read Capacity"
+msgstr ""
+
+msgid "Read capacity units consumed"
+msgstr ""
+
+msgid "Write Capacity"
+msgstr ""
+
+msgid "Write capacity units consumed"
+msgstr ""
+
+msgid "Read Throttles"
+msgstr ""
+
+msgid "Read throttle events"
+msgstr ""
+
+msgid "Write Throttles"
+msgstr ""
+
+msgid "Write throttle events"
+msgstr ""
+
+msgid "Request Latency"
+msgstr ""
+
+msgid "Successful request latency"
+msgstr ""
+
+msgid "User Errors"
+msgstr ""
+
+msgid "Client-side errors"
+msgstr ""
+
+msgid "ALB"
+msgstr ""
+
+msgid "Load Balancer"
+msgstr ""
+
+msgid "Response Time"
+msgstr ""
+
+msgid "Target response time"
+msgstr ""
+
+msgid "Request Count"
+msgstr ""
+
+msgid "Total requests"
+msgstr ""
+
+msgid "2xx Responses"
+msgstr ""
+
+msgid "Successful target responses"
+msgstr ""
+
+msgid "4xx Errors"
+msgstr ""
+
+msgid "Client error target responses"
+msgstr ""
+
+msgid "5xx Errors"
+msgstr ""
+
+msgid "Server error target responses"
+msgstr ""
+
+msgid "Healthy Hosts"
+msgstr ""
+
+msgid "Healthy target count"
+msgstr ""
+
+msgid "Unhealthy Hosts"
+msgstr ""
+
+msgid "Unhealthy target count"
+msgstr ""
+
+msgid "CloudFront"
+msgstr ""
+
+msgid "Distribution ID"
+msgstr ""
+
+msgid "Requests"
+msgstr ""
+
+msgid "Downloaded"
+msgstr ""
+
+msgid "Bytes downloaded"
+msgstr ""
+
+msgid "4xx Error Rate"
+msgstr ""
+
+msgid "Client error rate"
+msgstr ""
+
+msgid "5xx Error Rate"
+msgstr ""
+
+msgid "Server error rate"
+msgstr ""
+
+msgid "NAT Gateway"
+msgstr ""
+
+msgid "NAT Gateway ID"
+msgstr ""
+
+msgid "Bytes Out"
+msgstr ""
+
+msgid "Outbound bytes to destination"
+msgstr ""
+
+msgid "Bytes In"
+msgstr ""
+
+msgid "Inbound bytes from destination"
+msgstr ""
+
+msgid "Dropped Packets"
+msgstr ""
+
+msgid "Packets dropped"
+msgstr ""
+
+msgid "Port Errors"
+msgstr ""
+
+msgid "Port allocation errors"
+msgstr ""
+
+msgid "Active Connections"
+msgstr ""
+
+msgid "Active connections"
+msgstr ""
+
+msgid "S3"
+msgstr ""
+
+msgid "Bucket Name"
+msgstr ""
+
+msgid "Bucket Size"
+msgstr ""
+
+msgid "Total bucket size"
+msgstr ""
+
+msgid "Object Count"
+msgstr ""
+
+msgid "Total number of objects"
+msgstr ""
+
+msgid "SQS"
+msgstr ""
+
+msgid "Queue Name"
+msgstr ""
+
+msgid "Messages Sent"
+msgstr ""
+
+msgid "Messages sent to queue"
+msgstr ""
+
+msgid "Queue Depth"
+msgstr ""
+
+msgid "Messages in queue"
+msgstr ""
+
+msgid "Oldest Message"
+msgstr ""
+
+msgid "Age of oldest message"
+msgstr ""
+
+msgid "AWS WAF"
+msgstr ""
+
+msgid "Web ACL Name"
+msgstr ""
+
+msgid "Allowed Requests"
+msgstr ""
+
+msgid "Requests allowed by WAF"
+msgstr ""
+
+msgid "Blocked Requests"
+msgstr ""
+
+msgid "Requests blocked by WAF"
+msgstr ""
+
+msgid "Counted Requests"
+msgstr ""
+
+msgid "Requests in count mode"
+msgstr ""
+
+msgid "Storage Type"
+msgstr ""
+
+msgid "Rule"
+msgstr ""
+
+msgid "AWS IAM Policy"
+msgstr ""
+
+msgid "IAM Policy"
+msgstr ""
+
+msgid "The following IAM permission is required for metric data retrieval."
+msgstr ""
+
+msgid "Note: cloudwatch:GetMetricData does not support resource-level restrictions. Resource must be \"*\" per AWS specification."
+msgstr ""
+
+msgid "Cloudflare"
+msgstr ""
+
+msgid "API Token"
+msgstr ""
+
+msgid "Cloudflare API Token with Zone Analytics permission"
+msgstr ""
+
+msgid "Hostname Filter"
+msgstr ""
+
+msgid "Filter by hostname (e.g. example.com). Comma-separated for multiple. Wildcards not supported. Leave empty for all."
+msgstr ""
+
+msgid "Cloudflare Zone"
+msgstr ""
+
+msgid "Zone ID"
+msgstr ""
+
+msgid "Total HTTP requests"
+msgstr ""
+
+msgid "Cached Requests"
+msgstr ""
+
+msgid "Requests served from cache"
+msgstr ""
+
+msgid "Cache Rate"
+msgstr ""
+
+msgid "Percentage of requests served from cache"
+msgstr ""
+
+msgid "Data Transfer"
+msgstr ""
+
+msgid "Total data transfer"
+msgstr ""
+
+msgid "Cached Transfer"
+msgstr ""
+
+msgid "Data transfer served from cache"
+msgstr ""
+
+msgid "Threats"
+msgstr ""
+
+msgid "Total threats blocked"
+msgstr ""
+
+msgid "Page Views"
+msgstr ""
+
+msgid "Total page views"
+msgstr ""
+
+msgid "Unique Visitors"
+msgstr ""
+
+msgid "Unique visitors"
+msgstr ""
+
+msgid "Successful responses"
+msgstr ""
+
+msgid "3xx Redirects"
+msgstr ""
+
+msgid "Redirect responses"
+msgstr ""
+
+msgid "Client error responses"
+msgstr ""
+
+msgid "Server error responses"
+msgstr ""
+
+msgid "Cloudflare WAF"
+msgstr ""
+
+msgid "WAF Events"
+msgstr ""
+
+msgid "Total firewall events"
+msgstr ""
+
+msgid "WAF Blocked"
+msgstr ""
+
+msgid "JS Challenged"
+msgstr ""
+
+msgid "Requests given JS challenge"
+msgstr ""
+
+msgid "Managed Challenge"
+msgstr ""
+
+msgid "Requests given managed challenge"
+msgstr ""
+
+msgid "Cloudflare API Token"
+msgstr ""
+
+msgid "Cloudflare API Token Setup"
+msgstr ""
+
+msgid "Cloudflare analytics data is retrieved via API Token. We recommend creating an Account API Token, which allows monitoring all zones in the account with a single token."
+msgstr ""
+
+msgid "Creating an Account API Token (Recommended)"
+msgstr ""
+
+msgid "Go to the Cloudflare dashboard and navigate to <strong>My Profile → API Tokens</strong>"
+msgstr ""
+
+msgid "Click \"Create Token\""
+msgstr ""
+
+msgid "Select \"Create Custom Token\""
+msgstr ""
+
+msgid ""
+"Set the following permissions:\n"
+"Account — Account Analytics — Read\n"
+"Zone   — Analytics         — Read"
+msgstr ""
+
+msgid "Under \"Account Resources\", select the target account"
+msgstr ""
+
+msgid "Under \"Zone Resources\", select \"All zones\" (or specific zones)"
+msgstr ""
+
+msgid "Click \"Continue to summary\", then \"Create Token\""
+msgstr ""
+
+msgid "Copy the token and paste it into the API Token field when adding a Cloudflare provider"
+msgstr ""
+
+msgid "Tip: A single API Token can be reused across multiple Cloudflare providers (Zone analytics, WAF, etc.) as long as it has the required permissions."
+msgstr ""
+
+msgid "Finding Your Zone ID"
+msgstr ""
+
+msgid "The Zone ID is shown on the right sidebar of your domain's Overview page in the Cloudflare dashboard, under the \"API\" section."
 msgstr ""
