@@ -6,9 +6,9 @@ msgstr ""
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-scim\n"
 "MIME-Version: 1.0\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Content-Type: text/plain; charset=iso-8859-1\n"
+"Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-10-31T00:34:15.010Z\n"
+"POT-Creation-Date: 2026-12-15T08:25:33.493Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -16,100 +16,126 @@ msgstr ""
 "Language: en\n"
 "X-Domain: wppack-scim\n"
 
-#: wppack-scim.php
 #. Name of the plugin
+#: wppack-scim.php
 msgid "@wppack/scim-plugin"
 msgstr ""
 
-#: wppack-scim.php
 #. Author of the plugin
+#: wppack-scim.php
 msgid "WPPack"
 msgstr ""
 
-#: routes/settings/App.jsx:22
-msgid "Constant"
-msgstr ""
-
-#: routes/settings/App.jsx:23
-msgid "Saved"
-msgstr ""
-
-#: routes/settings/App.jsx:78
-msgid "Failed to load settings."
-msgstr ""
-
-#: routes/settings/App.jsx:93
-msgid "Settings saved."
-msgstr ""
-
-#: routes/settings/App.jsx:96
-msgid "Failed to save settings."
-msgstr ""
-
-#: routes/settings/App.jsx:112
+#: routes/settings/App.jsx:29
 msgid "Bearer Token"
 msgstr ""
 
-#: routes/settings/App.jsx:114
-msgid "Token for SCIM API authentication. Leave as masked to keep current value."
+#: routes/settings/App.jsx:30
+msgid "Token for SCIM API authentication."
 msgstr ""
 
-#: routes/settings/App.jsx:135
+#: routes/settings/App.jsx:36
 msgid "Auto Provision"
 msgstr ""
 
-#: routes/settings/App.jsx:141
+#: routes/settings/App.jsx:37
 msgid "Automatically create WordPress users from SCIM requests."
 msgstr ""
 
-#: routes/settings/App.jsx:151
+#: routes/settings/App.jsx:46
 msgid "Default Role"
 msgstr ""
 
-#: routes/settings/App.jsx:169
+#: routes/settings/App.jsx:56
 msgid "Allow Group Management"
 msgstr ""
 
-#: routes/settings/App.jsx:175
+#: routes/settings/App.jsx:57
 msgid "Allow SCIM to manage WordPress roles as groups."
 msgstr ""
 
-#: routes/settings/App.jsx:185
+#: routes/settings/App.jsx:66
 msgid "Allow User Deletion"
 msgstr ""
 
-#: routes/settings/App.jsx:191
+#: routes/settings/App.jsx:67
 msgid "Allow SCIM DELETE requests to remove WordPress users."
 msgstr ""
 
-#: routes/settings/App.jsx:201
+#: routes/settings/App.jsx:76
 msgid "Max Results"
 msgstr ""
 
-#: routes/settings/App.jsx:215
+#: routes/settings/App.jsx:77
 msgid "Maximum number of resources returned per list request (1-1000)."
 msgstr ""
 
-#: routes/settings/App.jsx:261
+#: routes/settings/App.jsx:95
 msgid "Authentication"
 msgstr ""
 
-#: routes/settings/App.jsx:267
+#: routes/settings/App.jsx:98
 msgid "Provisioning"
 msgstr ""
 
-#: routes/settings/App.jsx:273
+#: routes/settings/App.jsx:107
 msgid "SCIM Endpoints"
 msgstr ""
 
-#: routes/settings/App.jsx:289
+#: routes/settings/App.jsx:136
 msgid "SCIM Settings"
 msgstr ""
 
-#: routes/settings/App.jsx:313
-msgid "Saving?"
+msgid "Failed to load settings."
 msgstr ""
 
-#: routes/settings/App.jsx:313
-msgid "Save Settings"
+msgid "Settings saved."
+msgstr ""
+
+msgid "Failed to save settings."
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Apply"
+msgstr ""
+
+msgid "Edit"
+msgstr ""
+
+msgid "View"
+msgstr ""
+
+msgid "Move up"
+msgstr ""
+
+msgid "Move down"
+msgstr ""
+
+msgid "Remove"
+msgstr ""
+
+msgid "Add"
+msgstr ""
+
+msgid "Set by an environment variable"
+msgstr ""
+
+msgid "Set in the configuration"
+msgstr ""
+
+msgid "Dismiss"
+msgstr ""
+
+msgid "Saving"
+msgstr ""
+
+msgid "Save"
+msgstr ""
+
+msgid "SCIM"
 msgstr ""

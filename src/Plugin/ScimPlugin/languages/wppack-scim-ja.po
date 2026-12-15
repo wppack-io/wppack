@@ -3,45 +3,27 @@ msgid ""
 msgstr ""
 "Project-Id-Version: @wppack/scim-plugin 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-scim\n"
-"MIME-Version: 1.0\n"
-"Content-Transfer-Encoding: 8bit\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Plural-Forms: nplurals=1; plural=0;\n"
+"POT-Creation-Date: 2026-12-15T08:25:33.493Z\n"
 "Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
 "X-Domain: wppack-scim\n"
 
-msgid "Constant"
-msgstr "定数"
+#. Name of the plugin
+msgid "@wppack/scim-plugin"
+msgstr ""
 
-msgid "Saved"
-msgstr "保存済み"
-
-msgid "Failed to load settings."
-msgstr "設定の読み込みに失敗しました。"
-
-msgid "Settings saved."
-msgstr "設定を保存しました。"
-
-msgid "Failed to save settings."
-msgstr "設定の保存に失敗しました。"
-
-msgid "SCIM Settings"
-msgstr "SCIM 設定"
-
-msgid "SCIM"
-msgstr "SCIM"
-
-msgid "Authentication"
-msgstr "認証"
+#. Author of the plugin
+msgid "WPPack"
+msgstr ""
 
 msgid "Bearer Token"
 msgstr "Bearer トークン"
 
-msgid "Token for SCIM API authentication. Leave as masked to keep current value."
-msgstr "SCIM API 認証用トークン。マスク表示のままにすると現在の値が維持されます。"
-
-msgid "Provisioning"
-msgstr "プロビジョニング"
+msgid "Token for SCIM API authentication."
+msgstr "SCIM API の認証に使うトークンです。"
 
 msgid "Auto Provision"
 msgstr "自動プロビジョニング"
@@ -70,11 +52,68 @@ msgstr "最大件数"
 msgid "Maximum number of resources returned per list request (1-1000)."
 msgstr "一覧リクエストあたりの最大返却件数（1〜1000）。"
 
+msgid "Authentication"
+msgstr "認証"
+
+msgid "Provisioning"
+msgstr "プロビジョニング"
+
 msgid "SCIM Endpoints"
 msgstr "SCIM エンドポイント"
 
-msgid "Saving…"
-msgstr "保存中…"
+msgid "SCIM Settings"
+msgstr "SCIM 設定"
 
-msgid "Save Settings"
-msgstr "設定を保存"
+msgid "Failed to load settings."
+msgstr "設定の読み込みに失敗しました。"
+
+msgid "Settings saved."
+msgstr "設定を保存しました。"
+
+msgid "Failed to save settings."
+msgstr "設定の保存に失敗しました。"
+
+msgid "Close"
+msgstr "閉じる"
+
+msgid "Cancel"
+msgstr "キャンセル"
+
+msgid "Apply"
+msgstr "適用"
+
+msgid "Edit"
+msgstr "編集"
+
+msgid "View"
+msgstr "表示"
+
+msgid "Move up"
+msgstr "上へ移動"
+
+msgid "Move down"
+msgstr "下へ移動"
+
+msgid "Remove"
+msgstr "削除"
+
+msgid "Add"
+msgstr "追加"
+
+msgid "Set by an environment variable"
+msgstr "環境変数で設定されています"
+
+msgid "Set in the configuration"
+msgstr "設定ファイルで設定されています"
+
+msgid "Dismiss"
+msgstr "閉じる"
+
+msgid "Saving"
+msgstr "保存中"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "SCIM"
+msgstr "SCIM"
