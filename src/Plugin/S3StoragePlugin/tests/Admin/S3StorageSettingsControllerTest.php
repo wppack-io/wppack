@@ -57,7 +57,6 @@ final class S3StorageSettingsControllerTest extends TestCase
 
         self::assertArrayHasKey('definitions', $data);
         self::assertArrayHasKey('storages', $data);
-        self::assertArrayHasKey('primary', $data);
         self::assertArrayHasKey('uploadsPath', $data);
         self::assertArrayHasKey('source', $data);
     }
@@ -154,6 +153,7 @@ final class S3StorageSettingsControllerTest extends TestCase
 
         self::assertSame([
             'uri' => 's3://test-bucket',
+            'isPrimary' => true,
             'provider' => 's3',
             'fields' => [
                 'bucket' => 'test-bucket',
@@ -224,7 +224,6 @@ final class S3StorageSettingsControllerTest extends TestCase
                     'cdnUrl' => 'https://cdn.example.com',
                 ],
             ],
-            'primary' => 's3://new-bucket',
             'uploadsPath' => 'wp-content/uploads',
         ]));
 
@@ -263,7 +262,6 @@ final class S3StorageSettingsControllerTest extends TestCase
                     'cdnUrl' => '',
                 ],
             ],
-            'primary' => 's3://test-bucket',
             'uploadsPath' => 'wp-content/uploads',
         ]));
 
@@ -327,7 +325,6 @@ final class S3StorageSettingsControllerTest extends TestCase
                     'readonly' => true,
                 ],
             ],
-            'primary' => 's3://readonly-bucket',
             'uploadsPath' => 'wp-content/uploads',
         ]));
 
@@ -382,7 +379,6 @@ final class S3StorageSettingsControllerTest extends TestCase
                     'cdnUrl' => '',
                 ],
             ],
-            'primary' => 's3://bucket1',
             'uploadsPath' => 'wp-content/uploads',
         ]));
 
@@ -409,12 +405,12 @@ final class S3StorageSettingsControllerTest extends TestCase
                 ],
                 [
                     'uri' => 's3://backup-bucket',
+                    'isPrimary' => true,
                     'provider' => 's3',
                     'fields' => ['bucket' => 'backup-bucket', 'region' => 'eu-west-1'],
                     'cdnUrl' => '',
                 ],
             ],
-            'primary' => 's3://media-bucket',
             'uploadsPath' => 'wp-content/uploads',
         ]));
 
@@ -424,7 +420,7 @@ final class S3StorageSettingsControllerTest extends TestCase
         self::assertCount(2, $saved['storages']);
         self::assertArrayHasKey('s3://media-bucket', $saved['storages']);
         self::assertArrayHasKey('s3://backup-bucket', $saved['storages']);
-        self::assertSame('s3://media-bucket', $saved['primary']);
+        self::assertSame('s3://backup-bucket', $saved['primary']);
     }
 
     #[Test]

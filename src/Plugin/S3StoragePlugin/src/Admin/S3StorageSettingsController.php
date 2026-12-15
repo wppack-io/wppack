@@ -91,12 +91,11 @@ final class S3StorageSettingsController extends AbstractRestController
 
         $items = [];
         foreach ($storages as $uri => $storage) {
-            $items[] = $this->serializeStorage((string) $uri, $storage);
+            $items[] = $this->serializeStorage((string) $uri, $storage, $uri === $primary);
         }
 
         return [
             'storages' => $items,
-            'primary' => $primary,
             'uploadsPath' => $constantUploadsPath ?? $uploadsPath,
             'uploadsPathReadonly' => $constantUploadsPath !== null,
             'source' => $source,
@@ -159,7 +158,7 @@ final class S3StorageSettingsController extends AbstractRestController
      *
      * @return array<string, mixed>
      */
-    private function serializeStorage(string $uri, array $storage): array
+    private function serializeStorage(string $uri, array $storage, bool $isPrimary): array
     {
         $definition = $this->findDefinition($storage['dsn']);
         $fields = $definition?->parseDsn(Dsn::fromString($storage['dsn'])) ?? [];
@@ -172,6 +171,7 @@ final class S3StorageSettingsController extends AbstractRestController
 
         return [
             'uri' => $uri,
+            'isPrimary' => $isPrimary,
             'provider' => $definition->scheme ?? '',
             'fields' => $fields,
             'cdnUrl' => $storage['cdnUrl'],
@@ -273,13 +273,21 @@ final class S3StorageSettingsController extends AbstractRestController
         $existing = $this->readStorages($saved);
 
         $storages = [];
+        $primary = '';
         foreach (\is_array($input['storages'] ?? null) ? $input['storages'] : [] as $storage) {
-            // The storage of STORAGE_DSN is not saved.
-            if (!\is_array($storage) || !empty($storage['readonly'])) {
+            if (!\is_array($storage)) {
                 continue;
             }
 
             $uri = \is_string($storage['uri'] ?? null) ? $storage['uri'] : '';
+            $isPrimary = !empty($storage['isPrimary']);
+
+            // The storage of STORAGE_DSN is not saved.
+            if (!empty($storage['readonly'])) {
+                $primary = $isPrimary ? $uri : $primary;
+                continue;
+            }
+
             $dsn = $this->buildStorageDsn($storage, $existing[$uri]['dsn'] ?? null);
             $storageUri = $this->buildUri($dsn);
             $cdnUrl = $storage['cdnUrl'] ?? null;
@@ -290,10 +298,11 @@ final class S3StorageSettingsController extends AbstractRestController
                 'readonly' => false,
                 'uri' => $storageUri,
             ];
+            $primary = $isPrimary ? $storageUri : $primary;
         }
 
         $saved['storages'] = $storages;
-        $saved['primary'] = \is_string($input['primary'] ?? null) ? $input['primary'] : '';
+        $saved['primary'] = $primary !== '' ? $primary : (string) array_key_first($storages);
         if ($this->getConstantUploadsPath() === null) {
             $saved['uploadsPath'] = \is_string($input['uploadsPath'] ?? null) ? $input['uploadsPath'] : 'wp-content/uploads';
         }
