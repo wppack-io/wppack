@@ -68,8 +68,8 @@ WPPack Database コンポーネントの MySQL→SQLite / MySQL→PostgreSQL ク
 | INSERT ... SET | — | — | ✅ | ✅ |
 | ON DUPLICATE KEY UPDATE | ✅ | ✅ | ✅ | ✅ |
 | LIMIT offset, count | ✅ | ✅ | ✅ | ✅ |
-| UPDATE/DELETE LIMIT | ✅ | ⚠️ 除去 | ✅ rowid | ✅ ctid |
-| DELETE JOIN | ✅ | — | ✅ rowid | ✅ USING |
+| UPDATE/DELETE LIMIT | ✅ | ⚠️ 除去 | ✅ rowid | ✅ 主キー / ctid |
+| DELETE JOIN | ✅ | — | ✅ rowid | ✅ サブクエリ |
 | FOR UPDATE | N/A | N/A | ✅ 除去 | N/A ネイティブ |
 | SQL_CALC_FOUND_ROWS | ✅ | ✅ | ✅ | ✅ |
 | FROM DUAL | ✅ | — | ✅ | ✅ |
@@ -95,7 +95,7 @@ WPPack Database コンポーネントの MySQL→SQLite / MySQL→PostgreSQL ク
 |------|:---:|:---:|:---:|:---:|
 | CREATE TABLE 型変換 | ✅ | ✅ | ✅ AST | ✅ AST |
 | PRIMARY KEY マージ | ✅ | N/A | ✅ AST | N/A |
-| AUTO_INCREMENT → SERIAL | N/A | ✅ | ✅ AUTOINCREMENT | ✅ SERIAL/BIGSERIAL |
+| AUTO_INCREMENT | N/A | ✅ SERIAL | ✅ AUTOINCREMENT | ✅ IDENTITY |
 | ON UPDATE CURRENT_TIMESTAMP | ✅ トリガー | — | ✅ トリガー | ✅ トリガー |
 | ALTER ADD/DROP/CHANGE | ✅ | ✅ | ✅ | ✅ |
 | KEY/INDEX → CREATE INDEX 分離 | ✅ | ✅ | ✅ AST | ✅ AST |
@@ -327,8 +327,8 @@ WPPack は phpmyadmin/sql-parser の AST を活用することで、プラグイ
 | `START TRANSACTION` | `BEGIN` |
 | `SAVEPOINT / RELEASE / ROLLBACK TO` | ネイティブ |
 | `INSERT ... SET col=val` | `INSERT INTO (col) VALUES (val)` |
-| `DELETE JOIN` | `DELETE ... USING ... WHERE ...` |
-| `UPDATE/DELETE ... LIMIT N` | `ctid IN (SELECT ctid ... LIMIT N)` |
+| `DELETE JOIN` | `主キー IN (SELECT ... JOIN ...)` |
+| `UPDATE/DELETE ... LIMIT N` | `主キー IN (SELECT 主キー ... LIMIT N)` |
 | `LIKE` | `ILIKE`（大文字小文字区別なし） |
 | `LIKE ESCAPE` | `ESCAPE '\x1a'` 句付与 |
 | `CONVERT(val, type)` | `CAST(val AS type)` |
@@ -342,7 +342,7 @@ WPPack は phpmyadmin/sql-parser の AST を活用することで、プラグイ
 
 | MySQL SHOW | WPPack PgSQL 変換先 |
 |-----------|-------------------|
-| `SHOW CREATE TABLE t` | `information_schema.columns` から再構築 |
+| `SHOW CREATE TABLE t` | `pg_attribute` と `pg_index` から再構築 |
 | `SHOW DATABASES` | `pg_database` クエリ |
 | `SHOW COLLATION` | `pg_collation` クエリ |
 | `SHOW GRANTS` | ダミー GRANT 文 |
@@ -359,11 +359,11 @@ WPPack は phpmyadmin/sql-parser の AST を活用することで、プラグイ
 | **JSON → JSONB** | PG4WP は JSON 型未対応 |
 | **BLOB → BYTEA** | PG4WP は BLOB 型未対応 |
 | **DISTINCT + ORDER BY 列注入** | ORDER BY 列を SELECT に自動追加 |
-| **meta_value + 0 → CAST** | `CAST(meta_value AS BIGINT)` に自動変換 |
-| **SERIAL シーケンス自動同期** | 明示 ID INSERT 後に setval() で次値をリセット |
+| **meta_value + 0** | 文字列の先頭にある数値を取り出す。数値でない行があっても失敗しない |
+| **シーケンス自動同期** | 明示 ID INSERT 後に setval() で次値をリセット |
 | **TRUNCATE RESTART IDENTITY** | TRUNCATE 時にシーケンスを1にリセット（MySQL 互換） |
 | **AS 'alias' → AS "alias"** | PgSQL はシングルクォート識別子非対応。プラグイン互換 |
-| **ALTER TABLE ADD/DROP INDEX** | `CREATE INDEX` / `DROP INDEX IF EXISTS` に変換 |
+| **ALTER TABLE ADD/DROP INDEX** | `CREATE INDEX` と `DROP CONSTRAINT` / `DROP INDEX IF EXISTS` に変換 |
 | **COUNT(*) ORDER BY 除去** | 不要な ORDER BY をパフォーマンス向上のため除去 |
 | **~10,000 テスト / engine** | PG4WP は 504 スタブテスト。WPPack は CI で 16 マトリクスジョブを回している |
 

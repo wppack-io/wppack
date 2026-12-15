@@ -24,11 +24,21 @@ use WPPack\Component\Database\Statement;
 
 class PostgreSQLDriver extends AbstractDriver
 {
+    /**
+     * The column by which a translated INSERT returns the generated ID, or 0
+     * for a table that generates none. lastval() would report the ID of an
+     * earlier INSERT there, and fails when there was none.
+     */
+    public const INSERT_ID_COLUMN = '_wppack_insert_id';
+
     /** @var \PgSql\Connection|null */
     protected mixed $connection = null;
     protected bool $inTx = false;
     private bool $ownsConnection;
     private int $stmtCounter = 0;
+
+    /** null when the last INSERT did not say, and the session has to be asked. */
+    private ?int $generatedId = null;
 
     public function __construct(
         protected readonly string $host,
@@ -281,6 +291,12 @@ class PostgreSQLDriver extends AbstractDriver
             $this->throwQueryError();
         }
 
+        if (preg_match('/^\s*(?:INSERT|WITH)\b/i', $sql)) {
+            $this->generatedId = str_contains($sql, self::INSERT_ID_COLUMN)
+                ? (pg_num_rows($pgResult) > 0 ? (int) pg_fetch_result($pgResult, 0, self::INSERT_ID_COLUMN) : 0)
+                : null;
+        }
+
         $affected = pg_affected_rows($pgResult);
         pg_free_result($pgResult);
 
@@ -294,7 +310,7 @@ class PostgreSQLDriver extends AbstractDriver
      * literals in the SQL text, but parameter-bound queries never
      * touch that path — the sentinels land in pg_query_params() and
      * PG rejects them as out-of-range. Keep this in sync with
-     * postProcessPostgreSQL().
+     * PostgreSQLQueryTranslator::translateString().
      *
      * @param array<int|string, mixed> $params
      * @return array<int|string, mixed>
@@ -434,6 +450,10 @@ class PostgreSQLDriver extends AbstractDriver
 
     protected function doLastInsertId(): int
     {
+        if ($this->generatedId !== null) {
+            return $this->generatedId;
+        }
+
         $this->ensureConnected();
 
         $result = @pg_query($this->connection, 'SELECT lastval()');

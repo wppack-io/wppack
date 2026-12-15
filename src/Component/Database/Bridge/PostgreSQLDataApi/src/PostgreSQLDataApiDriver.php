@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Component\Database\Bridge\PostgreSQLDataApi;
 
 use AsyncAws\RdsDataService\RdsDataServiceClient;
+use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLPlatform;
 use WPPack\Component\Database\Bridge\PostgreSQL\Translator\PostgreSQLQueryTranslator;
 use WPPack\Component\Database\Driver\AbstractDriver;
@@ -51,7 +52,9 @@ use WPPack\Component\Database\Translator\QueryTranslatorInterface;
  */
 class PostgreSQLDataApiDriver extends AbstractDriver
 {
-    use DataApiDriverTrait;
+    use DataApiDriverTrait {
+        doExecuteStatement as private executeDataApiStatement;
+    }
 
     private ?PlatformInterface $platform = null;
 
@@ -83,21 +86,24 @@ class PostgreSQLDataApiDriver extends AbstractDriver
         return new PostgreSQLQueryTranslator($this);
     }
 
-    protected function doLastInsertId(): int
+    /**
+     * Each call has a session of its own, so the generated ID comes with the
+     * response: the translator has INSERT return it.
+     */
+    protected function doExecuteStatement(string $sql, array $params = []): int
     {
-        // RDS Data API is HTTP-stateless: every call lands in its own
-        // session so lastval() is almost always undefined (set in one
-        // request, read in the next). Rather than propagating the
-        // engine-side 'lastval is not yet defined in this session' error
-        // as a DriverException, return 0 to match the standard wpdb
-        // contract (insert_id == 0 means 'nothing to report').
-        try {
-            $result = $this->executeQuery('SELECT lastval() AS id');
-            $row = $result->fetchAssociative();
+        if (!str_contains($sql, PostgreSQLDriver::INSERT_ID_COLUMN)) {
+            if (preg_match('/^\s*INSERT\b/i', $sql)) {
+                $this->generatedId = 0;
+            }
 
-            return $row !== null ? (int) ($row['id'] ?? 0) : 0;
-        } catch (\Throwable) {
-            return 0;
+            return $this->executeDataApiStatement($sql, $params);
         }
+
+        $result = $this->doExecuteQuery($sql, $params);
+        $rows = $result->fetchAllAssociative();
+        $this->generatedId = (int) ($rows[0][PostgreSQLDriver::INSERT_ID_COLUMN] ?? 0);
+
+        return max(\count($rows), $result->rowCount());
     }
 }

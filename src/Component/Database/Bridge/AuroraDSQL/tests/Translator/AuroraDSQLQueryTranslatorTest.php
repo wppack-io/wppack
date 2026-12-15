@@ -348,7 +348,7 @@ final class AuroraDSQLQueryTranslatorTest extends TestCase
         yield 'keys are named after the table; unique ones are inline' => [
             "CREATE TABLE t (a varchar(20) NOT NULL DEFAULT '', b datetime DEFAULT '0000-00-00 00:00:00', UNIQUE u (a), KEY k (a(10), b))",
             [
-                'CREATE TABLE "t" ("a" VARCHAR(20) NOT NULL DEFAULT \'\', "b" TIMESTAMP DEFAULT \'0001-01-01 00:00:00\', CONSTRAINT "t_u" UNIQUE ("a"))',
+                'CREATE TABLE "t" ("a" VARCHAR(20) NOT NULL DEFAULT \'\', "b" TIMESTAMP(0) DEFAULT \'0001-01-01 00:00:00\', CONSTRAINT "t_u" UNIQUE ("a"))',
                 'CREATE INDEX ASYNC IF NOT EXISTS "t_k" ON "t" ("a", "b")',
             ],
         ];

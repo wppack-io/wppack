@@ -46,7 +46,7 @@ pgsql+dataapi://<cluster-arn>/<database>?secret_arn=<arn>[&region=<region>]
 | 機能 | `pgsql://` | `pgsql+dataapi://` |
 |------|-----------|---------------------|
 | `search_path` | ✅ connection-level | ⚠️ transaction-scope のみ |
-| `lastInsertId()` | ✅ `lastval()` | ❌ 0 を返す |
+| `lastInsertId()` | ✅ | ✅ トランスレータを通した `INSERT` のみ |
 | Cursor / streaming | ✅ | ❌ 1 MB cap |
 | Persistent connection | ✅ `pg_pconnect` | ❌ stateless HTTP |
 
@@ -56,7 +56,9 @@ Data API は HTTP-stateless のため `SET search_path` はコール間で持続
 
 ### lastInsertId
 
-`SELECT lastval()` は HTTP コール間で未定義のため、このドライバは例外を潰して 0 を返します。シーケンス値が必要な場合は `INSERT ... RETURNING id` を使用してください。
+コールごとに別のセッションになるため `lastval()` は使えません。代わりに `PostgreSQLQueryTranslator` が `INSERT` に `RETURNING … AS "_wppack_insert_id"` を付け、ドライバがその値を返します。`wpdb` からの `INSERT` はすべてこの形になります。
+
+トランスレータを通さずに実行した `INSERT` では 0 を返します。ID が必要なら、自分で `RETURNING id AS "_wppack_insert_id"` を付けてください。
 
 ## 共通特徴 (MySQL Data API と同じ)
 

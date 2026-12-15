@@ -17,6 +17,7 @@ use AsyncAws\RdsDataService\RdsDataServiceClient;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
 use WPPack\Component\Database\Bridge\PostgreSQLDataApi\PostgreSQLDataApiDriver;
 use WPPack\Component\Database\Exception\DriverException;
 use WPPack\Tests\Support\AwsEmulatorTrait;
@@ -98,6 +99,20 @@ final class PostgreSQLDataApiDriverEmulatorTest extends TestCase
             [['id' => 1, 'name' => '\u{65e5}\u{672c}\u{8a9e}', 'score' => 1.5], ['id' => 2, 'name' => null, 'score' => 2.0]],
             $this->driver->executeQuery("SELECT id, name, score FROM {$this->table} WHERE id < ? ORDER BY id", [10])->fetchAllAssociative(),
         );
+    }
+
+    #[Test]
+    public function insertReportsTheGeneratedIdOutsideOfATransaction(): void
+    {
+        $insert = \sprintf('INSERT INTO %s (name) VALUES (?), (?) RETURNING id AS "%s"', $this->table, PostgreSQLDriver::INSERT_ID_COLUMN);
+
+        self::assertSame(2, $this->driver->executeStatement($insert, ['a', 'b']));
+        self::assertSame(1, $this->driver->lastInsertId());
+        self::assertSame(2, $this->driver->executeStatement($insert, ['c', 'd']));
+        self::assertSame(3, $this->driver->lastInsertId());
+
+        $this->driver->executeStatement("INSERT INTO {$this->table} (name) VALUES ('e')");
+        self::assertSame(0, $this->driver->lastInsertId(), 'an ID that was not asked for is not known');
     }
 
     #[Test]

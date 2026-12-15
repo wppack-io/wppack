@@ -46,6 +46,7 @@ final class PostgreSQLTypeMapperTest extends TestCase
         yield 'bool' => ['bool', 'TINYINT(1)'];
         yield 'timestamp' => ['timestamp without time zone', 'DATETIME'];
         yield 'timestamptz' => ['timestamp with time zone', 'DATETIME'];
+        yield 'timestamp(0)' => ['timestamp(0) without time zone', 'DATETIME'];
         yield 'date' => ['date', 'DATE'];
         yield 'time' => ['time without time zone', 'TIME'];
         yield 'bytea' => ['bytea', 'LONGBLOB'];

@@ -1,0 +1,262 @@
+<?php
+
+/*
+ * This file is part of the WPPack package.
+ *
+ * (c) Tsuyoshi Tsurushima
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+declare(strict_types=1);
+
+namespace WPPack\Component\Database\Bridge\PostgreSQL\Tests\Translator;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use WPPack\Component\Database\Bridge\PostgreSQL\Translator\PostgreSQLQueryTranslator;
+use WPPack\Component\Database\Driver\DriverInterface;
+use WPPack\Component\Database\Exception\UnsupportedFeatureException;
+use WPPack\Component\Database\Result;
+
+/**
+ * The SQL that comes out, with and without a driver to read tables from. What
+ * it does is covered by PostgreSQLWpdbIntegrationTest.
+ */
+final class StatementTranslationTest extends TestCase
+{
+    /**
+     * @return iterable<string, array{string, list<string>}>
+     */
+    public static function statements(): iterable
+    {
+        yield 'DELETE drops ORDER BY without LIMIT' => [
+            'DELETE FROM `t` WHERE ID < 4 ORDER BY ID',
+            ['DELETE FROM "t" WHERE "ID" < 4'],
+        ];
+        yield 'DELETE ... USING of MySQL' => [
+            'DELETE FROM a USING a JOIN b USING (id)',
+            ['DELETE FROM "a" WHERE ctid IN (SELECT "a".ctid FROM a JOIN b USING (id))'],
+        ];
+        yield 'DELETE ... USING of PostgreSQL' => [
+            'DELETE FROM a USING b WHERE a.id = b.id',
+            ['DELETE FROM a USING b WHERE a.id = b.id'],
+        ];
+        yield 'UPDATE strips what PostgreSQL does not have' => [
+            'UPDATE LOW_PRIORITY IGNORE t SET t.a = TRUE, `b` = `b` + 1 WHERE ID = 1 ORDER BY ID',
+            ['UPDATE t SET a = 1, "b" = "b" + 1 WHERE "ID" = 1'],
+        ];
+        yield 'UPDATE of a joined table by its alias' => [
+            'UPDATE a x LEFT JOIN b ON x.id = b.id SET x.n = ? WHERE b.id IS NULL',
+            ['UPDATE "a" AS "_target" SET "n" = ? FROM (SELECT "x"."ctid" AS "k0" FROM a x LEFT JOIN b ON x.id = b.id WHERE b.id IS NULL) AS "_source" WHERE "_target"."ctid" = "_source"."k0"'],
+        ];
+        yield 'ON DUPLICATE KEY UPDATE qualifies the columns of the table' => [
+            'INSERT INTO t (k, n) VALUES (1, 2) ON DUPLICATE KEY UPDATE n = n + VALUES(n)',
+            ['INSERT INTO t (k, n) VALUES (1, 2) ON CONFLICT ("k") DO UPDATE SET n = t.n + excluded.n'],
+        ];
+        yield 'INSERT ... SET' => [
+            "INSERT INTO t SET a = 'x', `B` = NOW()",
+            ["INSERT INTO t (a, \"B\") VALUES ('x', NOW())"],
+        ];
+        yield 'INSERT without values' => ['INSERT INTO t () VALUES ()', ['INSERT INTO t DEFAULT VALUES']];
+        yield 'literals stay as they are' => [
+            "SELECT 'x AS ''y'' meta_value + 0 0000-00-00' AS 'z' FROM t",
+            ["SELECT 'x AS ''y'' meta_value + 0 0000-00-00' AS \"z\" FROM t"],
+        ];
+        yield 'COUNT keeps ORDER BY and LIMIT of its groups' => [
+            'SELECT COUNT(*) FROM t GROUP BY a ORDER BY a',
+            ['SELECT COUNT(*) FROM t GROUP BY a ORDER BY a'],
+        ];
+        yield 'a number as the condition' => [
+            'SELECT a FROM t WHERE 1 AND b BETWEEN 0 AND 1 ORDER BY a',
+            ['SELECT a FROM t WHERE TRUE AND b BETWEEN 0 AND 1 ORDER BY a'],
+        ];
+        yield 'a number as the condition of a DELETE' => ['DELETE FROM t WHERE 1', ['DELETE FROM t WHERE TRUE']];
+        yield 'temporary table' => [
+            'CREATE TEMPORARY TABLE x (id int)',
+            ['CREATE TEMPORARY TABLE "x" ("id" INTEGER)'],
+        ];
+        yield 'dropping a temporary table spares the permanent one' => [
+            'DROP TEMPORARY TABLE IF EXISTS x, `y`',
+            ['DROP TABLE IF EXISTS pg_temp."x", pg_temp."y"'],
+        ];
+        yield 'CREATE TABLE ... SELECT' => [
+            'CREATE TABLE IF NOT EXISTS `x` ENGINE=InnoDB AS SELECT a FROM y',
+            ['CREATE TABLE IF NOT EXISTS "x" AS SELECT a FROM y'],
+        ];
+        yield 'types and keys' => [
+            'CREATE TABLE t (a int unsigned, b smallint unsigned, c bool DEFAULT FALSE, d datetime(6), e year, KEY a (a), UNIQUE b (b), FOREIGN KEY (c) REFERENCES u (id))',
+            [
+                'CREATE TABLE "t" ("a" BIGINT, "b" INTEGER, "c" SMALLINT DEFAULT 0, "d" TIMESTAMP(6), "e" SMALLINT, CONSTRAINT "t_b" UNIQUE ("b"), FOREIGN KEY ("c") REFERENCES "u" ("id"))',
+                'CREATE INDEX IF NOT EXISTS "t_a" ON "t" ("a")',
+                'CREATE INDEX IF NOT EXISTS "t_c" ON "t" ("c")',
+            ],
+        ];
+        yield 'every clause of ALTER TABLE' => [
+            "ALTER TABLE t ADD INDEX a (a), ADD INDEX b (b), ADD COLUMN c INT NOT NULL AFTER b, MODIFY d VARCHAR(30) NOT NULL DEFAULT 'x', ALGORITHM=INPLACE",
+            [
+                'CREATE INDEX IF NOT EXISTS "t_a" ON "t" ("a")',
+                'CREATE INDEX IF NOT EXISTS "t_b" ON "t" ("b")',
+                'ALTER TABLE "t" ADD COLUMN "c" INTEGER DEFAULT 0 NOT NULL',
+                'ALTER TABLE "t" ALTER COLUMN "c" DROP DEFAULT',
+                'ALTER TABLE "t" ALTER COLUMN "d" DROP DEFAULT, ALTER COLUMN "d" TYPE VARCHAR(30) USING "d"::VARCHAR(30), ALTER COLUMN "d" SET NOT NULL, ALTER COLUMN "d" SET DEFAULT \'x\'',
+            ],
+        ];
+        yield 'primary key' => [
+            'ALTER TABLE t DROP PRIMARY KEY, ADD PRIMARY KEY (a, b)',
+            ['ALTER TABLE "t" DROP CONSTRAINT "t_pkey", ADD PRIMARY KEY ("a", "b")'],
+        ];
+
+        foreach ([
+            'CREATE INDEX k ON t USING gin (a)',
+            'CREATE INDEX CONCURRENTLY k ON t (a)',
+            'CREATE UNIQUE INDEX k ON t (a) WHERE b IS NULL',
+            'CREATE OR REPLACE FUNCTION f() RETURNS int AS $$ SELECT 1 $$ LANGUAGE sql',
+            'CREATE TRIGGER x BEFORE UPDATE ON t FOR EACH ROW EXECUTE FUNCTION f()',
+        ] as $native) {
+            yield $native => [$native, [$native]];
+        }
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    #[Test]
+    #[DataProvider('statements')]
+    public function translatesWithoutADriver(string $sql, array $expected): void
+    {
+        self::assertSame($expected, (new PostgreSQLQueryTranslator())->translate($sql));
+    }
+
+    /**
+     * @return iterable<string, array{string, list<string>}>
+     */
+    public static function statementsOnAKnownTable(): iterable
+    {
+        yield 'the ID is returned' => [
+            'INSERT INTO t (slug) VALUES (?)',
+            ['INSERT INTO t (slug) VALUES (?) RETURNING "t"."id" AS "_wppack_insert_id"'],
+        ];
+        yield 'NULL and 0 ask for an ID' => [
+            'INSERT INTO t (id, slug) VALUES (NULL, ?), (0, ?)',
+            ['INSERT INTO t (id, slug) VALUES (DEFAULT, ?), (DEFAULT, ?) RETURNING "t"."id" AS "_wppack_insert_id"'],
+        ];
+        yield 'an ID that is given moves the sequence' => [
+            'INSERT INTO t (id) VALUES (5)',
+            [
+                'INSERT INTO t (id) VALUES (5) RETURNING "t"."id" AS "_wppack_insert_id"',
+                'SELECT setval(pg_get_serial_sequence(\'"t"\', \'id\'), COALESCE((SELECT MAX("id") FROM "t"), 0) + 1, false)',
+            ],
+        ];
+        yield 'the unique key is the target, although it is updated' => [
+            'INSERT INTO t (slug, n) VALUES (?, ?) ON DUPLICATE KEY UPDATE slug = VALUES(slug), n = VALUES(n)',
+            ['INSERT INTO t (slug, n) VALUES (?, ?) ON CONFLICT ("slug") DO UPDATE SET slug = excluded.slug, n = excluded.n RETURNING "t"."id" AS "_wppack_insert_id"'],
+        ];
+        yield 'REPLACE resets the other columns' => [
+            'REPLACE INTO t (slug) VALUES (?)',
+            ['INSERT INTO t (slug) VALUES (?) ON CONFLICT ("slug") DO UPDATE SET "id" = DEFAULT, "n" = DEFAULT RETURNING "t"."id" AS "_wppack_insert_id"'],
+        ];
+        yield 'rows are told apart by the primary key' => [
+            'DELETE FROM t ORDER BY n LIMIT 2',
+            ['DELETE FROM t WHERE "id" IN (SELECT "id" FROM t ORDER BY n LIMIT 2)'],
+        ];
+        yield 'a joined UPDATE casts to the type of the column' => [
+            'UPDATE t JOIN u ON u.id = t.id AND u.a = ? SET t.n = ? WHERE u.b = ?',
+            ['UPDATE "t" AS "_target" SET "n" = "_source"."v0"::integer FROM (SELECT "t"."id" AS "k0", "_values".* FROM t JOIN u ON u.id = t.id AND u.a = ? CROSS JOIN LATERAL (SELECT ? AS "v0") AS "_values" WHERE u.b = ?) AS "_source" WHERE "_target"."id" = "_source"."k0"'],
+        ];
+        yield 'what a column already is, is left alone' => [
+            "ALTER TABLE t CHANGE COLUMN n n int(11) DEFAULT '3'",
+            [],
+        ];
+        yield 'only the difference is changed' => [
+            "ALTER TABLE t MODIFY n bigint(20) DEFAULT '3'",
+            ['ALTER TABLE "t" ALTER COLUMN "n" DROP DEFAULT, ALTER COLUMN "n" TYPE BIGINT USING "n"::BIGINT, ALTER COLUMN "n" SET DEFAULT \'3\''],
+        ];
+        yield 'renaming takes the indexes along' => [
+            'RENAME TABLE t TO v',
+            ['ALTER TABLE "t" RENAME TO "v"', 'ALTER TABLE "v" RENAME CONSTRAINT "t_slug" TO "v_slug"', 'ALTER INDEX "t_n" RENAME TO "v_n"'],
+        ];
+        yield 'AUTO_INCREMENT does not go below the IDs in use' => [
+            'ALTER TABLE t AUTO_INCREMENT = 5',
+            ['SELECT setval(pg_get_serial_sequence(\'"t"\', \'id\'), GREATEST(COALESCE(MAX("id"), 0) + 1, 5), false) FROM "t"'],
+        ];
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    #[Test]
+    #[DataProvider('statementsOnAKnownTable')]
+    public function translatesWithADriver(string $sql, array $expected): void
+    {
+        self::assertSame($expected, (new PostgreSQLQueryTranslator($this->driver()))->translate($sql));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function refused(): iterable
+    {
+        yield 'placeholders that would change places' => ['UPDATE t JOIN u ON u.a = ? SET t.n = ?'];
+        yield 'updating two tables at once' => ['UPDATE t JOIN u ON u.id = t.id SET t.n = 1, u.n = 2'];
+        yield 'a target that is not joined' => ['DELETE x FROM t JOIN u ON u.id = t.id'];
+        yield 'an unknown column of SHOW' => ["SHOW COLUMNS FROM t WHERE Feild = 'a'"];
+        yield 'columns and a query' => ['CREATE TABLE t (a int) SELECT 1 AS a'];
+    }
+
+    #[Test]
+    #[DataProvider('refused')]
+    public function refusesWhatWouldGoWrong(string $sql): void
+    {
+        $this->expectException(UnsupportedFeatureException::class);
+
+        (new PostgreSQLQueryTranslator())->translate($sql);
+    }
+
+    #[Test]
+    public function theDefinitionIsReadAgainAfterASchemaChange(): void
+    {
+        $reads = 0;
+        $translator = new PostgreSQLQueryTranslator($this->driver($reads));
+        $translator->translate('INSERT INTO t (n) VALUES (1)');
+        $translator->translate('INSERT INTO t (n) VALUES (2)');
+        self::assertSame(1, $reads);
+
+        $translator->translate('ALTER TABLE t ADD INDEX x (n)');
+        $before = $reads;
+        $translator->translate('INSERT INTO t (n) VALUES (3)');
+        self::assertSame($before + 1, $reads);
+    }
+
+    /**
+     * A table t (id AUTO_INCREMENT, slug UNIQUE, n DEFAULT 3 KEY).
+     */
+    private function driver(int &$reads = 0): DriverInterface
+    {
+        $driver = $this->createStub(DriverInterface::class);
+        $driver->method('executeQuery')->willReturnCallback(static function (string $sql, array $params) use (&$reads): Result {
+            ++$reads;
+            $column = static fn(string $name, string $type, ?string $default, int $notNull, int $identity): array => [
+                'name' => $name, 'type' => $type, 'default' => $default, 'not_null' => $notNull, 'identity' => $identity, 'generated' => 0,
+            ];
+
+            return new Result(match (true) {
+                $params !== ['t'] => [],
+                str_contains($sql, 'is_constraint') => [['name' => 't_slug', 'is_constraint' => 1], ['name' => 't_n', 'is_constraint' => 0]],
+                str_contains($sql, 'is_primary') => [
+                    ['name' => 't_slug', 'is_primary' => 0, 'column_name' => 'slug'],
+                    ['name' => 't_pkey', 'is_primary' => 1, 'column_name' => 'id'],
+                ],
+                default => [
+                    $column('id', 'bigint', null, 1, 1),
+                    $column('slug', 'character varying(20)', null, 1, 0),
+                    $column('n', 'integer', '3', 0, 0),
+                ],
+            });
+        });
+
+        return $driver;
+    }
+}

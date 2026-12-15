@@ -780,7 +780,7 @@ final class WPPackWpdb extends \wpdb
         $isSelect = $this->isSelectQuery($sql);
         $hasCalcFoundRows = $isSelect && stripos($sql, 'SQL_CALC_FOUND_ROWS') !== false;
 
-        foreach ($translated as $translatedSql) {
+        foreach ($translated as $position => $translatedSql) {
             // Auxiliary SQL (e.g., setval, CREATE INDEX) has no placeholders.
             // Only pass params when the translated SQL contains ? placeholders.
             $stmtParams = str_contains($translatedSql, '?') ? $params : [];
@@ -802,7 +802,8 @@ final class WPPackWpdb extends \wpdb
                     $affected = $driver->executeStatement($translatedSql, $stmtParams);
                     $this->last_result = [];
                     $this->num_rows = 0;
-                    $this->rows_affected = $affected;
+                    // What follows is auxiliary, such as moving a sequence.
+                    $this->rows_affected = $position === 0 ? $affected : $this->rows_affected;
                 }
             } catch (\Throwable $e) {
                 $this->logger?->error('Query failed', $this->buildLogContext($translatedSql, $params, [

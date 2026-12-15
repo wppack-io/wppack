@@ -1,0 +1,778 @@
+<?php
+
+/*
+ * This file is part of the WPPack package.
+ *
+ * (c) Tsuyoshi Tsurushima
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+declare(strict_types=1);
+
+namespace WPPack\Component\Database\Bridge\PostgreSQL\Translator;
+
+use PhpMyAdmin\SqlParser\Lexer;
+use PhpMyAdmin\SqlParser\Token;
+use PhpMyAdmin\SqlParser\TokenType;
+use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
+use WPPack\Component\Database\Exception\UnsupportedFeatureException;
+
+/**
+ * Translates INSERT, REPLACE, UPDATE and DELETE as MySQL has them.
+ *
+ * - Statements over several tables, or with LIMIT, pick their rows by primary
+ *   key (ctid where none is known) in a query of their own. That query keeps
+ *   the joins as they were written, outer joins included.
+ * - ON DUPLICATE KEY UPDATE and REPLACE need one unique key as the target of
+ *   ON CONFLICT, which is read from the table.
+ * - INSERT returns the generated ID, see PostgreSQLDriver::INSERT_ID_COLUMN.
+ *
+ * Placeholders keep their order, because they are bound by position.
+ *
+ * @phpstan-import-type Key from TableInspector
+ */
+final class PostgreSQLWriteTranslator
+{
+    private const IDENTIFIER = '(?:`[^`]+`|"[^"]+"|[\w$]+)';
+
+    private const MODIFIERS = '(?:(?:LOW_PRIORITY|HIGH_PRIORITY|DELAYED|QUICK|IGNORE)\s+)*';
+
+    public function __construct(
+        private readonly PostgreSQLQueryTranslator $expressions,
+        private readonly TableInspector $inspector = new TableInspector(),
+    ) {}
+
+    /**
+     * @return list<string>|null null when $sql is not a statement this class handles
+     */
+    public function translate(string $sql): ?array
+    {
+        $sql = rtrim(trim($sql), "; \t\r\n");
+
+        return match (true) {
+            preg_match('/^(?:INSERT|REPLACE)\b/i', $sql) === 1 => $this->insert($sql),
+            preg_match('/^UPDATE\b/i', $sql) === 1 => [$this->update($sql)],
+            preg_match('/^DELETE\b/i', $sql) === 1 => [$this->delete($sql)],
+            default => null,
+        };
+    }
+
+    // ── DELETE ──
+
+    private function delete(string $sql): string
+    {
+        $clauses = StatementSplitter::clauses(
+            (string) preg_replace('/^DELETE\s+' . self::MODIFIERS . '/i', '', $sql),
+            ['FROM', 'WHERE', 'ORDER BY', 'LIMIT'],
+        );
+        $targets = $clauses[''];
+        $references = $clauses['FROM'] ?? '';
+
+        if ($targets === '') {
+            $using = StatementSplitter::clauses($references, ['USING']);
+            if (isset($using['USING']) && !preg_match('/\bJOIN\b/i', $using[''])) {
+                $targets = $using[''];
+                $references = $using['USING'];
+            }
+        }
+
+        if ($targets === '') {
+            return $this->deleteFromOne($references, $clauses);
+        }
+
+        $tables = $this->tables($references);
+        $names = array_map($this->targetName(...), StatementSplitter::list($targets));
+        $unknown = array_diff($names, array_keys($tables));
+        if ($unknown !== []) {
+            if (isset($using['USING'])) {
+                // PostgreSQL's own DELETE FROM a USING b, which does not repeat a.
+                return $this->expressions->translateFragment($sql);
+            }
+
+            throw $this->unsupported($sql, \sprintf('"%s" is not among the tables of this DELETE.', reset($unknown)));
+        }
+
+        return $this->deleteFromMany($names, $tables, $references, $clauses['WHERE'] ?? null);
+    }
+
+    /**
+     * @param array<string, string> $clauses
+     */
+    private function deleteFromOne(string $reference, array $clauses): string
+    {
+        $where = $this->rowCondition($reference, $clauses);
+
+        return 'DELETE FROM ' . $this->expressions->translateFragment($reference) . ($where !== null ? ' WHERE ' . $where : '');
+    }
+
+    /**
+     * @param list<string>          $names
+     * @param array<string, string> $tables
+     */
+    private function deleteFromMany(array $names, array $tables, string $references, ?string $where): string
+    {
+        $from = ' FROM ' . $this->expressions->translateFragment($references)
+            . ($where !== null ? ' WHERE ' . $this->condition($where) : '');
+
+        if (\count($names) === 1) {
+            $key = $this->inspector->rowKey($tables[$names[0]]);
+
+            return \sprintf(
+                'DELETE FROM %s WHERE %s IN (SELECT %s%s)',
+                $this->quote($tables[$names[0]]),
+                $this->row($key),
+                $this->columns($key, $names[0]),
+                $from,
+            );
+        }
+
+        // The rows are looked up once, before any of them is gone.
+        $columns = $deletes = [];
+        foreach ($names as $i => $name) {
+            $table = $tables[$name];
+            $key = $this->inspector->rowKey($table);
+            $aliases = [];
+            foreach ($key as $j => $column) {
+                $aliases[] = $alias = \sprintf('"t%d_%d"', $i, $j);
+                $columns[] = \sprintf('%s.%s AS %s', $this->quote($name), $this->quote($column), $alias);
+            }
+            $deletes[$table][] = 'SELECT ' . implode(', ', $aliases) . ' FROM "_targets"';
+        }
+
+        $statements = [];
+        foreach ($deletes as $table => $selects) {
+            $statements[] = \sprintf(
+                'DELETE FROM %s WHERE %s IN (%s)',
+                $this->quote((string) $table),
+                $this->row($this->inspector->rowKey((string) $table)),
+                implode(' UNION ALL ', $selects),
+            );
+        }
+
+        $last = array_pop($statements);
+        $with = ['"_targets" AS MATERIALIZED (SELECT ' . implode(', ', $columns) . $from . ')'];
+        foreach ($statements as $i => $statement) {
+            $with[] = \sprintf('"_deleted_%d" AS (%s)', $i, $statement);
+        }
+
+        return 'WITH ' . implode(', ', $with) . ' ' . $last;
+    }
+
+    // ── UPDATE ──
+
+    private function update(string $sql): string
+    {
+        $clauses = StatementSplitter::clauses(
+            (string) preg_replace('/^UPDATE\s+' . self::MODIFIERS . '/i', '', $sql),
+            ['SET', 'WHERE', 'ORDER BY', 'LIMIT'],
+        );
+        $references = $clauses[''];
+        $set = $clauses['SET'] ?? '';
+
+        if ($set === '' || preg_match('/^ONLY\b/i', $references)) {
+            return $this->expressions->translateFragment($sql);
+        }
+
+        $isJoin = \count(StatementSplitter::list($references)) > 1
+            || \count($this->tables($references)) > 1;
+
+        if ($isJoin) {
+            return $this->updateJoin($sql, $references, $set, $clauses['WHERE'] ?? null);
+        }
+
+        // PostgreSQL's columns to set have no qualifier.
+        $id = self::IDENTIFIER;
+        $assignments = array_map(
+            static fn(string $assignment): string => (string) preg_replace("/^(?:$id\s*\.\s*){1,2}($id\s*=)/", '$1', $assignment),
+            StatementSplitter::list($set),
+        );
+        $where = $this->rowCondition($references, $clauses);
+
+        return \sprintf(
+            'UPDATE %s SET %s%s',
+            $this->expressions->translateFragment($references),
+            $this->expressions->translateFragment(implode(', ', $assignments)),
+            $where !== null ? ' WHERE ' . $where : '',
+        );
+    }
+
+    /**
+     * The new values are computed next to the joined rows, where every name
+     * means what it means in MySQL, and in the order of the placeholders.
+     */
+    private function updateJoin(string $sql, string $references, string $set, ?string $where): string
+    {
+        $tables = $this->tables($references);
+        $id = self::IDENTIFIER;
+        $target = null;
+        $assignments = [];
+
+        foreach (StatementSplitter::list($set) as $assignment) {
+            if (!preg_match("/^(?:(?:$id\s*\.\s*)?($id)\s*\.\s*)?($id)\s*=(.+)$/s", $assignment, $m)) {
+                throw $this->unsupported($sql, \sprintf('The assignment "%s" could not be parsed.', $assignment));
+            }
+
+            $column = $this->unquote($m[2]);
+            $name = $m[1] !== '' ? $this->unquote($m[1]) : $this->ownerOf($column, $tables) ?? $target;
+            $target ??= $name ?? array_key_first($tables);
+            if ($name !== null && $name !== $target) {
+                throw $this->unsupported($sql, 'Only one of the joined tables can be updated. Use one UPDATE for each.');
+            }
+            $assignments[$column] = trim($m[3]);
+        }
+
+        if ($target === null || !isset($tables[$target])) {
+            throw $this->unsupported($sql, 'The table to update is not among the joined tables.');
+        }
+
+        $types = $this->inspector->columns($tables[$target]);
+        $values = $setters = [];
+        $direct = false;
+        foreach ($assignments as $column => $value) {
+            $translated = $this->expressions->translateFragment($value);
+            $type = $types[$column]['type'] ?? null;
+
+            // An expression has a type, which the column may not take as it
+            // is; a lone literal or placeholder takes that of the column.
+            if (strcasecmp($value, 'DEFAULT') === 0 || ($type === null && preg_match('/^(?:\?|NULL|-?[\d.]+|\'(?:[^\']|\'\')*\')$/i', $value))) {
+                $setters[] = $this->quote($column) . ' = ' . $translated;
+                $direct = $direct || $value === '?';
+
+                continue;
+            }
+
+            $alias = '"v' . \count($values) . '"';
+            $values[] = $translated . ' AS ' . $alias;
+            $setters[] = \sprintf('%s = "_source".%s%s', $this->quote($column), $alias, match (true) {
+                $type === null => '',
+                // Cutting a string to its length is left to the assignment,
+                // which reports it.
+                str_starts_with($type, 'character') => '::text',
+                default => '::' . $type,
+            });
+        }
+
+        $references = $this->expressions->translateFragment($references);
+        if ($direct && (str_contains($references, '?') || str_contains(implode('', $values), '?'))) {
+            throw $this->unsupported($sql, 'The placeholders of this UPDATE cannot be kept in order. Put the values of the join condition into WHERE.');
+        }
+
+        $key = $this->inspector->rowKey($tables[$target]);
+        $keyColumns = $matches = [];
+        foreach ($key as $i => $column) {
+            $keyColumns[] = \sprintf('%s.%s AS "k%d"', $this->quote($target), $this->quote($column), $i);
+            $matches[] = \sprintf('"_target".%s = "_source"."k%d"', $this->quote($column), $i);
+        }
+
+        return \sprintf(
+            'UPDATE %s AS "_target" SET %s FROM (SELECT %s%s FROM %s%s%s) AS "_source" WHERE %s',
+            $this->quote($tables[$target]),
+            implode(', ', $setters),
+            implode(', ', $keyColumns),
+            $values !== [] ? ', "_values".*' : '',
+            // A comma binds less than JOIN.
+            $values !== [] && \count(StatementSplitter::list($references)) > 1
+                ? implode(' CROSS JOIN ', array_map(static fn(string $r): string => preg_match('/\bJOIN\b/i', $r) ? '(' . $r . ')' : $r, StatementSplitter::list($references)))
+                : $references,
+            $values !== [] ? ' CROSS JOIN LATERAL (SELECT ' . implode(', ', $values) . ') AS "_values"' : '',
+            $where !== null ? ' WHERE ' . $this->condition($where) : '',
+            implode(' AND ', $matches),
+        );
+    }
+
+    /**
+     * @param array<string, string> $tables
+     */
+    private function ownerOf(string $column, array $tables): ?string
+    {
+        foreach ($tables as $name => $table) {
+            if (isset($this->inspector->columns($table)[$column])) {
+                return $name;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * WHERE of an UPDATE or DELETE on one table. ORDER BY only matters with
+     * LIMIT, which takes a query of its own.
+     *
+     * @param array<string, string> $clauses
+     */
+    private function rowCondition(string $reference, array $clauses): ?string
+    {
+        $where = isset($clauses['WHERE']) ? $this->condition($clauses['WHERE']) : null;
+        if (!isset($clauses['LIMIT'])) {
+            return $where;
+        }
+
+        $name = array_key_first($this->tables($reference)) ?? '';
+        $key = $this->inspector->rowKey($this->tables($reference)[$name] ?? '');
+
+        return \sprintf(
+            '%s IN (SELECT %s FROM %s%s%s LIMIT %s)',
+            $this->row($key),
+            implode(', ', array_map($this->quoteKey(...), $key)),
+            $this->expressions->translateFragment($reference),
+            $where !== null ? ' WHERE ' . $where : '',
+            isset($clauses['ORDER BY']) ? ' ORDER BY ' . $this->expressions->translateFragment($clauses['ORDER BY']) : '',
+            $clauses['LIMIT'],
+        );
+    }
+
+    private function condition(string $where): string
+    {
+        return substr($this->expressions->translateFragment('WHERE ' . $where), \strlen('WHERE '));
+    }
+
+    // ── INSERT and REPLACE ──
+
+    /**
+     * @return list<string>
+     */
+    private function insert(string $sql): array
+    {
+        $id = self::IDENTIFIER;
+        $pattern = "/^(INSERT|REPLACE)\s+((?:(?:LOW_PRIORITY|HIGH_PRIORITY|DELAYED)\s+)?(?:IGNORE\s+)?)(?:INTO\s+)?((?:$id\s*\.\s*)?($id))\s*(.*)$/is";
+        if (!preg_match($pattern, $sql, $m)) {
+            return [$this->expressions->translateFragment($sql)];
+        }
+
+        $table = $this->unquote($m[4]);
+        $isReplace = strcasecmp($m[1], 'REPLACE') === 0;
+        $isIgnore = stripos($m[2], 'IGNORE') !== false;
+        [$body, $updates] = $this->splitUpdates($m[5]);
+        [$columns, $body] = $this->insertColumns($body);
+
+        if ($columns === null && preg_match('/^SET\b(.+)$/is', $body, $n)) {
+            [$columns, $body] = $this->insertSet($sql, $n[1]);
+        }
+
+        $known = $this->inspector->columns($table);
+        $autoIncrement = $this->inspector->autoIncrementColumn($table);
+        $names = $columns !== null ? array_map($this->unquote(...), $columns) : array_keys($known);
+        $rowAlias = null;
+        $isExplicitId = false;
+
+        if ($columns === [] && preg_match('/^VALUES?\s*\(\s*\)$/i', $body)) {
+            $columns = null;
+            $names = [];
+            $body = 'DEFAULT VALUES';
+        } elseif (preg_match('/^VALUES?\b\s*(.+)$/is', $body, $n)) {
+            $clauses = StatementSplitter::clauses($n[1], ['AS']);
+            $rowAlias = isset($clauses['AS']) ? $this->rowAlias($clauses['AS'], $names) : null;
+            $position = $autoIncrement !== null ? array_search($autoIncrement, $names, true) : false;
+            [$rows, $isExplicitId] = $position !== false
+                ? $this->generateIds($clauses[''], $position)
+                : [$clauses[''], false];
+            $body = 'VALUES ' . $this->expressions->translateFragment($rows);
+        } elseif (preg_match('/^(?:SELECT|WITH|\()/i', $body)) {
+            $select = $this->expressions->translate($body);
+            $body = \count($select) === 1 ? $select[0] : $this->expressions->translateFragment($body);
+            $isExplicitId = \in_array($autoIncrement, $names, true);
+        } else {
+            $body = $this->expressions->translateFragment($body);
+        }
+
+        $statement = 'INSERT INTO ' . $this->expressions->translateFragment($m[3])
+            . ($columns !== null ? ' (' . $this->expressions->translateFragment(implode(', ', $columns)) . ')' : '')
+            . ' ' . $body;
+
+        // What the caller wrote for PostgreSQL is complete as it is.
+        $isNative = preg_match('/\bON\s+CONFLICT\b|\bRETURNING\b/i', (string) preg_replace("/'(?:[^']|'')*'/", "''", $body)) === 1;
+        if (!$isNative) {
+            $insertedIds = $isExplicitId ? $names : array_values(array_diff($names, [$autoIncrement]));
+            $statement .= match (true) {
+                $updates !== null => $this->onDuplicateKey($m[3], $table, $insertedIds, $updates, $rowAlias),
+                $isReplace => $this->onReplace($table, $names, $insertedIds),
+                $isIgnore => ' ON CONFLICT DO NOTHING',
+                default => '',
+            };
+
+            if ($known !== []) {
+                $statement .= \sprintf(
+                    ' RETURNING %s AS "%s"',
+                    $autoIncrement !== null ? $this->quote($table) . '.' . $this->quote($autoIncrement) : '0',
+                    PostgreSQLDriver::INSERT_ID_COLUMN,
+                );
+            }
+        }
+
+        // An ID that is given does not move the sequence, and the next
+        // generated one would collide with it.
+        return $isExplicitId && $autoIncrement !== null
+            ? [$statement, $this->advanceSequence($table, $autoIncrement)]
+            : [$statement];
+    }
+
+    /**
+     * @return array{string, ?string} the statement without ON DUPLICATE KEY UPDATE, and its assignments
+     */
+    private function splitUpdates(string $sql): array
+    {
+        $before = '';
+        $depth = 0;
+        $tokens = array_values((new Lexer($sql))->list->tokens);
+
+        foreach ($tokens as $i => $token) {
+            if ($token->type === TokenType::Operator) {
+                $depth += match ($token->token) {
+                    '(' => 1,
+                    ')' => -1,
+                    default => 0,
+                };
+            }
+
+            if ($depth === 0 && $token->type === TokenType::Keyword && str_starts_with((string) $token->keyword, 'ON')) {
+                $rest = implode('', array_map(static fn(Token $t): string => $t->token, \array_slice($tokens, $i)));
+                if (preg_match('/^ON\s+DUPLICATE\s+KEY\s+UPDATE\s+(.+)$/is', $rest, $m)) {
+                    return [trim($before), $m[1]];
+                }
+            }
+
+            $before .= $token->type === TokenType::Delimiter ? '' : $token->token;
+        }
+
+        return [trim($before), null];
+    }
+
+    /**
+     * @return array{?list<string>, string} the columns as written, and what follows them
+     */
+    private function insertColumns(string $body): array
+    {
+        if (!str_starts_with($body, '(') || preg_match('/^\(\s*(?:SELECT|WITH|\()/i', $body)) {
+            return [null, $body];
+        }
+
+        return preg_match('/^\(((?:`[^`]*`|"[^"]*"|[^)`"])*)\)\s*(.*)$/s', $body, $m)
+            ? [StatementSplitter::list($m[1]), $m[2]]
+            : [null, $body];
+    }
+
+    /**
+     * INSERT ... SET a = 1, b = 2
+     *
+     * @return array{list<string>, string}
+     */
+    private function insertSet(string $sql, string $set): array
+    {
+        $columns = $values = [];
+        foreach (StatementSplitter::list($set) as $assignment) {
+            if (!preg_match('/^(?:' . self::IDENTIFIER . '\s*\.\s*)?(' . self::IDENTIFIER . ')\s*=(.+)$/s', $assignment, $m)) {
+                throw $this->unsupported($sql, \sprintf('The assignment "%s" could not be parsed.', $assignment));
+            }
+            $columns[] = $m[1];
+            $values[] = trim($m[2]);
+        }
+
+        return [$columns, 'VALUES (' . implode(', ', $values) . ')'];
+    }
+
+    /**
+     * NULL and 0 stand for the next ID in MySQL.
+     *
+     * @return array{string, bool} the rows, and whether any of them brings an ID
+     */
+    private function generateIds(string $rows, int $position): array
+    {
+        $result = [];
+        $isExplicit = false;
+
+        foreach (StatementSplitter::list($rows) as $row) {
+            $values = str_starts_with($row, '(') ? StatementSplitter::list(substr($row, 1, -1)) : [];
+            if (preg_match('/^(?:NULL|DEFAULT|0|\'0?\')$/i', $values[$position] ?? '')) {
+                $values[$position] = 'DEFAULT';
+                $row = '(' . implode(', ', $values) . ')';
+            } else {
+                $isExplicit = true;
+            }
+            $result[] = $row;
+        }
+
+        return [implode(', ', $result), $isExplicit];
+    }
+
+    /**
+     * `VALUES (...) AS new (a, b)`, by which ON DUPLICATE KEY UPDATE can refer
+     * to the new row.
+     *
+     * @param list<string> $names
+     *
+     * @return array{name: string, columns: array<string, string>}
+     */
+    private function rowAlias(string $alias, array $names): array
+    {
+        [$name, $columns] = [...explode('(', $alias, 2), ''];
+        $aliases = array_map($this->unquote(...), StatementSplitter::list(rtrim($columns, ') ')));
+
+        return [
+            'name' => $this->unquote(trim($name)),
+            'columns' => $aliases !== [] && \count($aliases) === \count($names) ? array_combine($aliases, $names) : [],
+        ];
+    }
+
+    /**
+     * @param string                                                  $reference the table, as it was written
+     * @param list<string>                                            $inserted  columns that get a value of their own
+     * @param array{name: string, columns: array<string, string>}|null $rowAlias
+     */
+    private function onDuplicateKey(string $reference, string $table, array $inserted, string $updates, ?array $rowAlias): string
+    {
+        $id = self::IDENTIFIER;
+        $assignments = [];
+        foreach (StatementSplitter::list($updates) as $update) {
+            if (preg_match("/^(?:$id\s*\.\s*)?($id)\s*=\s*(.+)$/s", $update, $m)) {
+                $assignments[$this->unquote($m[1])] = $m[1] . ' = ' . $m[2];
+            }
+        }
+
+        $key = $this->conflictKey($table, $inserted, array_keys($assignments));
+        if ($key === []) {
+            // No unique key, so nothing to collide with.
+            return '';
+        }
+
+        if ($key === null) {
+            return ' ON CONFLICT DO NOTHING';
+        }
+
+        $columns = array_fill_keys([...$inserted, ...array_keys($assignments), ...array_keys($this->inspector->columns($table))], true);
+        $reference = preg_match("/($id)$/", $reference, $m) ? $m[1] : $reference;
+
+        return \sprintf(
+            ' ON CONFLICT (%s) DO UPDATE SET %s',
+            implode(', ', array_map($this->quote(...), $key)),
+            $this->expressions->translateFragment(implode(', ', array_map(
+                fn(string $assignment): string => $this->updatedValue($assignment, $reference, $columns, $rowAlias),
+                $assignments,
+            ))),
+        );
+    }
+
+    /**
+     * Rewrites one assignment, still as MySQL text: VALUES(a) and the alias of
+     * the new row become EXCLUDED, a column of the table gets the table's
+     * name, without which it would be ambiguous.
+     *
+     * @param array<string, true>                                     $columns
+     * @param array{name: string, columns: array<string, string>}|null $rowAlias
+     */
+    private function updatedValue(string $assignment, string $reference, array $columns, ?array $rowAlias): string
+    {
+        $tokens = array_values(array_filter(
+            (new Lexer($assignment))->list->tokens,
+            static fn(Token $token): bool => $token->type !== TokenType::Delimiter && $token->type !== TokenType::Comment,
+        ));
+        // Names inside a subquery may be its own.
+        $hasSubquery = preg_match('/\bSELECT\b/i', $assignment) === 1;
+        $result = '';
+        $isTarget = true;
+
+        for ($i = 0, $count = \count($tokens); $i < $count; ++$i) {
+            $token = $tokens[$i];
+            $rest = implode('', array_map(static fn(Token $t): string => $t->token, \array_slice($tokens, $i, 8)));
+
+            if ($isTarget || $token->type === TokenType::String || $token->type === TokenType::Whitespace) {
+                $isTarget = $isTarget && $token->token !== '=';
+                $result .= $token->token;
+
+                continue;
+            }
+
+            $isFunction = preg_match('/^[\w$]+\s*\(/', $rest) === 1;
+            if ($isFunction && strcasecmp($token->token, 'VALUES') === 0 && preg_match('/^VALUES\s*\(\s*(?:' . self::IDENTIFIER . '\s*\.\s*)?(' . self::IDENTIFIER . ')\s*\)/i', $rest, $m)) {
+                $result .= 'excluded.' . $m[1];
+                while ($tokens[$i]->token !== ')') {
+                    ++$i;
+                }
+
+                continue;
+            }
+
+            // LAST_INSERT_ID(id) has insert_id report the row that is updated,
+            // which RETURNING does.
+            if ($isFunction && strcasecmp($token->token, 'LAST_INSERT_ID') === 0 && !preg_match('/^\w+\s*\(\s*\)/', $rest)) {
+                continue;
+            }
+
+            $name = $this->unquote($token->token);
+            $isQualified = str_ends_with(rtrim($result), '.');
+            $qualifies = preg_match('/^' . self::IDENTIFIER . '\s*\./', $rest) === 1;
+            $isName = $token->type === TokenType::None || $token->type === TokenType::Symbol || $token->type === TokenType::Keyword;
+
+            $result .= match (true) {
+                !$isName || $isQualified || $isFunction => $token->token,
+                $qualifies => $rowAlias !== null && $name === $rowAlias['name'] ? 'excluded' : $token->token,
+                $rowAlias !== null && isset($rowAlias['columns'][$name]) => 'excluded.`' . $rowAlias['columns'][$name] . '`',
+                !$hasSubquery && isset($columns[$name]) => $reference . '.' . $token->token,
+                default => $token->token,
+            };
+        }
+
+        return $result;
+    }
+
+    /**
+     * REPLACE deletes the row and inserts another: columns that are not given
+     * get their default.
+     *
+     * @param list<string> $names    the columns of the statement
+     * @param list<string> $inserted those that get a value of their own
+     */
+    private function onReplace(string $table, array $names, array $inserted): string
+    {
+        $key = $this->conflictKey($table, $inserted, []);
+        if ($key === []) {
+            return '';
+        }
+
+        if ($key === null || $names === []) {
+            return ' ON CONFLICT DO NOTHING';
+        }
+
+        $set = [];
+        foreach (array_diff($names, $key) as $column) {
+            $set[] = \sprintf('%1$s = EXCLUDED.%1$s', $this->quote($column));
+        }
+
+        foreach ($this->inspector->columns($table) as $name => $column) {
+            $canReset = !$column['notNull'] || $column['default'] !== null || $column['identity'];
+            if ($canReset && !$column['generated'] && !\in_array($name, [...$names, ...$key], true)) {
+                $set[] = $this->quote($name) . ' = DEFAULT';
+            }
+        }
+
+        // Without a change, the row would not count as written.
+        $set = $set !== [] ? $set : array_map(fn(string $column): string => \sprintf('%1$s = EXCLUDED.%1$s', $this->quote($column)), $key);
+
+        return \sprintf(' ON CONFLICT (%s) DO UPDATE SET %s', implode(', ', array_map($this->quote(...), $key)), implode(', ', $set));
+    }
+
+    /**
+     * The unique key a new row is most likely to collide on: one whose columns
+     * are all given, preferably not updated, and the primary key first.
+     *
+     * @param list<string> $inserted
+     * @param list<string> $updated
+     *
+     * @return list<string>|null empty when the table has no unique key, null when that is not known
+     */
+    private function conflictKey(string $table, array $inserted, array $updated): ?array
+    {
+        if ($this->inspector->columns($table) === []) {
+            $guess = $updated !== [] ? array_values(array_diff($inserted, $updated)) : [];
+
+            return $guess !== [] ? $guess : null;
+        }
+
+        $keys = array_values($this->inspector->uniqueKeys($table));
+        $candidates = array_values(array_filter($keys, static fn(array $key): bool => array_diff($key['columns'], $inserted) === []));
+        $rank = static fn(array $key): int => (array_intersect($key['columns'], $updated) === [] ? 0 : 2) + ($key['primary'] ? 0 : 1);
+        usort($candidates, static fn(array $a, array $b): int => $rank($a) <=> $rank($b));
+
+        return ($candidates[0] ?? $keys[0] ?? ['columns' => []])['columns'];
+    }
+
+    private function advanceSequence(string $table, string $column): string
+    {
+        return \sprintf(
+            "SELECT setval(pg_get_serial_sequence('%s', '%s'), COALESCE((SELECT MAX(%s) FROM %s), 0) + 1, false)",
+            str_replace("'", "''", $this->quote($table)),
+            str_replace("'", "''", $column),
+            $this->quote($column),
+            $this->quote($table),
+        );
+    }
+
+    // ── Helpers ──
+
+    /**
+     * Reads the tables of a FROM clause. The parser does not see the alias in
+     * `a x LEFT JOIN b`.
+     *
+     * @return array<string, string> tables by the name they go by in the statement
+     */
+    private function tables(string $references): array
+    {
+        $parts = [''];
+        $depth = 0;
+        foreach ((new Lexer($references))->list->tokens as $token) {
+            if ($token->type === TokenType::Operator) {
+                $depth += match ($token->token) {
+                    '(' => 1,
+                    ')' => -1,
+                    default => 0,
+                };
+            }
+
+            if ($depth === 0 && ($token->token === ',' || str_contains((string) $token->keyword, 'JOIN'))) {
+                $parts[] = '';
+            } elseif ($token->type !== TokenType::Comment && $token->type !== TokenType::Delimiter) {
+                $parts[array_key_last($parts)] .= $token->token;
+            }
+        }
+
+        $id = self::IDENTIFIER;
+        $tables = [];
+        foreach ($parts as $part) {
+            $part = trim((string) preg_replace('/\s+(?:INNER|CROSS|LEFT|RIGHT|NATURAL|OUTER)\s*$/i', '', trim($part)));
+            if (preg_match("/^(?:$id\s*\.\s*)?($id)(?:\s+(?:AS\s+)?(?!(?:ON|USING|USE|FORCE|IGNORE)\b)($id))?(?=\s|$)/i", $part, $m)) {
+                $tables[$this->unquote($m[2] ?? $m[1])] = $this->unquote($m[1]);
+            }
+        }
+
+        return $tables;
+    }
+
+    /**
+     * `t`, `t.*` or `db.t`
+     */
+    private function targetName(string $target): string
+    {
+        $parts = explode('.', (string) preg_replace('/\s*\.\s*\*$/', '', $target));
+
+        return $this->unquote(trim($parts[array_key_last($parts)]));
+    }
+
+    /**
+     * @param list<string> $key
+     */
+    private function row(array $key): string
+    {
+        $columns = implode(', ', array_map($this->quoteKey(...), $key));
+
+        return \count($key) === 1 ? $columns : '(' . $columns . ')';
+    }
+
+    /**
+     * @param list<string> $key
+     */
+    private function columns(array $key, string $name): string
+    {
+        return implode(', ', array_map(fn(string $column): string => $this->quote($name) . '.' . $this->quoteKey($column), $key));
+    }
+
+    private function quoteKey(string $column): string
+    {
+        return $column === 'ctid' ? $column : $this->quote($column);
+    }
+
+    private function quote(string $identifier): string
+    {
+        return '"' . str_replace('"', '""', $identifier) . '"';
+    }
+
+    private function unquote(string $identifier): string
+    {
+        return trim($identifier, '`"');
+    }
+
+    private function unsupported(string $sql, string $reason): UnsupportedFeatureException
+    {
+        return new UnsupportedFeatureException($sql, 'pgsql', [$reason]);
+    }
+}

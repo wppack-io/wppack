@@ -13,20 +13,13 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Database\Bridge\PostgreSQL\Translator;
 
+use PhpMyAdmin\SqlParser\Lexer;
 use PhpMyAdmin\SqlParser\Parser;
-use PhpMyAdmin\SqlParser\Statements\AlterStatement;
-use PhpMyAdmin\SqlParser\Statements\CreateStatement;
-use PhpMyAdmin\SqlParser\Statements\DeleteStatement;
-use PhpMyAdmin\SqlParser\Statements\InsertStatement;
-use PhpMyAdmin\SqlParser\Statements\ReplaceStatement;
 use PhpMyAdmin\SqlParser\Statements\SelectStatement;
 use PhpMyAdmin\SqlParser\Statements\SetStatement;
-use PhpMyAdmin\SqlParser\Statements\TruncateStatement;
-use PhpMyAdmin\SqlParser\Statements\UpdateStatement;
 use PhpMyAdmin\SqlParser\Token;
 use PhpMyAdmin\SqlParser\TokenType;
 use Psr\Log\LoggerInterface;
-use WPPack\Component\Database\Bridge\PostgreSQL\TypeMapper\PostgreSQLTypeMapper;
 use WPPack\Component\Database\Driver\DriverInterface;
 use WPPack\Component\Database\Exception\ParserFailureException;
 use WPPack\Component\Database\Exception\TranslationException;
@@ -47,32 +40,59 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
 {
     use QueryTranslatorHelpersTrait;
 
-    /** @var array<string, list<string>> */
-    private array $constraintCache = [];
+    /** Statements MySQL does not have, and routines whose body is PostgreSQL's. */
+    private const NATIVE = [
+        '/^(?:(?:CREATE|ALTER|DROP)\s+(?:SEQUENCE|STATISTICS|DOMAIN|ROUTINE|EXTENSION|TYPE|SCHEMA)|ALTER\s+(?:VIEW\s+(?:(?!\bAS\b).)*$|INDEX|SYSTEM|DEFAULT\s+PRIVILEGES)'
+            . '|COMMENT\s+ON|SET\s+CONSTRAINTS|DO\s+(?:LANGUAGE\s+\w+\s+)?\$)/is',
+        '/^CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\b.*\bEXECUTE\s+(?:FUNCTION|PROCEDURE)\b/is',
+        '/^CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b.*\bLANGUAGE\s+[\'"]?(?:sql|plpgsql)\b.*\bAS\s+[$\']/is',
+        '/^CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b.*\$\s*LANGUAGE\s+[\'"]?(?:sql|plpgsql)\b/is',
+    ];
 
-    public function __construct(
-        private readonly ?DriverInterface $driver = null,
-        private readonly ?LoggerInterface $logger = null,
-    ) {}
+    private readonly TableInspector $inspector;
+    private readonly PostgreSQLSchemaTranslator $schema;
+    private readonly PostgreSQLShowTranslator $show;
+    private readonly PostgreSQLWriteTranslator $write;
 
     /**
-     * Drop a single table (or every table's) cached constraint columns.
+     * @param DriverInterface|null $driver reads the keys and columns that upserts, AUTO_INCREMENT and
+     *                                     schema changes depend on
+     */
+    public function __construct(
+        ?DriverInterface $driver = null,
+        private readonly ?LoggerInterface $logger = null,
+        ?TableInspector $inspector = null,
+    ) {
+        $this->inspector = $inspector ?? new TableInspector($driver, $logger);
+        $this->schema = new PostgreSQLSchemaTranslator($this, $this->inspector);
+        $this->show = new PostgreSQLShowTranslator();
+        $this->write = new PostgreSQLWriteTranslator($this, $this->inspector);
+    }
+
+    /**
+     * Whether a statement is PostgreSQL's own and is to be run as it is.
+     */
+    public static function isNative(string $sql): bool
+    {
+        foreach (self::NATIVE as $pattern) {
+            if (preg_match($pattern, $sql)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Forgets what is known about the definition of a table, or of all.
      *
-     * The translator caches information_schema lookups per-table for the
-     * life of the process. Long-running workers (WP-CLI jobs, queue
-     * consumers) that schema-mutate outside the translator's ALTER path
-     * can call this to guarantee subsequent INSERT ... ON DUPLICATE KEY
-     * translations see the current schema.
+     * Definitions are kept for the life of the process and dropped on every
+     * schema statement that is translated. A long-running worker has to call
+     * this when another process may have changed the schema.
      */
     public function invalidateConstraintCache(?string $table = null): void
     {
-        if ($table === null) {
-            $this->constraintCache = [];
-
-            return;
-        }
-
-        unset($this->constraintCache[$table]);
+        $this->inspector->forget($table);
     }
 
     /** @var list<string> */
@@ -116,15 +136,22 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
     {
         $trimmed = trim($sql);
 
+        if (self::isNative($trimmed)) {
+            return [$sql];
+        }
+
         // DO expr → SELECT expr (MySQL no-op / connection ping)
         if (preg_match('/^\s*DO\s+/i', $trimmed)) {
             return [(string) preg_replace('/^\s*DO\s+/i', 'SELECT ', $trimmed)];
         }
 
-        // DROP TEMPORARY TABLE → DROP TABLE — PostgreSQL has no TEMPORARY
-        // keyword on DROP (temp tables just use plain DROP TABLE).
-        if (preg_match('/^\s*DROP\s+TEMPORARY\s+TABLE\b/i', $trimmed)) {
-            return [(string) preg_replace('/^\s*DROP\s+TEMPORARY\s+TABLE\b/i', 'DROP TABLE', $trimmed)];
+        if (preg_match('/^(?:CREATE|ALTER|DROP|RENAME|TRUNCATE)\b/i', $trimmed)) {
+            $statements = $this->schema->translate($trimmed);
+            $this->inspector->forget();
+
+            if ($statements !== null) {
+                return $statements;
+            }
         }
 
         foreach (self::IGNORED_PATTERNS as $pattern) {
@@ -133,7 +160,8 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             }
         }
 
-        if ($result = $this->translateMetaCommand($trimmed)) {
+        $result = $this->translateMetaCommand($trimmed) ?? $this->show->translate($trimmed);
+        if ($result !== null) {
             return $result;
         }
 
@@ -151,6 +179,11 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
                 'pgsql',
                 ['FULLTEXT MATCH ... AGAINST is not supported on PostgreSQL — use to_tsvector() / to_tsquery() with a dedicated tsvector column'],
             );
+        }
+
+        $statements = $this->write->translate($trimmed);
+        if ($statements !== null) {
+            return $statements;
         }
 
         $parser = new Parser($sql);
@@ -193,13 +226,6 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
 
         return match (true) {
             $stmt instanceof SelectStatement => [$this->translateSelect($stmt, $parser)],
-            $stmt instanceof InsertStatement => $this->translateInsert($stmt, $parser),
-            $stmt instanceof ReplaceStatement => [$this->translateReplace($parser)],
-            $stmt instanceof UpdateStatement => [$this->translateUpdate($stmt, $parser)],
-            $stmt instanceof DeleteStatement => [$this->translateDelete($stmt, $parser)],
-            $stmt instanceof CreateStatement => $this->translateCreate($stmt, $parser),
-            $stmt instanceof TruncateStatement => [$this->translateTruncate($stmt, $parser)],
-            $stmt instanceof AlterStatement => $this->translateAlter($stmt, $parser),
             $stmt instanceof SetStatement => [],
             default => [$this->rewriteTokens($parser)],
         };
@@ -213,6 +239,8 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
 
         // DISTINCT + ORDER BY: PgSQL requires ORDER BY columns in SELECT
         $missingOrderCols = $this->detectMissingOrderByColumns($stmt);
+        $isCount = \count($stmt->expr) === 1 && preg_match('/^COUNT\s*\(/i', (string) $stmt->expr[0]->expr) === 1
+            && ($stmt->group ?? []) === [] && $stmt->limit === null && $stmt->union === [];
 
         while ($rw->hasMore()) {
             $token = $rw->peek();
@@ -262,6 +290,11 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
                 $rw->add(' GROUP BY 1');
             }
 
+            // PostgreSQL refuses to order a lone COUNT(*) by a column.
+            if ($isCount && $token->type === TokenType::Keyword && $token->keyword === 'ORDER BY' && $rw->getDepth() === 0) {
+                break;
+            }
+
             // LIMIT: rewrite using AST
             if ($token->type === TokenType::Keyword && $token->keyword === 'LIMIT' && $stmt->limit !== null) {
                 $this->rewriteLimit($rw, $stmt->limit->offset, $stmt->limit->rowCount);
@@ -271,877 +304,21 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             $this->translateExpression($rw);
         }
 
-        return $this->postProcessPostgreSQL($rw->getResult());
-    }
-
-    /**
-     * Infer ON CONFLICT target from INSERT ... ON DUPLICATE KEY UPDATE.
-     *
-     * Heuristic: INSERT columns that are NOT in the ON DUPLICATE KEY UPDATE
-     * SET clause are likely the unique constraint columns. This works for
-     * WordPress core patterns where ODKU updates all non-key columns.
-     */
-    private function inferConflictTarget(InsertStatement $stmt): string
-    {
-        $insertCols = $stmt->into->columns ?? [];
-        if ($insertCols === []) {
-            return '';
-        }
-
-        $updateCols = [];
-        foreach ($stmt->onDuplicateSet ?? [] as $set) {
-            // sql-parser keeps backticks on ODKU column names but strips
-            // them from $stmt->into->columns — normalise both sides so
-            // array_diff actually matches.
-            $updateCols[] = trim((string) $set->column, '`"');
-        }
-
-        // Conflict target = INSERT columns not in UPDATE set
-        $conflictCols = array_diff($insertCols, $updateCols);
-
-        if ($conflictCols === []) {
-            return '';
-        }
-
-        return implode(', ', array_map(fn(string $col): string => $this->quoteId($col), $conflictCols));
-    }
-
-    /**
-     * Query information_schema for PRIMARY KEY or UNIQUE constraint columns.
-     *
-     * @return list<string>
-     */
-    private function getConstraintColumns(string $table): array
-    {
-        if ($this->driver === null) {
-            return [];
-        }
-
-        if (isset($this->constraintCache[$table])) {
-            return $this->constraintCache[$table];
-        }
-
-        try {
-            // Get ALL columns of the first matching constraint (UNIQUE preferred
-            // over PK). Subquery picks the constraint name, outer query gets all
-            // its columns — important for composite keys like UNIQUE(col1, col2).
-            $result = $this->driver->executeQuery(
-                "SELECT kcu.column_name
-                 FROM information_schema.table_constraints tc
-                 JOIN information_schema.key_column_usage kcu
-                   ON tc.constraint_name = kcu.constraint_name
-                   AND tc.table_schema = kcu.table_schema
-                 WHERE tc.table_schema = current_schema()
-                   AND tc.table_name = ?
-                   AND tc.constraint_name = (
-                     SELECT tc2.constraint_name
-                     FROM information_schema.table_constraints tc2
-                     WHERE tc2.table_schema = current_schema()
-                       AND tc2.table_name = ?
-                       AND tc2.constraint_type IN ('PRIMARY KEY', 'UNIQUE')
-                     ORDER BY CASE tc2.constraint_type WHEN 'UNIQUE' THEN 0 ELSE 1 END
-                     LIMIT 1
-                   )
-                 ORDER BY kcu.ordinal_position",
-                [$table, $table],
-            );
-
-            $cols = array_column($result->fetchAllAssociative(), 'column_name');
-        } catch (\Throwable $e) {
-            // Schema lookup can legitimately fail (permissions, the table
-            // hasn't been created yet, the DB isn't ready). Returning []
-            // lets translation proceed — ON CONFLICT will then target the
-            // primary key by default — but we log so the operator can
-            // diagnose when the generated SQL misbehaves.
-            $this->logger?->warning('PostgreSQL translator: failed to look up UNIQUE/PRIMARY constraint columns; falling back to empty set', [
-                'table' => $table,
-                'error' => $e->getMessage(),
-                'exception' => $e,
-            ]);
-            $cols = [];
-        }
-
-        $this->constraintCache[$table] = $cols;
-
-        return $cols;
-    }
-
-    private function postProcessPostgreSQL(string $sql): string
-    {
-        // meta_value + 0 → CAST(meta_value AS BIGINT)
-        $sql = (string) preg_replace(
-            '/\b(meta_value)\s*\+\s*0\b/',
-            'CAST($1 AS BIGINT)',
-            $sql,
-        );
-
-        // Zero dates: MySQL '0000-00-00 00:00:00' → PostgreSQL '0001-01-01 00:00:00'
-        // PostgreSQL doesn't support year 0000. '0001-01-01' is the earliest valid date.
-        // Unlike '-infinity', EXTRACT(YEAR FROM ...) returns 1 (not -Infinity), so
-        // WordPress's YEAR(post_date) translation works correctly.
-        // NOT NULL constraints are satisfied. All real dates are > '0001-01-01'.
-        $sql = (string) preg_replace(
-            '/[\'"]0000-00-00\s+00:00:00[\'"]/',
-            "'0001-01-01 00:00:00'",
-            $sql,
-        );
-        $sql = (string) preg_replace(
-            '/[\'"]0000-00-00[\'"]/',
-            "'0001-01-01'",
-            $sql,
-        );
-
-        // AS 'alias' → AS "alias" (PgSQL requires double quotes for identifiers)
-        // Plugins like NextGen Gallery generate AS 'single_quoted'
-        $sql = (string) preg_replace(
-            "/\\bAS\\s+'([^']+)'/",
-            'AS "$1"',
-            $sql,
-        );
-
-        // Remove ORDER BY in COUNT(*) queries (useless, hurts performance)
-        if (preg_match('/^\s*SELECT\s+COUNT\s*\(/i', $sql)) {
-            $sql = (string) preg_replace('/\s+ORDER\s+BY\s+[^)]+$/i', '', $sql);
-        }
-
-        return $sql;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function translateInsert(InsertStatement $stmt, Parser $parser): array
-    {
-        // INSERT ... SET col=val → INSERT ... (col) VALUES (val)
-        if ($stmt->set !== null && $stmt->set !== []) {
-            return $this->translateInsertSet($stmt);
-        }
-
-        $rw = $this->createRewriter($parser);
-        $hasIgnore = $stmt->options !== null && $stmt->options->has('IGNORE');
-        $hasOnDuplicate = $stmt->onDuplicateSet !== null && $stmt->onDuplicateSet !== [];
-        $inOnConflictUpdate = false;
-
-        while ($rw->hasMore()) {
-            $token = $rw->peek();
-            if ($token === null) {
-                break;
-            }
-
-            // INSERT IGNORE → INSERT ... ON CONFLICT DO NOTHING
-            if ($token->type === TokenType::Keyword && $token->keyword === 'IGNORE' && $hasIgnore) {
-                $rw->skip(); // skip IGNORE
-                continue;
-            }
-
-            // ON DUPLICATE KEY UPDATE → ON CONFLICT (cols) DO UPDATE SET
-            if ($token->type === TokenType::Keyword && $token->keyword === 'ON' && $hasOnDuplicate && !$inOnConflictUpdate) {
-                $next = $rw->peekNth(2);
-                if ($next !== null && $next->keyword === 'DUPLICATE') {
-                    $rw->skip(); // ON
-                    $rw->skip(); // DUPLICATE
-                    $rw->skip(); // KEY
-                    $rw->skip(); // UPDATE
-
-                    // Infer conflict target: INSERT columns minus UPDATE columns.
-                    // If the heuristic can't narrow it down (WP's wp_options
-                    // UPSERT lists every column in both INSERT and ODKU), fall
-                    // back to introspecting the unique / primary key constraint
-                    // directly from information_schema.
-                    $conflictTarget = $this->inferConflictTarget($stmt);
-                    if ($conflictTarget === '') {
-                        $tableName = (string) ($stmt->into->dest->table ?? '');
-                        if ($tableName !== '') {
-                            $cols = $this->getConstraintColumns($tableName);
-                            if ($cols !== []) {
-                                $conflictTarget = implode(', ', array_map(
-                                    fn(string $c): string => $this->quoteId($c),
-                                    $cols,
-                                ));
-                            }
-                        }
-                    }
-                    if ($conflictTarget !== '') {
-                        $rw->add('ON CONFLICT (' . $conflictTarget . ') DO UPDATE SET');
-                        $inOnConflictUpdate = true;
-                    } else {
-                        $rw->consumeAll();
-                        $rw->add(' ON CONFLICT DO NOTHING');
-
-                        break;
-                    }
-                    continue;
-                }
-            }
-
-            // VALUES(col) in ON CONFLICT context → excluded.col
-            if ($inOnConflictUpdate && $token->type === TokenType::Keyword
-                && $token->keyword === 'VALUES'
-                && $rw->peekNth(2)?->token === '(') {
-                $rw->skip(); // VALUES
-                $rw->skip(); // (
-                $inner = $rw->peek();
-                $colName = $inner !== null ? ($inner->type === TokenType::Symbol && ($inner->flags & Token::FLAG_SYMBOL_BACKTICK) !== 0
-                    ? '"' . str_replace('"', '""', (string) $inner->value) . '"'
-                    : $inner->token) : '';
-                $rw->skip(); // column name
-                $rw->skip(); // )
-                $rw->add('excluded.' . $colName);
-                continue;
-            }
-
-            $this->translateExpression($rw);
-        }
-
-        $result = $rw->getResult();
-
-        // For INSERT IGNORE: append ON CONFLICT DO NOTHING
-        if ($hasIgnore && !$hasOnDuplicate) {
-            $result = rtrim($result, " \t\n\r;") . ' ON CONFLICT DO NOTHING';
-        }
-
-        $results = [$this->postProcessPostgreSQL($result)];
-
-        // Sync sequence after INSERT with explicit ID (PgSQL SERIAL sequences
-        // don't auto-update when IDs are inserted explicitly).
-        // WordPress inserts explicit IDs during installation (term_id=1, post_id=1,2,3).
-        $setvalSql = $this->buildSetvalIfNeeded($stmt);
-        if ($setvalSql !== null) {
-            $results[] = $setvalSql;
-        }
-
-        return $results;
-    }
-
-    /**
-     * Build setval() SQL to sync a SERIAL sequence after explicit ID insertion.
-     *
-     * When INSERT specifies the table's auto-generated identity column
-     * explicitly (e.g., `INSERT INTO t (id, ...) VALUES (5, ...)`), the
-     * PostgreSQL sequence is not updated. This causes the next auto
-     * generated ID to conflict. setval() resets the sequence to MAX(id)+1.
-     *
-     * Heuristics that guess the identity column by name (`term_id` etc.)
-     * misfire on tables like `wp_term_taxonomy` where `term_id` is a
-     * foreign key, not a sequence. Introspect pg_get_serial_sequence()
-     * instead so we only emit setval for columns the database itself
-     * confirms are backed by a sequence.
-     */
-    private function buildSetvalIfNeeded(InsertStatement $stmt): ?string
-    {
-        if ($stmt->into === null || $this->driver === null) {
-            return null;
-        }
-
-        $table = $stmt->into->dest->table ?? null;
-        if ($table === null) {
-            return null;
-        }
-
-        $columns = $stmt->into->columns ?? [];
-        if ($columns === []) {
-            return null;
-        }
-
-        $serialColumn = null;
-        $sequenceName = null;
-        foreach ($columns as $col) {
-            $name = (string) $col;
-            $seq = $this->getSequenceForColumn($table, $name);
-            if ($seq !== null) {
-                $serialColumn = $name;
-                $sequenceName = $seq;
-                break;
-            }
-        }
-
-        if ($serialColumn === null) {
-            return null;
-        }
-
-        $quotedTable = $this->quoteId($table);
-        $quotedCol = $this->quoteId($serialColumn);
-
-        return \sprintf(
-            "SELECT setval('%s', COALESCE((SELECT MAX(%s) FROM %s), 0) + 1, false)",
-            str_replace("'", "''", $sequenceName),
-            $quotedCol,
-            $quotedTable,
-        );
-    }
-
-    /** @var array<string, string|null> */
-    private array $sequenceCache = [];
-
-    /**
-     * Resolve the sequence backing a column via pg_get_serial_sequence().
-     * Returns null when the column is not sequence-backed.
-     */
-    private function getSequenceForColumn(string $table, string $column): ?string
-    {
-        if ($this->driver === null) {
-            return null;
-        }
-
-        $cacheKey = $table . "\0" . $column;
-        if (array_key_exists($cacheKey, $this->sequenceCache)) {
-            return $this->sequenceCache[$cacheKey];
-        }
-
-        try {
-            $result = $this->driver->executeQuery(
-                'SELECT pg_get_serial_sequence(?, ?) AS seq',
-                [$table, $column],
-            );
-            $row = $result->fetchAssociative();
-            $seq = $row['seq'] ?? null;
-            $this->sequenceCache[$cacheKey] = \is_string($seq) && $seq !== '' ? $seq : null;
-        } catch (\Throwable $e) {
-            // pg_get_serial_sequence fails when the column isn't SERIAL
-            // or the caller lacks USAGE on the sequence. Both are benign
-            // for the TRUNCATE rewrite path — we just skip the sequence
-            // reset. Log so an operator can notice an unexpected failure.
-            $this->logger?->warning('PostgreSQL translator: failed to resolve serial sequence; skipping sequence reset', [
-                'table' => $table,
-                'column' => $column,
-                'error' => $e->getMessage(),
-                'exception' => $e,
-            ]);
-            $this->sequenceCache[$cacheKey] = null;
-        }
-
-        return $this->sequenceCache[$cacheKey];
-    }
-
-    /**
-     * REPLACE INTO → INSERT ... ON CONFLICT (first_col) DO UPDATE SET remaining columns.
-     *
-     * MySQL REPLACE deletes the existing row and inserts a new one. PostgreSQL
-     * has no direct equivalent. We use the first column as the conflict target
-     * Queries information_schema for the actual PRIMARY KEY or UNIQUE constraint
-     * columns, then generates ON CONFLICT (...) DO UPDATE SET for all remaining
-     * columns. Falls back to DO NOTHING if no driver or constraint info available.
-     */
-    private function translateReplace(Parser $parser): string
-    {
-        /** @var ReplaceStatement $stmt */
-        $stmt = $parser->statements[0];
-        $rw = $this->createRewriter($parser);
-
-        while ($rw->hasMore()) {
-            $token = $rw->peek();
-            if ($token === null) {
-                break;
-            }
-
-            if ($token->type === TokenType::Keyword && $token->keyword === 'REPLACE') {
-                $rw->skip();
-                $rw->add('INSERT');
-                continue;
-            }
-
-            $this->translateExpression($rw);
-        }
-
-        $insertSql = $rw->getResult();
-        $table = $stmt->into->dest->table ?? '';
-        $columns = $stmt->into->columns ?? [];
-
-        // Query information_schema for actual constraint columns
-        $constraintCols = $this->getConstraintColumns($table);
-
-        if ($constraintCols === [] || $columns === []) {
-            return $insertSql . ' ON CONFLICT DO NOTHING';
-        }
-
-        $conflictTarget = implode(', ', array_map(fn(string $c): string => $this->quoteId($c), $constraintCols));
-
-        // Non-constraint columns get DO UPDATE SET; if all are constraint, SET all (no-op UPDATE for affected_rows=1)
-        $updateCols = array_values(array_diff($columns, $constraintCols));
-        if ($updateCols === []) {
-            $updateCols = $columns;
-        }
-
-        $updateSet = implode(', ', array_map(
-            fn(string $c): string => $this->quoteId($c) . ' = EXCLUDED.' . $this->quoteId($c),
-            $updateCols,
-        ));
-
-        return $insertSql . ' ON CONFLICT (' . $conflictTarget . ') DO UPDATE SET ' . $updateSet;
-    }
-
-    private function translateUpdate(UpdateStatement $stmt, Parser $parser): string
-    {
-        // PostgreSQL does not support UPDATE ... LIMIT — wrap with ctid subquery
-        if ($stmt->limit !== null) {
-            return $this->rewriteWithCtidSubquery($stmt, $parser, 'UPDATE');
-        }
-
-        return $this->rewriteTokens($parser);
-    }
-
-    private function translateDelete(DeleteStatement $stmt, Parser $parser): string
-    {
-        if ($stmt->limit !== null) {
-            return $this->rewriteWithCtidSubquery($stmt, $parser, 'DELETE');
-        }
-
-        // DELETE JOIN: DELETE a FROM t1 a JOIN t2 b ON ... → USING syntax
-        if ($stmt->join !== null && $stmt->join !== []) {
-            return $this->rewriteDeleteJoin($stmt);
-        }
-
-        return $this->rewriteTokens($parser);
-    }
-
-    /**
-     * Rewrite DELETE JOIN to PostgreSQL USING syntax.
-     *
-     * MySQL:  DELETE a FROM t1 a JOIN t2 b ON a.col = b.col WHERE ...
-     * PgSQL:  DELETE FROM t1 a USING t2 b WHERE a.col = b.col AND ...
-     */
-    private function rewriteDeleteJoin(DeleteStatement $stmt): string
-    {
-        $table = $stmt->from[0]->table ?? '';
-        $alias = $stmt->from[0]->alias ?? '';
-        $quotedTable = $this->quoteId($table);
-        $aliasClause = $alias !== '' ? ' ' . $alias : '';
-
-        $usingParts = [];
-        $onGroups = [];
-        $fromAlias = $alias !== '' ? $alias : $table;
-
-        foreach ($stmt->join ?? [] as $join) {
-            $joinTable = $join->expr->table ?? $join->expr->expr ?? '';
-            $joinAlias = $join->expr->alias ?? '';
-            $usingParts[] = $this->quoteId($joinTable) . ($joinAlias !== '' ? ' ' . $joinAlias : '');
-
-            if ($join->on !== null) {
-                // Include operator conditions (AND / OR / XOR) so user-written
-                // boolean logic survives translation. The old code dropped
-                // $cond->isOperator entries and re-joined with ` AND `, which
-                // silently rewrote `ON (a.x = b.x OR a.y = b.y)` into
-                // `a.x = b.x AND a.y = b.y` — a correctness bug.
-                $parts = [];
-                foreach ($join->on as $cond) {
-                    $parts[] = $cond->expr;
-                }
-                if ($parts !== []) {
-                    $onGroups[] = implode(' ', $parts);
-                }
-            } elseif ($join->using !== null) {
-                // MySQL's `JOIN t USING (c1, c2)` is equivalent to
-                // `JOIN t ON a.c1 = b.c1 AND a.c2 = b.c2`. PostgreSQL's
-                // DELETE ... USING <tables> has no per-join USING (cols)
-                // clause, so expand it into explicit equality predicates
-                // that land in the combined WHERE.
-                $rightRef = $joinAlias !== '' ? $joinAlias : $joinTable;
-                $equalities = [];
-                foreach ($join->using->values as $col) {
-                    $qc = $this->quoteId((string) $col);
-                    $equalities[] = \sprintf('%s.%s = %s.%s', $fromAlias, $qc, $rightRef, $qc);
-                }
-                if ($equalities !== []) {
-                    $onGroups[] = implode(' AND ', $equalities);
-                }
-            }
-        }
-
-        $whereGroup = null;
-        if ($stmt->where !== null) {
-            $parts = [];
-            foreach ($stmt->where as $cond) {
-                $parts[] = $cond->expr;
-            }
-            if ($parts !== []) {
-                $whereGroup = implode(' ', $parts);
-            }
-        }
-
-        // Combine multiple join ON groups and the outer WHERE with AND, each
-        // wrapped in parentheses so internal OR logic is not re-associated.
-        $groups = $onGroups;
-        if ($whereGroup !== null) {
-            $groups[] = $whereGroup;
-        }
-        $whereClause = '';
-        if ($groups !== []) {
-            $wrapped = array_map(static fn(string $g): string => '(' . $g . ')', $groups);
-            $whereClause = ' WHERE ' . implode(' AND ', $wrapped);
-        }
-
-        $rewritten = \sprintf(
-            'DELETE FROM %s%s USING %s%s',
-            $quotedTable,
-            $aliasClause,
-            implode(', ', $usingParts),
-            $whereClause,
-        );
-
-        // ON / WHERE fragments above are copied verbatim from the parser's
-        // token strings, so case-sensitive identifiers (e.g. `a.ID`) are
-        // emitted unquoted and PostgreSQL's identifier folding mangles them
-        // into `a.id`. Re-parse so `rewriteTokens` can apply the same
-        // quoting pass that single-table DELETE / UPDATE / SELECT get.
-        return $this->rewriteTokens(new Parser($rewritten));
-    }
-
-    /**
-     * Rewrite UPDATE/DELETE with LIMIT using ctid subquery for PostgreSQL.
-     */
-    private function rewriteWithCtidSubquery(UpdateStatement|DeleteStatement $stmt, Parser $parser, string $verb): string
-    {
-        $tableName = match (true) {
-            $stmt instanceof UpdateStatement => $stmt->tables[0]->table ?? null,
-            $stmt instanceof DeleteStatement => $stmt->from[0]->table ?? null,
-        };
-
-        if ($tableName === null || $stmt->limit === null) {
-            return $this->rewriteTokens($parser);
-        }
-
-        $quotedTable = $this->quoteId($tableName);
-        $limit = $stmt->limit->rowCount;
-
-        $whereParts = [];
-        if ($stmt->where !== null) {
-            foreach ($stmt->where as $cond) {
-                $whereParts[] = $cond->expr;
-            }
-        }
-        $whereClause = $whereParts !== [] ? implode(' ', $whereParts) : '1=1';
-
-        $orderParts = [];
-        if ($stmt->order !== null) {
-            foreach ($stmt->order as $order) {
-                if ($order->expr === null) {
-                    continue;
-                }
-                $orderParts[] = $order->expr->expr . ' ' . $order->type->value;
-            }
-        }
-        $orderClause = $orderParts !== [] ? ' ORDER BY ' . implode(', ', $orderParts) : '';
-
-        $subquery = \sprintf(
-            'ctid IN (SELECT ctid FROM %s WHERE %s%s LIMIT %s)',
-            $quotedTable,
-            $whereClause,
-            $orderClause,
-            $limit,
-        );
-
-        $rw = $this->createRewriter($parser);
-
-        while ($rw->hasMore()) {
-            $token = $rw->peek();
-            if ($token === null) {
-                break;
-            }
-
-            if ($token->type === TokenType::Keyword
-                && \in_array($token->keyword, ['WHERE', 'ORDER BY', 'LIMIT'], true)) {
-                do {
-                    $rw->skip();
-                } while ($rw->peek() !== null);
-
-                $rw->add(' WHERE ' . $subquery);
-
-                return $rw->getResult();
-            }
-
-            $this->translateExpression($rw);
-        }
-
-        $rw->add(' WHERE ' . $subquery);
-
         return $rw->getResult();
     }
 
     /**
-     * @return list<string>
-     */
-    private function translateAlter(AlterStatement $stmt, Parser $parser): array
-    {
-        $table = $stmt->table->table ?? '';
-
-        // Any ALTER TABLE may add, drop, or rename a UNIQUE / PRIMARY KEY
-        // constraint. If we keep serving cached constraint columns for this
-        // table, a later INSERT ... ON DUPLICATE KEY will target the wrong
-        // ON CONFLICT (...) clause. Invalidate eagerly — cost of one more
-        // information_schema lookup on the next REPLACE/INSERT is trivial.
-        if ($table !== '') {
-            unset($this->constraintCache[$table]);
-        }
-
-        if ($stmt->altered !== null) {
-            foreach ($stmt->altered as $alter) {
-                $optStr = strtoupper(trim(implode(' ', array_filter($alter->options->options ?? [], '\is_string'))));
-
-                // CHANGE COLUMN / MODIFY COLUMN → ALTER COLUMN TYPE (+ optional RENAME)
-                if (str_contains($optStr, 'CHANGE') || str_contains($optStr, 'MODIFY')) {
-                    return $this->translateAlterChange($stmt, $alter);
-                }
-            }
-        }
-
-        // Token-rewrite then post-process for INDEX operations
-        $sql = $this->rewriteTokens($parser);
-        $quotedTable = $this->quoteId($table);
-
-        // ADD [UNIQUE] INDEX name (cols) → CREATE [UNIQUE] INDEX name ON table (cols)
-        if (preg_match('/\bADD\s+(UNIQUE\s+)?(?:INDEX|KEY)\s+("?\w+"?)\s*(\([^)]+\))/i', $sql, $m)) {
-            return [\sprintf('CREATE %sINDEX %s ON %s %s', $m[1], $m[2], $quotedTable, $m[3])];
-        }
-
-        // DROP INDEX name → DROP INDEX IF EXISTS name
-        if (preg_match('/\bDROP\s+(?:INDEX|KEY)\s+("?\w+"?)/i', $sql, $m)) {
-            return [\sprintf('DROP INDEX IF EXISTS %s', $m[1])];
-        }
-
-        return [$sql];
-    }
-
-    /**
-     * ALTER TABLE t CHANGE/MODIFY COLUMN → ALTER COLUMN TYPE + optional RENAME COLUMN.
+     * Translates a part of a statement: a list of expressions, a condition,
+     * table references.
      *
-     * @return list<string>
+     * @internal
      */
-    private function translateAlterChange(AlterStatement $stmt, \PhpMyAdmin\SqlParser\Components\AlterOperation $alter): array
+    public function translateFragment(string $sql): string
     {
-        $table = $this->quoteId($stmt->table->table ?? '');
-        $results = [];
+        $parser = new Parser();
+        $parser->list = (new Lexer($sql))->list;
 
-        $optStr = strtoupper(trim(implode(' ', array_filter($alter->options->options ?? [], '\is_string'))));
-        $isChange = str_contains($optStr, 'CHANGE');
-
-        $oldName = $alter->field->column ?? $alter->field->name ?? null;
-        $newName = $oldName;
-
-        // CHANGE: first unknown token is the new column name
-        if ($isChange && $alter->unknown !== []) {
-            $newName = $alter->unknown[0]->value ?? $oldName;
-        }
-
-        // Extract type from unknown tokens (skip new_name for CHANGE)
-        $typeTokens = $alter->unknown;
-        if ($isChange && $typeTokens !== []) {
-            // Skip the new column name and whitespace
-            array_shift($typeTokens); // new_name
-            while ($typeTokens !== [] && $typeTokens[0]->type === \PhpMyAdmin\SqlParser\TokenType::Whitespace) {
-                array_shift($typeTokens);
-            }
-        }
-        $typeSql = trim(implode('', array_map(static fn($t) => $t->token, $typeTokens)));
-
-        // ALTER COLUMN TYPE
-        if ($oldName !== null && $typeSql !== '') {
-            $pgsqlType = PostgreSQLTypeMapper::fromMySQLType(strtoupper(explode('(', explode(' ', $typeSql)[0])[0]));
-            $results[] = \sprintf(
-                'ALTER TABLE %s ALTER COLUMN %s TYPE %s',
-                $table,
-                $this->quoteId($oldName),
-                $pgsqlType,
-            );
-        }
-
-        // RENAME COLUMN (only if names differ)
-        if ($isChange && $oldName !== null && $newName !== null && $oldName !== $newName) {
-            $results[] = \sprintf(
-                'ALTER TABLE %s RENAME COLUMN %s TO %s',
-                $table,
-                $this->quoteId($oldName),
-                $this->quoteId($newName),
-            );
-        }
-
-        return $results !== [] ? $results : [];
-    }
-
-    /**
-     * TRUNCATE TABLE → TRUNCATE TABLE ... RESTART IDENTITY.
-     *
-     * MySQL TRUNCATE resets AUTO_INCREMENT to 1. PostgreSQL TRUNCATE
-     * does not reset SERIAL sequences unless RESTART IDENTITY is specified.
-     */
-    private function translateTruncate(TruncateStatement $stmt, Parser $parser): string
-    {
-        $rw = $this->createRewriter($parser);
-        $rw->consumeAll();
-
-        return rtrim($rw->getResult()) . ' RESTART IDENTITY';
-    }
-
-    // ── DDL handlers ──
-
-    /**
-     * Translate CREATE TABLE using AST CreateDefinition[] directly.
-     *
-     * For CREATE INDEX / CREATE VIEW, falls back to token rewriting.
-     *
-     * @return list<string>
-     */
-    private function translateCreate(CreateStatement $stmt, Parser $parser): array
-    {
-        if (!\is_array($stmt->fields) || $stmt->fields === []) {
-            return [$this->rewriteTokens($parser)];
-        }
-
-        return $this->buildCreateTable($stmt);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function buildCreateTable(CreateStatement $stmt): array
-    {
-        $rawTableName = $stmt->name->table ?? '';
-        $tableName = $this->quoteId($rawTableName);
-        $ifNotExists = ($stmt->options?->has('IF NOT EXISTS')) ? 'IF NOT EXISTS ' : '';
-
-        $parts = [];
-        $indexStatements = [];
-        $triggers = [];
-
-        $fields = \is_array($stmt->fields) ? $stmt->fields : [];
-
-        foreach ($fields as $field) {
-            if ($field->type !== null) {
-                $parts[] = $this->buildColumnDef($field);
-
-                // ON UPDATE CURRENT_TIMESTAMP → PgSQL trigger
-                $optionsBuild = strtoupper($field->options?->build() ?? '');
-                if (str_contains($optionsBuild, 'ON UPDATE CURRENT_TIMESTAMP') && $field->name !== null) {
-                    $col = $field->name;
-                    $funcName = "_wppack_{$rawTableName}_{$col}_update";
-                    $triggers[] = \sprintf(
-                        "CREATE OR REPLACE FUNCTION %s() RETURNS TRIGGER AS $$ BEGIN NEW.%s = NOW(); RETURN NEW; END; $$ LANGUAGE plpgsql",
-                        $this->quoteId($funcName),
-                        $this->quoteId($col),
-                    );
-                    $triggers[] = \sprintf(
-                        'CREATE TRIGGER %s BEFORE UPDATE ON %s FOR EACH ROW EXECUTE FUNCTION %s()',
-                        $this->quoteId("__{$rawTableName}_{$col}_on_update__"),
-                        $tableName,
-                        $this->quoteId($funcName),
-                    );
-                }
-            } elseif ($field->key !== null) {
-                // PRIMARY KEY and UNIQUE constraints stay inline;
-                // regular KEY/INDEX must be separate CREATE INDEX statements
-                if ($field->key->type === 'PRIMARY KEY' || $field->key->type === 'UNIQUE KEY') {
-                    $parts[] = $this->buildKeyDef($field->key);
-                } else {
-                    $indexStatements[] = $this->buildCreateIndex($rawTableName, $field->key);
-                }
-            }
-        }
-
-        $results = [\sprintf("CREATE TABLE %s%s (%s)", $ifNotExists, $tableName, implode(', ', $parts))];
-
-        return [...$results, ...$indexStatements, ...$triggers];
-    }
-
-    private function buildColumnDef(\PhpMyAdmin\SqlParser\Components\CreateDefinition $field): string
-    {
-        $name = $this->quoteId($field->name ?? '');
-        $typeName = $field->type !== null ? strtoupper($field->type->name ?? '') : '';
-
-        // Map MySQL type → PostgreSQL type
-        $type = PostgreSQLTypeMapper::fromMySQLType($typeName);
-
-        // Preserve (N) for types that support it in PostgreSQL
-        $typeParams = $field->type !== null ? $field->type->parameters : [];
-        if ($typeParams !== [] && \in_array($typeName, ['VARCHAR', 'CHAR', 'DECIMAL', 'NUMERIC'], true)) {
-            $type .= '(' . implode(', ', $typeParams) . ')';
-        }
-
-        $clauses = [$name, $type];
-
-        // NOT NULL
-        if ($field->options?->has('NOT NULL')) {
-            $clauses[] = 'NOT NULL';
-        }
-
-        // AUTO_INCREMENT → SERIAL / BIGSERIAL / SMALLSERIAL
-        if ($field->options?->has('AUTO_INCREMENT')) {
-            $clauses[1] = match ($typeName) {
-                'BIGINT' => 'BIGSERIAL',
-                'SMALLINT', 'TINYINT' => 'SMALLSERIAL',
-                default => 'SERIAL',
-            };
-        }
-
-        // PRIMARY KEY (inline)
-        if ($field->options?->has('PRIMARY KEY')) {
-            $clauses[] = 'PRIMARY KEY';
-        }
-
-        // DEFAULT (convert MySQL zero dates → PostgreSQL sentinel)
-        $defaultExpr = $field->options?->get('DEFAULT', true);
-        if ($defaultExpr instanceof \PhpMyAdmin\SqlParser\Components\Expression && $defaultExpr->expr !== null && $defaultExpr->expr !== '') {
-            $expr = $defaultExpr->expr;
-
-            // MySQL zero dates are invalid in PostgreSQL
-            $expr = str_replace(
-                ["'0000-00-00 00:00:00'", "'0000-00-00'"],
-                ["'0001-01-01 00:00:00'", "'0001-01-01'"],
-                $expr,
-            );
-
-            $clauses[] = 'DEFAULT ' . $expr;
-        }
-
-        return implode(' ', $clauses);
-    }
-
-    /**
-     * Build an inline key/constraint definition (PRIMARY KEY, UNIQUE only).
-     */
-    private function buildKeyDef(\PhpMyAdmin\SqlParser\Components\Key $key): string
-    {
-        $columns = [];
-
-        foreach ($key->columns as $col) {
-            if (isset($col['name'])) {
-                $columns[] = $this->quoteId($col['name']);
-            }
-        }
-
-        $colList = implode(', ', $columns);
-
-        return match ($key->type) {
-            'PRIMARY KEY' => 'PRIMARY KEY (' . $colList . ')',
-            'UNIQUE KEY' => 'UNIQUE (' . $colList . ')',
-            default => 'PRIMARY KEY (' . $colList . ')',
-        };
-    }
-
-    /**
-     * Build a CREATE INDEX statement for a regular KEY/INDEX.
-     *
-     * PostgreSQL does not support inline KEY definitions in CREATE TABLE.
-     */
-    private function buildCreateIndex(string $table, \PhpMyAdmin\SqlParser\Components\Key $key): string
-    {
-        $columns = [];
-
-        foreach ($key->columns as $col) {
-            if (isset($col['name'])) {
-                $columns[] = $this->quoteId($col['name']);
-            }
-        }
-
-        $indexName = $key->name ?? implode('_', array_map(
-            static fn(array $c): string => $c['name'] ?? '',
-            $key->columns,
-        ));
-
-        return \sprintf(
-            'CREATE INDEX IF NOT EXISTS %s ON %s (%s)',
-            $this->quoteId($indexName),
-            $this->quoteId($table),
-            implode(', ', $columns),
-        );
+        return trim($this->rewriteTokens($parser));
     }
 
     private function quoteId(string $identifier): string
@@ -1210,10 +387,31 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             return;
         }
 
-        // String literals → pass through
         if ($token->type === TokenType::String) {
-            $rw->consume();
+            $this->translateString($rw, $token);
 
+            return;
+        }
+
+        // A BOOLEAN column is a number here as it is in MySQL.
+        if ($token->type === TokenType::Bool && $this->isValue($rw)) {
+            $rw->skip();
+            $rw->add(strcasecmp($token->token, 'TRUE') === 0 ? '1' : '0');
+
+            return;
+        }
+
+        // WHERE 1: a condition is no number in PostgreSQL.
+        if ($token->type === TokenType::Number && \in_array($token->token, ['0', '1'], true)
+            && \in_array($rw->previous()?->keyword, ['WHERE', 'HAVING', 'ON'], true)
+            && ($rw->peekNth(2) === null || $rw->peekNth(2)->token === ')' || \in_array($rw->peekNth(2)->keyword, ['AND', 'OR', 'ORDER BY', 'GROUP BY', 'HAVING', 'LIMIT', 'UNION'], true))) {
+            $rw->skip();
+            $rw->add($token->token === '1' ? 'TRUE' : 'FALSE');
+
+            return;
+        }
+
+        if ($this->translateNumericCoercion($rw)) {
             return;
         }
 
@@ -1347,10 +545,10 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             return;
         }
 
-        // ── CAST(x AS SIGNED/UNSIGNED) → CAST(x AS INTEGER) ──
+        // ── CAST(x AS SIGNED/UNSIGNED) → CAST(x AS BIGINT) ──
         if ($kw === 'SIGNED' || $kw === 'UNSIGNED') {
             $rw->skip();
-            $rw->add('INTEGER');
+            $rw->add('BIGINT');
 
             return;
         }
@@ -1407,6 +605,101 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         }
 
         $rw->consume();
+    }
+
+    private function translateString(QueryRewriter $rw, Token $token): void
+    {
+        $value = (string) $token->value;
+
+        // Year 0 does not exist in PostgreSQL. Year 1 is before any real date
+        // as well, and unlike -infinity has a year to extract.
+        $date = match ($value) {
+            '0000-00-00 00:00:00' => "'0001-01-01 00:00:00'",
+            '0000-00-00' => "'0001-01-01'",
+            default => null,
+        };
+
+        if ($date !== null) {
+            $rw->skip();
+            $rw->add($date);
+        } elseif ($rw->previous()?->keyword === 'AS' && str_starts_with($token->token, "'")) {
+            // AS 'alias' → AS "alias"
+            $rw->skip();
+            $rw->add($this->quoteId($value));
+        } else {
+            $rw->consume();
+        }
+    }
+
+    /**
+     * `column + 0` and CAST(column AS SIGNED), by which MySQL reads the number
+     * a string starts with. WordPress sorts and compares meta values this way;
+     * a plain cast would fail on the first value that is not a number.
+     */
+    private function translateNumericCoercion(QueryRewriter $rw): bool
+    {
+        $isName = static fn(?Token $token): bool => $token !== null
+            && ($token->type === TokenType::None || ($token->type === TokenType::Symbol && ($token->flags & Token::FLAG_SYMBOL_BACKTICK) !== 0))
+            && $token->token !== '?';
+
+        $offset = 1;
+        $isCast = $rw->peek()?->keyword === 'CAST' && $rw->peekNth(2)?->token === '(';
+        if ($isCast) {
+            $offset = 3;
+        }
+
+        $name = [];
+        while ($isName($token = $rw->peekNth($offset)) && $token !== null) {
+            $name[] = $token->type === TokenType::Symbol ? $this->quoteId((string) $token->value)
+                : (preg_match('/[A-Z]/', $token->token) ? $this->quoteId($token->token) : $token->token);
+            ++$offset;
+            if ($rw->peekNth($offset)?->token !== '.') {
+                break;
+            }
+            ++$offset;
+        }
+
+        if ($name === [] || $rw->previous()?->token === '.') {
+            return false;
+        }
+
+        $hasSign = $rw->peekNth($offset)?->token === '+0';
+        $matches = $isCast
+            ? $rw->peekNth($offset)?->keyword === 'AS' && \in_array($rw->peekNth($offset + 1)?->keyword, ['SIGNED', 'UNSIGNED'], true)
+            : $hasSign
+                || ($rw->peekNth($offset)?->token === '+' && $rw->peekNth($offset + 1)?->token === '0');
+        if (!$matches) {
+            return false;
+        }
+
+        // CAST(... AS SIGNED [INTEGER]) ends with a parenthesis.
+        $last = $hasSign ? $offset : $offset + 1;
+        while ($isCast && ($token = $rw->peekNth($last)) !== null && $token->token !== ')') {
+            ++$last;
+        }
+
+        for ($i = 0; $i < $last; ++$i) {
+            $rw->skip();
+        }
+
+        $column = implode('.', $name);
+        $rw->add($isCast
+            ? \sprintf("CASE WHEN %1\$s IS NOT NULL THEN COALESCE(substring(%1\$s::text from '^\\s*([-+]{0,1}[0-9]+)')::bigint, 0) END", $column)
+            : \sprintf("CASE WHEN %1\$s IS NOT NULL THEN COALESCE(substring(%1\$s::text from '^\\s*([-+]{0,1}[0-9]*\\.{0,1}[0-9]+)')::numeric, 0) END", $column));
+
+        return true;
+    }
+
+    /**
+     * Whether the next token is assigned, compared or inserted, rather than a
+     * condition of its own.
+     */
+    private function isValue(QueryRewriter $rw): bool
+    {
+        $previous = $rw->previous()?->token;
+
+        return \in_array($previous, ['=', '<>', '!='], true)
+            || (\in_array($previous, ['(', ','], true) && \in_array($rw->peekNth(2)?->token, [',', ')'], true));
     }
 
     // ── Structural transforms ──
@@ -2267,30 +1560,6 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
     }
 
     /**
-     * INSERT ... SET col=val → INSERT INTO t (col) VALUES (val)
-     *
-     * @return list<string>
-     */
-    private function translateInsertSet(InsertStatement $stmt): array
-    {
-        $table = $this->quoteId($stmt->into->dest->table ?? '');
-        $columns = [];
-        $values = [];
-
-        foreach ($stmt->set ?? [] as $set) {
-            $columns[] = $this->quoteId($set->column);
-            $values[] = $set->value;
-        }
-
-        return [\sprintf(
-            'INSERT INTO %s (%s) VALUES (%s)',
-            $table,
-            implode(', ', $columns),
-            implode(', ', $values),
-        )];
-    }
-
-    /**
      * UNHEX(hex) → decode(hex, 'hex')
      */
     private function transformUnhex(QueryRewriter $rw): bool
@@ -2653,192 +1922,23 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             $this->translateExpression($rw);
         }
 
-        return $this->postProcessPostgreSQL($rw->getResult());
+        return $rw->getResult();
     }
 
     // ── Meta commands ──
 
-    /** @var array<string, string> */
-    private const SYSTEM_VARIABLE_DEFAULTS = [
-        'sql_mode' => '',
-        'character_set_client' => 'utf8mb4',
-        'character_set_connection' => 'utf8mb4',
-        'character_set_results' => 'utf8mb4',
-        'character_set_database' => 'utf8mb4',
-        'character_set_server' => 'utf8mb4',
-        'collation_connection' => 'utf8mb4_unicode_ci',
-        'collation_database' => 'utf8mb4_unicode_ci',
-        'collation_server' => 'utf8mb4_unicode_ci',
-        'max_allowed_packet' => '67108864',
-        'wait_timeout' => '28800',
-        'interactive_timeout' => '28800',
-        'net_read_timeout' => '30',
-        'net_write_timeout' => '60',
-    ];
-
-    private function translateSystemVariable(string $sql): string
-    {
-        if (preg_match_all('/@@(?:SESSION\.|GLOBAL\.)?(\w+)/i', $sql, $matches)) {
-            $columns = [];
-            foreach ($matches[1] as $i => $varName) {
-                $value = self::SYSTEM_VARIABLE_DEFAULTS[strtolower($varName)] ?? '';
-                $alias = $matches[0][$i];
-                $columns[] = \sprintf("'%s' AS \"%s\"", str_replace("'", "''", $value), $alias);
-            }
-
-            return 'SELECT ' . implode(', ', $columns);
-        }
-
-        return "SELECT '' AS \"@@value\"";
-    }
-
     /**
-     * MySQL meta-command rewrites (SHOW TABLES, SHOW COLUMNS, etc.).
-     *
-     * Introspection probes below scope by `table_schema = current_schema()`
-     * so a caller with `search_path = tenant_42, public` only sees tables
-     * in tenant_42 — `current_schema()` returns the FIRST entry of the
-     * effective search_path, not the union. This matches the common WP
-     * assumption that all app tables live in a single schema; if a site
-     * genuinely stores tables across multiple schemas (e.g. shared
-     * `public` lookups + tenant overrides), callers need to use schema-
-     * qualified identifiers and cannot rely on SHOW TABLES to enumerate
-     * both.
-     *
      * @return list<string>|null
      */
     private function translateMetaCommand(string $sql): ?array
     {
-        if (preg_match('/^\s*START\s+TRANSACTION\b/i', $sql)) {
+        if (preg_match('/^START\s+TRANSACTION\b/i', $sql)) {
             return ['BEGIN'];
         }
 
-        // MySQL system variables → dummy values
-        if (preg_match('/^\s*SELECT\s+@@/i', $sql)) {
-            return [$this->translateSystemVariable($sql)];
-        }
-
-        if (preg_match('/^\s*SHOW\s+FULL\s+TABLES\s+LIKE\s+[\'"](.+?)[\'"]\s*$/i', $sql, $m)) {
-            return [\sprintf("SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = current_schema() AND table_name LIKE '%s'", str_replace("'", "''", $m[1]))];
-        }
-
-        if (preg_match('/^\s*SHOW\s+TABLES\s+LIKE\s+[\'"](.+?)[\'"]\s*$/i', $sql, $m)) {
-            return [\sprintf("SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' AND table_name LIKE '%s'", str_replace("'", "''", $m[1]))];
-        }
-
-        if (preg_match('/^\s*SHOW\s+FULL\s+TABLES\s*/i', $sql)) {
-            return ["SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = current_schema()"];
-        }
-
-        if (preg_match('/^\s*SHOW\s+TABLES\s*/i', $sql)) {
-            return ["SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'"];
-        }
-
-        if (preg_match('/^\s*SHOW\s+(?:FULL\s+)?COLUMNS\s+FROM\s+[`"]?(\w+)[`"]?\s*/i', $sql, $m)) {
-            return [\sprintf(
-                "SELECT column_name AS \"Field\", data_type AS \"Type\", is_nullable AS \"Null\", column_default AS \"Default\" "
-                . "FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = '%s' ORDER BY ordinal_position",
-                $m[1],
-            )];
-        }
-
-        if (preg_match('/^\s*SHOW\s+(?:GLOBAL\s+|SESSION\s+)?VARIABLES/i', $sql)) {
-            return ["SELECT name AS Variable_name, setting AS Value FROM pg_settings LIMIT 0"];
-        }
-
-        if (preg_match('/^\s*SHOW\s+COLLATION/i', $sql)) {
-            return ["SELECT collname AS \"Collation\" FROM pg_collation LIMIT 0"];
-        }
-
-        if (preg_match('/^\s*SHOW\s+DATABASES/i', $sql)) {
-            return ['SELECT datname AS "Database" FROM pg_database WHERE datistemplate = false'];
-        }
-
-        if (preg_match('/^\s*SHOW\s+CREATE\s+TABLE\s+[`"]?(\w+)[`"]?\s*/i', $sql, $m)) {
-            $t = str_replace("'", "''", $m[1]);
-
-            return [\sprintf(
-                "SELECT '%s' AS \"Table\", 'CREATE TABLE \"' || '%s' || '\" (' || "
-                . "string_agg('\"' || column_name || '\" ' || data_type || "
-                . "CASE WHEN character_maximum_length IS NOT NULL THEN '(' || character_maximum_length || ')' ELSE '' END || "
-                . "CASE WHEN is_nullable = 'NO' THEN ' NOT NULL' ELSE '' END || "
-                . "CASE WHEN column_default IS NOT NULL THEN ' DEFAULT ' || column_default ELSE '' END"
-                . ", ', ' ORDER BY ordinal_position) || ')' AS \"Create Table\" "
-                . "FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = '%s'",
-                $t,
-                $t,
-                $t,
-            )];
-        }
-
-        if (preg_match('/^\s*SHOW\s+(?:INDEX|KEYS?)\s+FROM\s+[`"]?(\w+)[`"]?\s*/i', $sql, $m)) {
-            // dbDelta() reads Key_name/Column_name/Sub_part/Non_unique/
-            // Index_type from SHOW INDEX, so project the catalog join
-            // into the MySQL shape.
-            $t = str_replace("'", "''", $m[1]);
-
-            return [\sprintf(
-                'SELECT t.relname AS "Table", '
-                . 'CASE WHEN i.indisunique THEN 0 ELSE 1 END AS "Non_unique", '
-                . 'c.relname AS "Key_name", '
-                . '(array_position(i.indkey::int[], a.attnum))::int AS "Seq_in_index", '
-                . 'a.attname AS "Column_name", '
-                . '\'A\' AS "Collation", 0 AS "Cardinality", '
-                . 'NULL AS "Sub_part", NULL AS "Packed", '
-                . 'CASE WHEN a.attnotnull THEN \'\' ELSE \'YES\' END AS "Null", '
-                . '\'BTREE\' AS "Index_type", \'\' AS "Comment", \'\' AS "Index_comment", '
-                . '\'YES\' AS "Visible", NULL AS "Expression" '
-                . 'FROM pg_class t '
-                . 'JOIN pg_index i ON i.indrelid = t.oid '
-                . 'JOIN pg_class c ON c.oid = i.indexrelid '
-                . 'JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(i.indkey) '
-                . 'WHERE t.relname = \'%s\' AND t.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema()) '
-                . 'ORDER BY c.relname, array_position(i.indkey::int[], a.attnum)',
-                $t,
-            )];
-        }
-
-        if (preg_match('/^\s*SHOW\s+TABLE\s+STATUS\s+LIKE\s+[\'"](.+?)[\'"]\s*$/i', $sql, $m)) {
-            return [\sprintf(
-                "SELECT t.table_name AS \"Name\", 'InnoDB' AS \"Engine\", 0 AS \"Version\", 'Dynamic' AS \"Row_format\", "
-                . "COALESCE(c.reltuples::bigint, 0) AS \"Rows\", 0 AS \"Avg_row_length\", "
-                . "COALESCE(pg_total_relation_size(c.oid), 0) AS \"Data_length\", "
-                . "0 AS \"Index_length\", '' AS \"Comment\" "
-                . "FROM information_schema.tables t LEFT JOIN pg_class c ON c.relname = t.table_name AND c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema()) "
-                . "WHERE t.table_schema = current_schema() AND t.table_name LIKE '%s'",
-                str_replace("'", "''", $m[1]),
-            )];
-        }
-
-        if (preg_match('/^\s*SHOW\s+TABLE\s+STATUS/i', $sql)) {
-            return ["SELECT t.table_name AS \"Name\", 'InnoDB' AS \"Engine\", 0 AS \"Version\", 'Dynamic' AS \"Row_format\", "
-                . "COALESCE(c.reltuples::bigint, 0) AS \"Rows\", 0 AS \"Avg_row_length\", "
-                . "COALESCE(pg_total_relation_size(c.oid), 0) AS \"Data_length\", "
-                . "0 AS \"Index_length\", '' AS \"Comment\" "
-                . "FROM information_schema.tables t LEFT JOIN pg_class c ON c.relname = t.table_name AND c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema()) "
-                . "WHERE t.table_schema = current_schema()"];
-        }
-
-        if (preg_match('/^\s*DESCRIBE\s+[`"]?(\w+)[`"]?\s*/i', $sql, $m)) {
-            return [\sprintf(
-                "SELECT column_name AS \"Field\", data_type AS \"Type\" FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = '%s'",
-                $m[1],
-            )];
-        }
-
-        // SHOW GRANTS → dummy
-        if (preg_match('/^\s*SHOW\s+GRANTS\b/i', $sql)) {
-            return ["SELECT 'GRANT ALL PRIVILEGES ON *.* TO ''root''@''localhost''' AS \"Grants for root@localhost\""];
-        }
-
-        // SHOW CREATE PROCEDURE → empty result
-        if (preg_match('/^\s*SHOW\s+CREATE\s+PROCEDURE\b/i', $sql)) {
-            return ["SELECT '' AS Procedure, '' AS Create_Procedure WHERE 0"];
-        }
-
         // CHECK TABLE / ANALYZE TABLE / REPAIR TABLE → dummy success
-        if (preg_match('/^\s*(CHECK|ANALYZE|REPAIR)\s+TABLE\s+[`"]?(\w+)[`"]?\s*/i', $sql, $m)) {
-            return [\sprintf("SELECT '%s' AS Table, '%s' AS Op, 'status' AS Msg_type, 'OK' AS Msg_text", $m[2], strtolower($m[1]))];
+        if (preg_match('/^(CHECK|ANALYZE|REPAIR)\s+TABLE\s+[`"]?([\w$]+)[`"]?/i', $sql, $m)) {
+            return [\sprintf("SELECT '%s' AS \"Table\", '%s' AS \"Op\", 'status' AS \"Msg_type\", 'OK' AS \"Msg_text\"", $m[2], strtolower($m[1]))];
         }
 
         return null;

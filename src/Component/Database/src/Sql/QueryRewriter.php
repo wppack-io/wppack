@@ -80,6 +80,20 @@ final class QueryRewriter
     }
 
     /**
+     * The semantic token that was consumed or skipped last.
+     */
+    public function previous(): ?Token
+    {
+        for ($i = min($this->index, $this->count - 1); $i >= 0; $i--) {
+            if (!$this->isSemanticVoid($this->tokens[$i])) {
+                return $this->tokens[$i];
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Peek at the Nth semantic token ahead (1-based).
      */
     public function peekNth(int $nth): ?Token

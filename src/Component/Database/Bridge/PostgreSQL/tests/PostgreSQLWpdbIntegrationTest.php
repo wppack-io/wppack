@@ -13,8 +13,10 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Database\Bridge\PostgreSQL\Tests;
 
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
+use WPPack\Component\Database\Tests\MySQLDialectTestTrait;
 use WPPack\Component\Database\Tests\WpdbIntegrationTestTrait;
 use WPPack\Component\Database\WPPackWpdb;
 use WPPack\Component\Dsn\Dsn;
@@ -27,6 +29,7 @@ use WPPack\Component\Dsn\Dsn;
  */
 final class PostgreSQLWpdbIntegrationTest extends TestCase
 {
+    use MySQLDialectTestTrait;
     use WpdbIntegrationTestTrait;
 
     private WPPackWpdb $testWpdb;
@@ -93,6 +96,95 @@ final class PostgreSQLWpdbIntegrationTest extends TestCase
     protected function getTestWpdb(): \wpdb
     {
         return $this->testWpdb;
+    }
+
+    #[Test]
+    public function temporaryTableHidesThePermanentOne(): void
+    {
+        $this->withTables(['t' => 'id int NOT NULL, PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, 'INSERT INTO wpt_d_t (id) VALUES (1)');
+            $this->execute($wpdb, 'CREATE TEMPORARY TABLE wpt_d_t (id int NOT NULL AUTO_INCREMENT, note varchar(10), PRIMARY KEY (id))');
+            $this->execute($wpdb, "INSERT INTO wpt_d_t (note) VALUES ('a'), ('b')");
+            self::assertSame('2', $wpdb->get_var('SELECT COUNT(*) FROM wpt_d_t'));
+            $this->execute($wpdb, 'DROP TEMPORARY TABLE wpt_d_t');
+            self::assertSame('1', $wpdb->get_var('SELECT COUNT(*) FROM wpt_d_t'));
+            $this->execute($wpdb, 'DROP TEMPORARY TABLE IF EXISTS wpt_d_t');
+            self::assertSame('1', $wpdb->get_var('SELECT COUNT(*) FROM wpt_d_t'));
+        });
+    }
+
+    #[Test]
+    public function columnsAreChangedInPlace(): void
+    {
+        $this->withTables(['c' => "id int NOT NULL, n varchar(10) DEFAULT '5', PRIMARY KEY (id), KEY n (n)"], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_c (id, n) VALUES (1, '42')");
+            $this->execute($wpdb, "ALTER TABLE wpt_d_c CHANGE n num int(11) unsigned NOT NULL DEFAULT '7', ADD COLUMN label varchar(5) NOT NULL, ADD UNIQUE KEY label (label), DROP PRIMARY KEY, ADD PRIMARY KEY (id, num)");
+            self::assertSame([
+                ['id', 'int(11)', 'NO', 'PRI', null, ''],
+                ['num', 'bigint(20)', 'NO', 'PRI', '7', ''],
+                ['label', 'varchar(5)', 'NO', 'UNI', null, ''],
+            ], $wpdb->get_results('DESCRIBE wpt_d_c', ARRAY_N), $wpdb->last_error);
+            self::assertSame([['1', '42', '']], $wpdb->get_results('SELECT * FROM wpt_d_c', ARRAY_N));
+
+            $this->execute($wpdb, 'ALTER TABLE wpt_d_c DROP PRIMARY KEY, MODIFY id bigint(20) NOT NULL AUTO_INCREMENT, ADD PRIMARY KEY (id)');
+            $this->execute($wpdb, "INSERT INTO wpt_d_c (label) VALUES ('x')");
+            self::assertSame(2, $wpdb->insert_id);
+
+            // Once more, as dbDelta() does: nothing is left to change.
+            self::assertSame([], $this->driver->getQueryTranslator()->translate("ALTER TABLE wpt_d_c CHANGE COLUMN num num int(11) unsigned NOT NULL DEFAULT '7'"));
+        });
+    }
+
+    #[Test]
+    public function onUpdateCurrentTimestamp(): void
+    {
+        $this->withTables(['u' => "id int NOT NULL, n int, changed timestamp NOT NULL DEFAULT '2000-01-01 00:00:00' ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY (id)"], function (\wpdb $wpdb): void {
+            $read = static fn(): string => (string) $wpdb->get_var('SELECT changed FROM wpt_d_u');
+            $this->execute($wpdb, 'INSERT INTO wpt_d_u (id, n) VALUES (1, 1)');
+            $this->execute($wpdb, 'UPDATE wpt_d_u SET n = 1');
+            self::assertSame('2000-01-01 00:00:00', $read(), 'nothing changed');
+            $this->execute($wpdb, "UPDATE wpt_d_u SET n = 2, changed = '2001-01-01 00:00:00'");
+            self::assertSame('2001-01-01 00:00:00', $read(), 'the column was set');
+            $this->execute($wpdb, 'UPDATE wpt_d_u SET n = 3');
+            self::assertMatchesRegularExpression('/^20[2-9]\d-\d\d-\d\d \d\d:\d\d:\d\d$/', $read());
+        });
+    }
+
+    #[Test]
+    public function tablesAreCopied(): void
+    {
+        $this->withTables(['s' => 'id int NOT NULL AUTO_INCREMENT, n int, PRIMARY KEY (id), KEY n (n)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, 'INSERT INTO wpt_d_s (n) VALUES (1), (2), (3)');
+            foreach (['CREATE TABLE wpt_d_copy LIKE wpt_d_s', 'CREATE TABLE wpt_d_copy2 AS SELECT * FROM wpt_d_s WHERE n > 1'] as $sql) {
+                $this->execute($wpdb, $sql);
+            }
+
+            try {
+                $wpdb->insert('wpt_d_copy', ['n' => 1]);
+                self::assertSame(1, $wpdb->insert_id, 'the copy counts for itself');
+                self::assertSame('2', $wpdb->get_var('SELECT COUNT(*) FROM wpt_d_copy2'));
+            } finally {
+                $wpdb->query('DROP TABLE IF EXISTS wpt_d_copy, wpt_d_copy2');
+            }
+        });
+    }
+
+    /**
+     * Inside a transaction, reading what does not exist must not fail, or
+     * every statement that follows does.
+     */
+    #[Test]
+    public function transactionSurvivesATableWithoutIds(): void
+    {
+        $this->withTables(['p' => 'k varchar(5) NOT NULL, v int, PRIMARY KEY (k)'], function (\wpdb $wpdb): void {
+            $this->driver->close();
+            $this->driver->connect();
+            $this->execute($wpdb, 'START TRANSACTION');
+            $this->execute($wpdb, "INSERT INTO wpt_d_p (k, v) VALUES ('a', 1)");
+            $this->execute($wpdb, "REPLACE INTO wpt_d_p (k, v) VALUES ('a', 2)");
+            $this->execute($wpdb, 'COMMIT');
+            self::assertSame('2', $wpdb->get_var('SELECT v FROM wpt_d_p'));
+        });
     }
 
     private function dropTestTables(): void

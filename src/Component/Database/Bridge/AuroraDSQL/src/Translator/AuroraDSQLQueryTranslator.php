@@ -17,6 +17,7 @@ use PhpMyAdmin\SqlParser\Lexer;
 use PhpMyAdmin\SqlParser\TokenType;
 use Psr\Log\LoggerInterface;
 use WPPack\Component\Database\Bridge\PostgreSQL\Translator\PostgreSQLQueryTranslator;
+use WPPack\Component\Database\Bridge\PostgreSQL\Translator\TableInspector;
 use WPPack\Component\Database\Driver\DriverInterface;
 use WPPack\Component\Database\Exception\UnsupportedFeatureException;
 use WPPack\Component\Database\Translator\QueryTranslatorInterface;
@@ -37,9 +38,7 @@ final class AuroraDSQLQueryTranslator implements QueryTranslatorInterface
 
     private const LOCK_FUNCTIONS = ['GET_LOCK', 'RELEASE_LOCK', 'RELEASE_ALL_LOCKS', 'IS_FREE_LOCK', 'IS_USED_LOCK'];
 
-    private const NATIVE = '/^(?:(?:CREATE|ALTER|DROP)\s+(?:SEQUENCE|STATISTICS|DOMAIN|ROUTINE)|ALTER\s+(?:VIEW\s+(?:(?!\bAS\b).)*$|SYSTEM|DEFAULT\s+PRIVILEGES)'
-        . '|COMMENT\s+ON|SET\s+CONSTRAINTS|DO\s+(?:LANGUAGE\s+\w+\s+)?\$)/is';
-
+    private readonly TableInspector $inspector;
     private readonly PostgreSQLQueryTranslator $pgsql;
     private readonly AuroraDSQLSchemaTranslator $schema;
 
@@ -50,8 +49,9 @@ final class AuroraDSQLQueryTranslator implements QueryTranslatorInterface
      */
     public function __construct(?DriverInterface $driver = null, ?LoggerInterface $logger = null, int $identityCache = 1)
     {
-        $this->pgsql = new PostgreSQLQueryTranslator($driver, $logger);
-        $this->schema = new AuroraDSQLSchemaTranslator($driver, $identityCache);
+        $this->inspector = new TableInspector($driver, $logger);
+        $this->pgsql = new PostgreSQLQueryTranslator($driver, $logger, $this->inspector);
+        $this->schema = new AuroraDSQLSchemaTranslator($this->pgsql, $this->inspector, $identityCache);
     }
 
     public function translate(string $sql): array
@@ -65,15 +65,13 @@ final class AuroraDSQLQueryTranslator implements QueryTranslatorInterface
 
         $this->rejectUnsupported($sql);
 
-        // Functions and procedures written for PostgreSQL, whose body is not
-        // MySQL SQL, and statements MySQL does not have.
-        if ($this->isRoutineDefinition($sql) || preg_match(self::NATIVE, $sql)) {
+        if (PostgreSQLQueryTranslator::isNative($sql)) {
             return [$sql];
         }
 
         $statements = $this->schema->translate($sql);
         if ($statements !== null) {
-            $this->pgsql->invalidateConstraintCache();
+            $this->inspector->forget();
 
             return $statements;
         }
@@ -98,7 +96,7 @@ final class AuroraDSQLQueryTranslator implements QueryTranslatorInterface
             preg_match('/^CREATE\s+(?:DEFINER\s*=\s*\S+\s+)?(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\b/i', $sql) === 1
                 => 'Aurora DSQL has no triggers.',
             preg_match('/^CREATE\s+(?:DEFINER\s*=\s*\S+\s+)?(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b/i', $sql) === 1
-                && !$this->isRoutineDefinition($sql)
+                && !PostgreSQLQueryTranslator::isNative($sql)
                 => 'Functions and procedures run as written for PostgreSQL (LANGUAGE sql or plpgsql); MySQL bodies are not translated.',
             preg_match('/^(?:SAVEPOINT|RELEASE(?:\s+SAVEPOINT)?|ROLLBACK\s+(?:(?:WORK|TRANSACTION)\s+)?TO)\s/i', $sql) === 1
                 => 'SAVEPOINT is not among the transaction commands of Aurora DSQL.',
@@ -110,11 +108,6 @@ final class AuroraDSQLQueryTranslator implements QueryTranslatorInterface
         if ($reason !== null) {
             throw new UnsupportedFeatureException($sql, 'dsql', [$reason . ' See ' . self::DOCUMENTATION_URL]);
         }
-    }
-
-    private function isRoutineDefinition(string $sql): bool
-    {
-        return preg_match('/^CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b.*\bLANGUAGE\s+[\'"]?(?:sql|plpgsql)\b.*\bAS\s+[$\']|^CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b.*\$\s*LANGUAGE\s+[\'"]?(?:sql|plpgsql)\b/is', $sql) === 1;
     }
 
     private function callsLockFunction(string $sql): bool

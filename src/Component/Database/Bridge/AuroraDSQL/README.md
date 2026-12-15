@@ -57,8 +57,9 @@ $connection = new Connection($driver);
 
 ## DSQL-specific query translation
 
-`AuroraDSQLQueryTranslator` translates MySQL schema statements itself and
-passes everything else to `PostgreSQLQueryTranslator`. One statement may
+`AuroraDSQLQueryTranslator` gives MySQL schema statements to
+`AuroraDSQLSchemaTranslator`, which extends that of the PostgreSQL bridge, and
+everything else to `PostgreSQLQueryTranslator`. One statement may
 become several; each runs in a transaction of its own, because DSQL takes one
 DDL statement per transaction.
 
@@ -77,11 +78,10 @@ DDL statement per transaction.
 | `ADD … CHECK` | `… NOT VALID`, then `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` |
 | Generated column in `CREATE TABLE` | `GENERATED ALWAYS AS (…) STORED`, for `VIRTUAL` too |
 | `KEY k ((lower(c)))` | `CREATE INDEX ASYNC … ((lower(c)))`; the functions must be immutable |
-| `RENAME TABLE a TO b, c TO d` | one `ALTER TABLE … RENAME TO` for each |
+| `RENAME TABLE a TO b, c TO d` | one `ALTER TABLE … RENAME TO` for each, and the indexes are renamed along |
 | `ALGORITHM` / `DEFINER` of a view | left out; `SQL SECURITY INVOKER` becomes `WITH (security_invoker = true)` |
 | `ON UPDATE CURRENT_TIMESTAMP` | left out, set the column in the `UPDATE` |
 | `TRUNCATE TABLE t` | `DELETE FROM "t"`, then the identity restarts at 1 |
-| `SHOW INDEX` | a catalog query in the shape `dbDelta()` reads |
 | `LOCK IN SHARE MODE` / `FOR SHARE` | `FOR UPDATE` |
 | `NOWAIT` / `SKIP LOCKED` | left out: DSQL never waits for a lock, and reports a conflict at `COMMIT` |
 

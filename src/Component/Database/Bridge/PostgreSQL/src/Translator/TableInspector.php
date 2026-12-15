@@ -1,0 +1,194 @@
+<?php
+
+/*
+ * This file is part of the WPPack package.
+ *
+ * (c) Tsuyoshi Tsurushima
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+declare(strict_types=1);
+
+namespace WPPack\Component\Database\Bridge\PostgreSQL\Translator;
+
+use Psr\Log\LoggerInterface;
+use WPPack\Component\Database\Driver\DriverInterface;
+
+/**
+ * Reads the columns and unique keys that a translation depends on.
+ *
+ * Tables are found as an unqualified name in a query is: along search_path,
+ * temporary tables first. The queries return no rows for a table that does
+ * not exist, rather than fail and with it abort the transaction.
+ *
+ * @internal
+ *
+ * @phpstan-type Column array{type: string, default: ?string, notNull: bool, identity: bool, serial: bool, generated: bool}
+ * @phpstan-type Key array{primary: bool, columns: list<string>}
+ */
+final class TableInspector
+{
+    /** @var array<string, array<string, Column>> */
+    private array $columns = [];
+
+    /** @var array<string, array<string, Key>> */
+    private array $uniqueKeys = [];
+
+    public function __construct(
+        private readonly ?DriverInterface $driver = null,
+        private readonly ?LoggerInterface $logger = null,
+    ) {}
+
+    public function isAvailable(): bool
+    {
+        return $this->driver !== null;
+    }
+
+    public function forget(?string $table = null): void
+    {
+        if ($table === null) {
+            $this->columns = $this->uniqueKeys = [];
+
+            return;
+        }
+
+        unset($this->columns[$table], $this->uniqueKeys[$table]);
+    }
+
+    /**
+     * @return array<string, Column> by name, in the order of the table; empty when it is not known
+     */
+    public function columns(string $table): array
+    {
+        if (isset($this->columns[$table])) {
+            return $this->columns[$table];
+        }
+
+        $columns = [];
+        foreach ($this->rows(
+            'SELECT a.attname::text AS name, format_type(a.atttypid, a.atttypmod) AS type, pg_get_expr(d.adbin, d.adrelid) AS "default", '
+            . 'a.attnotnull::int AS not_null, (a.attidentity <> \'\')::int AS identity, (a.attgenerated <> \'\')::int AS generated '
+            . 'FROM pg_attribute a JOIN pg_class t ON t.oid = a.attrelid '
+            . 'LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum '
+            . 'WHERE t.relname = ? AND pg_table_is_visible(t.oid) AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum',
+            $table,
+        ) as $row) {
+            $default = $row['default'] === null ? null : (string) $row['default'];
+            $columns[(string) $row['name']] = [
+                'type' => (string) $row['type'],
+                'default' => $default,
+                'notNull' => (bool) (int) $row['not_null'],
+                'identity' => (bool) (int) $row['identity'],
+                'serial' => str_starts_with((string) $default, 'nextval('),
+                'generated' => (bool) (int) $row['generated'],
+            ];
+        }
+
+        // Not kept when empty: the table may be created later on.
+        return $columns === [] ? [] : $this->columns[$table] = $columns;
+    }
+
+    public function autoIncrementColumn(string $table): ?string
+    {
+        foreach ($this->columns($table) as $name => $column) {
+            if ($column['identity'] || $column['serial']) {
+                return $name;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Unique keys on plain columns, the primary key last. ON CONFLICT takes
+     * only these as its target.
+     *
+     * @return array<string, Key>
+     */
+    public function uniqueKeys(string $table): array
+    {
+        if (isset($this->uniqueKeys[$table])) {
+            return $this->uniqueKeys[$table];
+        }
+
+        $keys = [];
+        foreach ($this->rows(
+            'SELECT c.relname::text AS name, i.indisprimary::int AS is_primary, a.attname::text AS column_name '
+            . 'FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid JOIN pg_class c ON c.oid = i.indexrelid '
+            . 'CROSS JOIN LATERAL generate_series(1, i.indnkeyatts::int) AS k(ord) '
+            . 'JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = i.indkey[k.ord - 1] '
+            . 'WHERE t.relname = ? AND pg_table_is_visible(t.oid) AND i.indisunique AND i.indisvalid '
+            . 'AND i.indpred IS NULL AND i.indexprs IS NULL ORDER BY i.indisprimary, c.relname, k.ord',
+            $table,
+        ) as $row) {
+            $name = (string) $row['name'];
+            $keys[$name] ??= ['primary' => (bool) (int) $row['is_primary'], 'columns' => []];
+            $keys[$name]['columns'][] = (string) $row['column_name'];
+        }
+
+        return $keys === [] ? [] : $this->uniqueKeys[$table] = $keys;
+    }
+
+    /**
+     * Columns that tell the rows of a table apart.
+     *
+     * @return list<string> the primary key, or ctid for a table without one
+     */
+    public function rowKey(string $table): array
+    {
+        foreach ($this->uniqueKeys($table) as $key) {
+            if ($key['primary']) {
+                return $key['columns'];
+            }
+        }
+
+        return ['ctid'];
+    }
+
+    /**
+     * Indexes and constraints named `<table>_...`, as the schema translator
+     * names them. The name of a primary key does not matter.
+     *
+     * @return array<string, bool> whether each one belongs to a constraint
+     */
+    public function prefixedIndexes(string $table): array
+    {
+        $indexes = [];
+        foreach ($this->rows(
+            'SELECT c.relname::text AS name, EXISTS (SELECT 1 FROM pg_constraint o WHERE o.conindid = i.indexrelid AND o.conrelid = t.oid)::int AS is_constraint '
+            . 'FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid JOIN pg_class c ON c.oid = i.indexrelid '
+            . "WHERE t.relname = ? AND pg_table_is_visible(t.oid) AND NOT i.indisprimary AND starts_with(c.relname::text, t.relname::text || '_') ORDER BY c.relname",
+            $table,
+        ) as $row) {
+            $indexes[(string) $row['name']] = (bool) (int) $row['is_constraint'];
+        }
+
+        return $indexes;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function rows(string $sql, string $table): array
+    {
+        if ($this->driver === null) {
+            return [];
+        }
+
+        try {
+            return $this->driver->executeQuery($sql, [$table])->fetchAllAssociative();
+        } catch (\Throwable $e) {
+            // A translation without this is still worth trying, but may then
+            // be refused by the server.
+            $this->logger?->warning('PostgreSQL translator: failed to read the definition of a table', [
+                'table' => $table,
+                'error' => $e->getMessage(),
+                'exception' => $e,
+            ]);
+
+            return [];
+        }
+    }
+}

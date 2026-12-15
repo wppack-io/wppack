@@ -16,6 +16,7 @@ namespace WPPack\Component\Database\Bridge\AuroraDSQL\Tests;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Database\Bridge\AuroraDSQL\AuroraDSQLDriver;
+use WPPack\Component\Database\Tests\MySQLDialectTestTrait;
 use WPPack\Component\Database\Tests\WpdbIntegrationTestTrait;
 use WPPack\Component\Database\WPPackWpdb;
 
@@ -25,6 +26,7 @@ use WPPack\Component\Database\WPPackWpdb;
 final class AuroraDSQLWpdbIntegrationTest extends TestCase
 {
     use DSQLProxyTrait;
+    use MySQLDialectTestTrait;
     use WpdbIntegrationTestTrait;
 
     private WPPackWpdb $testWpdb;

@@ -22,32 +22,32 @@ final class PostgreSQLTypeMapper implements TypeMapperInterface
 {
     /**
      * PostgreSQL type for an upper-case MySQL type name without parameters.
+     *
+     * PostgreSQL has no unsigned integers, so those get the next larger type;
+     * BIGINT UNSIGNED stays BIGINT. BOOLEAN is a number in MySQL, and is
+     * compared with 0 and 1.
      */
-    public static function fromMySQLType(string $mysqlType): string
+    public static function fromMySQLType(string $mysqlType, bool $unsigned = false): string
     {
         return match ($mysqlType) {
-            'TINYINT' => 'SMALLINT',
-            'MEDIUMINT', 'INT' => 'INTEGER',
-            'BIGINT' => 'BIGINT',
-            'INTEGER' => 'INTEGER',
-            'SMALLINT' => 'SMALLINT',
-            'DOUBLE' => 'DOUBLE PRECISION',
-            'FLOAT' => 'REAL',
-            'DATETIME' => 'TIMESTAMP',
-            'TINYTEXT', 'MEDIUMTEXT', 'LONGTEXT', 'TEXT' => 'TEXT',
-            'VARCHAR' => 'VARCHAR',
-            'CHAR' => 'CHAR',
-            'DECIMAL' => 'DECIMAL',
+            'TINYINT', 'BOOL', 'BOOLEAN', 'YEAR', 'SMALLSERIAL' => 'SMALLINT',
+            'SMALLINT' => $unsigned ? 'INTEGER' : 'SMALLINT',
+            'MEDIUMINT' => 'INTEGER',
+            'INT', 'INTEGER' => $unsigned ? 'BIGINT' : 'INTEGER',
+            'BIGINT', 'BIT', 'SERIAL', 'BIGSERIAL' => 'BIGINT',
+            'DOUBLE', 'DOUBLE PRECISION' => 'DOUBLE PRECISION',
+            'FLOAT', 'REAL' => 'REAL',
+            'DECIMAL', 'DEC', 'FIXED' => 'DECIMAL',
             'NUMERIC' => 'NUMERIC',
-            'REAL' => 'REAL',
-            'BOOLEAN' => 'BOOLEAN',
-            'TINYBLOB', 'MEDIUMBLOB', 'LONGBLOB', 'BLOB' => 'BYTEA',
-            'VARBINARY', 'BINARY' => 'BYTEA',
-            'ENUM' => 'TEXT',
-            'JSON' => 'JSONB',
+            'VARCHAR', 'CHARACTER VARYING', 'NVARCHAR' => 'VARCHAR',
+            'CHAR', 'CHARACTER', 'NCHAR' => 'CHAR',
+            'TINYBLOB', 'MEDIUMBLOB', 'LONGBLOB', 'BLOB', 'VARBINARY', 'BINARY', 'BYTEA' => 'BYTEA',
+            'JSON', 'JSONB' => 'JSONB',
             'DATE' => 'DATE',
             'TIME' => 'TIME',
-            'TIMESTAMP' => 'TIMESTAMP',
+            'DATETIME', 'TIMESTAMP' => 'TIMESTAMP',
+            'TIMESTAMPTZ' => 'TIMESTAMPTZ',
+            'UUID' => 'UUID',
             default => 'TEXT',
         };
     }
@@ -68,6 +68,9 @@ final class PostgreSQLTypeMapper implements TypeMapperInterface
         if (preg_match('/^numeric\((\d+)\)/', $normalized, $m)) {
             return "DECIMAL({$m[1]})";
         }
+
+        // The precision of a time is of no interest to MySQL code.
+        $normalized = (string) preg_replace('/^(timestamp|time)\(\d+\)/', '$1', $normalized);
 
         return match ($normalized) {
             'integer', 'int4' => 'INT(11)',
