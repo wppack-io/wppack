@@ -24,13 +24,9 @@ use WPPack\Component\Dsn\Dsn;
  * Activates only when DATABASE_DSN points to a MySQL backend. The driver
  * is constructed from the DSN and then exercised against a scratch table.
  *
- * The quoteStringLiteral* cases assume MySQL default sql_mode — specifically
- * that NO_BACKSLASH_ESCAPES is *not* set. MySQLDriver::setCompatibleSqlMode()
- * does not flip that mode either way, so on a server configured with
- * NO_BACKSLASH_ESCAPES on, the expected 'O\\'Brien' output becomes
- * 'O''Brien' and these asserts will fail. That is an acceptable limitation:
- * real-world WP installs keep the default, and switching the mode at test
- * boot would divert from the rest of the suite.
+ * The quoteStringLiteral* cases rely on NO_BACKSLASH_ESCAPES being off,
+ * which MySQLDriver::setCompatibleSqlMode() ensures on every connection, as
+ * wpdb does since WordPress 7.2.
  */
 final class MySQLDriverTest extends TestCase
 {
@@ -82,5 +78,25 @@ final class MySQLDriverTest extends TestCase
     {
         self::assertSame("'a\\\\b'", $this->driver->quoteStringLiteral('a\\b'));
         self::assertSame("'line1\\nline2'", $this->driver->quoteStringLiteral("line1\nline2"));
+    }
+
+    #[Test]
+    public function connectDropsTheSqlModesWpdbDrops(): void
+    {
+        $before = $this->driver->executeQuery('SELECT @@GLOBAL.sql_mode AS mode')->fetchOne();
+        $this->driver->executeStatement("SET GLOBAL sql_mode = 'NO_BACKSLASH_ESCAPES,STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION'");
+
+        try {
+            $this->driver->close();
+            $this->driver->connect();
+
+            self::assertSame(
+                'NO_ENGINE_SUBSTITUTION',
+                $this->driver->executeQuery('SELECT @@SESSION.sql_mode AS mode')->fetchOne(),
+            );
+            self::assertSame("'O\\'Brien'", $this->driver->quoteStringLiteral("O'Brien"));
+        } finally {
+            $this->driver->executeStatement('SET GLOBAL sql_mode = ?', [$before]);
+        }
     }
 }

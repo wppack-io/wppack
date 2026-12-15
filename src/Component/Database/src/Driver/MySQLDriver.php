@@ -245,7 +245,7 @@ class MySQLDriver extends AbstractDriver
         }
 
         $modes = array_filter(array_map('trim', explode(',', (string) $row[0])), static fn(string $m): bool => $m !== '');
-        $incompatible = ['NO_ZERO_DATE', 'ONLY_FULL_GROUP_BY', 'STRICT_TRANS_TABLES', 'STRICT_ALL_TABLES', 'TRADITIONAL', 'ANSI'];
+        $incompatible = ['NO_ZERO_DATE', 'ONLY_FULL_GROUP_BY', 'STRICT_TRANS_TABLES', 'STRICT_ALL_TABLES', 'TRADITIONAL', 'ANSI', 'NO_BACKSLASH_ESCAPES'];
         $modes = array_values(array_diff($modes, $incompatible));
 
         // Sql-mode names arrive from @@SESSION.sql_mode, which only ever

@@ -97,8 +97,7 @@ final class PrivacyExportSubscriber
 
         // Get the exports directory relative path from WordPress
         $exportsDir = wp_privacy_exports_dir();
-        $uploadsDir = wp_upload_dir();
-        $basedir = $uploadsDir['basedir'] ?? '';
+        $basedir = wp_upload_dir()['basedir'];
 
         foreach ($files as $localFile) {
             if (!is_file($localFile)) {
@@ -108,7 +107,7 @@ final class PrivacyExportSubscriber
             $filename = basename($localFile);
 
             // Determine relative path within uploads using directory comparison
-            if ($basedir !== '' && str_starts_with($exportsDir, $basedir)) {
+            if (str_starts_with($exportsDir, $basedir)) {
                 $relativePath = ltrim(substr($exportsDir, \strlen($basedir)), '/');
             } else {
                 $relativePath = 'wp-personal-data-exports/';

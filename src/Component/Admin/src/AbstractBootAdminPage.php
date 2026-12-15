@@ -30,7 +30,7 @@ namespace WPPack\Component\Admin;
  * capability checks and network-admin handling stay with
  * AbstractAdminPage.
  *
- * Requires WordPress 7.0+ (core ships `@wordpress/boot` and script
+ * Requires WordPress 7.2+ (core ships `@wordpress/boot` and script
  * module translations from 7.0).
  */
 abstract class AbstractBootAdminPage extends AbstractAdminPage

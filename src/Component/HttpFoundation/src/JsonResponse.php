@@ -18,6 +18,7 @@ class JsonResponse extends Response
     public readonly mixed $data;
 
     /**
+     * @param int<100, 599>         $statusCode
      * @param array<string, string> $headers
      */
     public function __construct(

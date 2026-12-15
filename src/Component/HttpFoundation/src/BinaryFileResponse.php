@@ -20,6 +20,7 @@ class BinaryFileResponse extends Response
     public readonly string $disposition;
 
     /**
+     * @param int<100, 599>         $statusCode
      * @param array<string, string> $headers
      */
     public function __construct(

@@ -21,6 +21,7 @@ use WPPack\Component\Templating\TemplateRendererInterface;
 
 abstract class AbstractSettingsPage
 {
+    /** @var non-falsy-string */
     public readonly string $slug;
     public readonly string $label;
     public readonly string $menuLabel;

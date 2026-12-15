@@ -36,7 +36,6 @@ class MySQLSchemaReader implements SchemaReaderInterface
     {
         $wpdb = $db->wpdb();
 
-        /** @phpstan-ignore property.protected */
         $dbName = $wpdb->dbname;
 
         $rows = $db->fetchAllAssociative(

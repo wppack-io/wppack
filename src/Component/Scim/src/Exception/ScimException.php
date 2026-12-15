@@ -17,6 +17,9 @@ use WPPack\Component\Scim\Schema\ScimConstants;
 
 class ScimException extends \RuntimeException implements ExceptionInterface
 {
+    /**
+     * @param int<100, 599> $httpStatus
+     */
     public function __construct(
         string $message,
         private readonly int $httpStatus = 400,
@@ -26,6 +29,9 @@ class ScimException extends \RuntimeException implements ExceptionInterface
         parent::__construct($message, 0, $previous);
     }
 
+    /**
+     * @return int<100, 599>
+     */
     public function getHttpStatus(): int
     {
         return $this->httpStatus;

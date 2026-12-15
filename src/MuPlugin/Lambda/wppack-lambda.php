@@ -16,7 +16,7 @@ declare(strict_types=1);
  * Description:       Lambda environment support (URL rewriting, Site Health adjustments)
  * Version:           1.0.0
  * Requires PHP:      8.2
- * Requires at least: 7.0
+ * Requires at least: 7.2
  * Author:            WPPack
  * License:           MIT
  */

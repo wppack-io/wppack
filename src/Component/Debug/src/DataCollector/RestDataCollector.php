@@ -53,12 +53,8 @@ final class RestDataCollector extends AbstractDataCollector
             $methods = [];
             $callback = '';
             foreach ($handlers as $handler) {
-                if (isset($handler['methods'])) {
-                    foreach ($handler['methods'] as $method => $enabled) {
-                        if ($enabled) {
-                            $methods[] = $method;
-                        }
-                    }
+                foreach (array_keys($handler['methods']) as $method) {
+                    $methods[] = $method;
                 }
                 if ($callback === '' && isset($handler['callback'])) {
                     $callback = $this->formatCallback($handler['callback']);

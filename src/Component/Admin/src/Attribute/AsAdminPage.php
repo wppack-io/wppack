@@ -17,6 +17,7 @@ namespace WPPack\Component\Admin\Attribute;
 final class AsAdminPage
 {
     public function __construct(
+        /** @var non-falsy-string */
         public readonly string $slug,
         public readonly string $label,
         public readonly string $menuLabel = '',

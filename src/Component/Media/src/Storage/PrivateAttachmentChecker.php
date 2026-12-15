@@ -26,7 +26,7 @@ final readonly class PrivateAttachmentChecker
     {
         if ($private) {
             update_post_meta($attachmentId, self::META_KEY, '1');
-        } else {
+        } elseif ($attachmentId > 0) {
             delete_post_meta($attachmentId, self::META_KEY);
         }
     }

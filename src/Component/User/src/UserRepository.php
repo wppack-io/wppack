@@ -102,7 +102,7 @@ final readonly class UserRepository implements UserRepositoryInterface
 
     public function deleteMeta(int $userId, string $key, mixed $value = ''): bool
     {
-        return delete_user_meta($userId, $key, $value);
+        return $userId > 0 && delete_user_meta($userId, $key, $value);
     }
 
     private function findBy(string $field, string $value): ?\WP_User

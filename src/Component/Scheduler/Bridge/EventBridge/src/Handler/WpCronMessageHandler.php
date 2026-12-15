@@ -33,7 +33,9 @@ final class WpCronMessageHandler
 
     public function __invoke(WpCronMessage $message): void
     {
-        // Execute the WordPress action — identical to wp-cron.php behavior
+        // Execute the WordPress action — identical to wp-cron.php behavior,
+        // which passes string-keyed args through as they were scheduled.
+        // @phpstan-ignore argument.type
         do_action_ref_array($message->hook, $message->args);
 
         // Update local state

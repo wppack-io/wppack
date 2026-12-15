@@ -16,12 +16,14 @@ namespace WPPack\Component\HttpFoundation;
 class Response
 {
     public readonly string $content;
+    /** @var int<100, 599> */
     public readonly int $statusCode;
 
     /** @var array<string, string> */
     public readonly array $headers;
 
     /**
+     * @param int<100, 599>         $statusCode
      * @param array<string, string> $headers
      */
     public function __construct(

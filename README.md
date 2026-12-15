@@ -4,7 +4,7 @@
 [![Codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack)](https://codecov.io/gh/wppack-io/wppack)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![PHP Version](https://img.shields.io/badge/PHP-8.2%2B-777BB4.svg)](https://php.net)
-[![WordPress](https://img.shields.io/badge/WordPress-7.0%2B-21759B.svg)](https://wordpress.org)
+[![WordPress](https://img.shields.io/badge/WordPress-7.2%2B-21759B.svg)](https://wordpress.org)
 
 WPPack is a Symfony-inspired component library that brings modern PHP
 development practices to WordPress **without replacing it**. Adopt a single
@@ -114,7 +114,7 @@ plugins.
 ## Requirements
 
 - **PHP 8.2 or higher**
-- **WordPress 7.0 or higher** — CI tests against WP 7.0 / 7.1 and the upcoming 7.2 (beta/RC via `roots/wordpress-full`) across every supported DB engine.
+- **WordPress 7.2 or higher** — CI tests against WP 7.2 across every supported DB engine.
 
 ## Development
 
@@ -123,7 +123,7 @@ plugins.
 composer install
 
 # Start backing services (MySQL, PostgreSQL, Redis, etc.)
-docker compose up -d --wait
+docker compose up -d --wait   # or, with Apple container: bin/test-services up
 
 # Static analysis (PHPStan level 8)
 vendor/bin/phpstan analyse

@@ -94,7 +94,7 @@ final readonly class PostRepository implements PostRepositoryInterface
 
     public function deleteMeta(int $postId, string $key, mixed $value = ''): bool
     {
-        return delete_post_meta($postId, $key, $value);
+        return $postId > 0 && delete_post_meta($postId, $key, $value);
     }
 
     public function findOneByMeta(string $metaKey, string $metaValue, string $postType = 'any', string $postStatus = 'any'): ?int

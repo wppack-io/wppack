@@ -349,7 +349,6 @@ final class DatabaseManager
         }
 
         // Standard WordPress — reuse existing mysqli connection
-        /** @phpstan-ignore property.protected */
         $dbh = $wpdb->dbh;
 
         if ($dbh instanceof \mysqli) {

@@ -18,6 +18,7 @@ use WPPack\Component\Shortcode\Attribute\AsShortcode;
 
 abstract class AbstractShortcode
 {
+    /** @var non-empty-string */
     public readonly string $name;
     public readonly string $description;
 

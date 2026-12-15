@@ -66,9 +66,8 @@ final class MigrateCommand extends AbstractCommand
         ));
 
         $uploadDir = wp_upload_dir();
-        $uploadError = $uploadDir['error'] ?? null;
-        if (!empty($uploadError) || !isset($uploadDir['basedir'])) {
-            $output->error(sprintf('Cannot resolve the uploads directory: %s', $uploadError ?: 'unknown error'));
+        if ($uploadDir['error'] !== false) {
+            $output->error(sprintf('Cannot resolve the uploads directory: %s', $uploadDir['error']));
 
             return self::FAILURE;
         }

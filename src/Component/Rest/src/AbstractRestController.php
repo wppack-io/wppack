@@ -22,6 +22,7 @@ abstract class AbstractRestController
     use SecurityAwareTrait;
 
     /**
+     * @param int<100, 599> $statusCode
      * @param array<string, string> $headers
      */
     protected function json(mixed $data, int $statusCode = 200, array $headers = []): JsonResponse
@@ -46,6 +47,7 @@ abstract class AbstractRestController
     }
 
     /**
+     * @param int<100, 599> $statusCode
      * @param array<string, string> $headers
      */
     protected function response(mixed $data = null, int $statusCode = 200, array $headers = []): Response

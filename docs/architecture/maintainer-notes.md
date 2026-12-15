@@ -11,10 +11,10 @@ CLAUDE.md のセッション運用ルールと分離した、コンポーネン�
 - 個別パッケージリポジトリは splitsh-lite で publish
 - ディレクトリ構成の詳細: [architecture/monorepo.md](./monorepo.md)
 - CI/CD: GitHub Actions
-  - **push / PR (auto, 18 jobs)**: WP 7.1 × PHP {8.2-8.5} × DB
-    {wpdb,sqlite,mysql,postgresql} + smoke combo (PHP 8.2 × wpdb) for
-    WP {7.0, 7.2 (beta/RC)}.
-  - **workflow_dispatch (manual, 48 jobs)**: full PHP × DB × WP matrix。
+  - **push / PR (auto, 16 jobs)**: WP 7.2 × PHP {8.2-8.5} × DB
+    {wpdb,sqlite,mysql,postgresql}。`ci.yml` の `prerelease` に次の WP
+    を設定している間は、その smoke combo (PHP 8.2 × wpdb) が 1 つ加わる。
+  - **workflow_dispatch (manual)**: full PHP × DB × WP matrix。
     Actions UI または `gh workflow run ci.yml` から実行。
   - actions は `.github/workflows/actions.lock` で commit まで固定している。
     `uses:` を変えたりワークフローを追加したら `gh actions-lock` を実行し、
@@ -25,12 +25,13 @@ CLAUDE.md のセッション運用ルールと分離した、コンポーネン�
   - 同じ PR / ブランチで新しい push があると、実行中の古い run は
     キャンセルされる(`concurrency`)。手動実行は別グループなので
     push では止まらない。
-  - 最低対応 WP は 7.0(管理画面が `@wordpress/boot` を使うため)。
+  - 最低対応 WP は 7.2(管理画面が 7.2 の `@wordpress/*` パッケージに
+    合わせてビルドされているため)。
     引き上げるときは README、各 `composer.json` の
     `wordpress/core-implementation`、プラグインヘッダーの
     `Requires at least`、`ci.yml` の WP 一覧をそろえて更新する。
-  - 新しい WP マイナーがリリースされたら `ci.yml` の `stable` /
-    `prerelease` を更新し、ループの WP 一覧に追加する。
+  - 次の WP マイナーの beta が出たら `ci.yml` の `prerelease` に設定し、
+    リリースされたら `stable` に移して `prerelease` を空に戻す。
 
 ## Backward Compatibility
 
@@ -134,7 +135,7 @@ DSN-driven factory (Database driver / Mailer transport / Cache adapter)
 
 プラグインの管理画面は `AbstractBootAdminPage`(Admin コンポーネント)を
 継承し、JS は `@wordpress/build` のルート(`routes/<name>/stage.jsx`)と
-して書く。WordPress 7.0+ の core の `@wordpress/boot` で描画される。
+して書く。WordPress 7.2+ の core の `@wordpress/boot` で描画される。
 詳細と package.json の雛形は
 [components/admin](../components/admin/README.md#react-管理画面wordpressboot)。
 

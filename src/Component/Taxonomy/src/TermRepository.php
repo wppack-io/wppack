@@ -63,10 +63,6 @@ final readonly class TermRepository implements TermRepositoryInterface
             return (int) $result['term_id'];
         }
 
-        if (\is_int($result) && $result > 0) {
-            return $result;
-        }
-
         return null;
     }
 
@@ -140,7 +136,7 @@ final readonly class TermRepository implements TermRepositoryInterface
 
     public function deleteMeta(int $termId, string $key, mixed $value = ''): bool
     {
-        return delete_term_meta($termId, $key, $value);
+        return $termId > 0 && delete_term_meta($termId, $key, $value);
     }
 
     public function setObjectTerms(int $objectId, array $terms, string $taxonomy, bool $append = false): array

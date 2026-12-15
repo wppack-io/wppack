@@ -19,6 +19,7 @@ class RedirectResponse extends Response
     public readonly bool $safe;
 
     /**
+     * @param int<100, 599>         $statusCode
      * @param array<string, string> $headers
      */
     public function __construct(

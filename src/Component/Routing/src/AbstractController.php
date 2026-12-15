@@ -36,6 +36,7 @@ abstract class AbstractController
 
     /**
      * @param array<string, mixed> $parameters
+     * @param int<100, 599> $statusCode
      * @param array<string, string> $headers
      */
     protected function render(
@@ -63,6 +64,7 @@ abstract class AbstractController
 
     /**
      * @param array<string, mixed> $context
+     * @param int<100, 599> $statusCode
      * @param array<string, string> $headers
      */
     protected function renderTemplate(
@@ -76,6 +78,7 @@ abstract class AbstractController
 
     /**
      * @param array<string, mixed> $context
+     * @param int<100, 599> $statusCode
      * @param array<string, string> $headers
      */
     protected function renderBlockTemplate(
@@ -88,6 +91,7 @@ abstract class AbstractController
     }
 
     /**
+     * @param int<100, 599> $statusCode
      * @param array<string, string> $headers
      */
     protected function json(
@@ -99,6 +103,7 @@ abstract class AbstractController
     }
 
     /**
+     * @param int<100, 599> $statusCode
      * @param array<string, string> $headers
      */
     protected function redirect(

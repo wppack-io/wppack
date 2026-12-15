@@ -17,6 +17,7 @@ use WPPack\Component\Feed\Attribute\AsFeed;
 
 abstract class AbstractFeed
 {
+    /** @var non-empty-string */
     public readonly string $slug;
     public readonly string $label;
 

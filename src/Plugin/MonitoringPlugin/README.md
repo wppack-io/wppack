@@ -22,7 +22,7 @@ composer require wppack/monitoring-plugin
 ## Requirements
 
 - PHP 8.2+
-- WordPress 6.7 or higher
+- WordPress 7.2 or higher
 - AWS account with CloudWatch (for AWS metrics)
 - Cloudflare account (for Cloudflare analytics)
 

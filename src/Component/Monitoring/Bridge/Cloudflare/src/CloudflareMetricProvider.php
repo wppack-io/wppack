@@ -279,9 +279,7 @@ final class CloudflareMetricProvider implements MetricProviderInterface
 
             switch ($source) {
                 case 'sum':
-                    if (\is_string($config)) {
-                        $sumFields[] = $config;
-                    }
+                    $sumFields[] = $config;
                     $needsZone = true;
                     break;
                 case 'uniq':
@@ -290,14 +288,8 @@ final class CloudflareMetricProvider implements MetricProviderInterface
                     break;
                 case 'computed':
                     // Add dependency fields
-                    foreach ((array) $config as $dep) {
-                        if (!\is_string($dep)) {
-                            continue;
-                        }
-                        $depMapping = self::FIELD_MAP[$dep] ?? null;
-                        if ($depMapping !== null && $depMapping[0] === 'sum') {
-                            $sumFields[] = $depMapping[1];
-                        }
+                    foreach ($config as $dep) {
+                        $sumFields[] = self::FIELD_MAP[$dep][1];
                     }
                     $needsZone = true;
                     break;
@@ -306,10 +298,7 @@ final class CloudflareMetricProvider implements MetricProviderInterface
                     $needsZone = true;
                     break;
                 case 'waf':
-                    if ($config === null || \is_string($config)) {
-                        $alias = self::WAF_ALIASES[$metric->metricName] ?? $metric->metricName;
-                        $wafAliases[$alias] = $config;
-                    }
+                    $wafAliases[self::WAF_ALIASES[$metric->metricName]] = $config;
                     break;
             }
         }

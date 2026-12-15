@@ -11,7 +11,7 @@ composer require wppack/oauth-login-plugin
 ## Requirements
 
 - PHP 8.2+
-- WordPress 6.7 or higher
+- WordPress 7.2 or higher
 - OAuth 2.0 / OpenID Connect provider
 
 ## Architecture

@@ -17,6 +17,7 @@ namespace WPPack\Component\Shortcode\Attribute;
 final class AsShortcode
 {
     public function __construct(
+        /** @var non-empty-string */
         public readonly string $name,
         public readonly string $description = '',
     ) {}

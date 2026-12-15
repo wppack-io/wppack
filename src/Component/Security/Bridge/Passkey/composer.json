@@ -6,7 +6,7 @@
   "require": {
     "php": "^8.2",
     "web-auth/webauthn-lib": "^5.3",
-    "wordpress/core-implementation": "^7.0",
+    "wordpress/core-implementation": "^7.2",
     "wppack/security": "^1.0"
   },
   "autoload": {

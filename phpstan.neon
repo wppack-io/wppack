@@ -50,3 +50,10 @@ parameters:
             identifier: function.alreadyNarrowedType
             path: src/Component/Debug/demo/wp-die.php
             reportUnmatched: false
+        # gettext wrappers: the literals are at the caller, which is also
+        # where the string extraction (make-pot) looks for them.
+        -
+            message: '#^Parameter \#\d+ \$(text|domain|single|plural|context) of function \w+ expects literal-string, string given\.$#'
+            paths:
+                - src/Component/Admin/src/AbstractAdminPage.php
+                - src/Component/Translation/src/Translator.php

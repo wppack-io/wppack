@@ -22,7 +22,7 @@ composer require wppack/s3-storage-plugin
 ## Requirements
 
 - PHP 8.2+
-- WordPress 6.7 or higher
+- WordPress 7.2 or higher
 - AWS account with S3 and SQS
 
 ## Features

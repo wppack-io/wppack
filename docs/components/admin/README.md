@@ -110,7 +110,7 @@ class MyPluginPage extends AbstractAdminPage
 
 ### React 管理画面（`@wordpress/boot`）
 
-DataViews / DataForm などで組む React の管理画面は `AbstractBootAdminPage` を継承します。WordPress 7.0+ の core が持つ `@wordpress/boot` script module で描画され、wp-admin のメニューを残したまま、画面内の移動は `p` クエリ（`admin.php?page=my-plugin&p=/settings`）で行います。
+DataViews / DataForm などで組む React の管理画面は `AbstractBootAdminPage` を継承します。WordPress 7.2+ の core が持つ `@wordpress/boot` script module で描画され、wp-admin のメニューを残したまま、画面内の移動は `p` クエリ（`admin.php?page=my-plugin&p=/settings`）で行います。
 
 JS は [`@wordpress/build`](https://www.npmjs.com/package/@wordpress/build) のルートとして書きます。
 

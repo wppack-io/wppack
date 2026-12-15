@@ -33,7 +33,7 @@ final class ActionSchedulerMessageHandler
 
     public function __invoke(ActionSchedulerMessage $message): void
     {
-        do_action_ref_array($message->hook, $message->args);
+        do_action_ref_array($message->hook, array_values($message->args));
 
         if ($message->actionId > 0 && class_exists(\ActionScheduler::class)) {
             // @codeCoverageIgnoreStart

@@ -17,6 +17,7 @@ namespace WPPack\Component\Feed\Attribute;
 final class AsFeed
 {
     public function __construct(
+        /** @var non-empty-string */
         public readonly string $slug,
         public readonly string $label = '',
     ) {}
