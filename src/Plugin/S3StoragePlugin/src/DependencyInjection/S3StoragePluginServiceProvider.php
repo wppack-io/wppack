@@ -228,7 +228,8 @@ final class S3StoragePluginServiceProvider implements ServiceProviderInterface
         $builder->register(NonceManager::class);
 
         // REST URL Generator
-        $builder->register(RestUrlGenerator::class);
+        $builder->register(RestUrlGenerator::class)
+            ->addArgument(new Reference(RestRegistry::class));
 
         // Admin assets
         $pluginUrl = plugin_dir_url($this->pluginFile);

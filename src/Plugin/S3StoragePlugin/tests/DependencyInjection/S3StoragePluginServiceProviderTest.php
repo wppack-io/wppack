@@ -31,6 +31,7 @@ use WPPack\Component\Messenger\MessageBusInterface;
 use WPPack\Component\Nonce\NonceManager;
 use WPPack\Component\PostType\PostRepository;
 use WPPack\Component\PostType\PostRepositoryInterface;
+use WPPack\Component\Rest\RestRegistry;
 use WPPack\Component\Rest\RestUrlGenerator;
 use WPPack\Component\Storage\Adapter\StorageAdapterInterface;
 use WPPack\Component\Storage\Bridge\S3\S3StorageAdapter;
@@ -518,6 +519,17 @@ final class S3StoragePluginServiceProviderTest extends TestCase
         $this->provider->register($this->builder);
 
         self::assertTrue($this->builder->hasDefinition(NonceManager::class));
+    }
+
+    #[Test]
+    public function restUrlGeneratorReceivesTheRouteRegistry(): void
+    {
+        $this->provider->register($this->builder);
+
+        self::assertEquals(
+            [new Reference(RestRegistry::class)],
+            array_values($this->builder->findDefinition(RestUrlGenerator::class)->getArguments()),
+        );
     }
 
     #[Test]
