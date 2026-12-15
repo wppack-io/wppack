@@ -1,0 +1,224 @@
+<?php
+
+/*
+ * This file is part of the WPPack package.
+ *
+ * (c) Tsuyoshi Tsurushima
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+declare(strict_types=1);
+
+namespace WPPack\Component\Database\Bridge\AuroraDSQL\Tests;
+
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Psr\Log\AbstractLogger;
+use WPPack\Component\Database\Bridge\AuroraDSQL\AuroraDSQLDriver;
+use WPPack\Component\Database\Exception\DriverException;
+use WPPack\Component\Database\Exception\UnsupportedFeatureException;
+
+/**
+ * Runs translated schema statements, so that what the translator writes is
+ * what DSQL takes.
+ */
+final class AuroraDSQLSchemaIntegrationTest extends TestCase
+{
+    use DSQLProxyTrait;
+
+    private AuroraDSQLDriver $driver;
+
+    protected function setUp(): void
+    {
+        $this->driver = $this->connectToProxy();
+        $this->dropTables();
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->driver)) {
+            $this->dropTables();
+            $this->driver->close();
+        }
+    }
+
+    #[Test]
+    public function wordPressCoreSchemaIsCreatedWithEveryIndex(): void
+    {
+        require_once ABSPATH . 'wp-admin/includes/schema.php';
+
+        $schema = str_replace($GLOBALS['wpdb']->prefix, 'dsqlt_', wp_get_db_schema('all'));
+        $keys = [];
+        foreach (array_filter(array_map('trim', explode(';', $schema))) as $statement) {
+            $this->execute($statement);
+
+            preg_match('/^CREATE TABLE (\w+)/', $statement, $table);
+            preg_match_all('/^\s*(?:UNIQUE )?KEY (\w+)/m', $statement, $names);
+            $keys[$table[1]] = $names[1];
+        }
+
+        self::assertGreaterThan(10, \count($keys));
+
+        // Several tables have a key of the same name, such as meta_key.
+        foreach ($keys as $table => $expected) {
+            $found = array_unique(array_column($this->query('SHOW INDEX FROM ' . $table), 'Key_name'));
+            self::assertEqualsCanonicalizing(['PRIMARY', ...$expected], $found, $table);
+        }
+    }
+
+    #[Test]
+    public function showIndexListsKeyColumnsOnly(): void
+    {
+        $this->execute('CREATE TABLE dsqlt_a (id bigint AUTO_INCREMENT, a varchar(20), b longtext, PRIMARY KEY (id), KEY ab (a, id), KEY b (b(50)))');
+
+        $columns = array_map(
+            static fn(array $row): array => [$row['Key_name'], (int) $row['Seq_in_index'], $row['Column_name'], $row['Sub_part']],
+            $this->query('SHOW INDEX FROM dsqlt_a'),
+        );
+
+        self::assertSame([
+            ['PRIMARY', 1, 'id', null],
+            ['ab', 1, 'a', null],
+            ['ab', 2, 'id', null],
+            ['b', 1, 'b', '50'],
+        ], $columns);
+        self::assertCount(2, $this->query("SHOW INDEX FROM dsqlt_a WHERE Key_name = 'ab'"));
+        self::assertCount(0, $this->query("SHOW INDEX FROM dsqlt_a WHERE Key_name = 'nope'"));
+    }
+
+    #[Test]
+    public function alterTableChangesAnExistingTable(): void
+    {
+        $this->execute('CREATE TABLE dsqlt_a (id bigint AUTO_INCREMENT PRIMARY KEY, a varchar(20), z int, UNIQUE KEY a (a))');
+        $this->execute("INSERT INTO dsqlt_a (a, z) VALUES ('one', 1)");
+
+        $this->execute("ALTER TABLE dsqlt_a ADD COLUMN b varchar(9) NOT NULL DEFAULT 'x' AFTER a, ADD INDEX b (b), DROP COLUMN z");
+        $this->execute("ALTER TABLE dsqlt_a ALTER COLUMN b SET DEFAULT 'y', DROP INDEX a");
+        $this->execute("INSERT INTO dsqlt_a (a) VALUES ('one')");
+
+        self::assertSame(
+            [['id' => '1', 'a' => 'one', 'b' => 'x'], ['id' => '2', 'a' => 'one', 'b' => 'y']],
+            $this->query('SELECT * FROM dsqlt_a ORDER BY id'),
+        );
+        self::assertSame(['PRIMARY', 'b'], array_column($this->query('SHOW INDEX FROM dsqlt_a'), 'Key_name'));
+    }
+
+    #[Test]
+    public function changeColumnAppliesWhatDsqlCan(): void
+    {
+        $this->execute("CREATE TABLE dsqlt_a (id bigint AUTO_INCREMENT PRIMARY KEY, a varchar(20) NOT NULL DEFAULT '', n int NOT NULL DEFAULT 0, p decimal(10,2), d datetime NOT NULL DEFAULT '0000-00-00 00:00:00')");
+
+        // The same column once more, as dbDelta() sends it.
+        foreach ([
+            'id id bigint(20) unsigned NOT NULL auto_increment',
+            "a a varchar(20) NOT NULL DEFAULT ''",
+            "n n int(11) NOT NULL DEFAULT '0'",
+            'p p decimal(10,2) NULL',
+            "d d datetime NOT NULL DEFAULT '0000-00-00 00:00:00'",
+        ] as $definition) {
+            self::assertSame([], $this->driver->getQueryTranslator()->translate('ALTER TABLE dsqlt_a CHANGE COLUMN ' . $definition));
+        }
+
+        $this->execute("ALTER TABLE dsqlt_a CHANGE a c varchar(20) NULL DEFAULT 'q'");
+        $this->execute('INSERT INTO dsqlt_a (n) VALUES (1)');
+        self::assertSame('q', $this->query('SELECT c FROM dsqlt_a')[0]['c']);
+
+        $this->expectException(UnsupportedFeatureException::class);
+        $this->execute('ALTER TABLE dsqlt_a MODIFY c varchar(50)');
+    }
+
+    #[Test]
+    public function foreignKeysAreEnforced(): void
+    {
+        $this->execute('CREATE TABLE dsqlt_a (id bigint AUTO_INCREMENT PRIMARY KEY)');
+        $this->execute('CREATE TABLE dsqlt_b (id bigint AUTO_INCREMENT PRIMARY KEY, a_id bigint, FOREIGN KEY (a_id) REFERENCES dsqlt_a (id) ON DELETE CASCADE)');
+        $this->execute('CREATE TABLE dsqlt_c (id bigint AUTO_INCREMENT PRIMARY KEY, a_id bigint)');
+        $this->execute('ALTER TABLE dsqlt_c ADD CONSTRAINT c_a FOREIGN KEY (a_id) REFERENCES dsqlt_a (id)');
+        $this->execute('INSERT INTO dsqlt_a (id) VALUES (1)');
+        $this->execute('INSERT INTO dsqlt_b (a_id) VALUES (1)');
+        $this->execute('DELETE FROM dsqlt_a');
+        self::assertSame([], $this->query('SELECT * FROM dsqlt_b'));
+
+        $this->expectException(DriverException::class);
+        $this->execute('INSERT INTO dsqlt_c (a_id) VALUES (9)');
+    }
+
+    #[Test]
+    public function truncateAndAutoIncrementSetTheNextId(): void
+    {
+        $this->execute('CREATE TABLE dsqlt_a (id bigint AUTO_INCREMENT PRIMARY KEY, a int)');
+        $this->execute('INSERT INTO dsqlt_a (a) VALUES (1), (2)');
+        $this->execute('TRUNCATE TABLE dsqlt_a');
+        $this->execute('INSERT INTO dsqlt_a (a) VALUES (3)');
+        $this->execute('ALTER TABLE dsqlt_a AUTO_INCREMENT = 100');
+        $this->execute('INSERT INTO dsqlt_a (a) VALUES (4)');
+
+        self::assertSame(['1', '100'], array_column($this->query('SELECT id FROM dsqlt_a ORDER BY id'), 'id'));
+    }
+
+    #[Test]
+    public function conflictIsRetriedOutsideATransactionOnly(): void
+    {
+        $logger = new class extends AbstractLogger {
+            public int $retries = 0;
+
+            public function log(mixed $level, string|\Stringable $message, array $context = []): void
+            {
+                $this->retries += (int) str_contains((string) $message, 'OCC conflict');
+            }
+        };
+        $driver = $this->connectToProxy($logger);
+        $conflict = "DO $$ BEGIN RAISE EXCEPTION 'change conflicts with another transaction (OC000)'; END $$";
+
+        try {
+            $this->assertFails($driver, $conflict);
+            self::assertSame(3, $logger->retries);
+
+            // $wpdb->query('START TRANSACTION') does not go through beginTransaction().
+            $driver->executeStatement('BEGIN');
+            $this->assertFails($driver, $conflict);
+            self::assertSame(3, $logger->retries);
+            $driver->executeStatement('ROLLBACK');
+        } finally {
+            $driver->close();
+        }
+    }
+
+    private function assertFails(AuroraDSQLDriver $driver, string $sql): void
+    {
+        try {
+            $driver->executeStatement($sql);
+        } catch (DriverException $e) {
+            self::assertStringContainsString('OC000', $e->getMessage());
+
+            return;
+        }
+
+        self::fail('The statement should have failed.');
+    }
+
+    private function execute(string $sql): void
+    {
+        foreach ($this->driver->getQueryTranslator()->translate($sql) as $statement) {
+            $this->driver->executeStatement($statement);
+        }
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function query(string $sql): array
+    {
+        return $this->driver->executeQuery($this->driver->getQueryTranslator()->translate($sql)[0])->fetchAllAssociative();
+    }
+
+    private function dropTables(): void
+    {
+        $tables = array_column($this->query("SHOW TABLES LIKE 'dsqlt_%'"), 'table_name');
+        foreach (array_reverse($tables) as $table) {
+            $this->driver->executeStatement('DROP TABLE IF EXISTS "' . $table . '" CASCADE');
+        }
+    }
+}

@@ -54,6 +54,7 @@ final class AuroraDSQLDriverFactory implements DriverFactoryInterface
 
         $occMaxRetries = $dsn->getOption('occMaxRetries');
         $tokenDurationSecs = $dsn->getOption('tokenDurationSecs');
+        $identityCache = $dsn->getOption('identityCache');
 
         return new AuroraDSQLDriver(
             endpoint: $endpoint,
@@ -66,6 +67,7 @@ final class AuroraDSQLDriverFactory implements DriverFactoryInterface
             credentialProvider: $options['credentialProvider'] ?? null,
             logger: $options['logger'] ?? null,
             searchPath: \WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriverFactory::parseSearchPath($dsn),
+            identityCache: $identityCache !== null ? (int) $identityCache : 1,
         );
     }
 

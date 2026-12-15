@@ -20,6 +20,38 @@ use WPPack\Component\Database\TypeMapper\TypeMapperInterface;
  */
 final class PostgreSQLTypeMapper implements TypeMapperInterface
 {
+    /**
+     * PostgreSQL type for an upper-case MySQL type name without parameters.
+     */
+    public static function fromMySQLType(string $mysqlType): string
+    {
+        return match ($mysqlType) {
+            'TINYINT' => 'SMALLINT',
+            'MEDIUMINT', 'INT' => 'INTEGER',
+            'BIGINT' => 'BIGINT',
+            'INTEGER' => 'INTEGER',
+            'SMALLINT' => 'SMALLINT',
+            'DOUBLE' => 'DOUBLE PRECISION',
+            'FLOAT' => 'REAL',
+            'DATETIME' => 'TIMESTAMP',
+            'TINYTEXT', 'MEDIUMTEXT', 'LONGTEXT', 'TEXT' => 'TEXT',
+            'VARCHAR' => 'VARCHAR',
+            'CHAR' => 'CHAR',
+            'DECIMAL' => 'DECIMAL',
+            'NUMERIC' => 'NUMERIC',
+            'REAL' => 'REAL',
+            'BOOLEAN' => 'BOOLEAN',
+            'TINYBLOB', 'MEDIUMBLOB', 'LONGBLOB', 'BLOB' => 'BYTEA',
+            'VARBINARY', 'BINARY' => 'BYTEA',
+            'ENUM' => 'TEXT',
+            'JSON' => 'JSONB',
+            'DATE' => 'DATE',
+            'TIME' => 'TIME',
+            'TIMESTAMP' => 'TIMESTAMP',
+            default => 'TEXT',
+        };
+    }
+
     public function toMySQLType(string $sourceType): string
     {
         $normalized = strtolower(trim($sourceType));

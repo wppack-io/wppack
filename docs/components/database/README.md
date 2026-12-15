@@ -609,7 +609,7 @@ WordPress は MySQL SQL を生成するため、非 MySQL エンジンではク�
 | PostgreSQLDriver | PostgreSQLQueryTranslator | MySQL → PostgreSQL 変換（AST ベース） |
 | MySQLDataApiDriver | NullQueryTranslator | パススルー（Aurora MySQL 互換） |
 | PostgreSQLDataApiDriver | PostgreSQLQueryTranslator | MySQL → PostgreSQL 変換（AST ベース） |
-| AuroraDSQLDriver | AuroraDSQLQueryTranslator | PostgreSQL 変換 + TRUNCATE→DELETE |
+| AuroraDSQLDriver | AuroraDSQLQueryTranslator | スキーマ操作は DSQL 専用の変換、それ以外は PostgreSQL 変換 |
 
 #### 対応する変換
 
@@ -672,16 +672,16 @@ silent pass-through はしません。production で "結果 0 件" や "無音�
 - NUL / 改行 / CR を含むスキーマ名は `ConnectionException` を即座に throw（libpq の C-string 切り詰めを防ぐ）
 - `searchPath = null`（未指定）時はサーバー側のデフォルト `"$user", public` がそのまま使われる
 - `gone-away` 検出後の再接続でも自動的に再適用されるため、`wait_timeout` 経由の透過再接続で search_path が失われることはない
-- Aurora DSQL も `PostgreSQLDriver` を継承しているため同じ DSN オプションで有効。DSQL の `doConnect()` は IAM トークン再生成のために独自の接続文字列組み立てを行うが、`applySearchPath()` を明示的に呼び出して整合性を保つ
+- Aurora DSQL も `PostgreSQLDriver` を継承しているため同じ DSN オプションで有効。再接続のたびに適用し直す
 - **Aurora PostgreSQL Data API は未対応**：HTTP ステートレスで接続スコープを持たないため `SET search_path` が次リクエストに残らない。必要なら `BEGIN TRANSACTION` で得られる `transactionId` 内で明示的に `SET LOCAL search_path TO ...` を発行するのが回避策
 
 **Aurora DSQL:**
-- PostgreSQL 互換エンジン。PostgreSQLQueryTranslator を内部で使用し、DSQL 固有の制限（TRUNCATE 未対応 → DELETE FROM 変換）を追加
+- PostgreSQL 互換エンジン。スキーマ操作は DSQL 専用に変換し（[一覧](./query-translation.md#aurora-dsql-固有の変換)）、それ以外は PostgreSQLQueryTranslator を使う
 - **IAM トークン認証:** `async-aws/core` の SigV4 presign で自動生成。`admin` ユーザーは `DbConnectAdmin`、それ以外は `DbConnect` アクション
-- **トークン有効期間:** デフォルト 900 秒（15分）。期限 120 秒前に自動再接続（WP-CLI 等の長時間プロセス対応。SigV4 クロックスキュー + async-aws の credential 取得 latency + `pg_connect()` ラウンドトリップをカバー）
+- **トークン有効期間:** デフォルト 900 秒（15分）。検査は接続時のみ。DSQL が 60 分でセッションを切る前に、55 分で再接続する（WP-CLI 等の長時間プロセス対応）
 - **SSL verify-full:** 必須。`PostgreSQLDriver` の `sslmode` パラメータで強制
 - **OCC リトライ:** 楽観的同時実行制御。SQLSTATE `40001` / `OC000` / `OC001` で指数バックオフ + decorrelated jitter（初期 100ms, 2 倍, 上限 5s、jitter は `random_int(waitMs/2, waitMs)`）。`occMaxRetries` で設定（デフォルト 3）
-- **search_path / schema:** `PostgreSQLDriver` から継承し、DSN の `?search_path=tenant_42,public` または `?schema=myschema` を指定するとトークン再生成後の再接続でも自動的に再適用される
+- **search_path / schema:** `PostgreSQLDriver` から継承し、DSN の `?search_path=tenant_42,public` または `?schema=myschema` を指定すると再接続でも自動的に再適用される
 - **DSN パラメータ:** `dsql://admin@cluster.dsql.us-east-1.on.aws/postgres?occMaxRetries=5&tokenDurationSecs=600&region=us-east-1&search_path=tenant_42,public`
 
 ### Bridge パッケージ
@@ -887,15 +887,16 @@ new PostgreSQLDriver(host: 'localhost', ..., persistent: true);  // pg_pconnect 
 
 ### Aurora DSQL 固有の運用
 
-- **IAM トークン:** `async-aws/core` の SigV4 presign で自動生成。token 期限の **120 秒前** に自動再接続 (以前は 60s、async-aws の credential 取得 latency と pg_connect round-trip を考慮して 120s に拡大)。
-- **Transaction 中の token 更新:** `ensureTokenFresh()` は `inTransaction()` 中は no-op。transaction 中に connection を drop すると server 側で silently abort してしまうため、`transaction()` helper の retry boundary でのみ refresh します。
+- **IAM トークン:** `async-aws/core` の SigV4 presign で接続のたびに生成。検査されるのは接続時だけ。
+- **再接続:** DSQL は 60 分でセッションを切断するため、55 分を過ぎるとトランザクションの外で接続し直す。トランザクション中には切断しない。
+- **行数制限:** 1 トランザクションで変更できるのは 3,000 行まで。大量の更新や削除は分割する。
 - **OCC retry:** SQLSTATE `40001` / `OC000` / `OC001` を検出して指数バックオフ + decorrelated jitter (`random_int(waitMs/2, waitMs)`) で retry。`waitMs` は 100ms 初期 → 2倍 → 上限 5s。`occMaxRetries` (DSN パラメータ、デフォルト 3) で合計リトライ回数を制御。
 
 ### RDS Data API 固有の制約
 
 - **レスポンスサイズ:** Data API は 1 API コール当たり ~1 MB に固定的に制限されています。ページング API は無く、大量 SELECT は SQL の `LIMIT` / keyset pagination で事前に抑える必要があります。`DataApiDriverTrait` は 5000 行を超える応答を検出すると logger に warning を出します。
 - **エラー分類:** AWS 側の例外 (Throttling / Timeout / ExpiredToken / InvalidSignature) を `DriverThrottledException` / `DriverTimeoutException` / `CredentialsExpiredException` に分類して throw します。caller が safe-to-retry / auth refresh / fatal を区別できます。
-- **`lastInsertId()`:** HTTP-stateless のため session 間で `SELECT lastval()` は undefined になります。PostgreSQLDataApiDriver は失敗を suppress して 0 を返します。
+- **`lastInsertId()`:** Data API の呼び出しはトランザクション外では毎回別のセッションになります。MySQLDataApiDriver は INSERT の応答にある `generatedFields` を返します。Aurora PostgreSQL の応答にはこれが無いため、PostgreSQLDataApiDriver はトランザクション内で `SELECT lastval()` が成功した場合を除いて 0 を返します。ID が必要なら `INSERT … RETURNING` を使ってください。
 
 ### Translator キャッシュ
 

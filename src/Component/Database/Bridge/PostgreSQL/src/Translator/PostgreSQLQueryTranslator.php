@@ -26,6 +26,7 @@ use PhpMyAdmin\SqlParser\Statements\UpdateStatement;
 use PhpMyAdmin\SqlParser\Token;
 use PhpMyAdmin\SqlParser\TokenType;
 use Psr\Log\LoggerInterface;
+use WPPack\Component\Database\Bridge\PostgreSQL\TypeMapper\PostgreSQLTypeMapper;
 use WPPack\Component\Database\Driver\DriverInterface;
 use WPPack\Component\Database\Exception\ParserFailureException;
 use WPPack\Component\Database\Exception\TranslationException;
@@ -934,7 +935,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
 
         // ALTER COLUMN TYPE
         if ($oldName !== null && $typeSql !== '') {
-            $pgsqlType = $this->mapPostgreSQLType(strtoupper(explode('(', explode(' ', $typeSql)[0])[0]));
+            $pgsqlType = PostgreSQLTypeMapper::fromMySQLType(strtoupper(explode('(', explode(' ', $typeSql)[0])[0]));
             $results[] = \sprintf(
                 'ALTER TABLE %s ALTER COLUMN %s TYPE %s',
                 $table,
@@ -1046,7 +1047,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         $typeName = $field->type !== null ? strtoupper($field->type->name ?? '') : '';
 
         // Map MySQL type → PostgreSQL type
-        $type = $this->mapPostgreSQLType($typeName);
+        $type = PostgreSQLTypeMapper::fromMySQLType($typeName);
 
         // Preserve (N) for types that support it in PostgreSQL
         $typeParams = $field->type !== null ? $field->type->parameters : [];
@@ -1141,35 +1142,6 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             $this->quoteId($table),
             implode(', ', $columns),
         );
-    }
-
-    private function mapPostgreSQLType(string $mysqlType): string
-    {
-        return match ($mysqlType) {
-            'TINYINT' => 'SMALLINT',
-            'MEDIUMINT', 'INT' => 'INTEGER',
-            'BIGINT' => 'BIGINT',
-            'INTEGER' => 'INTEGER',
-            'SMALLINT' => 'SMALLINT',
-            'DOUBLE' => 'DOUBLE PRECISION',
-            'FLOAT' => 'REAL',
-            'DATETIME' => 'TIMESTAMP',
-            'TINYTEXT', 'MEDIUMTEXT', 'LONGTEXT', 'TEXT' => 'TEXT',
-            'VARCHAR' => 'VARCHAR',
-            'CHAR' => 'CHAR',
-            'DECIMAL' => 'DECIMAL',
-            'NUMERIC' => 'NUMERIC',
-            'REAL' => 'REAL',
-            'BOOLEAN' => 'BOOLEAN',
-            'TINYBLOB', 'MEDIUMBLOB', 'LONGBLOB', 'BLOB' => 'BYTEA',
-            'VARBINARY', 'BINARY' => 'BYTEA',
-            'ENUM' => 'TEXT',
-            'JSON' => 'JSONB',
-            'DATE' => 'DATE',
-            'TIME' => 'TIME',
-            'TIMESTAMP' => 'TIMESTAMP',
-            default => 'TEXT',
-        };
     }
 
     private function quoteId(string $identifier): string

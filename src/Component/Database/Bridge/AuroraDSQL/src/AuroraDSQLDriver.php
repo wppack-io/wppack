@@ -36,7 +36,7 @@ use WPPack\Component\Database\Translator\QueryTranslatorInterface;
  * - SSL verify-full + sslnegotiation=direct (libpq 17+)
  * - OCC retry with exponential backoff + jitter (single statements only)
  * - transaction() for retrying entire transaction blocks on OCC conflict
- * - Automatic token refresh before expiry
+ * - New token and session before DSQL ends the session at 60 minutes
  */
 class AuroraDSQLDriver extends PostgreSQLDriver
 {
@@ -55,8 +55,10 @@ class AuroraDSQLDriver extends PostgreSQLDriver
      * duration is 900s).
      */
     private const TOKEN_REFRESH_MARGIN_SECS = 120;
+    private const MAX_CONNECTION_AGE_SECS = 3300;
 
     private ?\DateTimeImmutable $tokenExpiresAt = null;
+    private ?int $connectedAt = null;
     private ?LoggerInterface $logger;
     private string $currentToken;
     private readonly string $region;
@@ -80,6 +82,8 @@ class AuroraDSQLDriver extends PostgreSQLDriver
         ?CredentialProvider $credentialProvider = null,
         ?LoggerInterface $logger = null,
         ?array $searchPath = null,
+        /** CACHE of AUTO_INCREMENT columns; see AuroraDSQLSchemaTranslator. */
+        private readonly int $identityCache = 1,
     ) {
         $this->region = $region;
         $this->tokenDurationSecs = $tokenDurationSecs;
@@ -105,64 +109,45 @@ class AuroraDSQLDriver extends PostgreSQLDriver
         return new DSQLPlatform();
     }
 
-    /**
-     * Override doConnect to refresh token on reconnection if needed.
-     */
     protected function doConnect(): void
     {
         if ($this->connection !== null) {
             return;
         }
 
-        // AuroraDSQL's own constructor always sets a non-null username
-        // (default 'admin'), but the parent property type is now ?string.
-        // Pin for the rest of this method.
-        $username = $this->username ?? 'admin';
-
-        // Refresh token if auto-generated and approaching expiry
+        // The token is checked when the session opens and not after, so an
+        // expired one only matters here.
         if (!$this->hasStaticToken && $this->tokenExpiresAt !== null
             && new \DateTimeImmutable() >= $this->tokenExpiresAt) {
             $this->currentToken = $this->generateToken(
                 $this->host,
                 $this->region,
-                $username,
+                $this->username ?? 'admin',
                 $this->tokenDurationSecs,
                 $this->credentialProvider,
             );
         }
 
+        parent::doConnect();
+        $this->connectedAt = time();
+    }
+
+    protected function buildConnectionString(): string
+    {
         $esc = static fn(string $v): string => "'" . str_replace(['\\', "'"], ['\\\\', "\\'"], $v) . "'";
 
         $connStr = \sprintf(
-            'host=%s port=%d dbname=%s user=%s password=%s client_encoding=%s',
+            'host=%s port=%d dbname=%s user=%s password=%s client_encoding=%s sslmode=%s',
             $esc($this->host),
             $this->port,
             $esc($this->database),
-            $esc($username),
+            $esc($this->username ?? 'admin'),
             $esc($this->currentToken),
             $esc('UTF8'),
+            $esc('verify-full'),
         );
 
-        $connStr .= " sslmode='verify-full'";
-
-        if (static::supportsDirectSslNegotiation()) {
-            $connStr .= " sslnegotiation='direct'";
-        }
-
-        $connection = @pg_connect($connStr);
-
-        if ($connection === false) {
-            throw new ConnectionException('Failed to connect to Aurora DSQL.');
-        }
-
-        $this->connection = $connection;
-
-        // Base doConnect() is bypassed here (token refresh requires the
-        // bespoke connection-string build above), so the parent's
-        // applySearchPath() never runs unless we invoke it ourselves.
-        // Without this call, DSN options like ?search_path=tenant_42
-        // would parse, populate the property, and silently do nothing.
-        $this->applySearchPath();
+        return static::supportsDirectSslNegotiation() ? $connStr . ' sslnegotiation=direct' : $connStr;
     }
 
     public function getName(): string
@@ -172,7 +157,7 @@ class AuroraDSQLDriver extends PostgreSQLDriver
 
     public function getQueryTranslator(): QueryTranslatorInterface
     {
-        return new AuroraDSQLQueryTranslator();
+        return new AuroraDSQLQueryTranslator($this, $this->logger, $this->identityCache);
     }
 
     /**
@@ -180,13 +165,15 @@ class AuroraDSQLDriver extends PostgreSQLDriver
      *
      * Inside a transaction, individual statements are not retried — the
      * entire transaction must be retried via transaction(). This matches
-     * the AWS DSQLPdo::exec() semantics.
+     * the AWS DSQLPdo::exec() semantics. It holds for a transaction opened
+     * with a plain BEGIN as well: a conflict is reported by COMMIT, and a
+     * second COMMIT would succeed with the changes already rolled back.
      */
     protected function doExecuteQuery(string $sql, array $params = []): Result
     {
-        $this->ensureTokenFresh();
+        $this->renewAgedConnection();
 
-        if ($this->occMaxRetries === 0 || $this->inTransaction()) {
+        if ($this->occMaxRetries === 0 || $this->inServerTransaction()) {
             return parent::doExecuteQuery($sql, $params);
         }
 
@@ -195,9 +182,9 @@ class AuroraDSQLDriver extends PostgreSQLDriver
 
     protected function doExecuteStatement(string $sql, array $params = []): int
     {
-        $this->ensureTokenFresh();
+        $this->renewAgedConnection();
 
-        if ($this->occMaxRetries === 0 || $this->inTransaction()) {
+        if ($this->occMaxRetries === 0 || $this->inServerTransaction()) {
             return parent::doExecuteStatement($sql, $params);
         }
 
@@ -224,12 +211,7 @@ class AuroraDSQLDriver extends PostgreSQLDriver
     public function transaction(callable $callback): mixed
     {
         return $this->executeWithOccRetry(function () use ($callback): mixed {
-            // Refresh the IAM token BEFORE entering the transaction, not
-            // while inside it. ensureTokenFresh() is a no-op during an
-            // active transaction so doExecuteStatement() can't close the
-            // connection mid-commit; the retry loop gives us another pass
-            // here with a fresh token on the next attempt.
-            $this->ensureTokenFresh();
+            $this->renewAgedConnection();
             $this->beginTransaction();
 
             try {
@@ -257,31 +239,26 @@ class AuroraDSQLDriver extends PostgreSQLDriver
     // ── Token management ──
 
     /**
-     * Close connection if token is approaching expiry — doConnect() will regenerate.
-     *
-     * Must NOT fire while we are inside a transaction: closing the
-     * connection mid-transaction silently aborts it on the server side,
-     * and the next query would run outside the user's transaction scope.
-     * The caller (transaction() / executeWithOccRetry) checks freshness
-     * at the start of each retry attempt instead, so a long transaction
-     * that crosses the expiry margin surfaces as a failed commit rather
-     * than as a silent loss of ACID boundaries.
+     * DSQL ends a session after 60 minutes. Long-running workers reconnect a
+     * little earlier, between transactions, rather than lose a query to it. A
+     * token given to the constructor has usually expired by then, so such a
+     * connection is used for as long as it lasts.
      */
-    private function ensureTokenFresh(): void
+    private function renewAgedConnection(): void
     {
-        if ($this->tokenExpiresAt === null || $this->hasStaticToken) {
-            return;
+        if ($this->connection !== null
+            && $this->connectedAt !== null
+            && time() - $this->connectedAt >= self::MAX_CONNECTION_AGE_SECS
+            && !$this->hasStaticToken
+            && !$this->inServerTransaction()) {
+            $this->close();
         }
+    }
 
-        if ($this->inTransaction()) {
-            return;
-        }
-
-        if (new \DateTimeImmutable() < $this->tokenExpiresAt) {
-            return;
-        }
-
-        $this->close();
+    private function inServerTransaction(): bool
+    {
+        return $this->inTransaction()
+            || ($this->connection !== null && pg_transaction_status($this->connection) !== \PGSQL_TRANSACTION_IDLE);
     }
 
     /**
