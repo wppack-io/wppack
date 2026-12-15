@@ -503,7 +503,7 @@ $data = $cache->get('key', 'my_group');
 
 ## Docker での開発環境
 
-`docker-compose.yml` に Valkey（Redis 互換）サービスが含まれています。
+`docker-compose.yml` に Valkey（Redis 互換）サービスが含まれています。Apple container では `bin/test-services up` で起動します。
 
 ```bash
 # Valkey 起動

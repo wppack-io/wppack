@@ -161,6 +161,7 @@
   },
   "autoload-dev": {
     "psr-4": {
+      "WPPack\\Tests\\Support\\": "tests/Support/",
       "WPPack\\Component\\Admin\\Tests\\": "src/Component/Admin/tests/",
       "WPPack\\Component\\Ajax\\Tests\\": "src/Component/Ajax/tests/",
       "WPPack\\Component\\Block\\Tests\\": "src/Component/Block/tests/",

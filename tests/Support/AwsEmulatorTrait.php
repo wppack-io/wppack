@@ -1,0 +1,105 @@
+<?php
+
+/*
+ * This file is part of the WPPack package.
+ *
+ * (c) Tsuyoshi Tsurushima
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+declare(strict_types=1);
+
+namespace WPPack\Tests\Support;
+
+use Symfony\Component\HttpClient\HttpClient;
+
+/**
+ * Runs a test against AWS Emulator (https://github.com/aws/aws-emulator).
+ *
+ * `bin/test-services up` starts it, and `eval "$(bin/test-services env)"`
+ * sets the two variables read here. The tests are skipped without them.
+ */
+trait AwsEmulatorTrait
+{
+    /**
+     * @template T of \AsyncAws\Core\AbstractApi
+     *
+     * @param class-string<T> $client
+     *
+     * @return T
+     */
+    private static function awsClient(string $client): object
+    {
+        $endpoint = getenv('WPPACK_TEST_AWS_ENDPOINT');
+        $ca = getenv('WPPACK_TEST_AWS_CA');
+
+        if (!\is_string($endpoint) || $endpoint === '' || !\is_string($ca) || !is_file($ca)) {
+            self::markTestSkipped('Requires AWS Emulator: bin/test-services up && eval "$(bin/test-services env)"');
+        }
+
+        return new $client(
+            [
+                'region' => 'us-east-1',
+                'endpoint' => $endpoint,
+                'accessKeyId' => 'test',
+                'accessKeySecret' => 'test',
+                'pathStyleEndpoint' => true,
+            ],
+            null,
+            HttpClient::create(['cafile' => $ca]),
+        );
+    }
+
+    /**
+     * Calls an operation of a service WPPack has no client for, e.g. to
+     * create the resource under test.
+     *
+     * @param array<string, mixed> $payload
+     *
+     * @return array<string, mixed>
+     */
+    private static function awsJson(string $service, string $target, array $payload): array
+    {
+        return self::awsRequest($service, '/', [
+            'content-type' => 'application/x-amz-json-1.1',
+            'x-amz-target' => $target,
+        ], json_encode($payload, \JSON_THROW_ON_ERROR))->toArray();
+    }
+
+    /**
+     * @param array<string, string> $headers
+     */
+    private static function awsRequest(string $service, string $path, array $headers, string $body): \Symfony\Contracts\HttpClient\ResponseInterface
+    {
+        // The emulator runs with --auth off: it picks the service from the
+        // credential scope and does not check the signature.
+        $headers['authorization'] = sprintf(
+            'AWS4-HMAC-SHA256 Credential=test/%s/us-east-1/%s/aws4_request, SignedHeaders=host, Signature=0',
+            gmdate('Ymd'),
+            $service,
+        );
+
+        return HttpClient::create(['cafile' => (string) getenv('WPPACK_TEST_AWS_CA')])
+            ->request('POST', getenv('WPPACK_TEST_AWS_ENDPOINT') . $path, ['headers' => $headers, 'body' => $body]);
+    }
+
+    /**
+     * @param array<string, string> $parameters
+     */
+    private static function awsQuery(string $service, string $version, string $action, array $parameters): string
+    {
+        return self::awsRequest(
+            $service,
+            '/',
+            ['content-type' => 'application/x-www-form-urlencoded'],
+            http_build_query(['Action' => $action, 'Version' => $version] + $parameters),
+        )->getContent();
+    }
+
+    private static function uniqueName(string $prefix): string
+    {
+        return $prefix . '-' . bin2hex(random_bytes(4));
+    }
+}

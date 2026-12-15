@@ -11,21 +11,22 @@ WPPack は **PHPUnit 11 + wp-phpunit + MySQL** による WordPress 統合テス�
 | テストフレームワーク | PHPUnit 11（アトリビュートベース） |
 | WordPress 統合 | wp-phpunit + roots/wordpress-no-content |
 | 必須サービス | MySQL 8.4 |
-| オプションサービス | Valkey, DynamoDB Local, Memcached, Valkey Cluster, Valkey Sentinel |
+| オプションサービス | Valkey, DynamoDB Local, Memcached, Valkey Cluster, Valkey Sentinel, PostgreSQL, AWS Emulator, dsqlproxy |
 
 ## テスト実行
 
 ### ローカル実行
 
 ```bash
-# 1. サービス起動（MySQL は必須、他はテスト対象に応じて起動）
-docker compose up -d --wait
+# 1. サービス起動（Apple container を使う）
+bin/test-services up
+eval "$(bin/test-services env)"   # AWS Emulator と dsqlproxy のテストを有効にする
 
 # 2. テスト実行
 vendor/bin/phpunit
 
 # 3. サービス停止
-docker compose down
+bin/test-services down
 ```
 
 ### 特定のテストスイート・ファイルのみ実行
@@ -72,9 +73,9 @@ $extraIncludes = [
 | パッケージ | バージョン | 用途 |
 |-----------|-----------|------|
 | `phpunit/phpunit` | `^11.5` | テストフレームワーク |
-| `wp-phpunit/wp-phpunit` | `>=7.0 <8.0` | WordPress テストブートストラップ |
+| `wp-phpunit/wp-phpunit` | `>=7.2 <8.0` | WordPress テストブートストラップ |
 | `yoast/phpunit-polyfills` | `^4.0` | PHPUnit バージョン互換性 |
-| `roots/wordpress-full` | `>=7.0 <8.0` | WordPress コアファイル（ABSPATH）。`-full` variant を使うことで beta/RC タグ（7.2-beta3 など）の解決が可能 |
+| `roots/wordpress-full` | `>=7.2 <8.0` | WordPress コアファイル（ABSPATH）。`-full` variant を使うことで beta/RC タグ（7.3-beta1 など）の解決が可能 |
 
 ### データベース・サービス設定
 
@@ -94,20 +95,29 @@ $GLOBALS['wp_theme_directories'] = [
 ];
 ```
 
-### Docker サービス
+### テスト用サービス
 
-`docker-compose.yml` でテスト用サービスを提供します。すべて `tmpfs` マウントによりメモリ上で動作します。
+`bin/test-services` が [Apple container](https://github.com/apple/container) で起動します。コンテナ名はすべて `wppack-test-*` で、他のコンテナには触りません。ポートは `127.0.0.1` だけに公開し、データはメモリ上に置きます。
 
 | サービス | イメージ | ポート | 用途 |
 |---------|---------|--------|------|
-| MySQL | `mysql:8.4` | 3306 | WordPress DB（必須） |
-| Valkey | `valkey/valkey:8` | 6379 | RedisCache テスト |
-| DynamoDB Local | `amazon/dynamodb-local` | 8000 | DynamoDbCache テスト |
-| Memcached | `memcached:1.6` | 11211 | MemcachedCache テスト |
-| Valkey Cluster | `valkey/valkey:8` | 7010-7012 | RedisCache Cluster モードテスト |
-| Valkey Sentinel | `valkey/valkey:8` | 6380-6381, 26379-26381 | RedisCache Sentinel モードテスト |
+| mysql | `mysql:8.4` | 3307 | WordPress DB（必須） |
+| postgres | `postgres:17` | 5433 | PostgreSQL ドライバ |
+| valkey | `valkey/valkey:8` | 6379 | RedisCache |
+| valkey-cluster | `valkey/valkey:8` | 7010-7012 | RedisCache の Cluster モード（3 ノード、レプリカなし） |
+| valkey-sentinel | `valkey/valkey:8` | 6380-6381, 26379-26381 | RedisCache の Sentinel モード（master 1、replica 1、sentinel 3） |
+| memcached | `memcached:1.6` | 11211 | MemcachedCache |
+| dynamodb | `amazon/dynamodb-local` | 8000 | DynamoDbCache |
+| aws-emulator | `docker/aws-emulator` | 9297 | S3、SQS、SES、EventBridge Scheduler、CloudWatch、RDS Data API |
+| dsql | `docker/dsqlproxy` | 5434 | Aurora DSQL ドライバ |
 
-Valkey Cluster は 3 ノード構成（`--cluster-replicas 0`）、Valkey Sentinel は master 1 + replica 1 + sentinel 3 構成です。
+Apple container が無い環境では `docker compose up -d --wait` を使います。`docker-compose.yml` には aws-emulator と dsql が無いため、そのテストは skip されます。CI も同じです。
+
+#### AWS のテスト
+
+`WPPack\Tests\Support\AwsEmulatorTrait` が [AWS Emulator](https://github.com/aws/aws-emulator) に接続する async-aws クライアントを作ります。環境変数 `WPPACK_TEST_AWS_ENDPOINT` と `WPPACK_TEST_AWS_CA` が無ければ skip します。テストクラスの名前は `*EmulatorTest` です。
+
+AWS Emulator は本人確認の済んでいないアドレスへの SES 送信や、ACL が無効なバケットへの ACL 設定を、実際の AWS と同じエラーで拒否します。一方、RDS Data API の SQL エンジンは Aurora の一部の構文しか受け付けず、署名は検査していません（`--auth off`）。
 
 ## テストスイート構成
 
@@ -312,7 +322,7 @@ integration / smoke / 手動検証でカバーします。
 
 | 領域 | 典型的な未カバー比率 | 理由と代替手段 |
 |------|-------------------|--------------|
-| **AWS Bridge のライブコール** (`S3StorageAdapter`, `CloudWatchMetricProvider`, `DataApiDriver`, `SesApiTransport`) | 60-80% | async-aws クライアントの HTTP レスポンスは mock できるが、SigV4 署名・リージョン解決・retry backoff の実装詳細は mock と実挙動の乖離が大きい。AWS SDK 側のテストを信用し、WPPack 側は「呼び出しパラメータの構築」「エラー分類」「retry loop」など mockable な境界のみカバー |
+| **AWS Bridge のライブコール** (`S3StorageAdapter`, `CloudWatchMetricProvider`, `DataApiDriver`, `SesApiTransport`) | 60-80% | unit では「呼び出しパラメータの構築」「エラー分類」「retry loop」を mock でカバー。リクエストが受け付けられるかどうかはローカルの `*EmulatorTest` で確認する。CI には AWS Emulator が無いので skip される。署名とリージョン解決は AWS SDK 側のテストに任せる |
 | **WebAuthn crypto flow** (`Security/Bridge/Passkey/Ceremony/*`) | 50-70% | WebAuthn の ECDSA / RSA 検証は `web-auth/webauthn-lib` 側で担保。WPPack 側はユーザ解決・セッション管理・RP ID マッピング等の business logic のみテスト |
 | **PHP 拡張依存アダプタ** (`ApcuAdapter`, `RelayAdapter`) | 30-50% | `ext-apcu`, `ext-relay` がホストに入っていないと `skipIfExtensionMissing()` で skip。CI では Valkey 系のみ必ず走らせる |
 | **マルチサイト専用分岐** (`Site`, `Security/Bridge/SAML/Multisite`) | single-site CI は 60% 程度 | `tests/phpunit/multisite.xml` で別途走る。メインの matrix は single-site のみ |
@@ -384,58 +394,3 @@ GitHub Actions（`.github/workflows/ci.yml`）で 3 つのジョブを実行し�
 - Valkey Sentinel: master + replica を起動後、3 つの Sentinel プロセスを起動し、master 検出を待機
 
 **カバレッジ:** Xdebug でカバレッジを取得し、Codecov OIDC（`use_oidc: true`）でアップロード。テスト結果（JUnit XML）も同様にアップロード。
-
-## ローカル環境
-
-`docker-compose.yml` で全テスト用サービスを提供します。すべて `tmpfs` マウントによりメモリ上で動作し、高速かつ永続化不要です。
-
-```yaml
-services:
-  mysql:
-    image: mysql:8.4
-    platform: linux/amd64
-    environment:
-      MYSQL_ROOT_PASSWORD: password
-      MYSQL_DATABASE: wppack_test
-    ports:
-      - '3306:3306'
-    tmpfs:
-      - /var/lib/mysql
-
-  valkey:
-    image: valkey/valkey:8
-    ports:
-      - '6379:6379'
-    tmpfs:
-      - /data
-
-  dynamodb:
-    image: amazon/dynamodb-local:latest
-    ports:
-      - '8000:8000'
-    tmpfs:
-      - /home/dynamodblocal/data
-
-  valkey-cluster:
-    image: valkey/valkey:8
-    ports:
-      - '7010:7010'
-      - '7011:7011'
-      - '7012:7012'
-    # 3ノード Cluster（replicas 0）
-
-  valkey-sentinel:
-    image: valkey/valkey:8
-    ports:
-      - '6380:6380'
-      - '6381:6381'
-      - '26379:26379'
-      - '26380:26380'
-      - '26381:26381'
-    # master(6380) + replica(6381) + sentinel×3
-
-  memcached:
-    image: memcached:1.6
-    ports:
-      - '11211:11211'
-```

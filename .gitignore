@@ -10,3 +10,6 @@ package-lock.json
 
 # make-pot (@wp-blocks/make-pot) side-effect lint log
 audit.log
+
+# bin/test-services, coverage reports
+/var/

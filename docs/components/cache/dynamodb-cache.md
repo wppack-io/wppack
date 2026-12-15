@@ -536,7 +536,7 @@ $data = $cache->get('key', 'my_group');
 
 ### Docker 設定
 
-`docker-compose.yml` に DynamoDB Local サービスが含まれています。
+`docker-compose.yml` に DynamoDB Local サービスが含まれています。Apple container では `bin/test-services up` で起動します。
 
 ```bash
 # DynamoDB Local 起動

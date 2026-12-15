@@ -77,7 +77,7 @@ Discussion alignment first.
 git clone https://github.com/wppack-io/wppack.git
 cd wppack
 composer install
-docker compose up -d --wait
+docker compose up -d --wait   # or, with Apple container: bin/test-services up
 ```
 
 `docker compose up -d --wait` starts MySQL (dev + test), PostgreSQL, Redis /

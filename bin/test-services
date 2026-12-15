@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Starts and stops the services the tests use, in Apple container
+# (https://github.com/apple/container).
+#
+#   bin/test-services up       start everything and wait until it answers
+#   bin/test-services down     stop and remove it
+#   bin/test-services status   list the containers
+#   bin/test-services env      print the variables the tests read; use it as
+#                              eval "$(bin/test-services env)"
+#
+# Data is in memory, and the ports, the same as in docker-compose.yml, are
+# published on 127.0.0.1 only. All containers are named wppack-test-*; nothing
+# else is touched.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+prefix=wppack-test
+aws_dir=$PWD/var/aws-emulator
+services=(mysql postgres valkey valkey-cluster valkey-sentinel memcached dynamodb aws-emulator dsql)
+
+run() { # run <service> <container run arguments...>
+  local name=$prefix-$1
+  shift
+  if container inspect "$name" 2>/dev/null | grep -Eq '"(status|state)" *: *"running"'; then
+    return
+  fi
+  container rm -f "$name" >/dev/null 2>&1 || true
+  echo "starting $name"
+  container run -d --progress none --name "$name" "$@" >/dev/null
+}
+
+# Images built here are tagged with their Dockerfile's hash, so that an edit
+# is built on the next `up`.
+built_image() { # built_image <directory below docker/>
+  local image
+  image=$prefix-$1:$(shasum "docker/$1/Dockerfile" | cut -c1-12)
+  container image inspect "$image" >/dev/null 2>&1 ||
+    container build --progress plain -t "$image" "docker/$1" >&2
+  echo "$image"
+}
+
+wait_for() { # wait_for <service> <command...>
+  local name=$1
+  shift
+  for _ in $(seq 90); do
+    if "$@" >/dev/null 2>&1; then return; fi
+    sleep 1
+  done
+  echo "$name did not become ready; see: container logs $prefix-$name" >&2
+  return 1
+}
+
+in_container() { container exec "$prefix-$1" "${@:2}"; }
+port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+sentinel_ready() { in_container valkey-sentinel valkey-cli -p 26379 sentinel get-master-addr-by-name mymaster | grep -q 6380; }
+cluster_ready() { in_container valkey-cluster valkey-cli -p 7010 cluster info | grep -q cluster_state:ok; }
+
+up() {
+  run mysql -m 2G -p 127.0.0.1:3307:3306 --tmpfs /var/lib/mysql \
+    -e MYSQL_ROOT_PASSWORD=password -e MYSQL_DATABASE=wppack_test mysql:8.4
+  run postgres -m 1G -p 127.0.0.1:5433:5432 --tmpfs /var/lib/postgresql/data \
+    -e POSTGRES_USER=wppack -e POSTGRES_PASSWORD=wppack -e POSTGRES_DB=wppack_test \
+    -e PGDATA=/var/lib/postgresql/data/pgdata postgres:17
+  run valkey -p 127.0.0.1:6379:6379 valkey/valkey:8
+  run memcached -p 127.0.0.1:11211:11211 memcached:1.6
+  run dynamodb -m 1G -p 127.0.0.1:8000:8000 amazon/dynamodb-local:latest
+
+  run valkey-cluster -p 127.0.0.1:7010:7010 -p 127.0.0.1:7011:7011 -p 127.0.0.1:7012:7012 \
+    --entrypoint sh valkey/valkey:8 -c '
+      for p in 7010 7011 7012; do
+        valkey-server --port $p --cluster-enabled yes --cluster-config-file nodes-$p.conf \
+          --cluster-node-timeout 5000 --daemonize yes
+      done
+      sleep 1
+      valkey-cli --cluster create 127.0.0.1:7010 127.0.0.1:7011 127.0.0.1:7012 --cluster-replicas 0 --cluster-yes
+      exec tail -f /dev/null'
+
+  run valkey-sentinel -p 127.0.0.1:6380:6380 -p 127.0.0.1:6381:6381 \
+    -p 127.0.0.1:26379:26379 -p 127.0.0.1:26380:26380 -p 127.0.0.1:26381:26381 \
+    --entrypoint sh valkey/valkey:8 -c '
+      valkey-server --port 6380 --daemonize yes
+      valkey-server --port 6381 --replicaof 127.0.0.1 6380 --daemonize yes
+      sleep 1
+      for p in 26379 26380 26381; do
+        printf "port %s\nsentinel monitor mymaster 127.0.0.1 6380 2\nsentinel down-after-milliseconds mymaster 5000\nsentinel failover-timeout mymaster 10000\n" $p > /tmp/s-$p.conf
+        valkey-server /tmp/s-$p.conf --sentinel --daemonize yes
+      done
+      exec tail -f /dev/null'
+
+  # The certificate of AWS Emulator names 127.0.0.1, so the published port is
+  # the address to use. It is written at each start and copied out below.
+  run aws-emulator -m 2G -p 127.0.0.1:9297:9297 "$(built_image aws-emulator)" --auth off
+
+  wait_for mysql in_container mysql mysqladmin ping -h 127.0.0.1 -uroot -ppassword --silent
+  wait_for postgres in_container postgres pg_isready -h 127.0.0.1 -U wppack
+  wait_for valkey in_container valkey valkey-cli ping
+  wait_for memcached port_open 11211
+  wait_for dynamodb port_open 8000
+  wait_for valkey-cluster cluster_ready
+  wait_for valkey-sentinel sentinel_ready
+  wait_for aws-emulator in_container aws-emulator curl -fsk https://127.0.0.1:9297/__admin/health
+  mkdir -p "$aws_dir"
+  in_container aws-emulator cat /home/emulator/.aws/emulator/9297/ca.pem > "$aws_dir/ca.pem"
+
+  # dsqlproxy answers as Aurora DSQL does, in front of its own database on the
+  # PostgreSQL container, which it reaches by address.
+  if ! container inspect "$prefix-dsql" 2>/dev/null | grep -Eq '"(status|state)" *: *"running"'; then
+    in_container postgres psql -q -U wppack -d postgres \
+      -c 'DROP DATABASE IF EXISTS wppack_dsql' \
+      -c "CREATE DATABASE wppack_dsql TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C'"
+  fi
+  local address
+  address=$(in_container postgres hostname -i | awk '{print $1}')
+  run dsql -p 127.0.0.1:5434:5432 "$(built_image dsqlproxy)" \
+    -backend "postgres://wppack:wppack@$address:5432/wppack_dsql?sslmode=disable"
+  wait_for dsql port_open 5434
+  echo 'ready; eval "$(bin/test-services env)" sets what the tests read'
+}
+
+down() {
+  local service
+  for service in "${services[@]}"; do
+    container rm -f "$prefix-$service" >/dev/null 2>&1 || true
+  done
+}
+
+case "${1:-}" in
+  up) up ;;
+  down) down ;;
+  status) container list -a | grep -E "^(ID|$prefix-)" ;;
+  env)
+    cat <<ENV
+export WPPACK_TEST_AWS_ENDPOINT=https://127.0.0.1:9297
+export WPPACK_TEST_AWS_CA=$aws_dir/ca.pem
+export WPPACK_TEST_DSQL_DSN=pgsql://wppack:wppack@127.0.0.1:5434/wppack_dsql
+ENV
+    ;;
+  *) sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac
