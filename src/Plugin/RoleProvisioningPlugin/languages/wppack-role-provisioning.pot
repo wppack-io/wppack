@@ -3,13 +3,12 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: @wppack/role-provisioning-plugin 1.0.0\n"
-"Report-Msgid-Bugs-To: "
-"https://wordpress.org/support/plugins/wppack-role-provisioning\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-role-provisioning\n"
 "MIME-Version: 1.0\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Content-Type: text/plain; charset=iso-8859-1\n"
+"Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-10-31T00:34:14.487Z\n"
+"POT-Creation-Date: 2026-12-15T08:24:43.068Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -17,158 +16,207 @@ msgstr ""
 "Language: en\n"
 "X-Domain: wppack-role-provisioning\n"
 
-#: wppack-role-provisioning.php
 #. Name of the plugin
+#: wppack-role-provisioning.php
 msgid "@wppack/role-provisioning-plugin"
 msgstr ""
 
-#: wppack-role-provisioning.php
 #. Author of the plugin
+#: wppack-role-provisioning.php
 msgid "WPPack"
 msgstr ""
 
-#: routes/settings/App.jsx:24
-msgid "Equals"
+# 1: Name of a field. 2: Operator, such as "ends with". 3: Value.
+#: routes/settings/rules-control.jsx:20
+msgid "%1$s %2$s “%3$s”"
 msgstr ""
 
-#: routes/settings/App.jsx:25
-msgid "Not equals"
+#: routes/settings/rules-control.jsx:44 routes/settings/rules-control.jsx:110
+msgid "Conditions"
 msgstr ""
 
-#: routes/settings/App.jsx:26
-msgid "Contains"
+#: routes/settings/rules-control.jsx:53
+msgid "Every condition needs a field and a value."
 msgstr ""
 
-#: routes/settings/App.jsx:27
-msgid "Starts with"
-msgstr ""
-
-#: routes/settings/App.jsx:28
-msgid "Ends with"
-msgstr ""
-
-#: routes/settings/App.jsx:29
-msgid "Matches (regex)"
-msgstr ""
-
-#: routes/settings/App.jsx:30
-msgid "Exists"
-msgstr ""
-
-#: routes/settings/App.jsx:142
-msgid "Field"
-msgstr ""
-
-#: routes/settings/App.jsx:151
-msgid "Operator"
-msgstr ""
-
-#: routes/settings/App.jsx:161
-msgid "Value"
-msgstr ""
-
-#: routes/settings/App.jsx:205
-msgid "Rule"
-msgstr ""
-
-#: routes/settings/App.jsx:209
-msgid "Remove"
-msgstr ""
-
-#: routes/settings/App.jsx:216
-msgid "Conditions (AND)"
-msgstr ""
-
-#: routes/settings/App.jsx:230
-msgid "Add Condition"
-msgstr ""
-
-#: routes/settings/App.jsx:236
+#: routes/settings/rules-control.jsx:61 routes/settings/rules-control.jsx:105
 msgid "Role"
 msgstr ""
 
-#: routes/settings/App.jsx:240
+#: routes/settings/rules-control.jsx:62
 msgid "Role name or {{meta.<key>.<path>}} template"
 msgstr ""
 
-#: routes/settings/App.jsx:248
+#: routes/settings/rules-control.jsx:72 routes/settings/rules-control.jsx:125
 msgid "Sites"
 msgstr ""
 
-#: routes/settings/App.jsx:317
-msgid "Failed to load settings."
+#: routes/settings/rules-control.jsx:73
+msgid "Leave empty to apply the rule to every site."
 msgstr ""
 
-#: routes/settings/App.jsx:332
-msgid "Settings saved."
-msgstr ""
-
-#: routes/settings/App.jsx:335
-msgid "Failed to save settings."
-msgstr ""
-
-#: routes/settings/App.jsx:346
-#: routes/settings/App.jsx:350
-msgid "Enabled"
-msgstr ""
-
-#: routes/settings/App.jsx:351
-msgid "Enable role provisioning rules."
-msgstr ""
-
-#: routes/settings/App.jsx:363
-#: routes/settings/App.jsx:367
-msgid "Add to Main Site"
-msgstr ""
-
-#: routes/settings/App.jsx:368
-msgid "Add new users to the main site with the default role."
-msgstr ""
-
-#: routes/settings/App.jsx:379
-#: routes/settings/App.jsx:383
-msgid "Sync on Login"
-msgstr ""
-
-#: routes/settings/App.jsx:384
-msgid "Re-evaluate rules on every SSO login (not just on registration)."
-msgstr ""
-
-#: routes/settings/App.jsx:394
-#: routes/settings/App.jsx:401
-msgid "Protected Roles"
-msgstr ""
-
-#: routes/settings/App.jsx:404
-msgid "These roles will never be changed by provisioning rules."
-msgstr ""
-
-#: routes/settings/App.jsx:433
-#: routes/settings/App.jsx:488
-msgid "Rules"
-msgstr ""
-
-#: routes/settings/App.jsx:451
-msgid "Rules are evaluated top-down. The first matching rule is applied."
-msgstr ""
-
-#: routes/settings/App.jsx:465
+#: routes/settings/rules-control.jsx:96
 msgid "Add Rule"
 msgstr ""
 
-#: routes/settings/App.jsx:482
+#: routes/settings/rules-control.jsx:97
+msgid "No rule yet. Users keep the default role."
+msgstr ""
+
+#: routes/settings/rules-control.jsx:134
+msgid "All"
+msgstr ""
+
+#: routes/settings/operators.js:6
+msgid "Equals"
+msgstr ""
+
+#: routes/settings/operators.js:10
+msgid "Not equals"
+msgstr ""
+
+#: routes/settings/operators.js:14
+msgid "Contains"
+msgstr ""
+
+#: routes/settings/operators.js:18
+msgid "Starts with"
+msgstr ""
+
+#: routes/settings/operators.js:22
+msgid "Ends with"
+msgstr ""
+
+#: routes/settings/operators.js:26
+msgid "Matches (regex)"
+msgstr ""
+
+#: routes/settings/operators.js:30
+msgid "Exists"
+msgstr ""
+
+#: routes/settings/conditions-control.jsx:35
+msgid "Field"
+msgstr ""
+
+#: routes/settings/conditions-control.jsx:41
+msgid "Operator"
+msgstr ""
+
+#: routes/settings/conditions-control.jsx:47
+msgid "Value"
+msgstr ""
+
+#: routes/settings/conditions-control.jsx:79
+msgid "Conditions (AND)"
+msgstr ""
+
+#: routes/settings/conditions-control.jsx:102
+msgid "Remove condition"
+msgstr ""
+
+#: routes/settings/conditions-control.jsx:129
+msgid "Add Condition"
+msgstr ""
+
+#: routes/settings/App.jsx:17
+msgid "Enabled"
+msgstr ""
+
+#: routes/settings/App.jsx:18
+msgid "Enable role provisioning rules."
+msgstr ""
+
+#: routes/settings/App.jsx:27
+msgid "Add to Main Site"
+msgstr ""
+
+#: routes/settings/App.jsx:28
+msgid "Add new users to the main site with the default role."
+msgstr ""
+
+#: routes/settings/App.jsx:37
+msgid "Sync on Login"
+msgstr ""
+
+#: routes/settings/App.jsx:38
+msgid "Re-evaluate rules on every SSO login (not just on registration)."
+msgstr ""
+
+#: routes/settings/App.jsx:47
+msgid "Protected Roles"
+msgstr ""
+
+#: routes/settings/App.jsx:48
+msgid "These roles will never be changed by provisioning rules."
+msgstr ""
+
+#: routes/settings/App.jsx:61 routes/settings/App.jsx:76
+msgid "Rules"
+msgstr ""
+
+#: routes/settings/App.jsx:68
 msgid "General"
 msgstr ""
 
-#: routes/settings/App.jsx:497
-#: routes/settings/App.jsx:504
+#: routes/settings/App.jsx:79
+msgid "Rules are evaluated top-down. The first matching rule is applied."
+msgstr ""
+
+#: routes/settings/App.jsx:111
 msgid "Role Provisioning"
 msgstr ""
 
-#: routes/settings/App.jsx:523
-msgid "Saving?"
+msgid "Failed to load settings."
 msgstr ""
 
-#: routes/settings/App.jsx:523
-msgid "Save Settings"
+msgid "Settings saved."
+msgstr ""
+
+msgid "Failed to save settings."
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Apply"
+msgstr ""
+
+msgid "Edit"
+msgstr ""
+
+msgid "View"
+msgstr ""
+
+msgid "Move up"
+msgstr ""
+
+msgid "Move down"
+msgstr ""
+
+msgid "Remove"
+msgstr ""
+
+msgid "Add"
+msgstr ""
+
+msgid "Set by an environment variable"
+msgstr ""
+
+msgid "Set in the configuration"
+msgstr ""
+
+msgid "Dismiss"
+msgstr ""
+
+msgid "Saving"
+msgstr ""
+
+msgid "Save"
+msgstr ""
+
+msgid "Role Provisioning Settings"
 msgstr ""
