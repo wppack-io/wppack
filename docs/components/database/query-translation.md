@@ -619,7 +619,7 @@ PostgreSQL のサブセット。`AuroraDSQLQueryTranslator` はスキーマ操�
 | 機能 | 説明 |
 |------|------|
 | IAM トークン認証 | SigV4 presigned URL で自動生成（`async-aws/core`） |
-| SSL verify-full | 接続時に `sslmode=verify-full` を強制 |
+| SSL verify-full | 接続時に `sslmode=verify-full` を強制し、OS のルート証明書で検証する（libpq 16+） |
 | OCC リトライ | SQLSTATE 40001/OC000/OC001 で指数バックオフ + ジッター |
 | `server unavailable` (XX000) のリトライ | 読み取りと、`transaction()` の `COMMIT` より前だけ。`COMMIT` 中の失敗は保存済みの可能性があるため再実行しない |
 | 再接続 | DSQL が 60 分でセッションを切る前に、55 分でトランザクション外に再接続 |

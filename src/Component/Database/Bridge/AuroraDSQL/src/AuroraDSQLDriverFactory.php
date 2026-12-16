@@ -24,7 +24,8 @@ use WPPack\Component\Dsn\Dsn;
  * Factory for Aurora DSQL connections.
  *
  * DSN format: dsql://admin:token@<cluster-id>.dsql.<region>.on.aws/dbname
- * Region is extracted from the endpoint hostname.
+ * Region is extracted from the endpoint hostname, that of AWS PrivateLink
+ * (<cluster-id>.dsql-<id>.<region>.on.aws) included.
  */
 final class AuroraDSQLDriverFactory implements DriverFactoryInterface
 {
@@ -50,7 +51,16 @@ final class AuroraDSQLDriverFactory implements DriverFactoryInterface
             throw new ConnectionException('Aurora DSQL DSN is missing the endpoint (host component).');
         }
 
-        $region = $options['region'] ?? $dsn->getOption('region') ?? $this->extractRegionFromEndpoint($endpoint) ?? 'us-east-1';
+        $region = $options['region'] ?? $dsn->getOption('region') ?? $this->extractRegionFromEndpoint($endpoint) ?? self::regionFromEnvironment();
+
+        // A token signed for another region is refused as a failed login, so
+        // the region is not guessed. A token in the DSN is signed already.
+        if ($region === null && $dsn->getPassword() === null) {
+            throw new ConnectionException(\sprintf(
+                'The AWS region of the Aurora DSQL endpoint "%s" is unknown. Add ?region=... to the DSN or set AWS_REGION.',
+                $endpoint,
+            ));
+        }
 
         $occMaxRetries = $dsn->getOption('occMaxRetries');
         $tokenDurationSecs = $dsn->getOption('tokenDurationSecs');
@@ -58,7 +68,7 @@ final class AuroraDSQLDriverFactory implements DriverFactoryInterface
 
         return new AuroraDSQLDriver(
             endpoint: $endpoint,
-            region: $region,
+            region: $region ?? '',
             database: ltrim($dsn->getPath() ?? '', '/'),
             username: $dsn->getUser() ?? 'admin',
             token: $dsn->getPassword(),
@@ -80,12 +90,25 @@ final class AuroraDSQLDriverFactory implements DriverFactoryInterface
     /**
      * Extract region from DSQL endpoint hostname.
      *
-     * Example: abc123.dsql.us-east-1.on.aws → us-east-1
+     * Examples: abc123.dsql.us-east-1.on.aws → us-east-1
+     *           abc123.dsql-fnh4.us-east-1.on.aws → us-east-1 (AWS PrivateLink)
      */
     private function extractRegionFromEndpoint(string $endpoint): ?string
     {
-        if (preg_match('/\.dsql\.(.+?)\.on\.aws$/', $endpoint, $m)) {
+        if (preg_match('/\.dsql(?:-[^.]+)?\.([^.]+)\.on\.aws$/i', $endpoint, $m)) {
             return $m[1];
+        }
+
+        return null;
+    }
+
+    private static function regionFromEnvironment(): ?string
+    {
+        foreach (['AWS_REGION', 'AWS_DEFAULT_REGION'] as $name) {
+            $region = getenv($name);
+            if ($region !== false && $region !== '') {
+                return $region;
+            }
         }
 
         return null;

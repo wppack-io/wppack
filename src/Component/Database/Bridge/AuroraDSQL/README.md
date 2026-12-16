@@ -18,7 +18,10 @@ composer require async-aws/core
 
 ### Via DSN
 
-Region is extracted from the endpoint hostname:
+Region is extracted from the endpoint hostname, that of AWS PrivateLink
+(`abc123.dsql-fnh4.us-east-1.on.aws`) included. `?region=` overrides it. For
+other hostnames, `AWS_REGION` and `AWS_DEFAULT_REGION` are used; without any of
+them, a DSN with no token is refused.
 
 ```php
 use WPPack\Component\Database\Driver\Driver;
@@ -51,7 +54,7 @@ $connection = new Connection($driver);
 - **IAM token auth** — SigV4 presigned URL, auto-generated via `async-aws/core`. `admin` uses the `DbConnectAdmin` action; other users use `DbConnect`.
 - **Reconnection** — a token is only checked when a session opens (default lifetime 900s), and DSQL ends every session after 60 minutes. The driver reconnects with a new token after 55 minutes, between transactions only. With a token given in the DSN it does not, because that token has usually expired by then.
 - **OCC retry** — SQLSTATE `40001` / `OC000` / `OC001` trigger exponential backoff + decorrelated jitter (`random_int(waitMs/2, waitMs)`, 100ms → 2× → 5s cap). `occMaxRetries` defaults to 3. `transaction()` retries the entire callback on conflict; statements inside a transaction, including one opened with a plain `BEGIN`, are not retried. DSQL reports the conflict at `COMMIT`, and repeating only the `COMMIT` would succeed without the changes.
-- **SSL verify-full** — always enforced; `sslnegotiation=direct` is added on libpq 17+.
+- **SSL verify-full** — always enforced. It checks the server's certificate, apart from IAM; no client certificate is needed. On libpq 16+ the root certificates of the system are used (`sslrootcert=system`), unless `PGSSLROOTCERT` names a file. Older versions need that file or `~/.postgresql/root.crt`, with [Amazon Root CA 1](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/configure-root-certificates.html). `sslnegotiation=direct` is added on libpq 17+.
 - **search_path / schema** — inherited from `PostgreSQLDriver`. Pass via `?search_path=tenant_42,public` or `?schema=myschema` on the DSN, or the `searchPath:` constructor argument. It is applied again on every reconnection.
 - **Identity cache** — `?identityCache=65536` (or more) lets concurrent inserts into tables with `AUTO_INCREMENT` scale, at the cost of gaps and of IDs that are not in insertion order. The default, 1, keeps the order WordPress assumes.
 

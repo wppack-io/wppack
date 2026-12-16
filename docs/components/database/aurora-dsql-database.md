@@ -28,7 +28,9 @@ define('DATABASE_DSN', 'dsql://admin:eyJhbGci...@abc123.dsql.us-east-1.on.aws/my
 define('DATABASE_DSN', 'dsql://admin@host/mydb?tokenDurationSecs=600&occMaxRetries=5&identityCache=65536');
 ```
 
-リージョンはエンドポイント (`abc123.dsql.us-east-1.on.aws`) から自動抽出されます。
+リージョンはエンドポイント (`abc123.dsql.us-east-1.on.aws`) から自動抽出されます。AWS PrivateLink のエンドポイント (`abc123.dsql-fnh4.us-east-1.on.aws`) も同じです。
+
+それ以外のホスト名では `?region=`、環境変数 `AWS_REGION`、`AWS_DEFAULT_REGION` の順に使います。どれもなければ、トークンを埋め込んだ DSN を除いて `ConnectionException` を投げます。`?region=` はエンドポイントのリージョンより優先されます。
 
 ## 主要機能
 
@@ -45,7 +47,9 @@ define('DATABASE_DSN', 'dsql://admin@host/mydb?tokenDurationSecs=600&occMaxRetri
 - `server unavailable` (SQLSTATE `XX000`) は、読み取りと `transaction()` の `COMMIT` より前の失敗だけ再試行する。`COMMIT` 中や単独の書き込みでは、変更が保存されている可能性があるため例外を返す
 
 ### SSL
-- `sslmode=verify-full` 強制 (opt-out 不可)
+- `sslmode=verify-full` 強制 (opt-out 不可)。接続先が本物の DSQL かをサーバー証明書で確認するもので、IAM 認証とは別に行われる。クライアント証明書は不要
+- libpq 16+ では `sslrootcert=system` を付け、OS のルート証明書で検証する
+- 別の証明書を使うには環境変数 `PGSSLROOTCERT` にファイルのパスを設定する。libpq 15 以前では、これか `~/.postgresql/root.crt` に [Amazon Root CA 1](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/configure-root-certificates.html) が必要
 - libpq 17+ では `sslnegotiation=direct` を自動付与
 
 ### search_path / schema

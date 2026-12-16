@@ -33,7 +33,7 @@ use WPPack\Component\Database\Translator\QueryTranslatorInterface;
  *
  * Features (aligned with awslabs/aurora-dsql-php-pdo-pgsql):
  * - SigV4 presigned IAM tokens (auto-generated via async-aws/core)
- * - SSL verify-full + sslnegotiation=direct (libpq 17+)
+ * - SSL verify-full with the CAs of the system (libpq 16+) + sslnegotiation=direct (libpq 17+)
  * - OCC retry with exponential backoff + jitter (single statements only)
  * - transaction() for retrying entire transaction blocks on OCC conflict
  * - New token and session before DSQL ends the session at 60 minutes
@@ -151,7 +151,22 @@ class AuroraDSQLDriver extends PostgreSQLDriver
             $esc('verify-full'),
         );
 
+        // verify-full checks the certificate of DSQL, apart from the IAM token,
+        // and libpq looks for the CA in ~/.postgresql/root.crt unless told to
+        // use those of the system. PGSSLROOTCERT names another file.
+        if (static::supportsSystemRootCertificates() && \in_array(getenv('PGSSLROOTCERT'), [false, ''], true)) {
+            $connStr .= ' sslrootcert=system';
+        }
+
         return static::supportsDirectSslNegotiation() ? $connStr . ' sslnegotiation=direct' : $connStr;
+    }
+
+    /**
+     * Check if libpq supports sslrootcert=system (libpq 16+).
+     */
+    protected static function supportsSystemRootCertificates(): bool
+    {
+        return version_compare(\PGSQL_LIBPQ_VERSION, '16.0', '>=');
     }
 
     public function getName(): string

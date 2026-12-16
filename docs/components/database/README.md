@@ -679,7 +679,7 @@ silent pass-through はしません。production で "結果 0 件" や "無音�
 - PostgreSQL 互換エンジン。スキーマ操作は DSQL 専用に変換し（[一覧](./query-translation.md#aurora-dsql-固有の変換)）、それ以外は PostgreSQLQueryTranslator を使う
 - **IAM トークン認証:** `async-aws/core` の SigV4 presign で自動生成。`admin` ユーザーは `DbConnectAdmin`、それ以外は `DbConnect` アクション
 - **トークン有効期間:** デフォルト 900 秒（15分）。検査は接続時のみ。DSQL が 60 分でセッションを切る前に、55 分で再接続する（WP-CLI 等の長時間プロセス対応）
-- **SSL verify-full:** 必須。`PostgreSQLDriver` の `sslmode` パラメータで強制
+- **SSL verify-full:** 必須。`AuroraDSQLDriver` が接続文字列で強制し、OS のルート証明書で検証する（libpq 16+）
 - **OCC リトライ:** 楽観的同時実行制御。SQLSTATE `40001` / `OC000` / `OC001` で指数バックオフ + decorrelated jitter（初期 100ms, 2 倍, 上限 5s、jitter は `random_int(waitMs/2, waitMs)`）。`occMaxRetries` で設定（デフォルト 3）
 - **search_path / schema:** `PostgreSQLDriver` から継承し、DSN の `?search_path=tenant_42,public` または `?schema=myschema` を指定すると再接続でも自動的に再適用される
 - **DSN パラメータ:** `dsql://admin@cluster.dsql.us-east-1.on.aws/postgres?occMaxRetries=5&tokenDurationSecs=600&region=us-east-1&search_path=tenant_42,public`
