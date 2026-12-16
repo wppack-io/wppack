@@ -272,6 +272,58 @@ final class AuroraDSQLQueryTranslatorTest extends TestCase
         self::assertStringStartsWith('CREATE TABLE', $result[0]);
     }
 
+    // ── Keys of more than 8 columns ──
+
+    #[Test]
+    #[DataProvider('keysOfNineColumns')]
+    public function aKeyOfNineColumnsIsRejected(string $sql, string $key): void
+    {
+        $this->expectException(UnsupportedFeatureException::class);
+        $this->expectExceptionMessage($key . ' has 9 columns. Aurora DSQL takes at most 8.');
+
+        (new AuroraDSQLQueryTranslator())->translate($sql);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function keysOfNineColumns(): iterable
+    {
+        $columns = 'a INT, b INT, c INT, d INT, e INT, f INT, g INT, h INT, i INT';
+
+        yield 'primary key' => ["CREATE TABLE t ($columns, PRIMARY KEY (a, b, c, d, e, f, g, h, i))", 'The primary key'];
+        yield 'key' => ["CREATE TABLE t ($columns, KEY k (a, b, c, d, e, f, g, h, i))", 'The key "k"'];
+        yield 'unique key' => ["CREATE TABLE t ($columns, UNIQUE KEY k (a, b, c, d, e, f, g, h, i))", 'The key "k"'];
+        yield 'key with an expression' => ["CREATE TABLE t ($columns, KEY k (a, b, c, d, e, f, g, h, (a + i)))", 'The key "k"'];
+        yield 'ADD KEY' => ['ALTER TABLE t ADD KEY k (a, b, c, d, e, f, g, h, i)', 'The key "k"'];
+        yield 'CREATE INDEX' => ['CREATE INDEX k ON t (a, b, c, d, e, f, g, h, i)', 'The key "k"'];
+    }
+
+    #[Test]
+    public function keysOfEightColumnsAreAccepted(): void
+    {
+        $result = (new AuroraDSQLQueryTranslator())->translate(
+            'CREATE TABLE t (a INT, b INT, c INT, d INT, e INT, f INT, g INT, h INT, '
+            . 'PRIMARY KEY (a, b, c, d, e, f, g, h), KEY k (h, g, f, e, d, c, b, a))',
+        );
+
+        self::assertCount(2, $result);
+        self::assertStringStartsWith('CREATE INDEX ASYNC', $result[1]);
+    }
+
+    /**
+     * It is left out, whatever its length.
+     */
+    #[Test]
+    public function aFullTextKeyOfNineColumnsIsNotRejected(): void
+    {
+        $result = (new AuroraDSQLQueryTranslator())->translate(
+            'CREATE TABLE t (a TEXT, b TEXT, c TEXT, d TEXT, e TEXT, f TEXT, g TEXT, h TEXT, i TEXT, FULLTEXT KEY k (a, b, c, d, e, f, g, h, i))',
+        );
+
+        self::assertCount(1, $result);
+    }
+
     // ── Reject unsupported ALTER TABLE ──
 
     #[Test]

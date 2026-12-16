@@ -605,6 +605,7 @@ PostgreSQL のサブセット。`AuroraDSQLQueryTranslator` はスキーマ操�
 | カラムの型の変更 | 未対応（下記の手順で移行する） |
 | 既存テーブルへの主キー・`AUTO_INCREMENT` カラム・生成カラムの追加 | 未対応 |
 | `SAVEPOINT` / `ROLLBACK TO` | DSQL のトランザクション制御文にない |
+| 8 列を超える主キー・インデックス | DSQL の上限。`CREATE TABLE` に含まれるときは、テーブルも作らない |
 | 解析できない定義を含む `CREATE TABLE` | 一部を落としたまま作らない |
 
 カラムの型を変えるには、次の順で実行する:

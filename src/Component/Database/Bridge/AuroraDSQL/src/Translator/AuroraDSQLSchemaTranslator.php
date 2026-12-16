@@ -34,6 +34,11 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
         . 'Add a column of the new type, copy the values, drop the old column and rename the new one.';
 
     /**
+     * @see https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html
+     */
+    private const MAX_KEY_COLUMNS = 8;
+
+    /**
      * @param int $identityCache CACHE of AUTO_INCREMENT columns: 1 keeps IDs in
      *                           insertion order, 65536 or more scales concurrent
      *                           inserts at the cost of gaps and ordering
@@ -94,14 +99,21 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
         return str_replace('INDEX IF NOT EXISTS', 'INDEX ASYNC IF NOT EXISTS', parent::indexStatement($table, $key, $columns, $unique));
     }
 
-    protected function nativeIndex(string $sql): array
+    protected function checkKeyLength(string $sql, string $key, int $columns): void
+    {
+        if ($columns > self::MAX_KEY_COLUMNS) {
+            throw $this->unsupported($sql, \sprintf('%s has %d columns. Aurora DSQL takes at most %d.', $key, $columns, self::MAX_KEY_COLUMNS));
+        }
+    }
+
+    protected function nativeIndex(string $sql, ?UnsupportedFeatureException $reason = null): array
     {
         // DSQL's own form.
         if (preg_match('/^CREATE\s+(?:UNIQUE\s+)?INDEX\s+ASYNC\b/i', $sql)) {
             return [$sql];
         }
 
-        throw $this->unsupported($sql, 'This CREATE INDEX statement could not be translated.');
+        throw $reason ?? $this->unsupported($sql, 'This CREATE INDEX statement could not be translated.');
     }
 
     protected function nativeClause(string $sql, string $table, string $clause): array

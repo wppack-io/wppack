@@ -117,7 +117,8 @@ functions and procedures with a MySQL body (those written for PostgreSQL,
 `LANGUAGE sql` or `plpgsql`, run as they are), `GET_LOCK()` and its relatives,
 `CREATE TABLE … AS SELECT`, a new type for a column, a primary key,
 `AUTO_INCREMENT` or generated column added to an existing table, `SAVEPOINT`,
-and a `CREATE TABLE` with a definition that cannot be parsed.
+a key of more than 8 columns, and a `CREATE TABLE` with a definition that cannot
+be parsed. No part of a refused `CREATE TABLE` is run.
 
 To change the type of a column:
 

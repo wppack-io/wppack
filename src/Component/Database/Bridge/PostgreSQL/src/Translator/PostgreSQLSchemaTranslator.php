@@ -133,6 +133,7 @@ class PostgreSQLSchemaTranslator
             } elseif ($field->key === null) {
                 throw $this->unsupported($sql, 'A table constraint could not be parsed.');
             } elseif ($field->key->type === 'PRIMARY KEY') {
+                $this->checkKeyLength($sql, 'The primary key', \count($field->key->columns));
                 $parts[] = \sprintf('PRIMARY KEY (%s)', $this->columnList($field->key));
                 $indexedColumns[] = $field->key->columns[0]['name'] ?? null;
             } elseif ($field->key->type === 'FOREIGN KEY') {
@@ -148,6 +149,7 @@ class PostgreSQLSchemaTranslator
                     // Inline, so that it exists before the first INSERT ...
                     // ON CONFLICT; an index of its own is built in the
                     // background.
+                    $this->checkKeyLength($sql, \sprintf('The key "%s"', $this->keyName($field)), \count($field->key->columns));
                     $parts[] = \sprintf(
                         'CONSTRAINT %s UNIQUE (%s)',
                         $this->quote($this->indexName($table, $this->keyName($field))),
@@ -505,6 +507,8 @@ class PostgreSQLSchemaTranslator
             throw $this->unsupported($sql, 'The columns of a key could not be parsed.');
         }
 
+        $this->checkKeyLength($sql, \sprintf('The key "%s"', $this->keyName($field)), \count($columns));
+
         return [$this->indexStatement($table, $this->keyName($field), implode(', ', $columns), $this->isUnique($key))];
     }
 
@@ -575,6 +579,13 @@ class PostgreSQLSchemaTranslator
         );
     }
 
+    /**
+     * PostgreSQL takes 32 columns, twice as many as MySQL.
+     *
+     * @param string $key the key as the subject of a sentence
+     */
+    protected function checkKeyLength(string $sql, string $key, int $columns): void {}
+
     protected function indexStatement(string $table, string $key, string $columns, bool $unique = false): string
     {
         return \sprintf(
@@ -602,8 +613,8 @@ class PostgreSQLSchemaTranslator
 
         try {
             return $this->keyIndex($sql, $this->unquote($m[3]), $this->definition($sql, $definition), $definition);
-        } catch (UnsupportedFeatureException) {
-            return $this->nativeIndex($sql);
+        } catch (UnsupportedFeatureException $e) {
+            return $this->nativeIndex($sql, $e);
         }
     }
 
@@ -611,9 +622,11 @@ class PostgreSQLSchemaTranslator
      * CREATE INDEX as only PostgreSQL has it: USING gin, WHERE, INCLUDE,
      * CONCURRENTLY, operator classes.
      *
+     * @param UnsupportedFeatureException|null $reason why a statement in the form of MySQL was not translated
+     *
      * @return list<string>
      */
-    protected function nativeIndex(string $sql): array
+    protected function nativeIndex(string $sql, ?UnsupportedFeatureException $reason = null): array
     {
         return [$sql];
     }
