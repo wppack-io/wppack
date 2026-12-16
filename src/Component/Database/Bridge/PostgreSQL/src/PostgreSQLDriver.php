@@ -172,7 +172,15 @@ class PostgreSQLDriver extends AbstractDriver
 
         $this->connection = $connection;
 
-        $this->applySearchPath();
+        try {
+            $this->applySearchPath();
+        } catch (ConnectionException $e) {
+            // The next query would take the open connection as ready and run
+            // in the default schema.
+            $this->doClose();
+
+            throw $e;
+        }
     }
 
     /**

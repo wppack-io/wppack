@@ -16,6 +16,7 @@ namespace WPPack\Component\Database\Bridge\PostgreSQL\Tests;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
+use WPPack\Component\Database\Exception\ConnectionException;
 use WPPack\Component\Dsn\Dsn;
 
 /**
@@ -85,7 +86,7 @@ final class PostgreSQLSearchPathTest extends TestCase
         $parsed = Dsn::fromString($this->dsnString);
         $driver = $this->makeDriver($parsed, ["tenant\0injected"]);
 
-        $this->expectException(\WPPack\Component\Database\Exception\ConnectionException::class);
+        $this->expectException(ConnectionException::class);
         $driver->connect();
     }
 
@@ -95,8 +96,24 @@ final class PostgreSQLSearchPathTest extends TestCase
         $parsed = Dsn::fromString($this->dsnString);
         $driver = $this->makeDriver($parsed, ["tenant\nDROP"]);
 
-        $this->expectException(\WPPack\Component\Database\Exception\ConnectionException::class);
+        $this->expectException(ConnectionException::class);
         $driver->connect();
+    }
+
+    #[Test]
+    public function noQueryRunsInTheDefaultSchemaAfterAFailure(): void
+    {
+        $driver = $this->makeDriver(Dsn::fromString($this->dsnString), ["tenant\nDROP"]);
+
+        // The second query must fail as well, not find an open connection.
+        foreach ([1, 2] as $attempt) {
+            try {
+                $driver->executeQuery('SELECT current_schema()');
+                self::fail(\sprintf('Query %d ran without the search_path.', $attempt));
+            } catch (ConnectionException) {
+                self::assertFalse($driver->isConnected());
+            }
+        }
     }
 
     #[Test]
