@@ -20,6 +20,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Database\Bridge\AuroraDSQL\AuroraDSQLDriver;
 use WPPack\Component\Database\Bridge\AuroraDSQL\AuroraDSQLDriverFactory;
+use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
 use WPPack\Component\Database\Exception\ConnectionException;
 use WPPack\Component\Dsn\Dsn;
 
@@ -114,6 +115,16 @@ final class ConnectionSettingsTest extends TestCase
         putenv('PGSSLROOTCERT=/etc/ssl/AmazonRootCA1.pem');
 
         self::assertStringNotContainsString('sslrootcert', $this->connectionString());
+    }
+
+    #[Test]
+    public function theDatabaseIsPostgresUnlessNamed(): void
+    {
+        foreach (['' => 'postgres', '/' => 'postgres', '/other' => 'other'] as $path => $expected) {
+            $driver = (new AuroraDSQLDriverFactory())->create(Dsn::fromString('dsql://admin:given@abc.dsql.us-east-1.on.aws' . $path));
+
+            self::assertSame($expected, (new \ReflectionProperty(PostgreSQLDriver::class, 'database'))->getValue($driver));
+        }
     }
 
     private function tokenOf(string $dsn): string

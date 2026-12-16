@@ -19,14 +19,16 @@ composer require async-aws/core   # IAM トークン自動生成用
 // wp-config.php
 
 // IAM トークン自動生成（推奨、ambient AWS 資格情報を使用）
-define('DATABASE_DSN', 'dsql://admin@abc123.dsql.us-east-1.on.aws/mydb');
+define('DATABASE_DSN', 'dsql://admin@abc123.dsql.us-east-1.on.aws/postgres');
 
 // 事前生成トークンを埋め込み
-define('DATABASE_DSN', 'dsql://admin:eyJhbGci...@abc123.dsql.us-east-1.on.aws/mydb');
+define('DATABASE_DSN', 'dsql://admin:eyJhbGci...@abc123.dsql.us-east-1.on.aws/postgres');
 
 // カスタムトークン寿命・OCC retry・identity の CACHE
-define('DATABASE_DSN', 'dsql://admin@host/mydb?tokenDurationSecs=600&occMaxRetries=5&identityCache=65536');
+define('DATABASE_DSN', 'dsql://admin@host/postgres?tokenDurationSecs=600&occMaxRetries=5&identityCache=65536');
 ```
+
+データベースは `postgres` です。DSQL のクラスタにあるデータベースはこれだけで、DSN では省略できます。
 
 リージョンはエンドポイント (`abc123.dsql.us-east-1.on.aws`) から自動抽出されます。AWS PrivateLink のエンドポイント (`abc123.dsql-fnh4.us-east-1.on.aws`) も同じです。
 
@@ -42,7 +44,9 @@ define('DATABASE_DSN', 'dsql://admin@host/mydb?tokenDurationSecs=600&occMaxRetri
 
 ### OCC (Optimistic Concurrency Control) リトライ
 - SQLSTATE `40001` / `OC000` / `OC001` 検出で指数バックオフ + decorrelated jitter (100ms → 2× → 5s cap)
-- `occMaxRetries` (デフォルト 3) で `transaction()` 全体を再実行
+- `occMaxRetries` (デフォルト 3) で `transaction()` 全体を再実行。`Connection::transactional()` もこれを使う。コールバックは複数回実行されることがあるので、メール送信などデータベース以外の処理は外に出す
+- すでにトランザクションの中にいるときは、それまでの変更が失われるため再実行しない
+- `$wpdb->query('START TRANSACTION')` で始めたトランザクションは再実行されない。`COMMIT` の失敗は呼び出し側で扱う
 - トランザクション外の個別ステートメントも再試行する。トランザクション内 (`BEGIN` を直接実行した場合を含む) では再試行しない。衝突は `COMMIT` で報告され、`COMMIT` だけを繰り返すと変更が失われたまま成功するため
 - `server unavailable` (SQLSTATE `XX000`) は、読み取りと `transaction()` の `COMMIT` より前の失敗だけ再試行する。`COMMIT` 中や単独の書き込みでは、変更が保存されている可能性があるため例外を返す
 

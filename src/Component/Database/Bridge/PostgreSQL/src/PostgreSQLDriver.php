@@ -150,17 +150,50 @@ class PostgreSQLDriver extends AbstractDriver
         // driver) would invalidate the other driver mid-query. Force
         // a fresh connection for non-persistent drivers so each
         // Driver::close() is isolated.
-        $connection = $this->persistent
-            ? @pg_pconnect($this->buildConnectionString())
-            : @pg_connect($this->buildConnectionString(), \PGSQL_CONNECT_FORCE_NEW);
+        $connectionString = $this->buildConnectionString();
+        $reason = '';
+        set_error_handler(static function (int $severity, string $message) use (&$reason): bool {
+            $reason = $message;
+
+            return true;
+        });
+
+        try {
+            $connection = $this->persistent
+                ? pg_pconnect($connectionString)
+                : pg_connect($connectionString, \PGSQL_CONNECT_FORCE_NEW);
+        } finally {
+            restore_error_handler();
+        }
 
         if ($connection === false) {
-            throw new ConnectionException('Failed to connect to PostgreSQL.');
+            throw new ConnectionException('Failed to connect to PostgreSQL: ' . $this->describeConnectionFailure($reason));
         }
 
         $this->connection = $connection;
 
         $this->applySearchPath();
+    }
+
+    /**
+     * What libpq reports tells DNS, TLS and login failures apart. The
+     * password is not part of it, but exceptions get logged.
+     */
+    private function describeConnectionFailure(string $reason): string
+    {
+        $reason = trim((string) preg_replace('/^pg_p?connect\(\): (?:Unable to connect to PostgreSQL server: )?/', '', $reason));
+
+        $password = $this->connectionPassword();
+        if ($password !== null && $password !== '') {
+            $reason = str_replace($password, '********', $reason);
+        }
+
+        return $reason !== '' ? $reason : 'unknown error';
+    }
+
+    protected function connectionPassword(): ?string
+    {
+        return $this->password;
     }
 
     /**
@@ -475,7 +508,7 @@ class PostgreSQLDriver extends AbstractDriver
         $result = @pg_query($this->connection, 'BEGIN');
 
         if ($result === false) {
-            throw new DriverException((string) pg_last_error($this->connection));
+            $this->throwQueryError();
         }
 
         pg_free_result($result);
@@ -489,7 +522,7 @@ class PostgreSQLDriver extends AbstractDriver
         $result = @pg_query($this->connection, 'COMMIT');
 
         if ($result === false) {
-            throw new DriverException((string) pg_last_error($this->connection));
+            $this->throwQueryError();
         }
 
         pg_free_result($result);
@@ -503,7 +536,7 @@ class PostgreSQLDriver extends AbstractDriver
         $result = @pg_query($this->connection, 'ROLLBACK');
 
         if ($result === false) {
-            throw new DriverException((string) pg_last_error($this->connection));
+            $this->throwQueryError();
         }
 
         pg_free_result($result);

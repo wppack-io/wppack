@@ -540,6 +540,8 @@ $connection->transactional(function (Connection $conn) {
 });
 ```
 
+Aurora DSQL では、他のトランザクションと競合すると `transactional()` がコールバックを再実行します。メール送信など、データベース以外の処理はコールバックの外で行ってください。
+
 #### DatabaseManager と統合
 
 `setConnection()` で Connection を注入すると、DatabaseManager の全クエリが Connection 経由で実行されます。WordPress 標準の `%s/%d/%f` プレースホルダも自動的に `?` に変換されます。
@@ -582,7 +584,7 @@ $db->fetchAllAssociative(
 | `pgsql://` | PostgreSQLDriver | `pgsql://user:pass@host:5432/dbname` |
 | `mysql+dataapi://` | MySQLDataApiDriver | `mysql+dataapi://cluster-arn/dbname?secret_arn=...` |
 | `pgsql+dataapi://` | PostgreSQLDataApiDriver | `pgsql+dataapi://cluster-arn/dbname?secret_arn=...` |
-| `dsql://` | AuroraDSQLDriver | `dsql://admin@id.dsql.us-east-1.on.aws/dbname?occMaxRetries=3` |
+| `dsql://` | AuroraDSQLDriver | `dsql://admin@id.dsql.us-east-1.on.aws/postgres?occMaxRetries=3` |
 | `wpdb://` | ― | `wpdb://default`（WordPress デフォルト `$wpdb` を使用、ドライバ置き換えなし） |
 
 ### Platform
@@ -715,7 +717,7 @@ define('DATABASE_DSN', 'mysql://user:pass@host:3306/mydb?charset=utf8mb4&collate
 | SQLite | `sqlite:///path/to/database.db` | wppack/sqlite-database |
 | SQLite（インメモリ） | `sqlite:///:memory:` | wppack/sqlite-database |
 | PostgreSQL | `pgsql://user:pass@host:5432/mydb` | wppack/postgresql-database |
-| Aurora DSQL | `dsql://cluster-endpoint:5432/mydb` | wppack/aurora-dsql-database |
+| Aurora DSQL | `dsql://admin@cluster-endpoint/postgres` | wppack/aurora-dsql-database |
 | Aurora MySQL Data API | `mysql+dataapi://cluster-arn/mydb?secretArn=...&region=...` | wppack/mysql-data-api-database |
 | Aurora PostgreSQL Data API | `pgsql+dataapi://cluster-arn/mydb?secretArn=...&region=...` | wppack/postgresql-data-api-database |
 

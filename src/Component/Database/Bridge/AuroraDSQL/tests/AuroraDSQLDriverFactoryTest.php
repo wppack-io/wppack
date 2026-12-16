@@ -296,8 +296,8 @@ final class AuroraDSQLDriverFactoryTest extends TestCase
         $method = new \ReflectionMethod(AuroraDSQLDriver::class, 'isOccError');
 
         self::assertTrue($method->invoke(null, new \RuntimeException('SQLSTATE[40001]: serialization_failure')));
-        self::assertTrue($method->invoke(null, new \RuntimeException('OC000 conflict detected')));
-        self::assertTrue($method->invoke(null, new \RuntimeException('Error OC001')));
+        self::assertTrue($method->invoke(null, new \RuntimeException('ERROR:  change conflicts with another transaction (OC000)')));
+        self::assertTrue($method->invoke(null, new \RuntimeException('ERROR:  schema has been updated by another transaction (OC001)')));
         self::assertFalse($method->invoke(null, new \RuntimeException('connection refused')));
         self::assertFalse($method->invoke(null, new \RuntimeException('syntax error')));
     }

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Database\Bridge\AuroraDSQL\Tests;
 
+use AsyncAws\Core\Credentials\CredentialProvider;
 use Psr\Log\LoggerInterface;
 use WPPack\Component\Database\Bridge\AuroraDSQL\AuroraDSQLDriver;
 use WPPack\Component\Dsn\Dsn;
@@ -24,7 +25,7 @@ use WPPack\Component\Dsn\Dsn;
  */
 trait DSQLProxyTrait
 {
-    private function connectToProxy(?LoggerInterface $logger = null): AuroraDSQLDriver
+    private function connectToProxy(?LoggerInterface $logger = null, ?CredentialProvider $credentials = null): AuroraDSQLDriver
     {
         $value = $_SERVER['WPPACK_TEST_DSQL_DSN'] ?? '';
         if (!\is_string($value) || $value === '') {
@@ -41,10 +42,10 @@ trait DSQLProxyTrait
             $dsn->getPassword(),
         );
 
-        $driver = new class ($connectionString, $logger) extends AuroraDSQLDriver {
-            public function __construct(private readonly string $connectionString, ?LoggerInterface $logger)
+        $driver = new class ($connectionString, $logger, $credentials) extends AuroraDSQLDriver {
+            public function __construct(private readonly string $connectionString, ?LoggerInterface $logger, ?CredentialProvider $credentials)
             {
-                parent::__construct('proxy.dsql.us-east-1.on.aws', 'us-east-1', 'postgres', token: 'unused', logger: $logger);
+                parent::__construct('proxy.dsql.us-east-1.on.aws', 'us-east-1', 'postgres', token: $credentials === null ? 'unused' : null, credentialProvider: $credentials, logger: $logger);
             }
 
             protected function buildConnectionString(): string

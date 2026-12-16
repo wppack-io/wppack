@@ -15,6 +15,7 @@ namespace WPPack\Component\Database;
 
 use Psr\Log\LoggerInterface;
 use WPPack\Component\Database\Driver\DriverInterface;
+use WPPack\Component\Database\Driver\TransactionRetryInterface;
 use WPPack\Component\Database\Exception\DriverException;
 use WPPack\Component\Database\Exception\QueryException;
 use WPPack\Component\Database\Platform\PlatformInterface;
@@ -172,6 +173,10 @@ final class Connection
     /**
      * Execute a callable within a transaction.
      *
+     * With a driver that retries transactions (Aurora DSQL), the callable runs
+     * again after a conflict: what it does outside the database, such as
+     * sending a mail, belongs after this call.
+     *
      * @template T
      *
      * @param callable(Connection): T $callback
@@ -180,6 +185,10 @@ final class Connection
      */
     public function transactional(callable $callback): mixed
     {
+        if ($this->driver instanceof TransactionRetryInterface) {
+            return $this->driver->transaction(fn(): mixed => $callback($this));
+        }
+
         $this->beginTransaction();
 
         try {

@@ -23,9 +23,12 @@ use AsyncAws\Core\Stream\StringStream;
 use Psr\Log\LoggerInterface;
 use WPPack\Component\Database\Bridge\AuroraDSQL\Translator\AuroraDSQLQueryTranslator;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
+use WPPack\Component\Database\Driver\TransactionRetryInterface;
 use WPPack\Component\Database\Exception\ConnectionException;
 use WPPack\Component\Database\Exception\DriverException;
+use WPPack\Component\Database\Exception\QueryException;
 use WPPack\Component\Database\Result;
+use WPPack\Component\Database\Statement;
 use WPPack\Component\Database\Translator\QueryTranslatorInterface;
 
 /**
@@ -38,7 +41,7 @@ use WPPack\Component\Database\Translator\QueryTranslatorInterface;
  * - transaction() for retrying entire transaction blocks on OCC conflict
  * - New token and session before DSQL ends the session at 60 minutes
  */
-class AuroraDSQLDriver extends PostgreSQLDriver
+class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInterface
 {
     private const OCC_INITIAL_WAIT_MS = 100;
     private const OCC_MAX_WAIT_MS = 5000;
@@ -169,6 +172,11 @@ class AuroraDSQLDriver extends PostgreSQLDriver
         return version_compare(\PGSQL_LIBPQ_VERSION, '16.0', '>=');
     }
 
+    protected function connectionPassword(): string
+    {
+        return $this->currentToken;
+    }
+
     public function getName(): string
     {
         return 'dsql';
@@ -213,6 +221,20 @@ class AuroraDSQLDriver extends PostgreSQLDriver
         return $this->executeWithOccRetry(fn(): int => parent::doExecuteStatement($sql, $params));
     }
 
+    protected function doPrepare(string $sql): Statement
+    {
+        $this->renewAgedConnection();
+
+        return parent::doPrepare($sql);
+    }
+
+    protected function doBeginTransaction(): void
+    {
+        $this->renewAgedConnection();
+
+        parent::doBeginTransaction();
+    }
+
     // ── Transaction with OCC retry ──
 
     /**
@@ -225,7 +247,8 @@ class AuroraDSQLDriver extends PostgreSQLDriver
      * "server unavailable" is retried as well, unless it comes from COMMIT:
      * the changes may have been saved then, and would be made twice.
      *
-     * The callback should NOT call beginTransaction() or commit().
+     * The callback should NOT call beginTransaction() or commit(). Inside an
+     * open transaction it runs once: a retry would lose what came before.
      *
      * @template T
      *
@@ -235,9 +258,8 @@ class AuroraDSQLDriver extends PostgreSQLDriver
      */
     public function transaction(callable $callback): mixed
     {
-        return $this->executeWithOccRetry(function () use ($callback): mixed {
+        $operation = function () use ($callback): mixed {
             $this->committing = false;
-            $this->renewAgedConnection();
             $this->beginTransaction();
 
             try {
@@ -260,7 +282,11 @@ class AuroraDSQLDriver extends PostgreSQLDriver
 
                 throw $e;
             }
-        }, fn(): bool => !$this->committing);
+        };
+
+        return $this->inServerTransaction()
+            ? $operation()
+            : $this->executeWithOccRetry($operation, fn(): bool => !$this->committing);
     }
 
     // ── Token management ──
@@ -368,7 +394,7 @@ class AuroraDSQLDriver extends PostgreSQLDriver
         for ($attempt = 0; $attempt < $this->occMaxRetries + 1; ++$attempt) {
             try {
                 return $operation();
-            } catch (DriverException $e) {
+            } catch (DriverException|QueryException $e) {
                 $isLastAttempt = $attempt === $this->occMaxRetries;
                 $isRetryable = self::isOccError($e)
                     || ($repeatable !== null && self::isServerUnavailable($e) && $repeatable());
@@ -402,15 +428,27 @@ class AuroraDSQLDriver extends PostgreSQLDriver
     /**
      * Check if an exception is an OCC conflict error.
      *
-     * SQLSTATE codes: 40001 (serialization failure), OC000/OC001 (DSQL-specific).
+     * DSQL reports SQLSTATE 40001 with its own code in the text: "ERROR:
+     * change conflicts with another transaction (OC000)", or OC001 when the
+     * schema has changed. libpq leaves the SQLSTATE itself out by default, so
+     * it is looked for only where the other forms of a message put it: the
+     * same digits can be part of a value.
      */
     private static function isOccError(\Throwable $e): bool
     {
-        $message = $e->getMessage();
+        return preg_match(
+            '/\(OC\d{3}\)|SQLSTATE[ \[]40001\b|^(?:\w+:\s+)?(?:(?:40001|OC\d{3}):|could not serialize access\b)/',
+            self::primaryMessage($e),
+        ) === 1;
+    }
 
-        return str_contains($message, '40001')
-            || str_contains($message, 'OC000')
-            || str_contains($message, 'OC001');
+    /**
+     * The first line of what the server reported. Those after it (DETAIL,
+     * CONTEXT) quote values. Connection wraps the exception of the driver.
+     */
+    private static function primaryMessage(\Throwable $e): string
+    {
+        return explode("\n", $e instanceof QueryException ? $e->dbError : $e->getMessage(), 2)[0];
     }
 
     /**
@@ -420,6 +458,6 @@ class AuroraDSQLDriver extends PostgreSQLDriver
      */
     private static function isServerUnavailable(\Throwable $e): bool
     {
-        return str_contains($e->getMessage(), 'server unavailable');
+        return preg_match('/^(?:\w+:\s+)?(?:XX000:\s+)?server unavailable\b/', self::primaryMessage($e)) === 1;
     }
 }

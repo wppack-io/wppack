@@ -57,10 +57,62 @@ final class PostgreSQLGoneAwayTest extends TestCase
     #[Test]
     public function terminateBackendDropsHandleAndNextQueryReconnects(): void
     {
-        // Grab our own backend pid and terminate it via a second
-        // connection. The next query should fail with a gone-away-style
-        // error, the driver should drop the connection, and the query
-        // AFTER that should succeed transparently.
+        // The next query should fail with a gone-away-style error, the driver
+        // should drop the connection, and the query AFTER that should succeed.
+        $this->terminateSession();
+
+        $caught = false;
+        try {
+            $this->driver->executeQuery('SELECT 1');
+        } catch (DriverException) {
+            $caught = true;
+        }
+        self::assertTrue($caught, 'First post-terminate query must raise a DriverException.');
+
+        $again = $this->driver->executeQuery('SELECT 2 AS n');
+        self::assertSame(2, (int) $again->fetchOne(), 'Second post-terminate query must succeed after transparent reconnect.');
+    }
+
+    #[Test]
+    public function beginTransactionReconnectsAfterOneFailure(): void
+    {
+        $this->terminateSession();
+
+        $this->assertFails($this->driver->beginTransaction(...));
+
+        $this->driver->beginTransaction();
+        self::assertTrue($this->driver->inTransaction());
+        $this->driver->rollBack();
+    }
+
+    #[Test]
+    public function aTransactionEndsWithItsSession(): void
+    {
+        $this->driver->beginTransaction();
+        $this->terminateSession();
+
+        $this->assertFails($this->driver->commit(...));
+
+        self::assertFalse($this->driver->inTransaction());
+        self::assertSame(2, (int) $this->driver->executeQuery('SELECT 2')->fetchOne());
+    }
+
+    private function assertFails(\Closure $operation): void
+    {
+        try {
+            $operation();
+        } catch (DriverException) {
+            return;
+        }
+
+        self::fail('The session is gone.');
+    }
+
+    /**
+     * Ends the session of the driver from a second connection.
+     */
+    private function terminateSession(): void
+    {
         $result = $this->driver->executeQuery('SELECT pg_backend_pid() AS pid');
         $pid = (int) $result->fetchOne();
         self::assertGreaterThan(0, $pid);
@@ -80,16 +132,5 @@ final class PostgreSQLGoneAwayTest extends TestCase
         pg_close($admin);
 
         usleep(100_000);
-
-        $caught = false;
-        try {
-            $this->driver->executeQuery('SELECT 1');
-        } catch (DriverException) {
-            $caught = true;
-        }
-        self::assertTrue($caught, 'First post-terminate query must raise a DriverException.');
-
-        $again = $this->driver->executeQuery('SELECT 2 AS n');
-        self::assertSame(2, (int) $again->fetchOne(), 'Second post-terminate query must succeed after transparent reconnect.');
     }
 }

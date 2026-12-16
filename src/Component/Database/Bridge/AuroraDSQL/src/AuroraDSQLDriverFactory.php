@@ -23,12 +23,15 @@ use WPPack\Component\Dsn\Dsn;
 /**
  * Factory for Aurora DSQL connections.
  *
- * DSN format: dsql://admin:token@<cluster-id>.dsql.<region>.on.aws/dbname
+ * DSN format: dsql://admin:token@<cluster-id>.dsql.<region>.on.aws/postgres
  * Region is extracted from the endpoint hostname, that of AWS PrivateLink
  * (<cluster-id>.dsql-<id>.<region>.on.aws) included.
  */
 final class AuroraDSQLDriverFactory implements DriverFactoryInterface
 {
+    /** The one database a cluster has. */
+    private const DATABASE = 'postgres';
+
     public static function definitions(): array
     {
         return [
@@ -38,7 +41,7 @@ final class AuroraDSQLDriverFactory implements DriverFactoryInterface
                 fields: [
                     new DriverField('endpoint', 'Endpoint', required: true, dsnPart: 'host'),
                     new DriverField('username', 'Username', default: 'admin', dsnPart: 'user'),
-                    new DriverField('database', 'Database', required: true, dsnPart: 'path'),
+                    new DriverField('database', 'Database', default: self::DATABASE, dsnPart: 'path'),
                 ],
             ),
         ];
@@ -65,11 +68,12 @@ final class AuroraDSQLDriverFactory implements DriverFactoryInterface
         $occMaxRetries = $dsn->getOption('occMaxRetries');
         $tokenDurationSecs = $dsn->getOption('tokenDurationSecs');
         $identityCache = $dsn->getOption('identityCache');
+        $database = ltrim($dsn->getPath() ?? '', '/');
 
         return new AuroraDSQLDriver(
             endpoint: $endpoint,
             region: $region ?? '',
-            database: ltrim($dsn->getPath() ?? '', '/'),
+            database: $database !== '' ? $database : self::DATABASE,
             username: $dsn->getUser() ?? 'admin',
             token: $dsn->getPassword(),
             tokenDurationSecs: $tokenDurationSecs !== null ? (int) $tokenDurationSecs : 900,

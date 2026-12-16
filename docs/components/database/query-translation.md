@@ -632,7 +632,7 @@ Aurora DSQL は OCC ベースのトランザクション管理を使用。コミ
 - `OC000` — DSQL 固有 OCC 衝突
 - `OC001` — DSQL 固有 OCC 衝突
 
-ドライバは `executeQuery`, `executeStatement`, `commit` に対して自動リトライを行う:
+ドライバはトランザクション外の `executeQuery` と `executeStatement`、および `transaction()` を自動で再試行する:
 
 ```
 初期待機: 100ms
@@ -641,7 +641,8 @@ Aurora DSQL は OCC ベースのトランザクション管理を使用。コミ
 ジッター: 待機時間の 1/2〜待機時間のランダム値
 ```
 
-トランザクション内では文ごとの再試行をせず、`transaction()` がコールバック全体を再実行する。
+トランザクション内では文ごとの再試行をせず、`transaction()` と
+`Connection::transactional()` がコールバック全体を再実行する。
 
 DSN で `occMaxRetries=0` を指定するとリトライを無効化。
 

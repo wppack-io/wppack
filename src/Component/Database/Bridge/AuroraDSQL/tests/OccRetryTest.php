@@ -13,9 +13,11 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Database\Bridge\AuroraDSQL\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Database\Exception\DriverException;
+use WPPack\Component\Database\Exception\QueryException;
 
 /**
  * Tests for Aurora DSQL's OCC retry loop — the exponential-backoff +
@@ -83,7 +85,7 @@ final class OccRetryTest extends TestCase
         try {
             self::invokeRetry($driver, function () use (&$attempts): int {
                 ++$attempts;
-                throw new DriverException('ERROR: 40001 serialization failure');
+                throw new DriverException('ERROR:  change conflicts with another transaction (OC000)');
             });
         } catch (DriverException) {
             $caught = true;
@@ -103,7 +105,7 @@ final class OccRetryTest extends TestCase
         $result = self::invokeRetry($driver, function () use (&$attempts): string {
             ++$attempts;
             if ($attempts < 2) {
-                throw new DriverException('40001 conflict');
+                throw new DriverException('ERROR:  change conflicts with another transaction (OC000)');
             }
 
             return 'ok';
@@ -123,7 +125,7 @@ final class OccRetryTest extends TestCase
         try {
             self::invokeRetry($driver, function () use (&$attempts): int {
                 ++$attempts;
-                throw new DriverException('40001 conflict');
+                throw new DriverException('ERROR:  change conflicts with another transaction (OC000)');
             });
         } catch (DriverException) {
             $caught = true;
@@ -133,23 +135,42 @@ final class OccRetryTest extends TestCase
         self::assertSame(1, $attempts, 'occMaxRetries=0 must not retry even on OCC errors.');
     }
 
-    #[Test]
-    public function ocSqlstatesAreRecognisedAsOccErrors(): void
+    /**
+     * @return iterable<string, array{\Throwable, int}>
+     */
+    public static function failures(): iterable
     {
-        $driver = self::driverWithMaxRetries(2);
+        $conflict = 'ERROR:  change conflicts with another transaction (OC000)';
 
-        foreach (['OC000', 'OC001'] as $sqlstate) {
-            $attempts = 0;
-            try {
-                self::invokeRetry($driver, function () use (&$attempts, $sqlstate): int {
-                    ++$attempts;
-                    throw new DriverException("DSQL-specific {$sqlstate} failure");
-                });
-            } catch (DriverException) {
-                // expected
-            }
-            self::assertSame(3, $attempts, "SQLSTATE {$sqlstate} should trigger OCC retry (1 initial + 2 retries).");
+        yield 'data conflict' => [new DriverException($conflict), 2];
+        yield 'schema conflict' => [new DriverException('ERROR:  schema has been updated by another transaction (OC001)'), 2];
+        yield 'with the SQLSTATE at the end' => [new DriverException('ERROR: change conflicts with another transaction (SQLSTATE 40001)'), 2];
+        yield 'verbose' => [new DriverException("ERROR:  40001: change conflicts with another transaction\nLOCATION:  x"), 2];
+        yield 'of PostgreSQL' => [new DriverException('ERROR:  could not serialize access due to concurrent update'), 2];
+        yield 'wrapped by Connection' => [new QueryException('UPDATE t SET a = 1', $conflict, new DriverException($conflict)), 2];
+
+        yield 'the digits in a key' => [new DriverException("ERROR:  duplicate key value violates unique constraint \"t_pkey\"\nDETAIL:  Key (id)=(40001) already exists."), 1];
+        yield 'the code in a key' => [new DriverException("ERROR:  duplicate key value violates unique constraint \"t_code\"\nDETAIL:  Key (code)=(OC000) already exists."), 1];
+        yield 'the digits in a value' => [new DriverException('ERROR:  invalid input syntax for type integer: "40001x"'), 1];
+        yield 'the digits in the query' => [new QueryException('SELECT 40001', 'ERROR:  syntax error'), 1];
+        yield 'of the callback itself' => [new \RuntimeException($conflict), 1];
+    }
+
+    #[Test]
+    #[DataProvider('failures')]
+    public function onlyConflictsAreRetried(\Throwable $failure, int $expected): void
+    {
+        $attempts = 0;
+        try {
+            self::invokeRetry(self::driverWithMaxRetries(1), function () use (&$attempts, $failure): never {
+                ++$attempts;
+                throw $failure;
+            });
+        } catch (\Throwable $e) {
+            self::assertSame($failure, $e);
         }
+
+        self::assertSame($expected, $attempts);
     }
 
     #[Test]

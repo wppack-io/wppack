@@ -18,6 +18,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use WPPack\Component\Database\Connection;
 use WPPack\Component\Database\Driver\DriverInterface;
+use WPPack\Component\Database\Driver\TransactionRetryInterface;
 use WPPack\Component\Database\Platform\MySQLPlatform;
 use WPPack\Component\Database\Result;
 use WPPack\Component\Database\Statement;
@@ -231,6 +232,18 @@ final class ConnectionTest extends TestCase
         $result = $connection->transactional(fn() => 'ok');
 
         self::assertSame('ok', $result);
+    }
+
+    #[Test]
+    public function transactionalLeavesRetriesToTheDriver(): void
+    {
+        $driver = $this->createMockForIntersectionOfInterfaces([DriverInterface::class, TransactionRetryInterface::class]);
+        $driver->expects(self::never())->method('beginTransaction');
+        $driver->expects(self::once())->method('transaction')->willReturnCallback(static fn(callable $callback): mixed => $callback($driver));
+
+        $connection = new Connection($driver);
+
+        self::assertSame($connection, $connection->transactional(static fn(Connection $inner): Connection => $inner));
     }
 
     #[Test]
