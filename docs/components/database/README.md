@@ -890,7 +890,8 @@ new PostgreSQLDriver(host: 'localhost', ..., persistent: true);  // pg_pconnect 
 
 - **IAM トークン:** `async-aws/core` の SigV4 presign で接続のたびに生成。検査されるのは接続時だけ。
 - **再接続:** DSQL は 60 分でセッションを切断するため、55 分を過ぎるとトランザクションの外で接続し直す。トランザクション中には切断しない。
-- **行数制限:** 1 トランザクションで変更できるのは 3,000 行まで。大量の更新や削除は分割する。
+- **トランザクションの上限:** 1 トランザクションで変更できるのは 3,000 行、合計 10 MiB まで。大量の更新や削除は分割する。
+- **サイズと個数の上限:** `text` の値は圧縮後で 1 MiB まで、インデックスは 1 テーブルに 24 個、1 つにつき 8 列まで。詳細は[クエリ変換の注意点](./query-translation.md#aurora-dsql-固有の変換)を参照。
 - **OCC retry:** SQLSTATE `40001` / `OC000` / `OC001` を検出して指数バックオフ + decorrelated jitter (`random_int(waitMs/2, waitMs)`) で retry。`waitMs` は 100ms 初期 → 2倍 → 上限 5s。`occMaxRetries` (DSN パラメータ、デフォルト 3) で合計リトライ回数を制御。
 
 ### RDS Data API 固有の制約

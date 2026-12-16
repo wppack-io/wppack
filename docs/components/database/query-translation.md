@@ -582,10 +582,16 @@ PostgreSQL のサブセット。`AuroraDSQLQueryTranslator` はスキーマ操�
 
 - 1 トランザクションで変更できるのは 3,000 行まで。それより大きいテーブルでは
   `TRUNCATE` と `ADD COLUMN … DEFAULT` が失敗するので、分割して実行する
+- 1 トランザクションで変更できるデータは、行数とは別に合計 10 MiB まで
+- `text` の値は圧縮後で 1 MiB まで。MySQL の `LONGTEXT`（`post_content`、
+  `meta_value`、`option_value` など）も `text` になるため、この上限を受ける
 - `CREATE INDEX ASYNC` はインデックスの完成を待たずに戻る。UNIQUE インデックス
   は完成するまで重複を拒否しない。完成を待つには
   `CALL sys.wait_for_job('<job_id>')` を使う（[AWS ドキュメント][dsql-create-index]）
-- インデックスのキーは 1 KiB まで
+- インデックスは 1 テーブルに 24 個まで、1 つのインデックスと主キーは 8 列まで、
+  キーは 1 KiB まで
+
+上限の一覧は [AWS ドキュメント][dsql-quotas]を参照。
 
 ### UnsupportedFeatureException を投げるケース
 
@@ -659,4 +665,5 @@ DSN で `occMaxRetries=0` を指定するとリトライを無効化。
 [dsql-sql-support]: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-supported-sql-features.html
 [dsql-unsupported]: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-unsupported-features.html
 [dsql-create-index]: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-create-index-async.html
+[dsql-quotas]: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html
 [dsql-concurrency]: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/concurrency-control.html

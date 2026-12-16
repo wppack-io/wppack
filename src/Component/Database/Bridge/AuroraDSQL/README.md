@@ -96,10 +96,16 @@ Things to know when you use it:
 
 - A transaction changes at most 3,000 rows. `TRUNCATE` and `ADD COLUMN …
   DEFAULT` on a larger table fail; do those in batches.
+- A transaction changes at most 10 MiB of data, whatever the number of rows.
+- A `text` value is at most 1 MiB after compression. That includes MySQL's
+  `LONGTEXT`, such as `post_content`, `meta_value` and `option_value`.
 - `CREATE INDEX ASYNC` returns before the index exists. A unique index does
   not reject duplicates until it is built. `CALL sys.wait_for_job('<id>')`
   waits for it.
-- An index key is at most 1 KiB.
+- A table has at most 24 indexes. An index or a primary key has at most 8
+  columns, and its key is at most 1 KiB.
+
+All limits are in the [AWS documentation](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html).
 
 Refused with `UnsupportedFeatureException`: temporary tables, triggers,
 functions and procedures with a MySQL body (those written for PostgreSQL,

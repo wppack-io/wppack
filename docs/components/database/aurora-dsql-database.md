@@ -58,7 +58,7 @@ define('DATABASE_DSN', 'dsql://admin@host/mydb?tokenDurationSecs=600&occMaxRetri
 
 ## DSQL 固有のクエリ翻訳
 
-`AuroraDSQLQueryTranslator` はスキーマ操作の文を自分で変換し、それ以外を `PostgreSQLQueryTranslator` に渡します。変換の一覧、拒否する構文、行数制限などの注意点は [クエリ変換: Aurora DSQL 固有の変換](./query-translation.md#aurora-dsql-固有の変換) を参照してください。
+`AuroraDSQLQueryTranslator` はスキーマ操作の文を自分で変換し、それ以外を `PostgreSQLQueryTranslator` に渡します。変換の一覧、拒否する構文、行数・サイズ・インデックスの上限などの注意点は [クエリ変換: Aurora DSQL 固有の変換](./query-translation.md#aurora-dsql-固有の変換) を参照してください。
 
 ## テスト
 
