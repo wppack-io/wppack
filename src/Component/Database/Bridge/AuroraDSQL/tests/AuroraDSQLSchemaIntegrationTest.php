@@ -141,8 +141,9 @@ final class AuroraDSQLSchemaIntegrationTest extends TestCase
 
         $this->execute('ALTER TABLE dsqlt_a MODIFY id bigint NOT NULL');
 
-        $this->expectExceptionMessage('violates not-null constraint');
+        // What MySQL stores in a column that is left out.
         $this->execute('INSERT INTO dsqlt_a (n) VALUES (3)');
+        self::assertSame('0', $this->query('SELECT id FROM dsqlt_a WHERE n = 3')[0]['id']);
     }
 
     #[Test]

@@ -26,6 +26,8 @@ return [
         'lookup' => 'item_id bigint unsigned NOT NULL, low decimal(19,4) DEFAULT NULL, high decimal(19,4) DEFAULT NULL, stock double DEFAULT NULL, PRIMARY KEY (item_id)',
         'hits' => 'id int unsigned NOT NULL AUTO_INCREMENT, atTime double(17,6) NOT NULL, statusCode int NOT NULL DEFAULT 200, userAgent text, PRIMARY KEY (id)',
         'limits' => 'slot_id bigint unsigned NOT NULL AUTO_INCREMENT, slot varchar(50) NOT NULL, expires bigint unsigned NOT NULL, remaining smallint NOT NULL DEFAULT 0, PRIMARY KEY (slot_id), UNIQUE KEY slot (slot)',
+        'commentnotes' => 'note_id bigint unsigned NOT NULL AUTO_INCREMENT, comment_id bigint unsigned NOT NULL, note varchar(40) NOT NULL DEFAULT \'\', PRIMARY KEY (note_id)',
+        'plans' => 'plan_id bigint unsigned NOT NULL AUTO_INCREMENT, holder bigint unsigned NOT NULL, price varchar(16) NOT NULL DEFAULT \'\', starts datetime NOT NULL, note text NOT NULL, place int DEFAULT "2" NOT NULL, coupon varchar(20) DEFAULT NULL, PRIMARY KEY (plan_id), KEY note (note(20))',
         'queue' => 'job_id bigint unsigned NOT NULL AUTO_INCREMENT, state varchar(20) NOT NULL, claim_id bigint unsigned NOT NULL DEFAULT 0, due datetime DEFAULT NULL, tries int NOT NULL DEFAULT 0, PRIMARY KEY (job_id)',
     ],
     'rows' => [
@@ -38,6 +40,8 @@ return [
         'INSERT INTO wpt_d_itemmeta (item_id, meta_key, meta_value) VALUES (1, \'ware\', \'1\'), (1, \'sum\', \'25.00\'), (1, \'number\', \'2\'), (2, \'sum\', \'3.5\'), (3, \'ware\', \'2\'), (3, \'sum\', \'8\'), (3, \'number\', \'1\')',
         'INSERT INTO wpt_d_lookup (item_id) VALUES (1), (2), (3)',
         'INSERT INTO wpt_d_hits (atTime, statusCode, userAgent) VALUES (1709280000.5, 404, \'curl\'), (1709283600, 200, \'Mozilla\'), (1709366400.25, 200, NULL)',
+        'INSERT INTO wpt_d_commentnotes (comment_id, note) VALUES (1, \'sent\'), (4, \'sent\'), (77, \'orphan\')',
+        'INSERT INTO wpt_d_plans (holder, price, starts, note, place, coupon) VALUES (1, \'12.50\', \'2024-03-01 00:30:00\', \'img/a.png\', 5, \'x\'), (2, \'8\', \'2024-07-01 12:00:00\', \'img/b.png\', 3, \'x\'), (2, \'\', \'2024-12-31 18:00:00\', \'img/c.png\', 4, NULL)',
         'INSERT INTO wpt_d_queue (state, due) VALUES (\'waiting\', \'2024-03-01 00:00:00\'), (\'waiting\', \'2024-03-02 00:00:00\'), (\'done\', NULL), (\'waiting\', \'2024-03-03 00:00:00\')',
     ],
     'column names by another case (bbPress, Ninja Forms, WooCommerce)' => [
@@ -411,11 +415,21 @@ return [
             [],
         ],
     ],
-    'locks (The Events Calendar)' => [
+    'locks (The Events Calendar, MainWP, Duplicator)' => [
         [
             'SELECT GET_LOCK(SHA1(%s), %d) AS l',
             ['import', 1],
             [['l' => '1']],
+        ],
+        [
+            'SELECT IS_USED_LOCK(SHA1(%s)) = CONNECTION_ID() AS mine',
+            ['import'],
+            [['mine' => '1']],
+        ],
+        [
+            'SELECT IS_USED_LOCK(\'other\') AS holder',
+            [],
+            [['holder' => null]],
         ],
         [
             'SELECT RELEASE_LOCK(SHA1(%s)) AS l',
@@ -482,6 +496,291 @@ return [
             'SELECT SQL_CALC_FOUND_ROWS p.ID FROM wpt_d_posts p WHERE 1=1 AND (((p.post_title LIKE \'%%mug%%\') OR (p.post_type LIKE \'%%mug%%\'))) ORDER BY p.post_title LIKE \'%%mug%%\' DESC, p.post_date DESC LIMIT 0, 10',
             [],
             [['ID' => '3'], ['ID' => '1']],
+        ],
+    ],
+    'a column joined under two spellings (Akismet)' => [
+        [
+            'SELECT n.note_id, n.comment_id FROM wpt_d_commentnotes AS n LEFT JOIN wpt_d_comments AS c USING(comment_id) WHERE c.comment_id IS NULL AND n.note_id > %d ORDER BY n.note_id LIMIT 50',
+            [0],
+            [['note_id' => '3', 'comment_id' => '77']],
+        ],
+        [
+            'SELECT n.comment_id FROM wpt_d_commentnotes n INNER JOIN wpt_d_comments c USING (comment_id) WHERE n.note = \'sent\' AND c.comment_approved = %s ORDER BY n.comment_id',
+            ['1'],
+            [['comment_id' => '1'], ['comment_id' => '4']],
+        ],
+    ],
+    'an alias that is also a column (WooCommerce related products)' => [
+        [
+            'SELECT w.ID AS id, w.post_parent AS parent_id FROM wpt_d_posts AS w INNER JOIN wpt_d_lookup AS l ON w.ID = l.item_id LEFT JOIN (SELECT post_id FROM wpt_d_postmeta WHERE meta_key = %s) AS hidden ON hidden.post_id = id WHERE w.post_type IN (\'ware\', \'ware_kind\') AND hidden.post_id IS NULL ORDER BY id',
+            ['_left'],
+            [['id' => '3', 'parent_id' => '1']],
+        ],
+    ],
+    'keys that start with an underscore (WordPress, Yoast SEO)' => [
+        [
+            'SELECT DISTINCT meta_key FROM wpt_d_itemmeta WHERE meta_key NOT BETWEEN \'_\' AND \'_z\' HAVING meta_key NOT LIKE %s ORDER BY meta_key LIMIT 30',
+            ['\\_%'],
+            [['meta_key' => 'number'], ['meta_key' => 'sum'], ['meta_key' => 'ware']],
+        ],
+        [
+            'SELECT COUNT(*) AS n FROM wpt_d_postmeta WHERE meta_key BETWEEN \'_\' AND \'_z\'',
+            [],
+            [['n' => '12']],
+        ],
+    ],
+    'names that PostgreSQL reserves (Tutor LMS, Paid Memberships Pro)' => [
+        [
+            'SELECT user.ID, user.post_title FROM wpt_d_posts AS user INNER JOIN wpt_d_items do ON do.basket = user.ID WHERE user.post_title LIKE %s GROUP BY user.ID ORDER BY user.ID',
+            ['%a%'],
+            [['ID' => '2', 'post_title' => 'Plate'], ['ID' => '5', 'post_title' => 'Fair']],
+        ],
+        [
+            'SELECT COUNT(DISTINCT user.ID) AS total FROM wpt_d_posts user LEFT JOIN wpt_d_postmeta AS end ON end.post_id = user.ID AND end.meta_key = \'_cost\' WHERE (user.post_type = \'ware\' OR user.post_title = %s)',
+            ['Fair'],
+            [['total' => '3']],
+        ],
+        [
+            'SELECT user FROM (SELECT holder AS user FROM wpt_d_plans) AS holders WHERE user = %d',
+            [1],
+            [['user' => '1']],
+        ],
+    ],
+    'results read by the text of their column (LearnPress, Tutor LMS)' => [
+        [
+            'SELECT COUNT(*) FROM wpt_d_plans',
+            [],
+            [['COUNT(*)' => '3']],
+        ],
+        [
+            'SELECT holder, MAX(plan_id), COUNT( DISTINCT starts ) FROM wpt_d_plans GROUP BY holder ORDER BY holder',
+            [],
+            [['holder' => '1', 'MAX(plan_id)' => '1', 'COUNT( DISTINCT starts )' => '1'], ['holder' => '2', 'MAX(plan_id)' => '3', 'COUNT( DISTINCT starts )' => '2']],
+        ],
+        [
+            'SELECT DISTINCT(holder) FROM wpt_d_plans ORDER BY holder',
+            [],
+            [['holder' => '1'], ['holder' => '2']],
+        ],
+        [
+            'SELECT plan_id, \'members\', 1 FROM wpt_d_plans WHERE plan_id = 1',
+            [],
+            [['plan_id' => '1', 'members' => 'members', 1 => '1']],
+        ],
+    ],
+    'time zones (Paid Memberships Pro)' => [
+        [
+            'SELECT CONVERT_TZ(starts, \'+00:00\', \'+09:00\') AS t FROM wpt_d_plans ORDER BY plan_id',
+            [],
+            [['t' => '2024-03-01 09:30:00'], ['t' => '2024-07-01 21:00:00'], ['t' => '2025-01-01 03:00:00']],
+        ],
+        [
+            'SELECT DATE_FORMAT(CONVERT_TZ(starts, \'+00:00\', %s), \'%%k\') AS hour FROM wpt_d_plans ORDER BY plan_id',
+            ['-05:30'],
+            [['hour' => '19'], ['hour' => '6'], ['hour' => '12']],
+        ],
+        [
+            'SELECT UNIX_TIMESTAMP(CONVERT_TZ(starts, \'+00:00\', @@global.time_zone)) AS t FROM wpt_d_plans WHERE plan_id = 2',
+            [],
+            [['t' => '1719835200']],
+        ],
+    ],
+    'amounts kept as text (Paid Memberships Pro)' => [
+        [
+            'SELECT SUM(price) AS total FROM wpt_d_plans',
+            [],
+            [['total' => '20.5']],
+        ],
+        [
+            'SELECT holder, AVG(price) AS average FROM wpt_d_plans GROUP BY holder HAVING SUM(price) > 0 ORDER BY holder',
+            [],
+            [['holder' => '1', 'average' => '12.5'], ['holder' => '2', 'average' => '4']],
+        ],
+    ],
+    'distinct pairs (Smash Balloon Instagram Feed)' => [
+        [
+            'SELECT COUNT(DISTINCT holder, coupon) AS n FROM wpt_d_plans',
+            [],
+            [['n' => '2']],
+        ],
+        [
+            'SELECT COUNT(DISTINCT holder, starts) AS n FROM wpt_d_plans WHERE starts >= DATE_SUB(%s, INTERVAL 1 YEAR)',
+            ['2025-01-15'],
+            [['n' => '3']],
+        ],
+    ],
+    'one row of each group (Tutor LMS, WPvivid)' => [
+        [
+            'SELECT * FROM wpt_d_plans WHERE coupon = \'x\' GROUP BY holder ORDER BY holder',
+            [],
+            [['plan_id' => '1', 'holder' => '1', 'price' => '12.50', 'starts' => '2024-03-01 00:30:00', 'note' => 'img/a.png', 'place' => '5', 'coupon' => 'x'], ['plan_id' => '2', 'holder' => '2', 'price' => '8', 'starts' => '2024-07-01 12:00:00', 'note' => 'img/b.png', 'place' => '3', 'coupon' => 'x']],
+        ],
+        [
+            'SELECT COUNT(i.item_id) AS items, i.basket AS owner, p.* FROM wpt_d_items i INNER JOIN wpt_d_plans p ON p.plan_id = i.basket AND p.holder = %d GROUP BY owner ORDER BY items DESC',
+            [1],
+            [['items' => '2', 'owner' => '1', 'plan_id' => '1', 'holder' => '1', 'price' => '12.50', 'starts' => '2024-03-01 00:30:00', 'note' => 'img/a.png', 'place' => '5', 'coupon' => 'x']],
+        ],
+        [
+            'SELECT p.*, COUNT(plan_id) AS n, SUM(place) AS places FROM wpt_d_plans p WHERE holder = 1',
+            [],
+            [['plan_id' => '1', 'holder' => '1', 'price' => '12.50', 'starts' => '2024-03-01 00:30:00', 'note' => 'img/a.png', 'place' => '5', 'coupon' => 'x', 'n' => '1', 'places' => '5']],
+        ],
+    ],
+    'columns left out of INSERT (Smash Balloon Instagram Feed, GiveWP)' => [
+        [
+            'INSERT INTO wpt_d_plans (holder, price) VALUES (%d, %s), (4, \'1\')',
+            [3, '5.25'],
+            null,
+        ],
+        [
+            'INSERT INTO wpt_d_plans (holder, price, coupon) SELECT holder, CONCAT(price, \'0\'), \'copy\' FROM wpt_d_plans WHERE plan_id = %d',
+            [1],
+            null,
+        ],
+        [
+            'INSERT INTO wpt_d_plans SET holder = 5',
+            [],
+            null,
+        ],
+        [
+            'SELECT holder, price, starts, note, place, coupon FROM wpt_d_plans WHERE plan_id > 3 ORDER BY plan_id',
+            [],
+            [['holder' => '3', 'price' => '5.25', 'starts' => '0000-00-00 00:00:00', 'note' => '', 'place' => '2', 'coupon' => null], ['holder' => '4', 'price' => '1', 'starts' => '0000-00-00 00:00:00', 'note' => '', 'place' => '2', 'coupon' => null], ['holder' => '1', 'price' => '12.500', 'starts' => '0000-00-00 00:00:00', 'note' => '', 'place' => '2', 'coupon' => 'copy'], ['holder' => '5', 'price' => '', 'starts' => '0000-00-00 00:00:00', 'note' => '', 'place' => '2', 'coupon' => null]],
+        ],
+    ],
+    'expired options (WP-Optimize, ProfilePress, The Events Calendar)' => [
+        [
+            'INSERT INTO wpt_d_options (option_name, option_value) VALUES (\'_timeout_old\', \'1700000000\'), (\'_old\', \'x\'), (\'_timeout_new\', \'9999999999\'), (\'_new\', \'y\'), (\'slots\', \'12|b\')',
+            [],
+            null,
+        ],
+        [
+            'SELECT a.option_name FROM wpt_d_options a LEFT JOIN wpt_d_options b ON b.option_name = CONCAT(\'_timeout\', a.option_name) WHERE a.option_name NOT LIKE \'\\_timeout%%\' AND b.option_value < UNIX_TIMESTAMP()',
+            [],
+            [['option_name' => '_old']],
+        ],
+        [
+            'SELECT COUNT(*) AS n FROM wpt_d_options WHERE option_name LIKE \'\\_timeout%%\' AND %d < option_value',
+            [1800000000],
+            [['n' => '1']],
+        ],
+        [
+            'SELECT option_name FROM wpt_d_options WHERE option_name LIKE %s AND option_value < (UNIX_TIMESTAMP() - 3600)',
+            ['\\_timeout%'],
+            [['option_name' => '_timeout_old']],
+        ],
+        [
+            'UPDATE wpt_d_options SET option_value = %s WHERE option_name = \'slots\' AND SUBSTRING_INDEX(option_value, \'|\', 1) + 0 < %d',
+            ['13|c', 13],
+            null,
+        ],
+        [
+            'SELECT option_value FROM wpt_d_options WHERE option_name = \'slots\'',
+            [],
+            [['option_value' => '13|c']],
+        ],
+    ],
+    'counters in JSON (Forminator)' => [
+        [
+            'INSERT INTO wpt_d_options (option_name, option_value) VALUES (\'usage\', \'{"since": 100, "events": 4}\')',
+            [],
+            null,
+        ],
+        [
+            'SELECT COALESCE(JSON_EXTRACT(option_value, \'$.events\'), 0) AS events, COALESCE(JSON_EXTRACT(option_value, \'$.none\'), 0) AS none FROM wpt_d_options WHERE option_name = %s',
+            ['usage'],
+            [['events' => '4', 'none' => '0']],
+        ],
+        [
+            'UPDATE wpt_d_options SET option_value = CASE WHEN COALESCE(JSON_EXTRACT(option_value, \'$.since\'), 0) + %d < %d THEN JSON_SET(option_value, \'$.since\', %d, \'$.events\', 0) ELSE JSON_SET(option_value, \'$.events\', COALESCE(JSON_EXTRACT(option_value, \'$.events\'), 0) + 1) END WHERE option_name = \'usage\'',
+            [50, 200, 200],
+            null,
+        ],
+        [
+            'UPDATE wpt_d_options SET option_value = CASE WHEN COALESCE(JSON_EXTRACT(option_value, \'$.since\'), 0) + %d < %d THEN JSON_SET(option_value, \'$.since\', %d, \'$.events\', 0) ELSE JSON_SET(option_value, \'$.events\', COALESCE(JSON_EXTRACT(option_value, \'$.events\'), 0) + 1) END WHERE option_name = \'usage\'',
+            [50, 210, 210],
+            null,
+        ],
+        [
+            'SELECT JSON_EXTRACT(option_value, \'$.since\') AS since, JSON_EXTRACT(option_value, \'$.events\') AS events FROM wpt_d_options WHERE option_name = \'usage\'',
+            [],
+            [['since' => '200', 'events' => '1.0']],
+        ],
+    ],
+    'paths and positions (Photo Gallery)' => [
+        [
+            'UPDATE wpt_d_plans SET note = INSERT(note, LOCATE(%s, note), CHAR_LENGTH(%s), %s) WHERE plan_id < 4',
+            ['img/b', 'img/b', 'pictures/z'],
+            null,
+        ],
+        [
+            'SET @i := 0',
+            [],
+            null,
+        ],
+        [
+            'UPDATE wpt_d_plans SET `place` = (@i := @i + 1) WHERE plan_id < %d ORDER BY `place` ASC',
+            [4],
+            null,
+        ],
+        [
+            'SELECT note, place FROM wpt_d_plans WHERE plan_id < 4 ORDER BY plan_id',
+            [],
+            [['note' => 'img/a.png', 'place' => '3'], ['note' => 'pictures/z.png', 'place' => '1'], ['note' => 'img/c.png', 'place' => '2']],
+        ],
+    ],
+    'pages found by a hash (Ultimate Member)' => [
+        [
+            'SELECT ID FROM wpt_d_posts WHERE SUBSTRING(MD5(ID), 1, 6) = %s AND post_status = \'publish\'',
+            ['c81e72'],
+            [['ID' => '2']],
+        ],
+        [
+            'SELECT post_id FROM wpt_d_postmeta WHERE meta_key = \'_left\' AND meta_value LIKE 7',
+            [],
+            [['post_id' => '1']],
+        ],
+    ],
+    'more of information_schema (WPvivid, MainWP, NextGEN Gallery, TranslatePress, WooPayments)' => [
+        [
+            'SELECT CONSTRAINT_NAME FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_TYPE = \'FOREIGN KEY\' AND TABLE_NAME = %s LIMIT 1',
+            ['wpt_d_plans'],
+            [],
+        ],
+        [
+            'SELECT CONSTRAINT_TYPE AS type FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'wpt_d_limits\' ORDER BY type',
+            [],
+            [['type' => 'PRIMARY KEY'], ['type' => 'UNIQUE']],
+        ],
+        [
+            'SELECT COUNT(*) AS n FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = \'wpt_d_plans\'',
+            [],
+            [['n' => '0']],
+        ],
+        [
+            'SELECT COUNT(*) AS parts, MAX(COALESCE(SUB_PART, 0)) AS prefix FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = \'wpt_d_plans\' AND index_name = \'note\'',
+            [],
+            [['parts' => '1', 'prefix' => '20']],
+        ],
+        [
+            'SELECT COLUMN_NAME, CHARACTER_OCTET_LENGTH, CHARACTER_SET_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'wpt_d_plans\' AND COLUMN_NAME IN (\'price\', \'coupon\') ORDER BY COLUMN_NAME',
+            [],
+            [['COLUMN_NAME' => 'coupon', 'CHARACTER_OCTET_LENGTH' => '80', 'CHARACTER_SET_NAME' => 'utf8mb4'], ['COLUMN_NAME' => 'price', 'CHARACTER_OCTET_LENGTH' => '64', 'CHARACTER_SET_NAME' => 'utf8mb4']],
+        ],
+        [
+            'SELECT VIEW_DEFINITION FROM INFORMATION_SCHEMA.VIEWS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s',
+            ['wpt_d_plans'],
+            [],
+        ],
+        [
+            'SELECT SUPPORT FROM INFORMATION_SCHEMA.ENGINES WHERE ENGINE = \'InnoDB\'',
+            [],
+            [['SUPPORT' => 'DEFAULT']],
+        ],
+        [
+            'SELECT DISTINCT PRIVILEGE_TYPE FROM information_schema.user_privileges WHERE PRIVILEGE_TYPE IN (\'INDEX\', \'DROP\') ORDER BY PRIVILEGE_TYPE',
+            [],
+            [['PRIVILEGE_TYPE' => 'DROP'], ['PRIVILEGE_TYPE' => 'INDEX']],
         ],
     ],
 ];

@@ -142,6 +142,11 @@ final class PostgreSQLFunctionTranslator
                 'LOG2' => \sprintf('LOG(2, %s)', $sql(0)),
                 'RAND' => 'RANDOM()',
                 'ISNULL' => \sprintf('(%s IS NULL)', $sql(0)),
+                'MD5' => \sprintf('MD5(%s::text)', $this->operand($args[0])),
+                'IS_USED_LOCK' => \sprintf(
+                    '(SELECT pid FROM pg_locks WHERE locktype = \'advisory\' AND granted AND objsubid = 1 AND ((classid::bigint << 32) | objid::bigint) = HASHTEXT(%s)::bigint LIMIT 1)',
+                    $this->lockName($args[0]),
+                ),
                 'SUM', 'AVG' => $this->aggregate($name, $args[0]),
                 'STD', 'STDDEV' => \sprintf('STDDEV_POP(%s)', $sql(0)),
                 'VARIANCE' => \sprintf('VAR_POP(%s)', $sql(0)),
@@ -165,6 +170,21 @@ final class PostgreSQLFunctionTranslator
 
         return match (true) {
             $name === 'GROUP_CONCAT' => $this->groupConcat($args),
+            $name === 'COUNT' && self::keyword($args[0][0] ?? null) === 'DISTINCT' => $this->countRows($args),
+            $name === 'CONVERT_TZ' && $count === 3 => \sprintf(
+                '(%s AT TIME ZONE %s AT TIME ZONE %s)',
+                $this->timestamp($args[0]),
+                $this->timeZone($args[1]),
+                $this->timeZone($args[2]),
+            ),
+            $name === 'INSERT' && $count === 4 => $this->once($args, static fn(string $text, string $from, string $length, string $new): string => \sprintf(
+                '(CASE WHEN %2$s BETWEEN 1 AND LENGTH(%1$s) THEN OVERLAY(%1$s PLACING %4$s FROM %2$s FOR %3$s) ELSE %1$s END)',
+                $text,
+                $from,
+                $length,
+                $new,
+            )),
+            $name === 'JSON_SET' && $count % 2 === 1 => $this->jsonSet($args),
             $name === 'NULLIF' && $count === 2 && $this->expressions->isCondition($args[0]) && \count($args[1]) === 1 && $args[1][0]->type === TokenType::Bool
                 => \sprintf('NULLIF(%s, %s)', $this->expressions->translateCondition($args[0]), strtoupper($args[1][0]->token)),
             \in_array($name, ['IFNULL', 'COALESCE'], true) => \sprintf('COALESCE(%s)', implode(', ', $this->results($args))),
@@ -807,6 +827,16 @@ final class PostgreSQLFunctionTranslator
     }
 
     /**
+     * The number an expression starts with.
+     *
+     * @param list<Token> $tokens
+     */
+    public function numberOf(array $tokens): string
+    {
+        return $this->once([$tokens], $this->number(...));
+    }
+
+    /**
      * An operand that is read as a number if it is text.
      *
      * @param list<Token> $tokens
@@ -881,7 +911,28 @@ final class PostgreSQLFunctionTranslator
      */
     private function results(array $args): array
     {
+        // COALESCE(JSON_EXTRACT(a, '$.count'), 0)
+        $documents = array_filter($args, self::isJson(...));
+        $others = array_diff_key($args, $documents);
+        if ($documents !== [] && $others !== []) {
+            $areNumbers = array_filter($others, static fn(array $arg): bool => !self::isNumber($arg)) === [];
+
+            return array_map(fn(array $arg): string => match (true) {
+                !self::isJson($arg) => $areNumbers ? $this->expressions->translateTokens($arg) : $this->asText($arg),
+                $areNumbers => $this->number('(' . $this->expressions->translateTokens($arg) . " #>> '{}')"),
+                default => '(' . $this->expressions->translateTokens($arg) . " #>> '{}')",
+            }, $args);
+        }
+
         return array_map($this->hasMixedResults($args) ? $this->asText(...) : $this->expressions->translateTokens(...), $args);
+    }
+
+    /**
+     * @param list<Token> $tokens
+     */
+    private static function isJson(array $tokens): bool
+    {
+        return self::keyword($tokens[0] ?? null) === 'JSON_EXTRACT' && ($tokens[\count($tokens) - 1]->token ?? '') === ')';
     }
 
     /**
@@ -1013,9 +1064,45 @@ final class PostgreSQLFunctionTranslator
             // Counts the rows that meet a condition.
             $this->expressions->isCondition($arg) => \sprintf('(%s)::int', $this->expressions->translateCondition($arg)),
             $this->isText($arg) => $this->numeric($arg),
-            self::isName($arg) && $this->expressions->mayBeSelectedText($arg) => $this->number($sql),
+            self::isName($arg) && ($this->expressions->mayBeSelectedText($arg) || $this->expressions->isTextColumn($arg)) => $this->number($sql),
             default => $sql,
         });
+    }
+
+    /**
+     * COUNT(DISTINCT a, b) leaves out the rows where any of them is NULL.
+     *
+     * @param list<list<Token>> $args
+     */
+    private function countRows(array $args): string
+    {
+        $args[0] = \array_slice($args[0], 1);
+        $values = array_map($this->operand(...), $args);
+        $row = '(' . implode(', ', $values) . ')';
+
+        // A placeholder cannot be repeated.
+        return \sprintf('COUNT(DISTINCT %s)', str_contains($row, '?') ? $row : \sprintf('CASE WHEN %s IS NOT NULL THEN %s END', implode(' IS NOT NULL AND ', $values), $row));
+    }
+
+    /**
+     * @param list<Token> $zone
+     */
+    private function timeZone(array $zone): string
+    {
+        $text = implode('', array_map(static fn(Token $t): string => $t->token, $zone));
+        $name = \count($zone) === 1 && $zone[0]->type === TokenType::String ? MySQLStringLiteral::decode($zone[0]->token) : null;
+        if (($name !== null && strcasecmp($name, 'SYSTEM') === 0) || preg_match('/^@@(?:(?:global|session)\s*\.\s*)?(?:system_)?time_zone$/i', $text) === 1) {
+            return "CURRENT_SETTING('TimeZone')";
+        }
+        if ($name !== null && preg_match('/^[-+]\d{1,2}:\d{2}$/', $name) === 1) {
+            return "INTERVAL '" . $name . "'";
+        }
+
+        // As text, an offset counts to the west in PostgreSQL.
+        return $name !== null ? PostgreSQLQueryTranslator::quoteLiteral($name) : $this->once(
+            [$zone],
+            static fn(string $z): string => \sprintf("(CASE WHEN %1\$s::text ~ '^[-+]' THEN TRANSLATE(%1\$s::text, '+-', '-+') ELSE %1\$s::text END)", $z),
+        );
     }
 
     /**
@@ -1086,15 +1173,52 @@ final class PostgreSQLFunctionTranslator
      */
     private function jsonExtract(array $document, array $path): string
     {
-        $text = \count($path) === 1 && $path[0]->type === TokenType::String ? MySQLStringLiteral::decode($path[0]->token) : null;
-        if ($text === null || !preg_match('/^\$(?:\.(?:[^\s."\[\]*{}]+|"(?:[^"\\\\]|\\\\.)*")|\[\d+\])*$/', $text)) {
-            throw $this->unsupported('JSON_EXTRACT(..., ' . ($text ?? '?') . ')', 'JSON_EXTRACT takes a path of keys and numbers in the SQL itself, without wildcards.');
+        $column = $this->operand($document) . '::jsonb';
+        $keys = $this->jsonPath('JSON_EXTRACT', $path);
+
+        return $keys === null ? $column : \sprintf('(%s #> %s)', $column, $keys);
+    }
+
+    /**
+     * JSON_SET(col, '$.a', 1, '$.b', 'c')
+     *
+     * @param list<list<Token>> $args
+     */
+    private function jsonSet(array $args): string
+    {
+        $sql = $this->operand($args[0]) . '::jsonb';
+        for ($i = 1, $count = \count($args); $i < $count; $i += 2) {
+            $arg = $args[$i + 1];
+            $value = match (true) {
+                // Whether a number or a string was bound is not known here.
+                \count($arg) === 1 && $arg[0]->token === '?' => $this->once([$arg], static fn(string $v): string => \sprintf(
+                    "(CASE WHEN %1\$s::text ~ '^-{0,1}(0|[1-9][0-9]*)(\\.[0-9]+){0,1}$' THEN %1\$s::text::jsonb ELSE TO_JSONB(%1\$s::text) END)",
+                    $v,
+                )),
+                \count($arg) === 1 && $arg[0]->type === TokenType::String => \sprintf('TO_JSONB(%s::text)', $this->expressions->translateTokens($arg)),
+                default => \sprintf('TO_JSONB(%s)', $this->expressions->translateTokens($arg)),
+            };
+            $sql = \sprintf('JSONB_SET(%s, %s, %s)', $sql, $this->jsonPath('JSON_SET', $args[$i]) ?? "'{}'", $value);
         }
 
-        $column = $this->operand($document) . '::jsonb';
+        return $sql . '::text';
+    }
+
+    /**
+     * @param list<Token> $path
+     *
+     * @return string|null null for the document itself
+     */
+    private function jsonPath(string $function, array $path): ?string
+    {
+        $text = \count($path) === 1 && $path[0]->type === TokenType::String ? MySQLStringLiteral::decode($path[0]->token) : null;
+        if ($text === null || !preg_match('/^\$(?:\.(?:[^\s."\[\]*{}]+|"(?:[^"\\\\]|\\\\.)*")|\[\d+\])*$/', $text)) {
+            throw $this->unsupported($function . '(..., ' . ($text ?? '?') . ')', $function . ' takes a path of keys and numbers in the SQL itself, without wildcards.');
+        }
+
         preg_match_all('/\.(?:"((?:[^"\\\\]|\\\\.)*)"|([^\s."\[\]]+))|\[(\d+)\]/', $text, $segments, \PREG_SET_ORDER);
         if ($segments === []) {
-            return $column;
+            return null;
         }
 
         $keys = array_map(static function (array $m): string {
@@ -1103,7 +1227,7 @@ final class PostgreSQLFunctionTranslator
             return preg_match('/^[\w$-]+$/', $key) && strcasecmp($key, 'NULL') !== 0 ? $key : '"' . addcslashes($key, '"\\') . '"';
         }, $segments);
 
-        return \sprintf('(%s #> %s)', $column, PostgreSQLQueryTranslator::quoteLiteral('{' . implode(',', $keys) . '}'));
+        return PostgreSQLQueryTranslator::quoteLiteral('{' . implode(',', $keys) . '}');
     }
 
     // ── Helpers ──

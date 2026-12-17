@@ -186,6 +186,21 @@ final class PostgreSQLWriteTranslator
 
         // PostgreSQL's columns to set have no qualifier.
         $id = self::IDENTIFIER;
+
+        // UPDATE a SET position = (@n := @n + 1) ORDER BY position
+        $key = str_contains($set, ':=') ? $this->inspector->rowKey($this->unquote($references)) : [];
+        if (preg_match("/^($id)\s*=\s*\(?\s*@(\w+)\s*:=\s*@\\2\s*\+\s*(\d+)\s*\)?$/", $set, $m) && \count($key) === 1 && $key !== ['ctid'] && !isset($clauses['LIMIT'])) {
+            return $this->update(\sprintf(
+                'UPDATE %1$s INNER JOIN (SELECT %2$s AS _key, ROW_NUMBER() OVER (%3$s) * %4$d AS _number FROM %1$s%5$s) AS _counted ON %1$s.%2$s = _counted._key SET %1$s.%6$s = _counted._number',
+                $references,
+                '`' . $key[0] . '`',
+                isset($clauses['ORDER BY']) ? 'ORDER BY ' . $clauses['ORDER BY'] : '',
+                $m[3],
+                isset($clauses['WHERE']) ? ' WHERE ' . $clauses['WHERE'] : '',
+                $m[1],
+            ));
+        }
+
         $assignments = array_map(
             static fn(string $assignment): string => (string) preg_replace("/^(?:$id\s*\.\s*){1,2}($id\s*=)/", '$1', $assignment),
             StatementSplitter::list($set),
@@ -358,6 +373,7 @@ final class PostgreSQLWriteTranslator
         $names = $columns !== null ? array_map($this->unquote(...), $columns) : array_keys($known);
         $rowAlias = null;
         $isExplicitId = false;
+        $implicit = $columns === null || $columns === [] ? [] : $this->inspector->implicitValues($table, $names);
 
         if ($columns === [] && preg_match('/^VALUES?\s*\(\s*\)$/i', $body)) {
             $columns = null;
@@ -370,17 +386,20 @@ final class PostgreSQLWriteTranslator
             [$rows, $isExplicitId] = $position !== false
                 ? $this->generateIds($clauses[''], $position)
                 : [$clauses[''], false];
-            $body = 'VALUES ' . $this->expressions->translateFragment($rows);
+            $body = 'VALUES ' . $this->expressions->translateFragment($implicit === [] ? $rows : $this->extendRows($rows, $implicit));
         } elseif (preg_match('/^(?:SELECT|WITH|\()/i', $body)) {
-            $select = $this->expressions->translate($this->selectedAs($body, $names, $known));
+            [$query, $isExtended] = $this->selectedAs($body, $names, $known, $implicit);
+            $implicit = $isExtended ? $implicit : [];
+            $select = $this->expressions->translate($query);
             $body = \count($select) === 1 ? $select[0] : $this->expressions->translateFragment($body);
             $isExplicitId = \in_array($autoIncrement, $names, true);
         } else {
             $body = $this->expressions->translateFragment($body);
+            $implicit = [];
         }
 
         $statement = 'INSERT INTO ' . $this->expressions->translateFragment($m[3])
-            . ($columns !== null ? ' (' . $this->expressions->translateFragment(implode(', ', $columns)) . ')' : '')
+            . ($columns !== null ? ' (' . implode(', ', [$this->expressions->translateFragment(implode(', ', $columns)), ...array_map($this->quote(...), array_keys($implicit))]) . ')' : '')
             . ' ' . $body;
 
         // What the caller wrote for PostgreSQL is complete as it is.
@@ -416,12 +435,15 @@ final class PostgreSQLWriteTranslator
      *
      * @param list<string>                        $names
      * @param array<string, array{type: string}> $known
+     * @param array<string, string>               $implicit values to select in addition
+     *
+     * @return array{string, bool} the query, and whether the values were added
      */
-    private function selectedAs(string $select, array $names, array $known): string
+    private function selectedAs(string $select, array $names, array $known, array $implicit): array
     {
         $clauses = StatementSplitter::clauses($select, ['FROM', 'UNION', 'UNION ALL', 'UNION DISTINCT']);
         if (\count($clauses) > 2 || isset($clauses['UNION']) || !preg_match('/^(SELECT\s+(?:(?:DISTINCT|ALL)\s+)?)(.+)$/is', $clauses[''], $m)) {
-            return $select;
+            return [$select, false];
         }
 
         $items = StatementSplitter::list($m[2]);
@@ -438,7 +460,24 @@ final class PostgreSQLWriteTranslator
             };
         }
 
-        return $m[1] . implode(', ', $items) . (isset($clauses['FROM']) ? ' FROM ' . $clauses['FROM'] : '');
+        // Grouped, a column is left out less often than not understood.
+        $isExtended = $implicit !== [] && preg_match('/\bGROUP\s+BY\b/i', $clauses['FROM'] ?? '') !== 1;
+
+        return [
+            $m[1] . implode(', ', $isExtended ? [...$items, ...array_values($implicit)] : $items) . (isset($clauses['FROM']) ? ' FROM ' . $clauses['FROM'] : ''),
+            $isExtended,
+        ];
+    }
+
+    /**
+     * @param array<string, string> $values
+     */
+    private function extendRows(string $rows, array $values): string
+    {
+        return implode(', ', array_map(
+            static fn(string $row): string => str_ends_with($row, ')') ? substr($row, 0, -1) . ', ' . implode(', ', $values) . ')' : $row,
+            StatementSplitter::list($rows),
+        ));
     }
 
     /**

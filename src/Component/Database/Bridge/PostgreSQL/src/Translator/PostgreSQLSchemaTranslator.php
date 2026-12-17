@@ -413,8 +413,9 @@ class PostgreSQLSchemaTranslator
         }
 
         // MySQL also quotes strings with "; here that is an identifier.
-        if (preg_match('/^"(.*)"$/s', $expression, $m)) {
-            $expression = "'" . str_replace(['""', "'"], ['"', "''"], $m[1]) . "'";
+        // What follows it, as in DEFAULT "1" NOT NULL, may be part of it.
+        if (preg_match('/^"((?:[^"]|"")*)"(.*)$/s', $expression, $m)) {
+            $expression = "'" . str_replace(['""', "'"], ['"', "''"], $m[1]) . "'" . $m[2];
         }
 
         return str_replace(

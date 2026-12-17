@@ -121,13 +121,32 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         'ON', 'USING', 'SET', 'NATURAL', 'STRAIGHT_JOIN', 'INNER', 'OUTER', 'CROSS', 'FULL', 'JOIN', 'VALUES', 'SELECT', 'INTO',
     ];
 
+    private const AFTER_SELECT_LIST = ['FROM', 'WHERE', 'UNION', 'UNION ALL', 'UNION DISTINCT', 'ORDER BY', 'LIMIT', 'INTO', 'FOR UPDATE'];
+
     private const COMPARISONS = [
         'IS', 'IN', 'LIKE', 'ILIKE', 'BETWEEN', 'EXISTS', 'REGEXP', 'RLIKE', 'SIMILAR', 'NOT', 'AND', 'OR', 'XOR', 'ANY', 'ALL', 'TRUE', 'FALSE',
     ];
 
+    private const TEXT_FUNCTIONS = ['SUBSTRING_INDEX', 'SUBSTRING', 'SUBSTR', 'MID', 'LEFT', 'RIGHT', 'JSON_UNQUOTE'];
+
     /** Columns of WordPress with capitals, which plugins write without. */
     private const MIXED_CASE = [
         'id' => '/(?:posts|users)$/', 'comment_id' => '/comments$/', 'comment_post_id' => '/comments$/', 'comment_author_ip' => '/comments$/',
+    ];
+
+    /**
+     * Names that MySQL takes without quotes and PostgreSQL does not.
+     */
+    private const RESERVED = [
+        'all', 'analyse', 'asymmetric', 'authorization', 'concurrently', 'deferrable', 'do', 'end', 'except', 'freeze', 'initially', 'intersect',
+        'isnull', 'notnull', 'offset', 'only', 'overlaps', 'placing', 'returning', 'similar', 'some', 'symmetric', 'tablesample', 'user',
+        'variadic', 'verbose', 'window',
+    ];
+
+    /** Those of them that may be meant as such in a query. */
+    private const KEYWORDS = [
+        'all', 'asymmetric', 'end', 'except', 'intersect', 'isnull', 'notnull', 'offset', 'only', 'overlaps', 'placing', 'returning', 'similar', 'some',
+        'symmetric', 'tablesample', 'window',
     ];
 
     /** The statement being translated, and its tables by name or alias. */
@@ -135,6 +154,9 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
 
     /** @var array<string, string>|null */
     private ?array $tables = null;
+
+    /** Whether a WHERE or ON is being translated, where no alias of a column is known. */
+    private bool $isFilter = false;
 
     /** Whether the columns of the outermost SELECT are being translated. */
     private bool $isSelectList = false;
@@ -144,7 +166,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         $trimmed = trim($sql);
         $this->statement = $sql;
         $this->tables = null;
-        $this->isSelectList = false;
+        $this->isSelectList = $this->isFilter = false;
 
         if (self::isNative($trimmed)) {
             return [$sql];
@@ -196,6 +218,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             );
         }
 
+        $labels = self::labels($trimmed);
         $sql = RowCounter::rewrite($sql);
         $trimmed = StatementSplitter::completeJoins($trimmed);
         $statements = $this->write->translate($trimmed);
@@ -243,7 +266,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         }
 
         return match (true) {
-            $stmt instanceof SelectStatement => [$this->translateSelect($stmt, $parser)],
+            $stmt instanceof SelectStatement => [$this->translateSelect($stmt, $parser, $labels)],
             $stmt instanceof SetStatement => [],
             default => [$this->rewriteTokens($parser)],
         };
@@ -251,9 +274,46 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
 
     // ── DML handlers ──
 
-    private function translateSelect(SelectStatement $stmt, Parser $parser): string
+    /**
+     * The names that MySQL gives to the columns of a result without an alias:
+     * plugins read `$row['COUNT(*)']`.
+     *
+     * @return array<int, string> by the position of the column
+     */
+    private static function labels(string $sql): array
+    {
+        // Most queries only select columns.
+        if (preg_match('/^SELECT\b(?!(?:[\s,.`*]|\b(?!FROM\b)[a-z_$][\w$]*+)++FROM\b)/i', $sql) !== 1) {
+            return [];
+        }
+
+        $list = StatementSplitter::clauses($sql, ['FROM', 'WHERE', 'UNION', 'UNION ALL', 'UNION DISTINCT', 'ORDER BY', 'LIMIT', 'INTO', 'FOR UPDATE'])[''];
+        $list = (string) preg_replace('/^SELECT\s+(?:(?:DISTINCT|DISTINCTROW|ALL|HIGH_PRIORITY|STRAIGHT_JOIN|SQL_\w+)\b\s*)*/i', '', $list);
+        $labels = [];
+        foreach (StatementSplitter::list($list) as $i => $item) {
+            // PostgreSQL cuts longer names. What is bound is not known here.
+            if (\strlen($item) <= 63 && preg_match('/^(?:\w+\s*\(.*\)|\d+)$/s', $item) === 1 && !str_contains($item, '?')) {
+                $labels[$i] = $item;
+            } elseif (preg_match('/^\'([^\'\\\\]{1,63})\'$/', $item, $m) === 1) {
+                $labels[$i] = $m[1];
+            }
+        }
+
+        return $labels;
+    }
+
+    /**
+     * @param array<int, string> $labels
+     */
+    private function translateSelect(SelectStatement $stmt, Parser $parser, array $labels = []): string
     {
         $rw = $this->createRewriter($parser);
+        $labels = array_filter(
+            $labels,
+            static fn(int $i): bool => isset($stmt->expr[$i]) && $stmt->expr[$i]->alias === null && $stmt->expr[$i]->expr !== '*',
+            \ARRAY_FILTER_USE_KEY,
+        );
+        $position = 0;
 
         // DISTINCT + ORDER BY: PgSQL requires ORDER BY columns in SELECT
         $missingOrderCols = $this->detectMissingOrderByColumns($stmt);
@@ -267,8 +327,11 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
                 break;
             }
 
-            if ($token->keyword === 'FROM' && $rw->getDepth() === 0) {
-                $this->isSelectList = false;
+            if ($this->isSelectList && $rw->getDepth() === 0
+                && ($token->token === ',' || $token->type === TokenType::Delimiter || ($token->type === TokenType::Keyword && \in_array($token->keyword, self::AFTER_SELECT_LIST, true)))) {
+                $this->addLabel($rw, $labels[$position] ?? null);
+                ++$position;
+                $this->isSelectList = $token->token === ',';
             }
 
             // Inject missing ORDER BY columns before FROM
@@ -285,7 +348,18 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             $this->translateExpression($rw);
         }
 
+        if ($this->isSelectList) {
+            $this->addLabel($rw, $labels[$position] ?? null);
+        }
+
         return $rw->getResult();
+    }
+
+    private function addLabel(QueryRewriter $rw, ?string $label): void
+    {
+        if ($label !== null) {
+            $rw->add(' AS ' . $this->quoteId($label));
+        }
     }
 
     /**
@@ -363,7 +437,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             };
             $cases += match ($keyword) {
                 'CASE' => 1,
-                'END' => -1,
+                'END' => $cases > 0 ? -1 : 0,
                 default => 0,
             };
 
@@ -452,7 +526,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             $keyword = self::keywordOf($token);
             $cases += match ($keyword) {
                 'CASE' => 1,
-                'END' => -1,
+                'END' => $cases > 0 ? -1 : 0,
                 default => 0,
             };
             $depth += match ($keyword) {
@@ -692,7 +766,15 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             return;
         }
 
-        if ($this->translateInformationSchema($rw) || $this->translateName($rw)) {
+        if ($this->translateInformationSchema($rw) || $this->translateUsing($rw) || $this->translateName($rw)) {
+            return;
+        }
+
+        if ($this->isReservedName($rw)) {
+            $rw->skip();
+            $rw->add($this->quoteId($token->token));
+            $this->castLikeOperand($rw);
+
             return;
         }
 
@@ -766,7 +848,10 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         if (\in_array($kw, ['WHERE', 'HAVING', 'ON'], true) && !\in_array($rw->peekNth(2)?->keyword, ['DUPLICATE', 'UPDATE', 'DELETE'], true)
             && strtoupper((string) $rw->peekNth(2)?->token) !== 'CONFLICT') {
             $rw->consume();
+            $isFilter = $this->isFilter;
+            $this->isFilter = $kw !== 'HAVING';
             $rw->add(' ' . $this->translateCondition($this->takeCondition($rw)));
+            $this->isFilter = $isFilter;
             if ($rw->peek() !== null && $rw->peek()->token !== ')') {
                 $rw->add(' ');
             }
@@ -899,7 +984,20 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             return false;
         }
 
+        $call = clone $rw;
         $this->extractFunctionArgs($rw);
+
+        // SUBSTRING_INDEX(option_value, '|', 1) + 0
+        $next = $rw->peek()?->token;
+        $isNumeric = $next === '+0' || (\in_array($next, ['=', '<', '>', '<=', '>=', '<>', '!=', '+', '-', '*', '/', '%'], true)
+            && ($rw->peekNth(2)?->type === TokenType::Number || $this->isCurrentTime($rw, 2)));
+        if ($isNumeric && \in_array($name, self::TEXT_FUNCTIONS, true)) {
+            $tokens = [];
+            while ($call->peekRaw() !== $rw->peekRaw() && ($token = $call->take()) !== null) {
+                $tokens[] = $token;
+            }
+            $sql = $this->functions->numberOf($this->trimTokens($tokens));
+        }
 
         // WP_Date_Query compares times as numbers: DATE_FORMAT(d, %s) >= %f
         if (($name === 'DATE_FORMAT' || $name === 'TIME_FORMAT') && \in_array($rw->peek()?->token, ['=', '<', '>', '<=', '>=', '<>', '!='], true)) {
@@ -937,6 +1035,9 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             $rw->skip();
         }
         $rw->add($isBinary ? $binaryOperator : $operator);
+        if ($rw->peek()?->type === TokenType::Number) {
+            $rw->add(" '" . $rw->skip()?->token . "'");
+        }
     }
 
     private function translateOperator(QueryRewriter $rw, string $operator): void
@@ -1162,7 +1263,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             };
             $cases += match ($keyword) {
                 'CASE' => 1,
-                'END' => -1,
+                'END' => $cases > 0 ? -1 : 0,
                 default => 0,
             };
             $tokens[] = $token;
@@ -1283,24 +1384,25 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         $name = $this->nameAt($rw, 1);
         $offset = \count($name) + 1;
         if ($name === []) {
-            return false;
+            return $this->translateNumberFirst($rw);
         }
 
         $next = $rw->peekNth($offset);
         $second = $rw->peekNth($offset + 1);
         $isComparison = \in_array($next?->token, ['=', '<', '>', '<=', '>=', '<>', '!='], true);
-        $isMeta = self::isMetaName($name);
         $zeros = match (true) {
             $next?->token === '+0' => 1,
             $next?->token === '+' && $second?->token === '0' => 2,
             default => 0,
         };
 
+        if ($this->translateUnderscoreRange($rw, $name, $offset)) {
+            return true;
+        }
+
         if ($zeros === 0 && ($isComparison || $next?->keyword === 'BETWEEN' || \in_array($next?->token, ['+', '-', '*', '/', '%'], true))
-            && ($second?->type === TokenType::Number || (\in_array($second?->token, ['-', '+'], true) && $rw->peekNth($offset + 2)?->type === TokenType::Number))) {
-            // An ID or a count is not worth a look at the table.
-            $isCoerced = $isMeta || preg_match('/(?:^|_)(?:id|count|parent|order|author)`{0,1}$/i', $name[\count($name) - 1]->token) !== 1;
-            if (!$isCoerced || !$this->isTextColumn($name)) {
+            && ($this->isCurrentTime($rw, $offset + 1) || $second?->type === TokenType::Number || (\in_array($second?->token, ['-', '+'], true) && $rw->peekNth($offset + 2)?->type === TokenType::Number))) {
+            if (!self::isCoerced($name) || !$this->isTextColumn($name)) {
                 return false;
             }
         } elseif ($zeros === 0) {
@@ -1312,6 +1414,59 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         $rw->add($this->functions->number($this->nameSql($name)));
 
         return true;
+    }
+
+    /**
+     * `meta_key NOT BETWEEN '_' AND '_z'`, by which WordPress leaves out hidden
+     * fields. Many collations of PostgreSQL pass over the underscore, and all
+     * keys would be between the two.
+     *
+     * @param list<Token> $name
+     */
+    private function translateUnderscoreRange(QueryRewriter $rw, array $name, int $offset): bool
+    {
+        $offset += $rw->peekNth($offset)?->keyword === 'NOT' ? 1 : 0;
+        $from = $rw->peekNth($offset + 1);
+        if (!\in_array($rw->peekNth($offset)?->keyword, ['BETWEEN', 'NOT BETWEEN'], true) || $from?->type !== TokenType::String || !str_starts_with(substr($from->token, 1), '_')) {
+            return false;
+        }
+
+        $this->takeName($rw, \count($name));
+        $rw->add($this->nameSql($name) . ' COLLATE "C"');
+
+        return true;
+    }
+
+    /**
+     * `5 < meta_value`
+     */
+    private function translateNumberFirst(QueryRewriter $rw): bool
+    {
+        if ($rw->peek()?->type !== TokenType::Number || !\in_array($rw->peekNth(2)?->token, ['=', '<', '>', '<=', '>=', '<>', '!='], true)) {
+            return false;
+        }
+
+        $name = $this->nameAt($rw, 3);
+        if ($name === [] || !self::isMetaName($name) || $rw->peekNth(3 + \count($name))?->token === '(' || !$this->isTextColumn($name)) {
+            return false;
+        }
+
+        $number = $rw->peek()->token;
+        $operator = $rw->peekNth(2)->token;
+        $this->takeName($rw, 2 + \count($name));
+        $rw->add($number . ' ' . $operator . ' ' . $this->functions->number($this->nameSql($name)));
+
+        return true;
+    }
+
+    /**
+     * `UNIX_TIMESTAMP()` or `(UNIX_TIMESTAMP() - 60)`
+     */
+    private function isCurrentTime(QueryRewriter $rw, int $offset): bool
+    {
+        $offset += $rw->peekNth($offset)?->token === '(' ? 1 : 0;
+
+        return strtoupper((string) $rw->peekNth($offset)?->token) === 'UNIX_TIMESTAMP' && $rw->peekNth($offset + 2)?->token === ')';
     }
 
     /**
@@ -1366,7 +1521,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         $in = $not . $rw->peekNth($offset)->keyword;
         $first = $rw->peekNth($offset + 2);
         if ($first?->type === TokenType::Number) {
-            if (!self::isMetaName($name) || !$this->isTextColumn($name)) {
+            if (!self::isCoerced($name) || !$this->isTextColumn($name)) {
                 return false;
             }
             $this->takeName($rw, $offset);
@@ -1403,6 +1558,16 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         ));
 
         return true;
+    }
+
+    /**
+     * An ID or a count is not worth a look at the table.
+     *
+     * @param list<Token> $name
+     */
+    private static function isCoerced(array $name): bool
+    {
+        return self::isMetaName($name) || preg_match('/(?:^|_)(?:id|count|parent|order|author)`{0,1}$/i', $name[\count($name) - 1]->token) !== 1;
     }
 
     /**
@@ -1459,7 +1624,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         return implode('', array_map(
             fn(Token $t, int $i): string => match (true) {
                 $i === $last && $column !== null => $this->quoteId($column),
-                $t->token === '.' || ($t->type !== TokenType::Symbol && !preg_match('/[A-Z]/', $t->token)) => $t->token,
+                $t->token === '.' || ($t->type !== TokenType::Symbol && !preg_match('/[A-Z]/', $t->token) && !\in_array($t->token, self::RESERVED, true)) => $t->token,
                 default => $this->quoteId(trim($t->token, '`')),
             },
             $name,
@@ -1508,19 +1673,19 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         }
 
         $lower = strtolower($column);
-        $isCore = isset(self::MIXED_CASE[$lower]);
-        if ($isCore ? $column !== $lower : $column === $lower) {
+        $core = self::MIXED_CASE[$lower] ?? null;
+        if ($core === null && $column === $lower) {
             return null;
         }
 
         $tables = $this->tables();
         if (\count($name) >= 3) {
             $tables = array_intersect_key($tables, [trim($name[\count($name) - 3]->token, '`') => true]);
-        } elseif (preg_match('/\bAS\s+`{0,1}' . preg_quote($column, '/') . '\b|\b(?:FROM|JOIN)\s*\(/', $this->statement) === 1) {
-            // It may be an alias, or a column of a subquery.
+        } elseif ((!$this->isFilter && preg_match('/\bAS\s+`{0,1}' . preg_quote($column, '/') . '\b/', $this->statement) === 1) || $this->mayBeOfSubquery($column)) {
             return null;
         }
-        if ($isCore && preg_grep(self::MIXED_CASE[$lower], $tables) === []) {
+        // As it is in the tables of WordPress, and only there.
+        if ($core !== null && (preg_grep($core, $tables) === []) === ($column === $lower)) {
             return null;
         }
 
@@ -1538,6 +1703,80 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         }
 
         return $stored;
+    }
+
+    /**
+     * `commentmeta JOIN comments USING (comment_id)`, where the two tables
+     * write the column differently.
+     */
+    private function translateUsing(QueryRewriter $rw): bool
+    {
+        if ($rw->peek()?->keyword !== 'USING' || $rw->peekNth(2)?->token !== '(' || $rw->peekNth(4)?->token !== ')') {
+            return false;
+        }
+
+        $column = strtolower(trim((string) $rw->peekNth(3)?->token, '`'));
+        $right = trim((string) $rw->previous()?->token, '`');
+        $tables = $this->tables();
+        if (!isset(self::MIXED_CASE[$column], $tables[$right])) {
+            return false;
+        }
+
+        $stored = function (string $table) use ($column): ?string {
+            foreach (array_keys($this->inspector->columns($table)) as $candidate) {
+                if (strcasecmp($candidate, $column) === 0) {
+                    return $candidate;
+                }
+            }
+
+            return null;
+        };
+        $rightColumn = $stored($tables[$right]);
+        // An alias comes after the table it stands for, which it hides.
+        foreach (array_reverse($tables) as $left => $table) {
+            $leftColumn = $left === $right || $table === $tables[$right] ? null : $stored($table);
+            if ($leftColumn === null || $rightColumn === null) {
+                continue;
+            }
+            if ($leftColumn === $rightColumn) {
+                return false;
+            }
+            $this->takeName($rw, 4);
+            $rw->add(\sprintf('ON %s.%s = %s.%s', $this->quoteId($left), $this->quoteId($leftColumn), $this->quoteId($right), $this->quoteId($rightColumn)));
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * A table or column named as a reserved word of PostgreSQL: `users AS user`.
+     */
+    private function isReservedName(QueryRewriter $rw): bool
+    {
+        $token = $rw->peek();
+        $name = strtolower((string) $token?->token);
+        $previous = $rw->previous();
+        if ($token === null || $token->type === TokenType::Symbol || !\in_array($name, self::RESERVED, true) || $rw->peekNth(2)?->token === '('
+            || preg_match('/^[\s(]*(?:SELECT|INSERT|REPLACE|UPDATE|DELETE|WITH)\b/i', $this->statement) !== 1) {
+            return false;
+        }
+
+        return $rw->peekNth(2)?->token === '.' || $previous?->token === '.' || $previous?->keyword === 'AS' || !\in_array($name, self::KEYWORDS, true);
+    }
+
+    private function mayBeOfSubquery(string $column): bool
+    {
+        $count = preg_match_all('/\b(?:FROM|JOIN)\s*\(/i', $this->statement);
+        if ($count === 0) {
+            return false;
+        }
+
+        // Those within others are not found, nor needed.
+        preg_match_all('/\b(?:FROM|JOIN)\s*(\((?:[^()]++|(?1))*+\))/i', $this->statement, $matches);
+
+        return $matches[1] === [] || preg_grep('/\*|\b' . preg_quote($column, '/') . '\b/i', $matches[1]) !== [];
     }
 
     /**

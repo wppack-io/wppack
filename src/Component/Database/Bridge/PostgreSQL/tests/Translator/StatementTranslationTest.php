@@ -56,13 +56,25 @@ final class StatementTranslationTest extends TestCase
             'SELECT a FROM t JOIN u JOIN v ON v.id = t.id, w',
             ['SELECT a FROM t JOIN u ON 1=1 JOIN v ON v.id = t.id , w'],
         ];
+        yield 'a column without an alias has the name of its expression' => [
+            "SELECT a, COUNT( b ), 'x', SUM(c) AS s, 1 FROM t UNION SELECT a, MAX(b), 'y', 2, 3 FROM u",
+            ['SELECT a, COUNT( b ) AS "COUNT( b )", \'x\' AS "x", SUM(c) AS s, 1 AS "1" FROM t UNION SELECT a, MAX(b), \'y\', 2, 3 FROM u'],
+        ];
+        yield 'an alias that is reserved' => [
+            'SELECT user.a FROM t AS user WHERE user.b = 1',
+            ['SELECT "user".a FROM t AS "user" WHERE "user".b = 1'],
+        ];
+        yield 'offsets of a time zone' => [
+            "SELECT CONVERT_TZ(a, '+00:00', @@session.time_zone) AS x FROM t",
+            ['SELECT (a::timestamp AT TIME ZONE INTERVAL \'+00:00\' AT TIME ZONE CURRENT_SETTING(\'TimeZone\')) AS x FROM t'],
+        ];
         yield 'nothing is compared in SET' => [
             'UPDATE t SET a_value = 1 WHERE b = 2',
             ['UPDATE t SET a_value = 1 WHERE b = 2'],
         ];
         yield 'rows are locked before they are counted' => [
             'SELECT COUNT(a) FROM t WHERE b = 1 FOR UPDATE',
-            ['SELECT COUNT(_v)  FROM (SELECT a AS _v FROM t WHERE b = 1 FOR UPDATE) AS _rows'],
+            ['SELECT COUNT(_v) AS "COUNT(a)"  FROM (SELECT a AS _v FROM t WHERE b = 1 FOR UPDATE) AS _rows'],
         ];
         yield 'every placeholder of a lock is used' => [
             'SELECT GET_LOCK(?, ?)',
@@ -95,7 +107,7 @@ final class StatementTranslationTest extends TestCase
         ];
         yield 'COUNT keeps ORDER BY and LIMIT of its groups' => [
             'SELECT COUNT(*) FROM t GROUP BY a ORDER BY a',
-            ['SELECT COUNT(*) FROM t GROUP BY a ORDER BY a'],
+            ['SELECT COUNT(*) AS "COUNT(*)" FROM t GROUP BY a ORDER BY a'],
         ];
         yield 'a number as the condition' => [
             'SELECT a FROM t WHERE 1 AND b BETWEEN 0 AND 1 ORDER BY a',
@@ -174,9 +186,21 @@ final class StatementTranslationTest extends TestCase
         yield 'an ID that is given moves the sequence' => [
             'INSERT INTO t (id) VALUES (5)',
             [
-                'INSERT INTO t (id) VALUES (5) RETURNING "t"."id" AS "_wppack_insert_id"',
+                'INSERT INTO t (id, "slug") VALUES (5, \'\') RETURNING "t"."id" AS "_wppack_insert_id"',
                 'SELECT setval(pg_get_serial_sequence(\'"t"\', \'id\'), COALESCE((SELECT MAX("id") FROM "t"), 0) + 1, false)',
             ],
+        ];
+        yield 'a column that is left out has the value of its type' => [
+            'INSERT INTO t (n) VALUES (1), (2)',
+            ['INSERT INTO t (n, "slug") VALUES (1, \'\'), (2, \'\') RETURNING "t"."id" AS "_wppack_insert_id"'],
+        ];
+        yield 'the same of a query' => [
+            'INSERT INTO t (n) SELECT a FROM u WHERE b = 1',
+            ['INSERT INTO t (n, "slug") SELECT a, \'\' FROM u WHERE b = 1 RETURNING "t"."id" AS "_wppack_insert_id"'],
+        ];
+        yield 'a variable that numbers the rows' => [
+            'UPDATE t SET n = (@i := @i + 1) WHERE slug = ? ORDER BY n',
+            ['UPDATE "t" AS "_target" SET "n" = "_source"."v0"::integer FROM (SELECT "t"."id" AS "k0", "_values".* FROM t INNER JOIN (SELECT "id" AS _key, ROW_NUMBER() OVER (ORDER BY n) * 1 AS _number FROM t WHERE slug = ?) AS _counted ON t."id" = _counted._key CROSS JOIN LATERAL (SELECT _counted._number AS "v0") AS "_values") AS "_source" WHERE "_target"."id" = "_source"."k0"'],
         ];
         yield 'the unique key is the target, although it is updated' => [
             'INSERT INTO t (slug, n) VALUES (?, ?) ON DUPLICATE KEY UPDATE slug = VALUES(slug), n = VALUES(n)',

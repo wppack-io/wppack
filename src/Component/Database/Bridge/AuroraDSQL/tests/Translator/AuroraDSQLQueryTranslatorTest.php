@@ -476,7 +476,7 @@ final class AuroraDSQLQueryTranslatorTest extends TestCase
         ];
         yield 'a view loses what only MySQL has' => [
             'CREATE OR REPLACE ALGORITHM=MERGE DEFINER=`r`@`%` SQL SECURITY INVOKER VIEW `v` AS SELECT IFNULL(`a`, 0) FROM `t`',
-            ['CREATE OR REPLACE VIEW "v" WITH (security_invoker = true) AS SELECT COALESCE("a", 0) FROM "t"'],
+            ['CREATE OR REPLACE VIEW "v" WITH (security_invoker = true) AS SELECT COALESCE("a", 0) AS "IFNULL(`a`, 0)" FROM "t"'],
         ];
         yield 'actions only DSQL has' => [
             'ALTER TABLE t ALTER COLUMN a SET STORAGE EXTERNAL, ALTER COLUMN b DROP IDENTITY',

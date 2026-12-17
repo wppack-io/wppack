@@ -38,6 +38,7 @@ final class PostgreSQLShowTranslator
         'max_allowed_packet' => '67108864',
         'wait_timeout' => '28800',
         'interactive_timeout' => '28800',
+        'time_zone' => 'SYSTEM',
         'net_read_timeout' => '30',
         'net_write_timeout' => '60',
     ];
@@ -124,6 +125,7 @@ final class PostgreSQLShowTranslator
             'ORDINAL_POSITION' => 'ordinal', 'COLUMN_DEFAULT' => '"Default"', 'IS_NULLABLE' => '"Null"',
             'DATA_TYPE' => "substring(\"Type\" from '^[a-z]+')",
             'CHARACTER_MAXIMUM_LENGTH' => "CASE WHEN \"Type\" ~ 'char' THEN substring(\"Type\" from '[0-9]+')::bigint WHEN \"Type\" ~ 'text|blob' THEN 4294967295 END",
+            'CHARACTER_OCTET_LENGTH' => "CASE WHEN \"Type\" ~ 'char' THEN substring(\"Type\" from '[0-9]+')::bigint * 4 WHEN \"Type\" ~ 'text|blob' THEN 4294967295 END",
             'NUMERIC_PRECISION' => "CASE WHEN \"Type\" ~ 'decimal' THEN substring(\"Type\" from '[0-9]+')::bigint END",
             'NUMERIC_SCALE' => "CASE WHEN \"Type\" ~ 'decimal' THEN substring(\"Type\" from ',([0-9]+)')::bigint END",
             'CHARACTER_SET_NAME' => "CASE WHEN \"Collation\" IS NOT NULL THEN 'utf8mb4' END", 'COLLATION_NAME' => '"Collation"',
@@ -132,7 +134,7 @@ final class PostgreSQLShowTranslator
         'STATISTICS' => [
             'TABLE_CATALOG' => "'def'", 'TABLE_SCHEMA' => 'current_database()::text', 'TABLE_NAME' => '"Table"', 'NON_UNIQUE' => '"Non_unique"',
             'INDEX_SCHEMA' => 'current_database()::text', 'INDEX_NAME' => '"Key_name"', 'SEQ_IN_INDEX' => '"Seq_in_index"', 'COLUMN_NAME' => '"Column_name"',
-            'COLLATION' => '"Collation"', 'CARDINALITY' => '"Cardinality"', 'SUB_PART' => '"Sub_part"', 'PACKED' => '"Packed"', 'NULLABLE' => '"Null"',
+            'COLLATION' => '"Collation"', 'CARDINALITY' => '"Cardinality"', 'SUB_PART' => '"Sub_part"::bigint', 'PACKED' => '"Packed"', 'NULLABLE' => '"Null"',
             'INDEX_TYPE' => '"Index_type"', 'COMMENT' => '"Comment"', 'INDEX_COMMENT' => '"Index_comment"', 'IS_VISIBLE' => '"Visible"', 'EXPRESSION' => '"Expression"',
         ],
         'KEY_COLUMN_USAGE' => [
@@ -141,7 +143,34 @@ final class PostgreSQLShowTranslator
             'REFERENCED_TABLE_SCHEMA' => 'CASE WHEN f.oid IS NOT NULL THEN current_database()::text END', 'REFERENCED_TABLE_NAME' => 'f.relname::text',
             'REFERENCED_COLUMN_NAME' => 'b.attname::text',
         ],
+        'TABLE_CONSTRAINTS' => [
+            'CONSTRAINT_CATALOG' => "'def'", 'CONSTRAINT_SCHEMA' => 'current_database()::text', 'CONSTRAINT_NAME' => "CASE o.contype WHEN 'p' THEN 'PRIMARY' ELSE o.conname::text END",
+            'TABLE_SCHEMA' => 'current_database()::text', 'TABLE_NAME' => 't.relname::text',
+            'CONSTRAINT_TYPE' => "CASE o.contype WHEN 'p' THEN 'PRIMARY KEY' WHEN 'u' THEN 'UNIQUE' WHEN 'f' THEN 'FOREIGN KEY' ELSE 'CHECK' END",
+        ],
+        'REFERENTIAL_CONSTRAINTS' => [
+            'CONSTRAINT_SCHEMA' => 'current_database()::text', 'CONSTRAINT_NAME' => 'o.conname::text', 'UPDATE_RULE' => self::RULE_OF_UPDATE, 'DELETE_RULE' => self::RULE_OF_DELETE,
+            'TABLE_NAME' => 't.relname::text', 'REFERENCED_TABLE_NAME' => 'f.relname::text',
+        ],
+        'VIEWS' => [
+            'TABLE_CATALOG' => "'def'", 'TABLE_SCHEMA' => 'current_database()::text', 'TABLE_NAME' => 'viewname::text', 'VIEW_DEFINITION' => 'definition',
+        ],
+        'ENGINES' => [
+            'ENGINE' => "'InnoDB'", 'SUPPORT' => "'DEFAULT'", 'COMMENT' => "''", 'TRANSACTIONS' => "'YES'", 'XA' => "'NO'", 'SAVEPOINTS' => "'YES'",
+        ],
+        'USER_PRIVILEGES' => [
+            'GRANTEE' => "'''' || current_user || ''''", 'TABLE_CATALOG' => "'def'", 'PRIVILEGE_TYPE' => 'privilege', 'IS_GRANTABLE' => "'NO'",
+        ],
     ];
+
+    private const RULE_OF_UPDATE = "CASE o.confupdtype WHEN 'c' THEN 'CASCADE' WHEN 'n' THEN 'SET NULL' WHEN 'r' THEN 'RESTRICT' ELSE 'NO ACTION' END";
+
+    private const RULE_OF_DELETE = "CASE o.confdeltype WHEN 'c' THEN 'CASCADE' WHEN 'n' THEN 'SET NULL' WHEN 'r' THEN 'RESTRICT' ELSE 'NO ACTION' END";
+
+    private const CONSTRAINTS = <<<'SQL'
+        pg_constraint o JOIN pg_class t ON t.oid = o.conrelid LEFT JOIN pg_class f ON f.oid = o.confrelid AND o.contype = 'f'
+        WHERE t.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema()) AND o.contype IN
+        SQL;
 
     private const KEY_COLUMNS = <<<'SQL'
         pg_constraint o JOIN pg_class t ON t.oid = o.conrelid CROSS JOIN LATERAL generate_series(1, cardinality(o.conkey)) AS k(ord)
@@ -165,6 +194,11 @@ final class PostgreSQLShowTranslator
             'COLUMNS' => '(' . substr_replace(self::COLUMNS, $inSchema, (int) strrpos(self::COLUMNS, '%s'), 2) . ') AS source',
             'STATISTICS' => '(' . substr_replace(self::INDEXES, $inSchema, (int) strrpos(self::INDEXES, '%s'), 2) . ') AS source',
             'KEY_COLUMN_USAGE' => self::KEY_COLUMNS,
+            'TABLE_CONSTRAINTS' => self::CONSTRAINTS . " ('p', 'u', 'f', 'c')",
+            'REFERENTIAL_CONSTRAINTS' => self::CONSTRAINTS . " ('f')",
+            'VIEWS' => 'pg_views WHERE schemaname = current_schema()',
+            'ENGINES' => '(VALUES (1)) AS source',
+            'USER_PRIVILEGES' => "(VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('CREATE'), ('DROP'), ('INDEX'), ('ALTER'), ('CREATE TEMPORARY TABLES'), ('LOCK TABLES'), ('CREATE VIEW')) AS source (privilege)",
             default => null,
         };
         if ($source === null) {

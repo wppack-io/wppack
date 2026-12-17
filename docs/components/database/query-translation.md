@@ -410,18 +410,30 @@ MySQL の条件は数値であり、数値はそのまま条件になる。Postg
 
 #### プラグインの SQL に合わせた変換
 
-利用者の多いプラグイン 25 種類の SQL を調べ、MySQL で動いて PostgreSQL で動かなかったものに対応した。同じ形の SQL を `src/Component/Database/tests/Fixtures/plugin-queries.php` に置き、MySQL 8.4 の結果と比べている。
+利用者の多いプラグイン 103 種類の SQL を調べ、MySQL で動いて PostgreSQL で動かなかったものに対応した。同じ形の SQL を `src/Component/Database/tests/Fixtures/plugin-queries.php` に置き、MySQL 8.4 の結果と比べている。
 
 | MySQL | PostgreSQL | 使っているプラグインの例 |
 |-------|------------|------------------------|
 | `p.id`（カラムは `ID`） | `p."ID"`。結果のカラム名は書かれたとおり | bbPress、Ninja Forms、WooCommerce |
 | `meta_key = "_key"` | `meta_key = '_key'` | Elementor、Yoast SEO、WPForms |
-| `information_schema.TABLES` / `COLUMNS` / `STATISTICS` / `KEY_COLUMN_USAGE` | MySQL と同じカラムを持つサブクエリ。`TABLE_SCHEMA` はデータベース名 | All in One SEO、Wordfence、LiteSpeed Cache |
+| `information_schema.TABLES` / `COLUMNS` / `STATISTICS` / `KEY_COLUMN_USAGE` / `TABLE_CONSTRAINTS` / `REFERENTIAL_CONSTRAINTS` / `VIEWS` / `ENGINES` / `USER_PRIVILEGES` | MySQL と同じカラムを持つサブクエリ。`TABLE_SCHEMA` はデータベース名 | All in One SEO、Wordfence、LiteSpeed Cache |
 | `(SELECT @n := 0)` と `@n := @n + 1` | `ROW_NUMBER() OVER (...)` | Yoast SEO、All in One SEO、Rank Math のサイトマップ |
 | `a INNER JOIN b WHERE ...` | `a INNER JOIN b ON 1=1 WHERE ...` | WooCommerce |
 | `SELECT COUNT(a) ... FOR UPDATE` | 行をロックするサブクエリの件数 | WooCommerce のクーポン |
 | `GET_LOCK(SHA1(name), n)` | `PG_TRY_ADVISORY_LOCK(HASHTEXT(name))` | The Events Calendar |
 | `SHOW TRIGGERS`、`SHOW FUNCTION STATUS` など | 空の結果 | UpdraftPlus |
+| `SELECT COUNT(*)`（別名なし） | `COUNT(*) AS "COUNT(*)"`。`$row['COUNT(*)']` で読める。63 バイトを超える式とプレースホルダーを含む式には付けない | LearnPress、GiveWP |
+| `INSERT` で省いた、デフォルトのない `NOT NULL` カラム | 型ごとの値（`0`、`''`、ゼロ日付）を補う。MySQL の非 strict モードと同じ | Smash Balloon |
+| `commentmeta m JOIN comments c USING(comment_id)` | `ON m."comment_id" = c."comment_ID"` | Akismet |
+| `users AS user`、`codes AS do` | `users AS "user"`、`codes AS "do"` | Tutor LMS、Paid Memberships Pro |
+| `SELECT a.*, COUNT(*) ... GROUP BY b` | グループの 1 行の値 | Tutor LMS、WPvivid |
+| `CONVERT_TZ(d, '+00:00', @@global.time_zone)` | `d AT TIME ZONE ... AT TIME ZONE ...` | Paid Memberships Pro |
+| `SUM(total)`（`total` は文字列） | 先頭の数値を読んで合計 | Paid Memberships Pro |
+| `COUNT(DISTINCT a, b)` | `COUNT(DISTINCT (a, b))`。NULL を含む行は数えない | Smash Balloon |
+| `option_value < UNIX_TIMESTAMP()`、`SUBSTRING_INDEX(...) + 0` | 先頭の数値を読んで比較・計算 | WP-Optimize、ProfilePress |
+| `JSON_SET(...)`、`COALESCE(JSON_EXTRACT(...), 0)` | `JSONB_SET(...)`、数値として読む | Forminator |
+| `INSERT(s, pos, len, t)`、`SET a = (@i := @i + 1) ORDER BY b` | `OVERLAY(...)`、`ROW_NUMBER()` | Photo Gallery |
+| `IS_USED_LOCK(name)` | `pg_locks` を読む | MainWP、Duplicator |
 
 #### PostgreSQL DDL のゼロ日付変換
 
@@ -478,9 +490,9 @@ INSERT INTO wp_options (option_name, option_value) VALUES (...)
 - `NULL` は、PostgreSQL の昇順では最後に、MySQL では最初に並ぶ
 - カラムの型に合わない値を、MySQL は変換して保存し、PostgreSQL はエラーにする
 - `UPDATE t SET a = a + 1, b = a` の `b` は、MySQL では更新後の `a`、PostgreSQL では更新前の `a` になる
-- `UPDATE` の件数は、PostgreSQL では値が変わらなかった行も数える
+- `UPDATE` の件数は、PostgreSQL では値が変わらなかった行も数える。`REPLACE` と `ON DUPLICATE KEY UPDATE` で書き換えた行は、MySQL の 2 ではなく 1 と数える
 - ユーザー変数（`@a := 1`）は、行番号を数える使い方だけを変換する
-- `WITH ROLLUP` と `TIMEDIFF()` は変換しない
+- `WITH ROLLUP`、`TIMEDIFF()`、引数のある `LAST_INSERT_ID(expr)`（Forminator の連番）は変換しない
 - `GET_LOCK()` は待ち時間を無視し、1 回だけ試す
 - バインドした数値（`%d`）と文字列カラムの比較は、文字列としての比較になる
 - 複数のテーブルを同時に更新する `UPDATE` と、`ON` と `SET` の両方にプレースホルダがあって順序を保てない `UPDATE` は `UnsupportedFeatureException` になる

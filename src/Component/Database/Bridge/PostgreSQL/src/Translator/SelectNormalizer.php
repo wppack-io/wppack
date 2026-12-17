@@ -104,6 +104,12 @@ final class SelectNormalizer
         if ($isGrouped) {
             $list = [];
             foreach ($items as [$expression, $alias, $item]) {
+                $columns = str_ends_with($expression, '*') ? $this->expandStar($expression, $groups, $tables, $clauses['FROM'] ?? '') : null;
+                if ($columns !== null) {
+                    $list[] = $columns;
+
+                    continue;
+                }
                 $list[] = $this->isDetermined($expression, $groups, $tables) ? $item : \sprintf(
                     'ANY_VALUE(%s)%s',
                     $expression,
@@ -127,6 +133,42 @@ final class SelectNormalizer
 
         // As it was written, unless something had to change.
         return $clauses === $original ? $sql : $this->join($clauses);
+    }
+
+    /**
+     * `SELECT a.*, COUNT(*) FROM a GROUP BY b` has the values of one of the
+     * rows of each group.
+     *
+     * @param list<string>          $groups
+     * @param array<string, string> $tables
+     *
+     * @return string|null null when the rows are told apart, or the columns are not known
+     */
+    private function expandStar(string $star, array $groups, array $tables, string $from): ?string
+    {
+        $owner = trim(rtrim(substr($star, 0, -1), ". \t\r\n"), '`');
+        if ($owner !== '') {
+            $tables = array_intersect_key($tables, [$owner => true]);
+        } elseif (str_contains($from, '(')) {
+            return null;
+        }
+
+        $list = [];
+        $isChanged = false;
+        foreach ($tables as $name => $table) {
+            $columns = $this->inspector->columns($table);
+            if ($columns === []) {
+                return null;
+            }
+            foreach (array_keys($columns) as $column) {
+                $qualified = \sprintf('`%s`.`%s`', $name, $column);
+                $isDetermined = $this->isDetermined($qualified, $groups, $tables);
+                $isChanged = $isChanged || !$isDetermined;
+                $list[] = $isDetermined ? $qualified : \sprintf('ANY_VALUE(%s) AS `%s`', $qualified, $column);
+            }
+        }
+
+        return $isChanged ? implode(', ', $list) : null;
     }
 
     /**

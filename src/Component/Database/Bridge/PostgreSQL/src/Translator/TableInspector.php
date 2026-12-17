@@ -90,6 +90,42 @@ final class TableInspector
         return $columns === [] ? [] : $this->columns[$table] = $columns;
     }
 
+    /**
+     * What MySQL stores in the columns that an INSERT leaves out although they
+     * are NOT NULL and have no default. It only refuses in strict mode, which
+     * WordPress turns off.
+     *
+     * @param list<string> $names the columns that are given
+     *
+     * @return array<string, string> literals by column
+     */
+    public function implicitValues(string $table, array $names): array
+    {
+        $values = [];
+        $names = array_map('strtolower', $names);
+        foreach ($this->columns($table) as $name => $column) {
+            if (!$column['notNull'] || $column['default'] !== null || $column['identity'] || $column['generated'] || \in_array(strtolower($name), $names, true)) {
+                continue;
+            }
+
+            $value = match ((string) preg_replace('/\(.*?\)/', '', $column['type'])) {
+                'smallint', 'integer', 'bigint', 'numeric', 'real', 'double precision' => '0',
+                'text', 'character varying', 'character', 'bytea' => "''",
+                'timestamp without time zone', 'timestamp with time zone' => "'0001-01-01 00:00:00'",
+                'date' => "'0001-01-01'",
+                'time without time zone' => "'00:00:00'",
+                'jsonb' => "'null'",
+                'boolean' => "'0'",
+                default => null,
+            };
+            if ($value !== null) {
+                $values[$name] = $value;
+            }
+        }
+
+        return $values;
+    }
+
     public function autoIncrementColumn(string $table): ?string
     {
         foreach ($this->columns($table) as $name => $column) {
