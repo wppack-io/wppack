@@ -76,13 +76,13 @@ WPPack Database コンポーネントの MySQL→SQLite / MySQL→PostgreSQL ク
 | INDEX HINTS | ✅ | — | ✅ | ✅ |
 | LIKE → ILIKE (PgSQL) | N/A | ✅ | N/A | ✅ |
 | LIKE BINARY → GLOB | ✅ | — | ✅ | ✅ LIKE |
-| LIKE ESCAPE 自動付与 | ✅ | — | ✅ `ESCAPE '\'` | ✅ `ESCAPE '\'` |
+| LIKE のエスケープ | ✅ | — | ✅ `ESCAPE` を付与 | ✅ 既定が同じ |
 | HAVING without GROUP BY | ✅ | ✅ | ✅ | ✅ |
 | CONVERT → CAST | — | ✅ | ✅ | ✅ |
 | COLLATE 除去 | — | — | ✅ | ✅ |
 | @@変数 → デフォルト値 | — | — | ✅ | ✅ |
 | 空 IN () → IN (NULL) | — | — | ✅ | ✅ |
-| DISTINCT + ORDER BY 列注入 | N/A | ✅ | N/A | ✅ |
+| DISTINCT + 選択していない列の ORDER BY | N/A | ✅ 列注入 | N/A | ✅ `GROUP BY` |
 | meta_value + 0 → CAST | N/A | ✅ | N/A | ✅ |
 | ゼロ日付処理 | ✅ | — | ✅ text | ✅ → '0001-01-01' |
 | LOW_PRIORITY / DELAYED | ✅ | — | ✅ | ✅ |
@@ -299,12 +299,12 @@ WPPack は phpmyadmin/sql-parser の AST を活用することで、プラグイ
 
 | MySQL | WPPack PgSQL 変換先 | カテゴリ |
 |-------|-------------------|---------|
-| `CURDATE()` / `CURTIME()` | `CURRENT_DATE` / `CURRENT_TIME` | 日時 |
+| `CURDATE()` / `CURTIME()` | `CURRENT_DATE` / `LOCALTIMESTAMP::time` | 日時 |
 | `UTC_TIMESTAMP()` / `UTC_DATE()` / `UTC_TIME()` | `NOW() AT TIME ZONE 'UTC'` 等 | 日時 |
 | `LOCALTIME()` / `LOCALTIMESTAMP()` | `NOW()` | 日時 |
 | `DATE_FORMAT(d, fmt)` | `TO_CHAR(d, fmt)` (全31仕様) | 日時 |
-| `FROM_UNIXTIME(t)` | `TO_TIMESTAMP(t)` | 日時 |
-| `DATEDIFF(d1, d2)` | `DATE_PART('day', d1 - d2)` | 日時 |
+| `FROM_UNIXTIME(t)` | `TO_TIMESTAMP(t)::timestamp` | 日時 |
+| `DATEDIFF(d1, d2)` | `d1::date - d2::date` | 日時 |
 | `HOUR(d)` / `MINUTE(d)` / `SECOND(d)` | `EXTRACT(HOUR/MINUTE/SECOND FROM d)` | 抽出 |
 | `DAYOFWEEK(d)` / `WEEKDAY(d)` / `WEEK(d)` | `EXTRACT(DOW/ISODOW/WEEK FROM d)` | 抽出 |
 | `DAYOFYEAR(d)` | `EXTRACT(DOY FROM d)` | 抽出 |
@@ -330,7 +330,6 @@ WPPack は phpmyadmin/sql-parser の AST を活用することで、プラグイ
 | `DELETE JOIN` | `主キー IN (SELECT ... JOIN ...)` |
 | `UPDATE/DELETE ... LIMIT N` | `主キー IN (SELECT 主キー ... LIMIT N)` |
 | `LIKE` | `ILIKE`（大文字小文字区別なし） |
-| `LIKE ESCAPE` | `ESCAPE '\x1a'` 句付与 |
 | `CONVERT(val, type)` | `CAST(val AS type)` |
 | `COLLATE utf8mb4_*` | 除去 |
 | `SELECT @@SESSION.sql_mode` | 変数名別デフォルト値返却 |
@@ -358,7 +357,7 @@ WPPack は phpmyadmin/sql-parser の AST を活用することで、プラグイ
 | **AST ベース解析** | phpmyadmin/sql-parser。PG4WP は正規表現 |
 | **JSON → JSONB** | PG4WP は JSON 型未対応 |
 | **BLOB → BYTEA** | PG4WP は BLOB 型未対応 |
-| **DISTINCT + ORDER BY 列注入** | ORDER BY 列を SELECT に自動追加 |
+| **DISTINCT + 選択していない列の ORDER BY** | `GROUP BY` と `MIN` / `MAX` に変換。列を足さないので、行も増えない |
 | **meta_value + 0** | 文字列の先頭にある数値を取り出す。数値でない行があっても失敗しない |
 | **シーケンス自動同期** | 明示 ID INSERT 後に setval() で次値をリセット |
 | **TRUNCATE RESTART IDENTITY** | TRUNCATE 時にシーケンスを1にリセット（MySQL 互換） |

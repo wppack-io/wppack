@@ -74,10 +74,67 @@ trait QueryTranslatorHelpersTrait
     }
 
     /**
+     * Skips a function's name and its arguments, which are returned as the
+     * tokens between the commas, with the whitespace within them.
+     *
+     * @return list<list<Token>>|null null when no parenthesis follows the name
+     */
+    private function extractFunctionArgs(QueryRewriter $rw): ?array
+    {
+        $rw->skip();
+        if ($rw->peek()?->token !== '(') {
+            return null;
+        }
+        $rw->skip();
+
+        $args = [[]];
+        $depth = 1;
+
+        while (($token = $rw->take()) !== null) {
+            if ($token->type === TokenType::Operator) {
+                $depth += match ($token->token) {
+                    '(' => 1,
+                    ')' => -1,
+                    default => 0,
+                };
+
+                if ($depth === 0) {
+                    break;
+                }
+
+                if ($token->token === ',' && $depth === 1) {
+                    $args[] = [];
+
+                    continue;
+                }
+            }
+
+            $args[array_key_last($args)][] = $token;
+        }
+
+        return array_map($this->trimTokens(...), $args);
+    }
+
+    /**
+     * @param list<Token> $tokens
+     *
+     * @return list<Token> without the whitespace and comments at both ends
+     */
+    private function trimTokens(array $tokens): array
+    {
+        while ($tokens !== [] && $this->isSemanticVoid($tokens[0])) {
+            array_shift($tokens);
+        }
+        while ($tokens !== [] && $this->isSemanticVoid($tokens[array_key_last($tokens)])) {
+            array_pop($tokens);
+        }
+
+        return $tokens;
+    }
+
+    /**
      * Join a list of semantic tokens into a single fragment separated by
-     * single spaces. extractFunctionArgs() discards whitespace tokens so
-     * callers that need to preserve keyword boundaries (DISTINCT, ORDER
-     * BY, DESC) reach for this helper to avoid glued identifiers.
+     * single spaces.
      *
      * @param list<Token> $tokens
      */
@@ -85,11 +142,9 @@ trait QueryTranslatorHelpersTrait
     {
         $parts = [];
         foreach ($tokens as $token) {
-            $text = (string) $token->token;
-            if ($text === '') {
-                continue;
+            if (!$this->isSemanticVoid($token)) {
+                $parts[] = $token->token;
             }
-            $parts[] = $text;
         }
 
         return implode(' ', $parts);

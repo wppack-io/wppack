@@ -22,8 +22,8 @@ use PhpMyAdmin\SqlParser\TokenType;
 use Psr\Log\LoggerInterface;
 use WPPack\Component\Database\Driver\DriverInterface;
 use WPPack\Component\Database\Exception\ParserFailureException;
-use WPPack\Component\Database\Exception\TranslationException;
 use WPPack\Component\Database\Exception\UnsupportedFeatureException;
+use WPPack\Component\Database\Sql\MySQLStringLiteral;
 use WPPack\Component\Database\Sql\QueryRewriter;
 use WPPack\Component\Database\Translator\QueryTranslatorHelpersTrait;
 use WPPack\Component\Database\Translator\QueryTranslatorInterface;
@@ -34,7 +34,7 @@ use WPPack\Component\Database\Translator\QueryTranslatorInterface;
  * Uses phpmyadmin/sql-parser's Parser for AST (structural understanding) and
  * QueryRewriter for token-level manipulation (expression transformation).
  *
- * String literals (TokenType::String) are never transformed.
+ * The value of a string literal is never transformed, but its notation is.
  */
 final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
 {
@@ -53,6 +53,8 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
     private readonly PostgreSQLSchemaTranslator $schema;
     private readonly PostgreSQLShowTranslator $show;
     private readonly PostgreSQLWriteTranslator $write;
+    private readonly PostgreSQLFunctionTranslator $functions;
+    private readonly SelectNormalizer $select;
 
     /**
      * @param DriverInterface|null $driver reads the keys and columns that upserts, AUTO_INCREMENT and
@@ -67,6 +69,8 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         $this->schema = new PostgreSQLSchemaTranslator($this, $this->inspector);
         $this->show = new PostgreSQLShowTranslator();
         $this->write = new PostgreSQLWriteTranslator($this, $this->inspector);
+        $this->functions = new PostgreSQLFunctionTranslator($this);
+        $this->select = new SelectNormalizer($this, $this->inspector);
     }
 
     /**
@@ -105,36 +109,33 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         '/^\s*DROP\s+DATABASE\b/i',
     ];
 
-    /** @var array<string, string> */
-    private const ZERO_ARG_MAP = [
-        'CURDATE' => 'CURRENT_DATE',
-        'CURTIME' => 'CURRENT_TIME',
-        'UNIX_TIMESTAMP' => 'EXTRACT(EPOCH FROM NOW())::INTEGER',
-        'UTC_TIMESTAMP' => "NOW() AT TIME ZONE 'UTC'",
-        'UTC_DATE' => "(NOW() AT TIME ZONE 'UTC')::date",
-        'UTC_TIME' => "(NOW() AT TIME ZONE 'UTC')::time",
-        'LOCALTIME' => 'NOW()',
-        'LOCALTIMESTAMP' => 'NOW()',
-        'VERSION' => 'version()',
-        'DATABASE' => 'CURRENT_DATABASE()',
-        'FOUND_ROWS' => '-1',
+    /** Options of SELECT that PostgreSQL does not have. */
+    private const SELECT_OPTIONS = [
+        'SQL_CALC_FOUND_ROWS', 'SQL_NO_CACHE', 'SQL_CACHE', 'SQL_BIG_RESULT', 'SQL_SMALL_RESULT', 'SQL_BUFFER_RESULT',
+        'LOW_PRIORITY', 'DELAYED', 'HIGH_PRIORITY',
     ];
 
-    /** @var array<string, string> */
-    private const RENAME_MAP = [
-        'RAND' => 'random',
-        'IFNULL' => 'COALESCE',
-        'LAST_INSERT_ID' => 'lastval',
-        'CHAR_LENGTH' => 'LENGTH',
-        'CHARACTER_LENGTH' => 'LENGTH',
-        'MID' => 'SUBSTRING',
-        'LCASE' => 'lower',
-        'UCASE' => 'upper',
+    /** What ends the condition of a WHERE, HAVING or ON. */
+    private const AFTER_CONDITION = [
+        'WHERE', 'GROUP BY', 'HAVING', 'ORDER BY', 'LIMIT', 'OFFSET', 'UNION', 'INTERSECT', 'EXCEPT', 'WINDOW', 'FOR', 'LOCK', 'RETURNING',
+        'ON', 'USING', 'SET', 'NATURAL', 'STRAIGHT_JOIN', 'INNER', 'OUTER', 'CROSS', 'FULL', 'JOIN', 'VALUES', 'SELECT', 'INTO',
     ];
+
+    private const COMPARISONS = [
+        'IS', 'IN', 'LIKE', 'ILIKE', 'BETWEEN', 'EXISTS', 'REGEXP', 'RLIKE', 'SIMILAR', 'NOT', 'AND', 'OR', 'XOR', 'ANY', 'ALL', 'TRUE', 'FALSE',
+    ];
+
+    /** The statement being translated, and its tables by name or alias. */
+    private string $statement = '';
+
+    /** @var array<string, string>|null */
+    private ?array $tables = null;
 
     public function translate(string $sql): array
     {
         $trimmed = trim($sql);
+        $this->statement = $sql;
+        $this->tables = null;
 
         if (self::isNative($trimmed)) {
             return [$sql];
@@ -142,7 +143,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
 
         // DO expr → SELECT expr (MySQL no-op / connection ping)
         if (preg_match('/^\s*DO\s+/i', $trimmed)) {
-            return [(string) preg_replace('/^\s*DO\s+/i', 'SELECT ', $trimmed)];
+            return $this->translate((string) preg_replace('/^\s*DO\s+/i', 'SELECT ', $trimmed));
         }
 
         $savepoint = $this->translateSavepoint($trimmed);
@@ -191,6 +192,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             return $statements;
         }
 
+        $sql = $this->select->normalize($sql);
         $parser = new Parser($sql);
 
         // phpmyadmin/sql-parser records context-sensitive warnings alongside
@@ -253,57 +255,15 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
                 break;
             }
 
-            // SQL_CALC_FOUND_ROWS → skip
-            if ($token->type === TokenType::Keyword && $token->keyword === 'SQL_CALC_FOUND_ROWS') {
-                $rw->skip();
-                continue;
-            }
-
             // Inject missing ORDER BY columns before FROM
-            if ($missingOrderCols !== [] && $token->type === TokenType::Keyword && $token->keyword === 'FROM') {
-                $rw->add(', ' . implode(', ', $missingOrderCols));
+            if ($missingOrderCols !== [] && $token->type === TokenType::Keyword && $token->keyword === 'FROM' && $rw->getDepth() === 0) {
+                $rw->add(', ' . implode(', ', array_map($this->translateFragment(...), $missingOrderCols)));
                 $missingOrderCols = [];
-            }
-
-            // FROM DUAL → skip
-            if ($token->type === TokenType::Keyword && $token->keyword === 'FROM') {
-                $next = $rw->peekNth(2);
-                if ($next !== null && $next->type === TokenType::Keyword && $next->keyword === 'DUAL') {
-                    $rw->skip();
-                    $rw->skip();
-                    continue;
-                }
-            }
-
-            // INDEX HINTS: USE/FORCE/IGNORE INDEX (...) → skip
-            if ($token->type === TokenType::Keyword
-                && \in_array($token->keyword, ['USE', 'FORCE', 'IGNORE'], true)) {
-                $next = $rw->peekNth(2);
-                if ($next !== null && ($next->keyword === 'INDEX' || $next->keyword === 'KEY')) {
-                    $rw->skip();
-                    $rw->skip();
-                    if ($rw->peek()?->token === '(') {
-                        $this->skipMatchingParen($rw);
-                    }
-                    continue;
-                }
-            }
-
-            // HAVING without GROUP BY → inject GROUP BY 1
-            if ($token->type === TokenType::Keyword && $token->keyword === 'HAVING'
-                && $stmt->having !== null && $stmt->group === null) {
-                $rw->add(' GROUP BY 1');
             }
 
             // PostgreSQL refuses to order a lone COUNT(*) by a column.
             if ($isCount && $token->type === TokenType::Keyword && $token->keyword === 'ORDER BY' && $rw->getDepth() === 0) {
                 break;
-            }
-
-            // LIMIT: rewrite using AST
-            if ($token->type === TokenType::Keyword && $token->keyword === 'LIMIT' && $stmt->limit !== null) {
-                $this->rewriteLimit($rw, $stmt->limit->offset, $stmt->limit->rowCount);
-                continue;
             }
 
             $this->translateExpression($rw);
@@ -324,6 +284,247 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         $parser->list = (new Lexer($sql))->list;
 
         return trim($this->rewriteTokens($parser));
+    }
+
+    /**
+     * @internal
+     *
+     * @param list<Token> $tokens
+     */
+    public function translateTokens(array $tokens): string
+    {
+        $rw = new QueryRewriter($tokens, \count($tokens));
+        while ($rw->peek() !== null) {
+            $this->translateExpression($rw);
+        }
+
+        return trim($rw->getResult());
+    }
+
+    /**
+     * Translates tokens that are used as a condition. Any value is one in
+     * MySQL, where everything but 0 and NULL holds.
+     *
+     * @internal
+     *
+     * @param list<Token> $tokens
+     */
+    public function translateCondition(array $tokens): string
+    {
+        $sql = '';
+        $operand = [];
+        $depth = $cases = 0;
+        $isBetween = false;
+
+        foreach ($tokens as $token) {
+            $keyword = self::keywordOf($token);
+            $depth += match ($keyword) {
+                '(' => 1,
+                ')' => -1,
+                default => 0,
+            };
+            $cases += match ($keyword) {
+                'CASE' => 1,
+                'END' => -1,
+                default => 0,
+            };
+
+            if ($depth === 0 && $cases === 0) {
+                if ($keyword === 'BETWEEN') {
+                    $isBetween = true;
+                } elseif ($keyword === 'AND' && $isBetween) {
+                    $isBetween = false;
+                } elseif (\in_array($keyword, ['AND', 'OR', '&&', '||'], true)) {
+                    $sql .= $this->translateOperand($operand) . ' ' . match ($keyword) {
+                        '&&' => 'AND',
+                        '||' => 'OR',
+                        default => $keyword,
+                    } . ' ';
+                    $operand = [];
+
+                    continue;
+                }
+            }
+
+            $operand[] = $token;
+        }
+
+        return $sql . $this->translateOperand($operand);
+    }
+
+    /**
+     * @param list<Token> $tokens one side of an AND or OR
+     */
+    private function translateOperand(array $tokens): string
+    {
+        $tokens = $this->trimTokens($tokens);
+        if ($tokens === []) {
+            return '';
+        }
+
+        $first = self::keywordOf($tokens[0]);
+        if ($first === 'NOT' || $first === '!') {
+            return 'NOT ' . $this->translateOperand(\array_slice($tokens, 1));
+        }
+
+        if ($first === '(' && $this->isGroup($tokens)) {
+            $inner = $this->trimTokens(\array_slice($tokens, 1, -1));
+            if (!\in_array(self::keywordOf($inner[0] ?? null), ['SELECT', 'WITH'], true)) {
+                return '(' . $this->translateCondition($inner) . ')';
+            }
+        }
+
+        $sql = $this->translateTokens($tokens);
+        if ($this->isCondition($tokens)) {
+            return $sql;
+        }
+
+        if (\count($tokens) === 1 && $tokens[0]->type === TokenType::Number) {
+            return (float) $sql !== 0.0 ? 'TRUE' : 'FALSE';
+        }
+
+        return \sprintf(
+            "%s::text ~ '^(true|[ ]*[-+]{0,1}[0.]*[1-9])'",
+            \count($tokens) === 1 || PostgreSQLFunctionTranslator::isName($tokens) ? $sql : '(' . $sql . ')',
+        );
+    }
+
+    /**
+     * Whether the tokens compare something, so that PostgreSQL has a boolean.
+     *
+     * @internal
+     *
+     * @param list<Token> $tokens
+     */
+    public function isCondition(array $tokens): bool
+    {
+        $tokens = $this->trimTokens($tokens);
+        if ($this->isGroup($tokens)) {
+            $tokens = $this->trimTokens(\array_slice($tokens, 1, -1));
+
+            return !\in_array(self::keywordOf($tokens[0] ?? null), ['SELECT', 'WITH'], true) && $this->isCondition($tokens);
+        }
+
+        if (\in_array(self::keywordOf($tokens[0] ?? null), ['ISNULL', 'REGEXP_LIKE'], true) && $this->isGroup(\array_slice($tokens, 1))) {
+            return true;
+        }
+
+        $depth = $cases = 0;
+        foreach ($tokens as $token) {
+            $keyword = self::keywordOf($token);
+            $cases += match ($keyword) {
+                'CASE' => 1,
+                'END' => -1,
+                default => 0,
+            };
+            $depth += match ($keyword) {
+                '(' => 1,
+                ')' => -1,
+                default => 0,
+            };
+            if ($depth !== 0 || $cases !== 0) {
+                continue;
+            }
+
+            if (\in_array($keyword, self::COMPARISONS, true)
+                || ($token->type === TokenType::Operator && preg_match('/^(?:[<>!]{0,1}=|[<>]|<>|<=>|&&|!|!{0,1}~~{0,1}\*{0,1})$/', $token->token) === 1)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether one pair of parentheses holds all the tokens.
+     *
+     * @param list<Token> $tokens
+     */
+    private function isGroup(array $tokens): bool
+    {
+        $tokens = $this->trimTokens($tokens);
+        $depth = 0;
+        foreach ($tokens as $i => $token) {
+            $depth += match (self::keywordOf($token)) {
+                '(' => 1,
+                ')' => -1,
+                default => 0,
+            };
+            if ($depth === 0) {
+                return $i > 0 && $i === \count($tokens) - 1;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether a column holds text, as that of a meta value does. Only asked
+     * where MySQL would convert it, because it may take a query to know.
+     *
+     * @internal
+     *
+     * @param list<Token> $tokens
+     */
+    public function isTextColumn(array $tokens): bool
+    {
+        $name = array_map(static fn(Token $t): string => trim($t->token, '`'), $tokens);
+        $column = (string) array_pop($name);
+        $tables = $this->tables();
+        if (\count($name) >= 2) {
+            $tables = array_intersect_key($tables, [$name[\count($name) - 2] => true]);
+        }
+
+        foreach ($tables as $table) {
+            $type = $this->inspector->columns($table)[$column]['type'] ?? null;
+            if ($type !== null) {
+                return $type === 'text' || str_starts_with($type, 'character');
+            }
+        }
+
+        return str_ends_with($column, '_value');
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function tables(): array
+    {
+        if ($this->tables !== null) {
+            return $this->tables;
+        }
+
+        $id = '(`[^`]+`|[\w$]+)';
+        $tables = [];
+        preg_match_all("/\b(?:FROM|JOIN|UPDATE|INTO)\s+(?:$id\s*\.\s*)?$id(?:\s+(?:AS\s+)?$id)?/i", $this->statement, $matches, \PREG_SET_ORDER);
+        foreach ($matches as $m) {
+            $table = trim($m[2], '`');
+            $tables[$table] = $table;
+            if (isset($m[3]) && !preg_match('/^(?:ON|USING|WHERE|LEFT|RIGHT|INNER|CROSS|JOIN|NATURAL|SET|GROUP|ORDER|HAVING|LIMIT|USE|FORCE|IGNORE|UNION|VALUES|SELECT|AS|STRAIGHT_JOIN)$/i', $m[3])) {
+                $tables[trim($m[3], '`')] = $table;
+            }
+        }
+
+        return $this->tables = $tables;
+    }
+
+    /**
+     * The upper-case text of a token that is no string or quoted name.
+     */
+    private static function keywordOf(?Token $token): string
+    {
+        return $token === null || \in_array($token->type, [TokenType::String, TokenType::Symbol, TokenType::Comment], true)
+            ? ''
+            : (string) preg_replace('/\s+/', ' ', strtoupper($token->token));
+    }
+
+    /**
+     * @internal
+     */
+    public static function quoteLiteral(string $value): string
+    {
+        // A backslash is only read the same way everywhere in an escape string.
+        return (str_contains($value, '\\') ? 'E' : '') . "'" . strtr($value, ['\\' => '\\\\', "'" => "''"]) . "'";
     }
 
     /**
@@ -395,7 +596,8 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
                 }
             }
 
-            if (!$found) {
+            // A placeholder cannot be repeated.
+            if (!$found && !str_contains($orderExpr, '?')) {
                 $missing[] = $orderExpr;
             }
         }
@@ -426,17 +628,22 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             return;
         }
 
-        // WHERE 1: a condition is no number in PostgreSQL.
-        if ($token->type === TokenType::Number && \in_array($token->token, ['0', '1'], true)
-            && \in_array($rw->previous()?->keyword, ['WHERE', 'HAVING', 'ON'], true)
-            && ($rw->peekNth(2) === null || $rw->peekNth(2)->token === ')' || \in_array($rw->peekNth(2)->keyword, ['AND', 'OR', 'ORDER BY', 'GROUP BY', 'HAVING', 'LIMIT', 'UNION'], true))) {
-            $rw->skip();
-            $rw->add($token->token === '1' ? 'TRUE' : 'FALSE');
+        if ($this->translateNumericCoercion($rw)) {
+            return;
+        }
+
+        if ($token->token === '?' && \in_array($rw->peekNth(2)?->token, ['+', '-'], true) && $rw->peekNth(3)?->keyword === 'INTERVAL') {
+            $rw->consume();
+            $rw->add('::timestamp');
 
             return;
         }
 
-        if ($this->translateNumericCoercion($rw)) {
+        $isCall = $rw->peekNth(2)?->token === '(';
+        $isQualified = $rw->previous()?->token === '.';
+
+        // Functions the parser knows are keywords; others look like names.
+        if ($isCall && !$isQualified && $this->translateCall($rw, strtoupper($token->token))) {
             return;
         }
 
@@ -447,17 +654,27 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         // "ID", "comment_ID", "comment_post_ID"). Lowercase-only
         // identifiers are left untouched — PG's fold happens to match
         // the stored name on both sides.
-        if ($token->type === TokenType::None
-            && $token->token !== ''
-            && preg_match('/[A-Z]/', $token->token) === 1) {
-            $rw->skip();
-            $rw->add('"' . str_replace('"', '""', $token->token) . '"');
+        if ($token->type === TokenType::None) {
+            if (!$isCall && preg_match('/[A-Z]/', $token->token) === 1) {
+                $rw->skip();
+                $rw->add($this->quoteId($token->token));
+            } else {
+                $rw->consume();
+            }
+            $this->castLikeOperand($rw);
+
+            return;
+        }
+
+        if ($token->type === TokenType::Operator) {
+            $this->translateOperator($rw, $token->token);
 
             return;
         }
 
         if ($token->type !== TokenType::Keyword || $token->keyword === null) {
             $rw->consume();
+            $this->castLikeOperand($rw);
 
             return;
         }
@@ -475,32 +692,65 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             }
         }
 
-        // ── Zero-arg functions ──
-        if (isset(self::ZERO_ARG_MAP[$kw])
-            && $rw->peekNth(2)?->token === '('
-            && $rw->peekNth(3)?->token === ')') {
+        // Once a way to keep GROUP BY from sorting.
+        if ($kw === 'ORDER BY' && $rw->peekNth(2)?->keyword === 'NULL') {
             $rw->skip();
             $rw->skip();
-            $rw->skip();
-            $rw->add(self::ZERO_ARG_MAP[$kw]);
 
             return;
         }
 
-        // ── Function renames ──
-        if (isset(self::RENAME_MAP[$kw])
-            && $rw->peekNth(2)?->token === '(') {
-            $rw->skip();
-            $rw->add(self::RENAME_MAP[$kw]);
+        if ($kw === 'CASE') {
+            $this->translateCase($rw);
 
             return;
         }
 
-        // ── Structural transforms ──
-        if ($rw->peekNth(2)?->token === '(') {
-            if ($this->tryStructuralTransform($rw, $kw)) {
-                return;
+        if (\in_array($kw, ['WHERE', 'HAVING', 'ON'], true) && !\in_array($rw->peekNth(2)?->keyword, ['DUPLICATE', 'UPDATE', 'DELETE'], true)
+            && strtoupper((string) $rw->peekNth(2)?->token) !== 'CONFLICT') {
+            $rw->consume();
+            $rw->add(' ' . $this->translateCondition($this->takeCondition($rw)));
+            if ($rw->peek() !== null && $rw->peek()->token !== ')') {
+                $rw->add(' ');
             }
+
+            return;
+        }
+
+        if ($kw === 'INTERVAL' && $this->translateInterval($rw)) {
+            return;
+        }
+
+        // UTC_TIMESTAMP takes no parentheses either.
+        if (!$isCall && !$isQualified && \in_array($kw, ['UTC_TIMESTAMP', 'UTC_DATE', 'UTC_TIME'], true)) {
+            $rw->skip();
+            $rw->add((string) PostgreSQLFunctionTranslator::withoutArguments($kw));
+
+            return;
+        }
+
+        if (\in_array($kw, ['USE', 'FORCE', 'IGNORE'], true) && \in_array($rw->peekNth(2)?->keyword, ['INDEX', 'KEY'], true)) {
+            $this->skipIndexHint($rw);
+
+            return;
+        }
+
+        if ($kw === 'STRAIGHT_JOIN') {
+            $isOption = $rw->previous()?->keyword === 'SELECT';
+            $rw->skip();
+            if (!$isOption) {
+                $rw->add('JOIN');
+            }
+
+            return;
+        }
+
+        if ($kw === 'DIV' || ($kw === 'MOD' && !($isCall && $this->startsExpression($rw)))) {
+            $rw->skip();
+            $rw->add($kw === 'DIV' ? '/' : '%');
+            $this->translateDivisor($rw);
+
+            return;
         }
 
         // ── LIMIT ──
@@ -510,88 +760,29 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             return;
         }
 
-        // ── REGEXP [BINARY] → ~* (case-insensitive) or ~ (case-sensitive) ──
-        if ($kw === 'REGEXP') {
-            $next = $rw->peekNth(2);
-            if ($next !== null && $next->type === TokenType::Keyword && $next->keyword === 'BINARY') {
-                $rw->skip(); // REGEXP
-                $rw->skip(); // BINARY
-                $rw->add('~'); // case-sensitive
-            } else {
-                $rw->skip();
-                $rw->add('~*'); // case-insensitive
-            }
+        // ── REGEXP → ~*, LIKE → ILIKE: both ignore case unless BINARY is given ──
+        if ($kw === 'NOT' && \in_array($rw->peekNth(2)?->keyword, ['REGEXP', 'RLIKE'], true)) {
+            $rw->skip();
+            $this->translatePatternMatch($rw, '!~*', '!~');
 
             return;
         }
 
-        // ── LIKE → ILIKE (MySQL LIKE is case-insensitive by default) ──
+        if ($kw === 'REGEXP' || $kw === 'RLIKE') {
+            $this->translatePatternMatch($rw, '~*', '~');
+
+            return;
+        }
+
         if ($kw === 'LIKE') {
-            $next = $rw->peekNth(2);
-            // LIKE BINARY → keep as LIKE (case-sensitive in PgSQL)
-            if ($next !== null && $next->type === TokenType::Keyword && $next->keyword === 'BINARY') {
-                $rw->consume(); // LIKE
-                $rw->skip(); // BINARY
-
-                return;
-            }
-
-            // Regular LIKE → ILIKE + ESCAPE handling
-            $rw->skip();
-            $rw->add('ILIKE');
-            $patternToken = $rw->peek();
-            if ($patternToken !== null && $patternToken->type === TokenType::String) {
-                $rawToken = $patternToken->token;
-                if (str_contains($rawToken, '\\_') || str_contains($rawToken, '\\%')) {
-                    $rw->skip();
-                    $inner = mb_substr($rawToken, 1, -1);
-                    $escaped = str_replace(['\\_', '\\%'], ["\x1a_", "\x1a%"], $inner);
-                    $rw->add("'" . $escaped . "' ESCAPE '\x1a'");
-
-                    return;
-                }
-            }
-
-            // MySQL treats \ as the default LIKE escape character; PostgreSQL does not.
-            // Add ESCAPE '\' for parameterised patterns (?) and plain string patterns.
-            $afterPattern = $rw->peekNth(2);
-            $hasEscape = $afterPattern !== null
-                && $afterPattern->type === TokenType::Keyword
-                && $afterPattern->keyword === 'ESCAPE';
-
-            if (!$hasEscape) {
-                $rw->consume();
-                // Use E'\\' (explicit escape-string syntax) rather than '\' — the
-                // latter has an odd number of backslashes, which trips
-                // PlaceholderScanner's quote tracker when rewriting ? → $N.
-                $rw->add(" ESCAPE E'\\\\'");
-            }
+            $this->translatePatternMatch($rw, 'ILIKE', 'LIKE');
 
             return;
         }
 
-        // ── CAST(x AS SIGNED/UNSIGNED) → CAST(x AS BIGINT) ──
-        if ($kw === 'SIGNED' || $kw === 'UNSIGNED') {
-            $rw->skip();
-            $rw->add('BIGINT');
-
-            return;
-        }
-
-        // ── CAST(x AS CHAR) → CAST(x AS TEXT) ──
-        if ($kw === 'CHAR' && $rw->getDepth() > 0) {
-            $rw->skip();
-            $rw->add('TEXT');
-
-            return;
-        }
-
-        // ── BINARY: CAST context → BYTEA, otherwise skip ──
+        // Text is compared case by case in PostgreSQL anyway.
         if ($kw === 'BINARY') {
             $rw->skip();
-            if ($rw->getDepth() > 0) {
-                $rw->add('BYTEA');
-            }
 
             return;
         }
@@ -622,19 +813,300 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             return;
         }
 
-        // ── LOW_PRIORITY / DELAYED / HIGH_PRIORITY → skip ──
-        if (\in_array($kw, ['LOW_PRIORITY', 'DELAYED', 'HIGH_PRIORITY'], true)) {
+        if (\in_array($kw, self::SELECT_OPTIONS, true)) {
             $rw->skip();
 
             return;
         }
 
         $rw->consume();
+        if (($token->flags & Token::FLAG_KEYWORD_RESERVED) === 0) {
+            $this->castLikeOperand($rw);
+        }
+    }
+
+    /**
+     * Functions that PostgreSQL has as well are left to be translated token
+     * by token.
+     */
+    private function translateCall(QueryRewriter $rw, string $name): bool
+    {
+        // CAST(a AS CHAR(10)), INSERT INTO time (...)
+        if (\in_array($rw->previous()?->keyword, ['AS', 'INTO', 'TABLE', 'UPDATE', 'FROM', 'JOIN'], true)) {
+            return false;
+        }
+
+        $args = $this->extractFunctionArgs(clone $rw);
+        $sql = $args === null ? null : $this->functions->translate($name, $args);
+        if ($sql === null) {
+            return false;
+        }
+
+        $this->extractFunctionArgs($rw);
+
+        // WP_Date_Query compares times as numbers: DATE_FORMAT(d, %s) >= %f
+        if (($name === 'DATE_FORMAT' || $name === 'TIME_FORMAT') && \in_array($rw->peek()?->token, ['=', '<', '>', '<=', '>=', '<>', '!='], true)) {
+            $value = $rw->peekNth(2);
+            if ($value?->type === TokenType::Number) {
+                $sql .= '::numeric';
+            } elseif ($value?->token === '?' && $args[1][0]->type !== TokenType::String) {
+                $sql = PostgreSQLFunctionTranslator::comparableTime($sql) . ' ' . $rw->skip()?->token . ' ' . PostgreSQLFunctionTranslator::comparableTime('?::text');
+                $rw->skip();
+            }
+        }
+
+        $rw->add($sql);
+        $this->castLikeOperand($rw);
+
+        return true;
+    }
+
+    /**
+     * LIKE takes a number or a date as well in MySQL.
+     */
+    private function castLikeOperand(QueryRewriter $rw): void
+    {
+        $next = $rw->peek()?->keyword === 'NOT' ? $rw->peekNth(2) : $rw->peek();
+        if ($next?->keyword === 'LIKE') {
+            $rw->add('::text');
+        }
+    }
+
+    private function translatePatternMatch(QueryRewriter $rw, string $operator, string $binaryOperator): void
+    {
+        $rw->skip();
+        $isBinary = $rw->peek()?->keyword === 'BINARY';
+        if ($isBinary) {
+            $rw->skip();
+        }
+        $rw->add($isBinary ? $binaryOperator : $operator);
+    }
+
+    private function translateOperator(QueryRewriter $rw, string $operator): void
+    {
+        $replacement = match ($operator) {
+            '<=>' => ' IS NOT DISTINCT FROM ',
+            '&&' => 'AND',
+            '^' => '#',
+            // Not cut to a whole number.
+            '/' => ' * 1.0 /',
+            default => null,
+        };
+
+        if ($replacement !== null) {
+            $rw->skip();
+            $rw->add($replacement);
+        } else {
+            $rw->consume();
+        }
+
+        if ($operator === '/' || $operator === '%') {
+            $this->translateDivisor($rw);
+        } elseif ($operator === ')') {
+            $this->castLikeOperand($rw);
+        }
+    }
+
+    /**
+     * Dividing by zero gives NULL in MySQL, and an error in PostgreSQL.
+     */
+    private function translateDivisor(QueryRewriter $rw): void
+    {
+        $token = $rw->peek();
+        if ($token === null || ($token->type === TokenType::Number && (float) $token->token !== 0.0)) {
+            return;
+        }
+
+        $tokens = [];
+        do {
+            $next = $rw->peekRaw();
+            while ($next !== null && $this->isSemanticVoid($next)) {
+                $rw->take();
+                $next = $rw->peekRaw();
+            }
+            $part = $rw->take();
+            if ($part === null) {
+                break;
+            }
+            $tokens[] = $part;
+            if ($part->token === '(' || $rw->peek()?->token === '(') {
+                $depth = $part->token === '(' ? 1 : 0;
+                do {
+                    $inner = $rw->take();
+                    if ($inner === null) {
+                        break;
+                    }
+                    $tokens[] = $inner;
+                    $depth += match (self::keywordOf($inner)) {
+                        '(' => 1,
+                        ')' => -1,
+                        default => 0,
+                    };
+                } while ($depth > 0);
+            }
+        } while (\in_array($part->token, ['.', '-', '+'], true) || $rw->peek()?->token === '.');
+
+        $rw->add(' NULLIF(' . $this->translateTokens($tokens) . (\count($tokens) === 1 && $tokens[0]->token === '?' ? '::numeric' : '') . ', 0)');
+    }
+
+    /**
+     * Whether an operand is to follow rather than an operator.
+     */
+    private function startsExpression(QueryRewriter $rw): bool
+    {
+        $previous = $rw->previous();
+
+        return $previous === null
+            || ($previous->type === TokenType::Operator && $previous->token !== ')')
+            || ($previous->type === TokenType::Keyword && ($previous->flags & Token::FLAG_KEYWORD_RESERVED) !== 0);
+    }
+
+    /**
+     * @param list<Token> $part
+     */
+    private function translateCasePart(array $part, bool $isCondition): string
+    {
+        return match (true) {
+            $part === [] => '',
+            $isCondition => ' ' . $this->translateCondition($part) . ' ',
+            default => ' ' . $this->translateTokens($part) . ' ',
+        };
+    }
+
+    /**
+     * CASE WHEN condition THEN ...
+     */
+    private function translateCase(QueryRewriter $rw): void
+    {
+        $rw->consume();
+        $rw->add(' ');
+        $isSearched = $rw->peek()?->keyword === 'WHEN';
+        $depth = $cases = 0;
+        $part = [];
+        $opener = '';
+
+        while (($token = $rw->take()) !== null) {
+            $keyword = self::keywordOf($token);
+            $depth += match ($keyword) {
+                '(' => 1,
+                ')' => -1,
+                default => 0,
+            };
+
+            if ($depth === 0 && $cases === 0 && \in_array($keyword, ['WHEN', 'THEN', 'ELSE', 'END'], true)) {
+                $rw->add($this->translateCasePart($part, $isSearched && $opener === 'WHEN') . $keyword);
+                $part = [];
+                $opener = $keyword;
+                if ($opener === 'END') {
+                    return;
+                }
+
+                continue;
+            }
+
+            $cases += match ($keyword) {
+                'CASE' => 1,
+                'END' => -1,
+                default => 0,
+            };
+            if ($part !== [] || !$this->isSemanticVoid($token)) {
+                $part[] = $token;
+            }
+        }
+        $rw->add($this->translateCasePart($part, $isSearched && $opener === 'WHEN'));
+    }
+
+    /**
+     * @return list<Token>
+     */
+    private function takeCondition(QueryRewriter $rw): array
+    {
+        $tokens = [];
+        $depth = $cases = 0;
+
+        while (($token = $rw->peekRaw()) !== null) {
+            $keyword = self::keywordOf($token);
+            if ($depth === 0 && $cases === 0) {
+                $isJoin = str_ends_with($keyword, 'JOIN')
+                    || (\in_array($keyword, ['LEFT', 'RIGHT'], true) && $rw->peekNth(2)?->token !== '(');
+                if ($token->type === TokenType::Delimiter || $isJoin || \in_array($keyword, [')', ','], true)
+                    || \in_array($keyword, self::AFTER_CONDITION, true)
+                    || preg_match('/^(?:UNION|FOR|LOCK|LEFT|RIGHT|ON) /', $keyword) === 1) {
+                    break;
+                }
+            }
+
+            $depth += match ($keyword) {
+                '(' => 1,
+                ')' => -1,
+                default => 0,
+            };
+            $cases += match ($keyword) {
+                'CASE' => 1,
+                'END' => -1,
+                default => 0,
+            };
+            $tokens[] = $token;
+            $rw->take();
+        }
+
+        return $tokens;
+    }
+
+    /**
+     * `date + INTERVAL 1 DAY`. PostgreSQL's own INTERVAL '1 day' has no unit
+     * after the string.
+     */
+    private function translateInterval(QueryRewriter $rw): bool
+    {
+        $ahead = clone $rw;
+        $ahead->skip();
+        $value = [];
+        $depth = 0;
+        while (($token = $ahead->take()) !== null) {
+            $keyword = self::keywordOf($token);
+            if ($depth === 0 && $this->trimTokens($value) !== [] && PostgreSQLFunctionTranslator::isUnit($token)) {
+                $rw->skip();
+                for ($i = 0, $count = \count($value) + 1; $i < $count; ++$i) {
+                    $rw->take();
+                }
+                $rw->add($this->functions->interval($value, $keyword));
+
+                return true;
+            }
+
+            $depth += match ($keyword) {
+                '(' => 1,
+                ')' => -1,
+                default => 0,
+            };
+            if ($depth < 0) {
+                break;
+            }
+            $value[] = $token;
+        }
+
+        return false;
+    }
+
+    /**
+     * USE INDEX [FOR ORDER BY] (a, b)
+     */
+    private function skipIndexHint(QueryRewriter $rw): void
+    {
+        $rw->skip();
+        $rw->skip();
+        while (\in_array($rw->peek()?->keyword, ['FOR', 'JOIN', 'ORDER BY', 'GROUP BY'], true)) {
+            $rw->skip();
+        }
+        if ($rw->peek()?->token === '(') {
+            $this->skipMatchingParen($rw);
+        }
     }
 
     private function translateString(QueryRewriter $rw, Token $token): void
     {
-        $value = (string) $token->value;
+        $value = MySQLStringLiteral::decode($token->token);
 
         // Year 0 does not exist in PostgreSQL. Year 1 is before any real date
         // as well, and unlike -infinity has a year to extract.
@@ -651,66 +1123,75 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             // AS 'alias' → AS "alias"
             $rw->skip();
             $rw->add($this->quoteId($value));
+        } elseif (str_starts_with($token->token, "'")) {
+            $rw->skip();
+            $rw->add(self::quoteLiteral($value));
+            // '2024-01-01' + INTERVAL 1 DAY
+            if (\in_array($rw->peek()?->token, ['+', '-'], true) && $rw->peekNth(2)?->keyword === 'INTERVAL') {
+                $rw->add('::timestamp');
+            }
+            $this->castLikeOperand($rw);
         } else {
             $rw->consume();
+            $this->castLikeOperand($rw);
         }
     }
 
     /**
-     * `column + 0` and CAST(column AS SIGNED), by which MySQL reads the number
-     * a string starts with. WordPress sorts and compares meta values this way;
-     * a plain cast would fail on the first value that is not a number.
+     * `column + 0`, and a meta value compared with a number: MySQL reads the
+     * number a string starts with. A plain cast would fail on the first value
+     * that is not a number.
      */
     private function translateNumericCoercion(QueryRewriter $rw): bool
     {
-        $isName = static fn(?Token $token): bool => $token !== null
-            && ($token->type === TokenType::None || ($token->type === TokenType::Symbol && ($token->flags & Token::FLAG_SYMBOL_BACKTICK) !== 0))
-            && $token->token !== '?';
-
-        $offset = 1;
-        $isCast = $rw->peek()?->keyword === 'CAST' && $rw->peekNth(2)?->token === '(';
-        if ($isCast) {
-            $offset = 3;
+        if ($rw->previous()?->token === '.') {
+            return false;
         }
 
         $name = [];
-        while ($isName($token = $rw->peekNth($offset)) && $token !== null) {
-            $name[] = $token->type === TokenType::Symbol ? $this->quoteId((string) $token->value)
-                : (preg_match('/[A-Z]/', $token->token) ? $this->quoteId($token->token) : $token->token);
+        $offset = 1;
+        while (($token = $rw->peekNth($offset)) !== null && PostgreSQLFunctionTranslator::isName([$token])) {
+            $name[] = $token;
             ++$offset;
             if ($rw->peekNth($offset)?->token !== '.') {
                 break;
             }
+            $name[] = $rw->peekNth($offset);
             ++$offset;
         }
 
-        if ($name === [] || $rw->previous()?->token === '.') {
+        if ($name === [] || !PostgreSQLFunctionTranslator::isName($name)) {
             return false;
         }
 
-        $hasSign = $rw->peekNth($offset)?->token === '+0';
-        $matches = $isCast
-            ? $rw->peekNth($offset)?->keyword === 'AS' && \in_array($rw->peekNth($offset + 1)?->keyword, ['SIGNED', 'UNSIGNED'], true)
-            : $hasSign
-                || ($rw->peekNth($offset)?->token === '+' && $rw->peekNth($offset + 1)?->token === '0');
-        if (!$matches) {
+        $next = $rw->peekNth($offset);
+        $second = $rw->peekNth($offset + 1);
+        $zeros = match (true) {
+            $next?->token === '+0' => 1,
+            $next?->token === '+' && $second?->token === '0' => 2,
+            default => 0,
+        };
+        $isCompared = $zeros === 0 && $next !== null && str_ends_with(rtrim($name[array_key_last($name)]->token, '`'), '_value')
+            && (\in_array($next->token, ['=', '<', '>', '<=', '>=', '<>', '!=', '+', '-', '*', '/', '%'], true) || $next->keyword === 'BETWEEN')
+            && ($second?->type === TokenType::Number || (\in_array($second?->token, ['-', '+'], true) && $rw->peekNth($offset + 2)?->type === TokenType::Number))
+            // `SET option_value = 1` is no comparison.
+            && ($next->token !== '=' || \in_array($rw->previous()?->keyword, ['AND', 'OR', 'NOT', 'WHERE', 'ON', 'HAVING'], true) || $rw->previous() === null)
+            && $this->isTextColumn($name);
+
+        if ($zeros === 0 && !$isCompared) {
             return false;
         }
 
-        // CAST(... AS SIGNED [INTEGER]) ends with a parenthesis.
-        $last = $hasSign ? $offset : $offset + 1;
-        while ($isCast && ($token = $rw->peekNth($last)) !== null && $token->token !== ')') {
-            ++$last;
+        $hadWhitespace = $rw->peekRaw()?->type === TokenType::Whitespace;
+        for ($i = 1; $i < $offset + $zeros; ++$i) {
+            while (($token = $rw->take()) !== null && $this->isSemanticVoid($token));
         }
 
-        for ($i = 0; $i < $last; ++$i) {
-            $rw->skip();
-        }
-
-        $column = implode('.', $name);
-        $rw->add($isCast
-            ? \sprintf("CASE WHEN %1\$s IS NOT NULL THEN COALESCE(substring(%1\$s::text from '^\\s*([-+]{0,1}[0-9]+)')::bigint, 0) END", $column)
-            : \sprintf("CASE WHEN %1\$s IS NOT NULL THEN COALESCE(substring(%1\$s::text from '^\\s*([-+]{0,1}[0-9]*\\.{0,1}[0-9]+)')::numeric, 0) END", $column));
+        $column = implode('', array_map(
+            fn(Token $t): string => $t->token === '.' || ($t->type !== TokenType::Symbol && !preg_match('/[A-Z]/', $t->token)) ? $t->token : $this->quoteId(trim($t->token, '`')),
+            $name,
+        ));
+        $rw->add(($hadWhitespace ? ' ' : '') . $this->functions->number($column));
 
         return true;
     }
@@ -727,1026 +1208,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             || (\in_array($previous, ['(', ','], true) && \in_array($rw->peekNth(2)?->token, [',', ')'], true));
     }
 
-    // ── Structural transforms ──
-
-    private function tryStructuralTransform(QueryRewriter $rw, string $kw): bool
-    {
-        return match ($kw) {
-            'DATE_ADD' => $this->transformDateAddSub($rw, '+'),
-            'DATE_SUB' => $this->transformDateAddSub($rw, '-'),
-            'DATE_FORMAT' => $this->transformDateFormat($rw),
-            'STR_TO_DATE' => $this->transformStrToDate($rw),
-            'FROM_UNIXTIME' => $this->transformFromUnixtime($rw),
-            'LEFT' => $this->transformLeftFunc($rw),
-            'IF' => $this->transformIfFunc($rw),
-            'CONCAT' => $this->transformConcat($rw),
-            'CONCAT_WS' => $this->transformConcatWs($rw),
-            'DATEDIFF' => $this->transformDatediff($rw),
-            'MONTH' => $this->transformDateExtract($rw, 'MONTH'),
-            'YEAR' => $this->transformDateExtract($rw, 'YEAR'),
-            'DAY', 'DAYOFMONTH' => $this->transformDateExtract($rw, 'DAY'),
-            'HOUR' => $this->transformDateExtract($rw, 'HOUR'),
-            'MINUTE' => $this->transformDateExtract($rw, 'MINUTE'),
-            'SECOND' => $this->transformDateExtract($rw, 'SECOND'),
-            'DAYOFWEEK' => $this->transformDayOfWeek($rw),
-            'DAYOFYEAR' => $this->transformDateExtract($rw, 'DOY'),
-            'WEEKDAY' => $this->transformWeekday($rw),
-            'LOCATE' => $this->transformLocate($rw),
-            'GROUP_CONCAT' => $this->transformGroupConcat($rw),
-            'SPACE' => $this->transformSpace($rw),
-            'TIME_TO_SEC' => $this->transformTimeToSec($rw),
-            'SEC_TO_TIME' => $this->transformSecToTime($rw),
-            'DAYNAME' => $this->transformDayName($rw),
-            'MONTHNAME' => $this->transformMonthName($rw),
-            'QUARTER' => $this->transformDateExtract($rw, 'QUARTER'),
-            'LAST_DAY' => $this->transformLastDay($rw),
-            'MAKEDATE' => $this->transformMakeDate($rw),
-            'PERIOD_ADD' => $this->transformPeriodAdd($rw),
-            'PERIOD_DIFF' => $this->transformPeriodDiff($rw),
-            'SUBSTRING_INDEX' => $this->transformSubstringIndex($rw),
-            'FIND_IN_SET' => $this->transformFindInSet($rw),
-            'JSON_EXTRACT' => $this->transformJsonExtract($rw),
-            'ISNULL' => $this->transformIsnull($rw),
-            'WEEK' => $this->transformWeek($rw),
-            'CONVERT' => $this->transformConvert($rw),
-            'FIELD' => $this->transformField($rw),
-            'UNHEX' => $this->transformUnhex($rw),
-            'TO_BASE64' => $this->transformToBase64($rw),
-            'FROM_BASE64' => $this->transformFromBase64($rw),
-            'INET_ATON' => $this->transformInetAton($rw),
-            'INET_NTOA' => $this->transformInetNtoa($rw),
-            'LOG' => $this->transformLog($rw),
-            'GET_LOCK' => $this->transformGetLock($rw),
-            'RELEASE_LOCK' => $this->transformReleaseLock($rw),
-            'IS_FREE_LOCK' => $this->transformIsFreeLock($rw),
-            default => false,
-        };
-    }
-
-    private function transformDateAddSub(QueryRewriter $rw, string $sign): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
-        }
-
-        $intervalParts = $this->parseIntervalArg($args[1]);
-        if ($intervalParts === null) {
-            return false;
-        }
-
-        [$number, $unit] = $intervalParts;
-        $dateExpr = $this->transformArgExpression($args[0]);
-
-        $rw->add(\sprintf("%s %s INTERVAL '%s %s'", $dateExpr, $sign, $number, strtolower($unit)));
-
-        return true;
-    }
-
-    private function transformDateFormat(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
-        }
-
-        $dateExpr = $this->transformArgExpression($args[0]);
-        $formatToken = $this->findStringToken($args[1]);
-        if ($formatToken === null) {
-            return false;
-        }
-
-        // Use strtr() for simultaneous replacement (avoids cascading issues)
-        $format = strtr((string) $formatToken->value, [
-            '%Y' => 'YYYY', '%y' => 'YY', '%m' => 'MM', '%c' => 'FMMM',
-            '%d' => 'DD', '%e' => 'FMDD', '%H' => 'HH24', '%h' => 'HH12',
-            '%I' => 'HH12', '%i' => 'MI', '%s' => 'SS', '%S' => 'SS',
-            '%j' => 'DDD', '%W' => 'Day', '%w' => 'D', '%p' => 'AM',
-            '%T' => 'HH24:MI:SS', '%r' => 'HH12:MI:SS AM',
-            '%a' => 'Dy', '%b' => 'Mon', '%M' => 'FMMonth',
-            '%D' => 'FMDDth', '%k' => 'FMHH24', '%l' => 'FMHH12',
-            '%U' => 'WW', '%u' => 'IW', '%V' => 'IW', '%v' => 'IW',
-            '%X' => 'YYYY', '%x' => 'YY', '%f' => 'US',
-        ]);
-
-        $rw->add(\sprintf("TO_CHAR(%s, '%s')", $dateExpr, $format));
-
-        return true;
-    }
-
-    private function transformFromUnixtime(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        $expr = $this->transformArgExpression($args[0]);
-        $rw->add(\sprintf('TO_TIMESTAMP(%s)', $expr));
-
-        return true;
-    }
-
-    /**
-     * STR_TO_DATE(str, format) → to_timestamp(str, fmt) or to_date(str, fmt).
-     *
-     * MySQL's format specifiers (%Y, %m, %d ...) map onto PostgreSQL's
-     * template patterns (YYYY, MM, DD ...). Date-only formats produce
-     * to_date() (returns DATE), formats with time components produce
-     * to_timestamp() (returns TIMESTAMP).
-     *
-     * Unmapped specifiers are refused with TranslationException so the
-     * caller gets a clear signal instead of silently-wrong parsing —
-     * previously unknown specifiers passed through verbatim and PG would
-     * either return NULL or match literally, both surprising.
-     */
-    private function transformStrToDate(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
-        }
-
-        $strExpr = $this->transformArgExpression($args[0]);
-        $formatToken = $this->findStringToken($args[1]);
-        if ($formatToken === null) {
-            return false;
-        }
-
-        $rawFormat = (string) $formatToken->value;
-
-        $map = [
-            '%Y' => 'YYYY', '%y' => 'YY', '%m' => 'MM', '%c' => 'FMMM',
-            '%d' => 'DD', '%e' => 'FMDD', '%H' => 'HH24', '%h' => 'HH12',
-            '%I' => 'HH12', '%i' => 'MI', '%s' => 'SS', '%S' => 'SS',
-            '%j' => 'DDD', '%T' => 'HH24:MI:SS', '%r' => 'HH12:MI:SS AM',
-            '%p' => 'AM', '%f' => 'US',
-            // Weekday / week-of-year
-            '%W' => 'Day', '%a' => 'Dy', '%w' => 'D', '%U' => 'WW', '%u' => 'IW',
-            // Month name
-            '%M' => 'Month', '%b' => 'Mon',
-            // Day-of-month variants
-            '%D' => 'DDth',
-            // Escape
-            '%%' => '%',
-        ];
-
-        // Detect specifiers we don't map — PG has no equivalent for %z
-        // (timezone offset with sign), %V/%v (ISO/Sunday-based week mix),
-        // %X/%x (ISO year pair). Refuse rather than silently emit broken
-        // format strings.
-        if (preg_match_all('/%(.)/', $rawFormat, $m) > 0) {
-            foreach ($m[1] as $specChar) {
-                $spec = '%' . $specChar;
-                if (!\array_key_exists($spec, $map)) {
-                    throw new UnsupportedFeatureException(
-                        $rw->getResult() . ' ... STR_TO_DATE(?, ' . var_export($rawFormat, true) . ')',
-                        'pgsql',
-                        [\sprintf('STR_TO_DATE format specifier %s has no PostgreSQL equivalent', $spec)],
-                    );
-                }
-            }
-        }
-
-        $mapped = strtr($rawFormat, $map);
-
-        $hasTimeComponent = preg_match('/%[HhIisSTpfr]/', $rawFormat) === 1;
-        $pgFunc = $hasTimeComponent ? 'to_timestamp' : 'to_date';
-
-        $rw->add(\sprintf("%s(%s, '%s')", $pgFunc, $strExpr, $mapped));
-
-        return true;
-    }
-
-    private function transformLeftFunc(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
-        }
-
-        $strExpr = $this->transformArgExpression($args[0]);
-        $lenExpr = $this->transformArgExpression($args[1]);
-        $rw->add(\sprintf('SUBSTRING(%s FROM 1 FOR %s)', $strExpr, $lenExpr));
-
-        return true;
-    }
-
-    private function transformIfFunc(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 3) {
-            return false;
-        }
-
-        $cond = $this->transformArgExpression($args[0]);
-        $trueVal = $this->transformArgExpression($args[1]);
-        $falseVal = $this->transformArgExpression($args[2]);
-        $rw->add(\sprintf('CASE WHEN %s THEN %s ELSE %s END', $cond, $trueVal, $falseVal));
-
-        return true;
-    }
-
-    /**
-     * CONCAT(a, b, c) → PostgreSQL supports CONCAT natively, but pass through.
-     * We handle it here for consistency with the structural transform pattern.
-     */
-    private function transformConcat(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || $args === []) {
-            return false;
-        }
-
-        $parts = [];
-        foreach ($args as $arg) {
-            $parts[] = $this->transformArgExpression($arg);
-        }
-
-        $rw->add('CONCAT(' . implode(', ', $parts) . ')');
-
-        return true;
-    }
-
-    /**
-     * CONCAT_WS(sep, a, b) → PostgreSQL supports CONCAT_WS natively.
-     */
-    private function transformConcatWs(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
-        }
-
-        $parts = [];
-        foreach ($args as $arg) {
-            $parts[] = $this->transformArgExpression($arg);
-        }
-
-        $rw->add('CONCAT_WS(' . implode(', ', $parts) . ')');
-
-        return true;
-    }
-
-    /**
-     * DATEDIFF(d1, d2) → CAST(DATE_PART('day', d1::timestamp - d2::timestamp) AS INTEGER)
-     */
-    private function transformDatediff(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
-        }
-
-        $d1 = $this->transformArgExpression($args[0]);
-        $d2 = $this->transformArgExpression($args[1]);
-        $rw->add(\sprintf("CAST(DATE_PART('day', %s::timestamp - %s::timestamp) AS INTEGER)", $d1, $d2));
-
-        return true;
-    }
-
-    /**
-     * MONTH(d) → EXTRACT(MONTH FROM d)
-     * YEAR(d)  → EXTRACT(YEAR FROM d)
-     * etc.
-     */
-    private function transformDateExtract(QueryRewriter $rw, string $field): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        $expr = $this->transformArgExpression($args[0]);
-        $rw->add(\sprintf('EXTRACT(%s FROM %s)', $field, $expr));
-
-        return true;
-    }
-
-    /**
-     * DAYOFWEEK(d) → EXTRACT(DOW FROM d) + 1
-     * MySQL: 1=Sunday, 7=Saturday; PostgreSQL DOW: 0=Sunday, 6=Saturday
-     */
-    private function transformDayOfWeek(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        $expr = $this->transformArgExpression($args[0]);
-        $rw->add(\sprintf('(EXTRACT(DOW FROM %s) + 1)', $expr));
-
-        return true;
-    }
-
-    /**
-     * WEEKDAY(d) → EXTRACT(ISODOW FROM d) - 1
-     * MySQL: 0=Monday, 6=Sunday; PostgreSQL ISODOW: 1=Monday, 7=Sunday
-     */
-    private function transformWeekday(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        $expr = $this->transformArgExpression($args[0]);
-        $rw->add(\sprintf('(EXTRACT(ISODOW FROM %s) - 1)', $expr));
-
-        return true;
-    }
-
-    /**
-     * LOCATE(sub, str) → POSITION(sub IN str)
-     */
-    private function transformLocate(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
-        }
-
-        $sub = $this->transformArgExpression($args[0]);
-        $str = $this->transformArgExpression($args[1]);
-        $rw->add(\sprintf('POSITION(%s IN %s)', $sub, $str));
-
-        return true;
-    }
-
-    /**
-     * GROUP_CONCAT(expr [ORDER BY ...] [SEPARATOR sep])
-     *   → STRING_AGG(expr::text, sep [ORDER BY ...])
-     *
-     * PostgreSQL's STRING_AGG takes ORDER BY *after* the delimiter argument,
-     * not inside the expression position where MySQL accepts it, so the
-     * ORDER BY clause must be hoisted to the aggregate's ORDER BY slot.
-     */
-    private function transformGroupConcat(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || $args === []) {
-            return false;
-        }
-
-        $allTokens = $args[0];
-        $exprTokens = [];
-        $orderByTokens = [];
-        $separator = "','";
-
-        $foundSep = false;
-        $foundOrderBy = false;
-        foreach ($allTokens as $token) {
-            if (!$foundSep && !$foundOrderBy
-                && $token->type === TokenType::Keyword
-                && $token->keyword === 'ORDER BY'
-            ) {
-                $foundOrderBy = true;
-                continue;
-            }
-            if (!$foundSep && $token->type === TokenType::Keyword && $token->keyword === 'SEPARATOR') {
-                $foundSep = true;
-                $foundOrderBy = false;
-                continue;
-            }
-            if ($foundSep) {
-                if ($token->type === TokenType::String) {
-                    $separator = $token->token;
-                }
-            } elseif ($foundOrderBy) {
-                $orderByTokens[] = $token;
-            } else {
-                $exprTokens[] = $token;
-            }
-        }
-
-        if (!$foundSep && \count($args) >= 2) {
-            $sepStr = $this->findStringToken($args[\count($args) - 1]);
-            if ($sepStr !== null) {
-                $separator = $sepStr->token;
-            }
-        }
-
-        // extractFunctionArgs strips whitespace between tokens, so
-        // `DISTINCT name ORDER BY id` collapses to `DISTINCTnameORDER BYid`
-        // when fed straight through transformArgExpression. Join token
-        // strings with a single space so PostgreSQL receives a syntactically
-        // valid STRING_AGG argument.
-        $expr = $exprTokens !== []
-            ? $this->joinTokensWithSpaces($exprTokens)
-            : $this->transformArgExpression($args[0]);
-
-        $orderByClause = $orderByTokens !== []
-            ? ' ORDER BY ' . $this->joinTokensWithSpaces($orderByTokens)
-            : '';
-
-        $rw->add(\sprintf('STRING_AGG(%s::text, %s%s)', $expr, $separator, $orderByClause));
-
-        return true;
-    }
-
-    /**
-     * SUBSTRING_INDEX(str, delim, n) → split_part for positive n, a right-
-     * anchored expression for negative n.
-     *
-     * Positive n: everything BEFORE the n-th occurrence of delim.
-     * Negative n: everything AFTER the (|n|)-th occurrence counted from the
-     * right. PostgreSQL split_part() is 1-based and doesn't support
-     * negative indices natively, so negative n rewrites via reverse().
-     */
-    private function transformSubstringIndex(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 3) {
-            return false;
-        }
-
-        $str = $this->transformArgExpression($args[0]);
-        $delim = $this->transformArgExpression($args[1]);
-        $count = trim($this->transformArgExpression($args[2]));
-
-        if ($count === '' || !preg_match('/^-?\d+$/', $count)) {
-            // Variable / expression count — we can't pick a rewrite shape
-            // at translate-time. Fall through to rewriteTokens so the
-            // engine emits a recognisable error.
-            return false;
-        }
-
-        $n = (int) $count;
-        if ($n >= 0) {
-            $rw->add(\sprintf('split_part(%s, %s, %d)', $str, $delim, max(1, $n)));
-        } else {
-            // Reverse trick: split_part(reverse(s), reverse(d), |n|) gives
-            // the tail piece in reverse; reverse it again for the original.
-            $rw->add(\sprintf(
-                'reverse(split_part(reverse(%s), reverse(%s), %d))',
-                $str,
-                $delim,
-                -$n,
-            ));
-        }
-
-        return true;
-    }
-
-    /**
-     * SPACE(n) → repeat(' ', n)
-     */
-    private function transformSpace(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        $expr = $this->transformArgExpression($args[0]);
-        $rw->add(\sprintf("repeat(' ', %s)", $expr));
-
-        return true;
-    }
-
-    /**
-     * TIME_TO_SEC('01:00:05') → EXTRACT(EPOCH FROM '01:00:05'::interval)::INTEGER
-     *
-     * Accepts the input as a time-like string / interval literal; casts via
-     * ::interval so '90:00:00' (> 24h, legal in MySQL TIME) also works.
-     */
-    private function transformTimeToSec(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        $expr = $this->transformArgExpression($args[0]);
-        $rw->add(\sprintf('EXTRACT(EPOCH FROM (%s)::interval)::INTEGER', $expr));
-
-        return true;
-    }
-
-    /**
-     * DAYNAME(d) → to_char(d::timestamp, 'FMDay')
-     *
-     * MySQL returns the English locale name of the weekday.
-     * `FM` prefix trims trailing spaces so output matches MySQL's
-     * un-padded format (PG's default Day is space-padded to 9 chars).
-     */
-    private function transformDayName(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        $expr = $this->transformArgExpression($args[0]);
-        $rw->add(\sprintf("to_char((%s)::timestamp, 'FMDay')", $expr));
-
-        return true;
-    }
-
-    /**
-     * PERIOD_ADD(period, months) → P + months as YYYYMM.
-     *
-     * period is an integer YYYYMM (MySQL accepts YYMM too but we ignore
-     * that legacy path). Convert to months-since-epoch, add, convert back.
-     */
-    private function transformPeriodAdd(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
-        }
-
-        $p = $this->transformArgExpression($args[0]);
-        $n = $this->transformArgExpression($args[1]);
-
-        $rw->add(\sprintf(
-            '(((%1$s) / 100) * 12 + ((%1$s) %% 100) - 1 + (%2$s)) / 12 * 100'
-            . ' + (((%1$s) / 100) * 12 + ((%1$s) %% 100) - 1 + (%2$s)) %% 12 + 1',
-            $p,
-            $n,
-        ));
-
-        return true;
-    }
-
-    /**
-     * PERIOD_DIFF(p1, p2) → months between two YYYYMM periods.
-     */
-    private function transformPeriodDiff(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
-        }
-
-        $p1 = $this->transformArgExpression($args[0]);
-        $p2 = $this->transformArgExpression($args[1]);
-
-        $rw->add(\sprintf(
-            '(((%1$s) / 100) * 12 + ((%1$s) %% 100)) - (((%2$s) / 100) * 12 + ((%2$s) %% 100))',
-            $p1,
-            $p2,
-        ));
-
-        return true;
-    }
-
-    /**
-     * MAKEDATE(year, day_of_year) → (DATE 'year-01-01' + (day - 1) days)
-     */
-    private function transformMakeDate(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
-        }
-
-        $year = $this->transformArgExpression($args[0]);
-        $day = $this->transformArgExpression($args[1]);
-        $rw->add(\sprintf(
-            "(make_date((%s)::int, 1, 1) + ((%s)::int - 1) * interval '1 day')::date",
-            $year,
-            $day,
-        ));
-
-        return true;
-    }
-
-    /**
-     * LAST_DAY(d) → last day of d's month as a DATE.
-     *
-     * Postgres trick: truncate to month start, add a month, subtract a
-     * day. The final `::date` cast ensures the expression evaluates to a
-     * DATE (not a TIMESTAMP) so downstream comparisons behave like
-     * MySQL's LAST_DAY output.
-     */
-    private function transformLastDay(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        $expr = $this->transformArgExpression($args[0]);
-        $rw->add(\sprintf(
-            "(date_trunc('month', (%s)::date) + interval '1 month - 1 day')::date",
-            $expr,
-        ));
-
-        return true;
-    }
-
-    /**
-     * MONTHNAME(d) → to_char(d::timestamp, 'FMMonth')
-     */
-    private function transformMonthName(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        $expr = $this->transformArgExpression($args[0]);
-        $rw->add(\sprintf("to_char((%s)::timestamp, 'FMMonth')", $expr));
-
-        return true;
-    }
-
-    /**
-     * SEC_TO_TIME(3605) → to_char((3605 * interval '1 second'), 'HH24:MI:SS')
-     */
-    private function transformSecToTime(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        $expr = $this->transformArgExpression($args[0]);
-        $rw->add(\sprintf(
-            "to_char((%s) * interval '1 second', 'HH24:MI:SS')",
-            $expr,
-        ));
-
-        return true;
-    }
-
-    /**
-     * JSON_EXTRACT(col, '$.a.b[0].c') → col::jsonb #> '{a,b,0,c}'
-     *
-     * Only simple JSONPath expressions (dotted keys + array indices) are
-     * supported. Wildcards (`$[*]`, `$..foo`), filters (`$[?...]`) are
-     * rejected. Double-quoted keys `$."a.b"` containing path metacharacters
-     * (`.`, `[`, `]`, `,`) have no safe pg rewrite — postgres' jsonb
-     * path-array `{a,b}` treats `,` as a segment separator — so those are
-     * refused via UnsupportedFeatureException rather than silently split.
-     */
-    private function transformJsonExtract(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
-        }
-
-        $col = $this->transformArgExpression($args[0]);
-        $pathToken = $this->findStringToken($args[1]);
-        if ($pathToken === null) {
-            return false;
-        }
-
-        $path = (string) $pathToken->value;
-
-        // Strip leading `$` / `$.`
-        if (!str_starts_with($path, '$')) {
-            return false;
-        }
-        $tail = substr($path, 1);
-        $tail = ltrim($tail, '.');
-
-        if (str_contains($tail, '*') || str_contains($tail, '?') || str_contains($tail, '..')) {
-            return false;
-        }
-
-        // Detect `"..."`-quoted keys. A quoted key whose content contains
-        // `.` / `[` / `]` / `,` can't be round-tripped through the jsonb
-        // `{a,b}` array literal (`,` is the separator) — refuse rather than
-        // silently splitting on the inner comma.
-        if (preg_match_all('/"((?:[^"\\\\]|\\\\.)*)"/', $tail, $qm, \PREG_OFFSET_CAPTURE) > 0) {
-            foreach ($qm[1] as [$content, $_offset]) {
-                if (preg_match('/[.\[\],]/', $content) === 1) {
-                    throw new UnsupportedFeatureException(
-                        $rw->getResult() . ' ... JSON_EXTRACT(?, ' . var_export($path, true) . ')',
-                        'pgsql',
-                        ['JSON_EXTRACT path with a quoted key containing "." / "[" / "]" / "," cannot be mapped to PostgreSQL jsonb path syntax'],
-                    );
-                }
-            }
-        }
-
-        // Split `a.b[0].c` into ['a', 'b', '0', 'c']. With quoted-key
-        // safety-check above, a split on path metacharacters is now safe.
-        $segments = [];
-        foreach (preg_split('/[.\[\]]+/', $tail, -1, \PREG_SPLIT_NO_EMPTY) ?: [] as $seg) {
-            // Strip enclosing double quotes if present.
-            if (strlen($seg) >= 2 && $seg[0] === '"' && $seg[-1] === '"') {
-                $seg = substr($seg, 1, -1);
-                $seg = stripcslashes($seg);
-            }
-            $segments[] = $seg;
-        }
-
-        if ($segments === []) {
-            $rw->add(\sprintf('%s::jsonb', $col));
-
-            return true;
-        }
-
-        $quoted = array_map(static fn(string $s): string => str_replace(['\\', '"'], ['\\\\', '\\"'], $s), $segments);
-        $rw->add(\sprintf("(%s::jsonb #> '{%s}')", $col, implode(',', $quoted)));
-
-        return true;
-    }
-
-    /**
-     * FIND_IN_SET(x, csv) →
-     *   COALESCE(array_position(string_to_array(csv, ','), x::text), 0)
-     *
-     * MySQL returns 0 when x is absent; array_position returns NULL, so
-     * wrap in COALESCE. The x::text cast handles callers that pass a
-     * numeric (typical for `FIND_IN_SET(1, role_ids)`) so comparison
-     * against the text array elements is still valid.
-     */
-    private function transformFindInSet(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
-        }
-
-        $needle = $this->transformArgExpression($args[0]);
-        $haystack = $this->transformArgExpression($args[1]);
-
-        $rw->add(\sprintf(
-            "COALESCE(array_position(string_to_array(%s, ','), %s::text), 0)",
-            $haystack,
-            $needle,
-        ));
-
-        return true;
-    }
-
-    /**
-     * ISNULL(x) → (x IS NULL)
-     */
-    private function transformIsnull(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        $expr = $this->transformArgExpression($args[0]);
-        $rw->add(\sprintf('(%s IS NULL)', $expr));
-
-        return true;
-    }
-
-    /**
-     * WEEK(d [, mode]) → EXTRACT(WEEK FROM d)
-     *
-     * PostgreSQL's EXTRACT(WEEK) returns the ISO 8601 week number (Monday start).
-     * MySQL's mode parameter (0-7) controls Sunday/Monday start and range,
-     * but PostgreSQL has no direct equivalent. We always use ISO week.
-     */
-    private function transformWeek(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        $expr = $this->transformArgExpression($args[0]);
-        // mode parameter is consumed but PgSQL only supports ISO week (EXTRACT WEEK)
-
-        $rw->add(\sprintf('EXTRACT(WEEK FROM %s)', $expr));
-
-        return true;
-    }
-
-    /**
-     * CONVERT(val, type) → CAST(val AS type)
-     * CONVERT(val USING charset) → val::text (PostgreSQL uses client
-     * encoding globally; per-expression charset conversion has no
-     * equivalent, so we fold the expression to text).
-     */
-    private function transformConvert(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        // USING form: CONVERT(expr USING charset) — all tokens in args[0].
-        if (\count($args) === 1) {
-            $exprTokens = [];
-            foreach ($args[0] as $token) {
-                if ($token->type === TokenType::Keyword && strtoupper((string) $token->keyword) === 'USING') {
-                    break;
-                }
-                $exprTokens[] = $token;
-            }
-
-            if ($exprTokens === []) {
-                return false;
-            }
-
-            $expr = $this->joinTokensWithSpaces($exprTokens);
-            $rw->add(\sprintf('(%s)::text', $expr));
-
-            return true;
-        }
-
-        $expr = $this->transformArgExpression($args[0]);
-        $rawType = strtoupper(trim($this->transformArgExpression($args[1])));
-
-        $type = match ($rawType) {
-            'SIGNED', 'UNSIGNED' => 'INTEGER',
-            'CHAR' => 'TEXT',
-            default => $rawType,
-        };
-
-        $rw->add(\sprintf('CAST(%s AS %s)', $expr, $type));
-
-        return true;
-    }
-
-    /**
-     * FIELD(val, 'a', 'b', 'c') → CASE WHEN val='a' THEN 1 WHEN val='b' THEN 2 ... ELSE 0 END
-     */
-    private function transformField(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
-        }
-
-        $search = $this->transformArgExpression($args[0]);
-        $parts = [];
-
-        for ($i = 1, $c = \count($args); $i < $c; $i++) {
-            $val = $this->transformArgExpression($args[$i]);
-            $parts[] = \sprintf('WHEN %s = %s THEN %d', $search, $val, $i);
-        }
-
-        $rw->add('CASE ' . implode(' ', $parts) . ' ELSE 0 END');
-
-        return true;
-    }
-
-    /**
-     * UNHEX(hex) → decode(hex, 'hex')
-     */
-    private function transformUnhex(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        $rw->add(\sprintf("decode(%s, 'hex')", $this->transformArgExpression($args[0])));
-
-        return true;
-    }
-
-    /**
-     * TO_BASE64(str) → encode(str::bytea, 'base64')
-     */
-    private function transformToBase64(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        $rw->add(\sprintf("encode(%s::bytea, 'base64')", $this->transformArgExpression($args[0])));
-
-        return true;
-    }
-
-    /**
-     * FROM_BASE64(str) → decode(str, 'base64')
-     */
-    private function transformFromBase64(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        $rw->add(\sprintf("decode(%s, 'base64')", $this->transformArgExpression($args[0])));
-
-        return true;
-    }
-
-    /**
-     * INET_ATON(ip) → (ip::inet - '0.0.0.0'::inet)
-     */
-    private function transformInetAton(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        $rw->add(\sprintf("(%s::inet - '0.0.0.0'::inet)", $this->transformArgExpression($args[0])));
-
-        return true;
-    }
-
-    /**
-     * INET_NTOA(num) → ('0.0.0.0'::inet + num)::text
-     */
-    private function transformInetNtoa(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        $rw->add(\sprintf("('0.0.0.0'::inet + %s)::text", $this->transformArgExpression($args[0])));
-
-        return true;
-    }
-
-    /**
-     * MySQL LOG(x) = natural log; PostgreSQL LOG(x) = log base 10.
-     * LOG(b, x) has the same meaning in both.
-     */
-    private function transformLog(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || $args === []) {
-            return false;
-        }
-
-        if (\count($args) === 1) {
-            // MySQL LOG(x) = natural log → PostgreSQL LN(x)
-            $rw->add('LN(' . $this->transformArgExpression($args[0]) . ')');
-        } else {
-            // MySQL LOG(b, x) = log base b → PostgreSQL LOG(b, x) — same semantics
-            $rw->add('LOG(' . $this->transformArgExpression($args[0]) . ', ' . $this->transformArgExpression($args[1]) . ')');
-        }
-
-        return true;
-    }
-
-    /**
-     * GET_LOCK('name', timeout) → pg_try_advisory_lock(hashtext('name')::bigint)::int
-     */
-    private function transformGetLock(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || $args === []) {
-            return false;
-        }
-
-        $name = $this->transformArgExpression($args[0]);
-        $rw->add(\sprintf('pg_try_advisory_lock(hashtext(%s)::bigint)::int', $name));
-
-        return true;
-    }
-
-    /**
-     * RELEASE_LOCK('name') → pg_advisory_unlock(hashtext('name')::bigint)::int
-     */
-    private function transformReleaseLock(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || $args === []) {
-            return false;
-        }
-
-        $name = $this->transformArgExpression($args[0]);
-        $rw->add(\sprintf('pg_advisory_unlock(hashtext(%s)::bigint)::int', $name));
-
-        return true;
-    }
-
-    /**
-     * IS_FREE_LOCK('name') → check if advisory lock is free.
-     *
-     * Try to acquire + immediately release. Returns 1 if free, 0 if held.
-     */
-    private function transformIsFreeLock(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || $args === []) {
-            return false;
-        }
-
-        $name = $this->transformArgExpression($args[0]);
-        $key = \sprintf('hashtext(%s)::bigint', $name);
-        // Try acquire: if success, immediately release and return 1 (free)
-        // If fail: return 0 (held)
-        $rw->add(\sprintf('(CASE WHEN pg_try_advisory_lock(%s) THEN pg_advisory_unlock(%s)::int ELSE 0 END)', $key, $key));
-
-        return true;
-    }
-
     // ── LIMIT ──
-
-    /**
-     * @param int|string $offset
-     * @param int|string $rowCount
-     */
-    private function rewriteLimit(QueryRewriter $rw, int|string $offset, int|string $rowCount): void
-    {
-        // Delegate to the token-level pass — sql-parser reports '?' for
-        // placeholders the same way it reports '5' for literals, so the
-        // AST-guided and token-only paths converge on identical handling.
-        $this->rewriteLimitFromTokens($rw);
-    }
 
     /**
      * Rewrite MySQL LIMIT clauses into PostgreSQL form while preserving
@@ -1776,6 +1238,13 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             $rw->skip(); // ,
             $secondLiteral = $this->readLimitArgument($rw);
             if ($secondLiteral !== null) {
+                // The number MySQL recommends for "all the rest".
+                if (\strlen($secondLiteral) > 18) {
+                    $rw->add('OFFSET ' . $firstLiteral);
+
+                    return;
+                }
+
                 // MySQL "LIMIT offset, count" → PG "OFFSET offset LIMIT count"
                 $rw->add('OFFSET ' . $firstLiteral . ' LIMIT ' . $secondLiteral);
 
@@ -1825,108 +1294,6 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         return null;
     }
 
-    // ── DDL helpers ──
-
-    // ── Argument extraction ──
-
-    /**
-     * @return list<list<Token>>|null
-     */
-    private function extractFunctionArgs(QueryRewriter $rw): ?array
-    {
-        $rw->skip(); // function name
-        $openParen = $rw->peek();
-        if ($openParen === null || $openParen->token !== '(') {
-            return null;
-        }
-        $rw->skip(); // (
-
-        $args = [[]];
-        $depth = 1;
-        $argIndex = 0;
-
-        while ($rw->hasMore()) {
-            $token = $rw->peek();
-            if ($token === null) {
-                break;
-            }
-
-            if ($token->type === TokenType::Operator && $token->token === '(') {
-                $depth++;
-            } elseif ($token->type === TokenType::Operator && $token->token === ')') {
-                $depth--;
-                if ($depth === 0) {
-                    $rw->skip();
-                    break;
-                }
-            } elseif ($token->type === TokenType::Operator && $token->token === ',' && $depth === 1) {
-                $rw->skip();
-                $argIndex++;
-                $args[$argIndex] = [];
-                continue;
-            }
-
-            $consumed = $rw->skip();
-            if ($consumed !== null) {
-                $args[$argIndex][] = $consumed;
-            }
-        }
-
-        return \array_values($args);
-    }
-
-    /**
-     * @param list<Token> $tokens
-     */
-    private function transformArgExpression(array $tokens): string
-    {
-        $semantic = array_filter($tokens, fn(Token $t) => !$this->isSemanticVoid($t));
-        if ($semantic === []) {
-            return '';
-        }
-
-        $rw = new QueryRewriter($tokens, \count($tokens));
-
-        while ($rw->hasMore()) {
-            $this->translateExpression($rw);
-        }
-
-        return trim($rw->getResult());
-    }
-
-    /**
-     * @param list<Token> $tokens
-     * @return array{string, string}|null
-     */
-    private function parseIntervalArg(array $tokens): ?array
-    {
-        $number = null;
-        $unit = null;
-
-        foreach ($tokens as $token) {
-            if ($this->isSemanticVoid($token)) {
-                continue;
-            }
-            if ($token->type === TokenType::Keyword && $token->keyword === 'INTERVAL') {
-                continue;
-            }
-            if ($token->type === TokenType::Number && $number === null) {
-                $number = $token->token;
-                continue;
-            }
-            if ($token->type === TokenType::Keyword && $number !== null) {
-                $unit = $token->token;
-                break;
-            }
-        }
-
-        if ($number === null || $unit === null) {
-            return null;
-        }
-
-        return [$number, $unit];
-    }
-
     // ── Generic token rewrite ──
 
     private function rewriteTokens(Parser $parser): string
@@ -1937,11 +1304,6 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             $token = $rw->peek();
             if ($token === null) {
                 break;
-            }
-
-            if ($token->type === TokenType::Keyword && $token->keyword === 'LIMIT') {
-                $this->rewriteLimitFromTokens($rw);
-                continue;
             }
 
             $this->translateExpression($rw);

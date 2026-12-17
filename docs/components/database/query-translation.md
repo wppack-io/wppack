@@ -168,43 +168,43 @@ SQLite Database Integration プラグインおよび PG4WP (PostgreSQL for WordP
 
 | MySQL | カテゴリ | SQLite | PostgreSQL |
 |-------|---------|--------|------------|
-| `NOW()` | 日時 | `datetime('now')` | そのまま |
+| `NOW()` | 日時 | `datetime('now')` | `DATE_TRUNC('second', LOCALTIMESTAMP)` |
 | `CURDATE()` | 日時 | `date('now')` | `CURRENT_DATE` |
-| `CURTIME()` | 日時 | `time('now')` | `CURRENT_TIME` |
-| `UNIX_TIMESTAMP()` | 日時 | `strftime('%s','now')` | `EXTRACT(EPOCH FROM NOW())::INTEGER` |
-| `UTC_TIMESTAMP()` | 日時 | `datetime('now')` | `NOW() AT TIME ZONE 'UTC'` |
+| `CURTIME()` | 日時 | `time('now')` | `DATE_TRUNC('second', LOCALTIMESTAMP)::time(0)` |
+| `UNIX_TIMESTAMP()` | 日時 | `strftime('%s','now')` | `FLOOR(EXTRACT(EPOCH FROM NOW()))::bigint` |
+| `UTC_TIMESTAMP()` | 日時 | `datetime('now')` | `DATE_TRUNC('second', NOW() AT TIME ZONE 'UTC')` |
 | `UTC_DATE()` | 日時 | `date('now')` | `(NOW() AT TIME ZONE 'UTC')::date` |
-| `UTC_TIME()` | 日時 | `time('now')` | `(NOW() AT TIME ZONE 'UTC')::time` |
-| `FROM_UNIXTIME(t)` | 日時 | `datetime(t, 'unixepoch')` | `TO_TIMESTAMP(t)` |
-| `DATE_ADD(d, INTERVAL n unit)` | 日時 | `datetime(d, '+n unit')` | `d + INTERVAL 'n unit'` |
-| `DATE_SUB(d, INTERVAL n unit)` | 日時 | `datetime(d, '-n unit')` | `d - INTERVAL 'n unit'` |
+| `UTC_TIME()` | 日時 | `time('now')` | `DATE_TRUNC('second', NOW() AT TIME ZONE 'UTC')::time(0)` |
+| `FROM_UNIXTIME(t)` | 日時 | `datetime(t, 'unixepoch')` | `TO_TIMESTAMP(t)::timestamp` |
+| `DATE_ADD(d, INTERVAL n unit)` | 日時 | `datetime(d, '+n unit')` | `d + n * INTERVAL '1 unit'` |
+| `DATE_SUB(d, INTERVAL n unit)` | 日時 | `datetime(d, '-n unit')` | `d - n * INTERVAL '1 unit'` |
 | `DATE_FORMAT(d, fmt)` | 日時 | `strftime(fmt, d)` | `TO_CHAR(d, fmt)` |
-| `DATEDIFF(d1, d2)` | 日時 | `julianday(d1) - julianday(d2)` | `DATE_PART('day', d1 - d2)` |
+| `DATEDIFF(d1, d2)` | 日時 | `julianday(d1) - julianday(d2)` | `d1::date - d2::date` |
 | `MONTH(d)` | 抽出 | `strftime('%m', d)` | `EXTRACT(MONTH FROM d)` |
 | `YEAR(d)` | 抽出 | `strftime('%Y', d)` | `EXTRACT(YEAR FROM d)` |
 | `DAY(d)` | 抽出 | `strftime('%d', d)` | `EXTRACT(DAY FROM d)` |
 | `HOUR(d)` | 抽出 | `strftime('%H', d)` | `EXTRACT(HOUR FROM d)` |
 | `MINUTE(d)` | 抽出 | `strftime('%M', d)` | `EXTRACT(MINUTE FROM d)` |
-| `SECOND(d)` | 抽出 | `strftime('%S', d)` | `EXTRACT(SECOND FROM d)` |
+| `SECOND(d)` | 抽出 | `strftime('%S', d)` | `FLOOR(EXTRACT(SECOND FROM d))` |
 | `DAYOFWEEK(d)` | 抽出 | `strftime('%w', d) + 1` | `EXTRACT(DOW FROM d) + 1` |
 | `DAYOFYEAR(d)` | 抽出 | `strftime('%j', d)` | `EXTRACT(DOY FROM d)` |
 | `WEEKDAY(d)` | 抽出 | `(strftime('%w', d) + 6) % 7` | `EXTRACT(ISODOW FROM d) - 1` |
 | `RAND()` | 数学 | `random()` | `random()` |
 | `IFNULL(a, b)` | 比較 | そのまま | `COALESCE(a, b)` |
 | `IF(cond, t, f)` | 制御 | `CASE WHEN cond THEN t ELSE f END` | 同左 |
-| `CAST(x AS SIGNED)` | 型 | `CAST(x AS INTEGER)` | 同左 |
-| `CONCAT(a, b, ...)` | 文字列 | `a \|\| b \|\| ...` | そのまま |
+| `CAST(x AS SIGNED)` | 型 | `CAST(x AS INTEGER)` | 先頭にある整数を取り出す（なければ 0） |
+| `CONCAT(a, b, ...)` | 文字列 | `a \|\| b \|\| ...` | `a::text \|\| b::text`（どれかが `NULL` なら `NULL`） |
 | `CONCAT_WS(sep, a, b)` | 文字列 | `a \|\| sep \|\| b` | そのまま |
-| `LEFT(s, n)` | 文字列 | `SUBSTR(s, 1, n)` | `SUBSTRING(s FROM 1 FOR n)` |
-| `RIGHT(s, n)` | 文字列 | `SUBSTR(s, -n)` | そのまま |
-| `SUBSTRING(s, p, n)` | 文字列 | `SUBSTR(s, p, n)` | そのまま |
+| `LEFT(s, n)` | 文字列 | `SUBSTR(s, 1, n)` | `SUBSTRING(s::text FROM 1 FOR n)` |
+| `RIGHT(s, n)` | 文字列 | `SUBSTR(s, -n)` | `RIGHT(s::text, n)` |
+| `SUBSTRING(s, p, n)` | 文字列 | `SUBSTR(s, p, n)` | `SUBSTRING(s::text FROM p FOR n)`（`p` が負なら末尾から数える） |
 | `CHAR_LENGTH(s)` | 文字列 | `LENGTH(s)` | `LENGTH(s)` |
 | `MID(s, p, n)` | 文字列 | `SUBSTR(s, p, n)` | `SUBSTRING(s, p, n)` |
 | `LOCATE(sub, str)` | 文字列 | `INSTR(str, sub)` | `POSITION(sub IN str)` |
 | `LCASE(s)` / `UCASE(s)` | 文字列 | `lower(s)` / `upper(s)` | 同左 |
-| `GREATEST(a, b)` | 比較 | `MAX(a, b)` | そのまま |
-| `LEAST(a, b)` | 比較 | `MIN(a, b)` | そのまま |
-| `GROUP_CONCAT(col SEP s)` | 集約 | `group_concat(col, s)` | `STRING_AGG(col, s)` |
+| `GREATEST(a, b)` | 比較 | `MAX(a, b)` | `GREATEST(a, b)`（どれかが `NULL` なら `NULL`） |
+| `LEAST(a, b)` | 比較 | `MIN(a, b)` | `LEAST(a, b)`（どれかが `NULL` なら `NULL`） |
+| `GROUP_CONCAT(col SEP s)` | 集約 | `group_concat(col, s)` | `STRING_AGG(col::text, s)` |
 | `LAST_INSERT_ID()` | システム | `last_insert_rowid()` | `lastval()` |
 | `VERSION()` | システム | `'10.0.0-wppack'` | `version()` |
 | `DATABASE()` | システム | `'main'` | `CURRENT_DATABASE()` |
@@ -212,9 +212,9 @@ SQLite Database Integration プラグインおよび PG4WP (PostgreSQL for WordP
 | `FIELD(val, 'a', 'b')` | 制御 | `CASE WHEN val='a' THEN 1 ... END` | 同左 |
 | `CONVERT(val, type)` | 型 | `CAST(val AS type)` | 同左 |
 | `CAST(x AS CHAR)` | 型 | `CAST(x AS TEXT)` | 同左 |
-| `CAST(x AS BINARY)` | 型 | `CAST(x AS BLOB)` | `CAST(x AS BYTEA)` |
+| `CAST(x AS BINARY)` | 型 | `CAST(x AS BLOB)` | `CAST(x AS TEXT)` |
 | `ISNULL(x)` | 比較 | `(x IS NULL)` | 同左 |
-| `WEEK(d [, mode])` | 抽出 | `strftime('%W', d)` | `EXTRACT(WEEK FROM d)` |
+| `WEEK(d [, mode])` | 抽出 | `strftime('%W', d)` | モードごとの計算式（モード 3 は `EXTRACT(WEEK FROM d)`） |
 | `LOG(x)` / `LOG(b, x)` | 数学 | UDF | ネイティブ |
 | `MD5(s)` | 暗号 | UDF | ネイティブ |
 | `UNHEX(hex)` | 変換 | UDF (`hex2bin`) | `decode(hex, 'hex')` |
@@ -222,7 +222,7 @@ SQLite Database Integration プラグインおよび PG4WP (PostgreSQL for WordP
 | `INET_ATON(ip)` / `INET_NTOA(n)` | ネットワーク | UDF | `inet` 型演算 |
 | `GET_LOCK` / `RELEASE_LOCK` | ロック | UDF（`_wppack_locks` テーブル） | `pg_try_advisory_lock(hashtext(name)::bigint)` |
 | `IS_FREE_LOCK` | ロック | UDF（`_wppack_locks` テーブル） | advisory lock 取得試行+即解放 |
-| `LOCALTIME` / `LOCALTIMESTAMP` | 日時 | `datetime('now')` | `NOW()` |
+| `LOCALTIME` / `LOCALTIMESTAMP` | 日時 | `datetime('now')` | `NOW()` と同じ |
 | `REGEXP` | 演算子 | そのまま（UDF） | `~*`（REGEXP BINARY → `~`） |
 | `STR_TO_DATE(s, fmt)` | 日時 | `date(s)` / `datetime(s)` (ISO) | `to_date(s, fmt)` / `to_timestamp(s, fmt)` |
 | `DAYNAME(d)` | 日時 | `CASE strftime('%w', d) ... END` | `to_char((d)::timestamp, 'FMDay')` |
@@ -234,13 +234,16 @@ SQLite Database Integration プラグインおよび PG4WP (PostgreSQL for WordP
 | `PERIOD_DIFF(p1, p2)` | 日時 | 整数月演算 | 整数月演算 |
 | `TIME_TO_SEC(t)` | 日時 | substring 分解 | `EXTRACT(EPOCH FROM t::interval)::INTEGER` |
 | `SEC_TO_TIME(n)` | 日時 | `printf('%02d:%02d:%02d', ...)` | `to_char(n * interval '1 second', 'HH24:MI:SS')` |
-| `SUBSTRING_INDEX(s, d, n)` | 文字列 | n=1 のみ対応 | `split_part(s, d, n)` / reverse 形式 |
+| `SUBSTRING_INDEX(s, d, n)` | 文字列 | n=1 のみ対応 | `ARRAY_TO_STRING((STRING_TO_ARRAY(s, d))[1:n], d)`。負の `n` にも対応 |
 | `FIND_IN_SET(x, csv)` | 文字列 | `instr` ベース CASE | `COALESCE(array_position(string_to_array(csv, ','), x::text), 0)` |
 | `SPACE(n)` | 文字列 | `replace(hex(zeroblob(n)), '00', ' ')` | `repeat(' ', n)` |
 | `LPAD(s, n, pad)` | 文字列 | zeroblob ベース emulation | そのまま (native `lpad`) |
 | `RPAD(s, n, pad)` | 文字列 | zeroblob ベース emulation | そのまま (native `rpad`) |
 | `CONVERT(x USING charset)` | 文字列 | inner expr のみ (no-op) | `(expr)::text` |
 | `JSON_EXTRACT(col, '$.a.b')` | JSON | pass-through (SQLite json1) | `(col::jsonb #> '{a,b}')` |
+| `LENGTH(s)` | 文字列 | そのまま | `OCTET_LENGTH(s)`（MySQL と同じくバイト数） |
+| `a <=> b` | 演算子 | そのまま | `a IS NOT DISTINCT FROM b` |
+| `a / b` | 演算子 | そのまま | `a * 1.0 / NULLIF(b, 0)`（整数でも小数になり、0 で割ると `NULL`） |
 | `FULLTEXT MATCH AGAINST` | 全文 | **UnsupportedFeatureException** | **UnsupportedFeatureException** |
 | `ST_*` / `GeomFromText` 等 | 空間 | **UnsupportedFeatureException** | pass-through (PostGIS が前提) |
 
@@ -270,11 +273,14 @@ SQLite Database Integration プラグインおよび PG4WP (PostgreSQL for WordP
 | `COLLATE clause` | 除去 | 除去 |
 | `@@SESSION.sql_mode` 等 | 変数名に応じたデフォルト値 | 同左 |
 | `IN ()` (空) | `IN (NULL)` | 同左 |
-| `LIKE` | `LIKE ... ESCAPE '\'` | `ILIKE ... ESCAPE '\'` |
+| `LIKE` | `LIKE ... ESCAPE` | `::text ILIKE` |
 | `LOG(x)` | UDF（`log()`） | `LN(x)`（MySQL LOG = 自然対数） |
 | `LOG(b, x)` | UDF（`log(b, x)`） | `LOG(b, x)` そのまま |
 | `ON DUPLICATE KEY UPDATE` | `ON CONFLICT DO UPDATE SET` | `ON CONFLICT (ユニークキー) DO UPDATE SET` |
-| `DISTINCT + ORDER BY` | — | ORDER BY 列を SELECT に自動注入 |
+| `SELECT DISTINCT a ... ORDER BY b` | — | `SELECT a ... GROUP BY 1 ORDER BY MIN(b)`（`DESC` なら `MAX(b)`） |
+| `GROUP BY` にないカラム | そのまま | `(ARRAY_AGG(col))[1]`。`ORDER BY` では `MIN` / `MAX` |
+| `GROUP BY` のない `HAVING` | そのまま | サブクエリの外側の `WHERE` |
+| `HAVING` と `ORDER BY` の式にある別名 | そのまま | 元の式に置き換える |
 | `col + 0`、`CAST(col AS SIGNED)` | そのまま | 文字列の先頭にある数値を取り出す（数値でなければ 0） |
 | `'0000-00-00 00:00:00'` | そのまま（TEXT） | `'0001-01-01 00:00:00'` |
 | `'datetime' ISO 8601` | `'datetime' 正規化` | そのまま |
@@ -362,24 +368,43 @@ CREATE TABLE "wp_posts" ("ID" BIGINT GENERATED BY DEFAULT AS IDENTITY, ...);
 SELECT * FROM wp_posts WHERE "ID" = 1;
 ```
 
-#### LIKE ESCAPE の自動付与
+#### 文字列とエスケープ
 
-MySQL はデフォルトで `\` を LIKE のエスケープ文字として扱うが、SQLite と PostgreSQL はデフォルトではエスケープ文字がない。WordPress の `$wpdb->esc_like()` は `\` でワイルドカードをエスケープするため、変換後の LIKE に `ESCAPE '\'` を自動付与する。
+プラグインが組み立てる SQL は、エンジンによらず MySQL の書き方である。`esc_sql()`（`$wpdb->_real_escape()`）は `\` を `\\` に、`'` を `''` にする。トランスレータはリテラルを MySQL の規則で読み、値を変えずにエンジンの書き方に直す。
 
 ```sql
--- MySQL（元のクエリ）
-SELECT * FROM wp_posts WHERE post_title LIKE '%100\%%'
--- \% = リテラル %, MySQL はデフォルトで \ をエスケープと認識
-
--- SQLite（変換後）
-SELECT * FROM "wp_posts" WHERE "post_title" LIKE '%100\%%' ESCAPE '\'
--- ESCAPE '\' がないと \ はただの文字として扱われ、意図しない結果になる
+-- MySQL（値は c:\dir\ と it's）
+SELECT 'c:\\dir\\', 'it\'s'
 
 -- PostgreSQL（変換後）
-SELECT * FROM wp_posts WHERE post_title ILIKE '%100\%%' ESCAPE '\'
+SELECT E'c:\\dir\\', 'it''s'
+
+-- SQLite（変換後）。\ を含む値は 16 進数で書く
+SELECT CAST(x'633a5c6469725c' AS TEXT), 'it''s'
 ```
 
-パラメータプレースホルダ `?` を使う場合も同様に `ESCAPE '\'` が付与される。既存の `ESCAPE` 句がある場合は二重付与しない。
+エンジン側の規則（`pg_escape_string()` など）で値をエスケープしてはならない。`\` で終わる値がそのまま残り、MySQL の規則ではそこで文字列が閉じないため、続く値が SQL として読まれる。
+
+`$wpdb->prepare()` も同じ規則で読む。リテラルとコメントは書かれたとおりに残し、`%s` などを含むリテラルだけを 1 つの `?` にする。コメントの中の `%s` は引数を 1 つ消費して消える。
+
+引用符か `?` を含むコメントと、MySQL にしかない `#` と `/*! ... */` のコメントは、変換時に空白になる。
+
+#### LIKE のエスケープ
+
+MySQL と PostgreSQL の `LIKE` は `\` をエスケープ文字とするので、PostgreSQL には `ESCAPE` を付けない。SQLite にはエスケープ文字がないため、`ESCAPE` を付ける。既存の `ESCAPE` 句がある場合は二重に付けない。
+
+PostgreSQL では、MySQL の既定の照合順序に合わせて大文字と小文字を区別しない `ILIKE` を使う。日付や数値のカラムにも使えるように、左辺は `::text` にする（`post_date LIKE '2024-0%'`）。
+
+#### 条件と数値
+
+MySQL の条件は数値であり、数値はそのまま条件になる。PostgreSQL では次のように変換する。
+
+| MySQL | PostgreSQL |
+|-------|------------|
+| `WHERE n`、`NOT n`、`IF(n, ...)` | `n <> 0` |
+| `SUM(status = 'publish')` | `SUM((status = 'publish')::int)` |
+| `meta_value > 9`、`SUM(meta_value)` | 文字列の先頭にある数値（なければ 0）で計算する |
+| `DATE_FORMAT(d, '%H.%i') >= 9.3` | どちらも同じ書き方の文字列にそろえて比べる（`WP_Date_Query` の時刻） |
 
 #### PostgreSQL DDL のゼロ日付変換
 
@@ -393,7 +418,7 @@ post_date datetime NOT NULL DEFAULT '0000-00-00 00:00:00'
 "post_date" TIMESTAMP NOT NULL DEFAULT '0001-01-01 00:00:00'
 ```
 
-DML のゼロ日付変換（文レベル変換の `'0000-00-00 00:00:00'` → `'0001-01-01 00:00:00'`）と一貫性を保つ。
+DML のリテラルとバインドする値も同じように変換し、結果を読むときに `'0000-00-00 00:00:00'` へ戻す。Data API のドライバは結果を戻さない。
 
 #### PostgreSQL LOG() の意味差異
 
@@ -432,7 +457,13 @@ INSERT INTO wp_options (option_name, option_value) VALUES (...)
 #### 変換できないもの
 
 - 二重引用符の文字列（`"publish"`）は、`prepare()` の `%i` が作る識別子と区別できないため、識別子として扱う
-- 文字列カラムと数値の比較（`option_value < 5`）は、PostgreSQL では文字列としての比較か、型のエラーになる。`CAST(col AS SIGNED)` か `col + 0` を使う
+- `meta_value` などの `_value` で終わるカラム以外では、文字列カラムと数値の比較（`post_title < 5`）は、PostgreSQL では文字列としての比較か、型のエラーになる。`CAST(col AS SIGNED)` か `col + 0` を使う
+- `=`、`IN`、`ORDER BY`、`GROUP BY`、ユニークキーは、PostgreSQL では大文字と小文字を区別する（`LIKE` と `REGEXP` は区別しない）
+- `NULL` は、PostgreSQL の昇順では最後に、MySQL では最初に並ぶ
+- カラムの型に合わない値を、MySQL は変換して保存し、PostgreSQL はエラーにする
+- `UPDATE t SET a = a + 1, b = a` の `b` は、MySQL では更新後の `a`、PostgreSQL では更新前の `a` になる
+- `UPDATE` の件数は、PostgreSQL では値が変わらなかった行も数える
+- ユーザー変数（`@a := 1`）、`WITH ROLLUP`、`TIMEDIFF()` は変換しない
 - 複数のテーブルを同時に更新する `UPDATE` と、`ON` と `SET` の両方にプレースホルダがあって順序を保てない `UPDATE` は `UnsupportedFeatureException` になる
 - 複数のテーブルから削除する `DELETE` の件数は、最後のテーブルの分だけになる
 - `CREATE TABLE ... LIKE` で写したインデックスには PostgreSQL が名前を付ける

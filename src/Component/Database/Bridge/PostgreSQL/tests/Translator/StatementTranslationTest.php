@@ -58,7 +58,7 @@ final class StatementTranslationTest extends TestCase
         ];
         yield 'INSERT ... SET' => [
             "INSERT INTO t SET a = 'x', `B` = NOW()",
-            ["INSERT INTO t (a, \"B\") VALUES ('x', NOW())"],
+            ["INSERT INTO t (a, \"B\") VALUES ('x', DATE_TRUNC('second', LOCALTIMESTAMP))"],
         ];
         yield 'INSERT without values' => ['INSERT INTO t () VALUES ()', ['INSERT INTO t DEFAULT VALUES']];
         yield 'literals stay as they are' => [

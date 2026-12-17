@@ -62,6 +62,77 @@ trait MySQLDialectTestTrait
     }
 
     #[Test]
+    public function queriesReturnWhatMySQLReturns(): void
+    {
+        $fixture = require __DIR__ . '/Fixtures/mysql-results.php';
+        ['tables' => $tables, 'rows' => $rows] = $fixture;
+        unset($fixture['tables'], $fixture['rows']);
+
+        $this->withTables($tables, function (\wpdb $wpdb) use ($rows, $fixture): void {
+            foreach ($rows as $insert) {
+                $this->execute($wpdb, $insert);
+            }
+
+            // 2.0000 is 2, and 0.33 that of any precision.
+            $normalize = static fn(array $rows): array => array_map(static fn(array $row): array => array_map(
+                static fn(?string $value): string|float|null => is_numeric($value) ? round((float) $value, 4) : $value,
+                array_values($row),
+            ), $rows);
+
+            foreach ($fixture as $topic => $cases) {
+                foreach ($cases as [$sql, $arguments, $expected]) {
+                    // Without arguments, prepare() only turns %% into %.
+                    $query = $arguments === [] ? str_replace('%%', '%', $sql) : $wpdb->prepare($sql, ...$arguments);
+                    $actual = $wpdb->get_results($query, ARRAY_A);
+                    self::assertSame('', $wpdb->last_error, $topic . ': ' . $sql);
+                    self::assertSame($normalize($expected), $normalize($actual), $topic . ': ' . $sql);
+                }
+            }
+        });
+    }
+
+    #[Test]
+    public function escapedValuesStayWithinTheirQuotes(): void
+    {
+        $this->withTables(['s' => 'id int NOT NULL, a text, b text, PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            // What follows a trailing backslash must not be read as SQL.
+            $values = ['c:\\dir\\', ", (SELECT 1)) -- UTC_TIMESTAMP() '", "it's", '\\\'', "\n\\n", '100%', '?', '"'];
+            foreach ($values as $i => $value) {
+                $other = $values[($i + 1) % \count($values)];
+                $this->execute($wpdb, \sprintf("INSERT INTO wpt_d_s (id, a, b) VALUES (%d, '%s', '%s')", $i, esc_sql($value), esc_sql($other)));
+                self::assertSame(
+                    ['a' => $value, 'b' => $other],
+                    $wpdb->get_row(\sprintf("SELECT a, b FROM wpt_d_s WHERE a = '%s' AND b = '%s'", esc_sql($value), esc_sql($other)), ARRAY_A),
+                    $value,
+                );
+            }
+        });
+    }
+
+    #[Test]
+    public function zeroDatesAreReadAsTheyWereWritten(): void
+    {
+        $this->withTables(['z' => "id int NOT NULL, at datetime NOT NULL DEFAULT '0000-00-00 00:00:00', d date DEFAULT NULL, PRIMARY KEY (id)"], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_z (id, d) VALUES (1, '0000-00-00')");
+            self::assertSame(['id' => '1', 'at' => '0000-00-00 00:00:00', 'd' => '0000-00-00'], $wpdb->get_row($wpdb->prepare('SELECT * FROM wpt_d_z WHERE at = %s', '0000-00-00 00:00:00'), ARRAY_A));
+        });
+    }
+
+    #[Test]
+    public function aCommitThatSavedNothingFails(): void
+    {
+        $this->withTables(self::PAIR, function (\wpdb $wpdb): void {
+            $this->execute($wpdb, 'START TRANSACTION');
+            $this->execute($wpdb, 'INSERT INTO wpt_d_a (id) VALUES (1)');
+            $suppressed = $wpdb->suppress_errors();
+            self::assertFalse($wpdb->query('INSERT INTO wpt_d_a (id) VALUES (1)'));
+            self::assertFalse($wpdb->query('COMMIT'));
+            $wpdb->suppress_errors($suppressed);
+            self::assertSame('0', $wpdb->get_var('SELECT COUNT(*) FROM wpt_d_a'));
+        });
+    }
+
+    #[Test]
     public function deleteTakesRowsOfTheNamedTableOnly(): void
     {
         $this->withTables(self::PAIR, function (\wpdb $wpdb): void {

@@ -96,14 +96,11 @@ interface DriverInterface
 
     /**
      * Escape $value for splicing inside a single-quoted SQL literal, without
-     * wrapping quotes. Used by wpdb::_real_escape() compatibility so legacy
-     * plugin code that concatenates values into SQL receives engine-correct
-     * escaping (mysqli_real_escape_string on MySQL, pg_escape_string on
-     * PostgreSQL, etc.) rather than a blanket `addslashes()` that produces
-     * mangled output on non-MySQL engines.
+     * wrapping quotes, for SQL that goes to this driver as it is
+     * (mysqli_real_escape_string on MySQL, pg_escape_string on PostgreSQL).
      *
-     * Note: new code should use prepared statements via prepare() — this
-     * method exists purely for legacy plugin compatibility.
+     * Not for SQL that a query translator reads first, which is MySQL's:
+     * wpdb::_real_escape() escapes for that.
      */
     public function escapeStringContent(string $value): string;
 }

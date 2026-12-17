@@ -623,9 +623,9 @@ final class WPPackWpdb extends \wpdb
     }
 
     /**
-     * Escape a string for splicing into SQL. Mirrors wpdb::_real_escape but
-     * delegates to the writer driver so PostgreSQL / SQLite callers get the
-     * right escape form instead of a MySQL-shaped addslashes() output. The
+     * Escape a string for splicing into SQL. The SQL is MySQL's on every
+     * engine, as the translator reads it that way: a backslash that PostgreSQL
+     * would take literally would hide the end of the string from it. The
      * result is also placeholder-escaped (percent signs) so downstream
      * prepare() calls don't accidentally interpret embedded `%` as tokens.
      *
@@ -642,7 +642,9 @@ final class WPPackWpdb extends \wpdb
             return '';
         }
 
-        return $this->add_placeholder_escape($this->writer->escapeStringContent($data));
+        return $this->add_placeholder_escape($this->engineIs('mysql', 'mariadb')
+            ? $this->writer->escapeStringContent($data)
+            : MySQLStringLiteral::escape($data));
     }
 
     public function close(): bool

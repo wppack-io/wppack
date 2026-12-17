@@ -88,7 +88,7 @@ final class PostgreSQLQueryTranslatorTest extends TestCase
     {
         $result = $this->translator->translate('SELECT RAND()');
 
-        self::assertStringContainsString('random()', $result[0]);
+        self::assertStringContainsString('RANDOM()', $result[0]);
     }
 
     #[Test]
@@ -120,7 +120,7 @@ final class PostgreSQLQueryTranslatorTest extends TestCase
     {
         $result = $this->translator->translate('SELECT LAST_INSERT_ID()');
 
-        self::assertStringContainsString('lastval()', $result[0]);
+        self::assertStringContainsString('LASTVAL()', $result[0]);
     }
 
     #[Test]
@@ -160,7 +160,7 @@ final class PostgreSQLQueryTranslatorTest extends TestCase
     {
         $result = $this->translator->translate('SELECT LEFT(name, 5) FROM t');
 
-        self::assertStringContainsString('SUBSTRING(name FROM 1 FOR 5)', $result[0]);
+        self::assertStringContainsString('SUBSTRING(name::text FROM 1 FOR 5)', $result[0]);
     }
 
     #[Test]
@@ -176,7 +176,7 @@ final class PostgreSQLQueryTranslatorTest extends TestCase
     {
         $result = $this->translator->translate('SELECT CAST(val AS SIGNED) FROM t');
 
-        self::assertStringContainsString('substring(val::text from ', $result[0]);
+        self::assertStringContainsString('SUBSTRING(val::text FROM ', $result[0]);
         self::assertStringContainsString('::bigint', $result[0]);
     }
 
@@ -579,7 +579,7 @@ SQL;
         $result = $this->translator->translate($sql);
 
         self::assertCount(1, $result);
-        self::assertStringContainsString('NOW()', $result[0]); // PgSQL supports NOW() natively
+        self::assertStringContainsString('LOCALTIMESTAMP', $result[0]);
         self::assertStringNotContainsString('`', $result[0]);
     }
 
@@ -697,7 +697,7 @@ SQL;
         );
 
         self::assertStringContainsString('"RAND()"', $result[0]);
-        self::assertStringContainsString('random()', $result[0]);
+        self::assertStringContainsString('RANDOM()', $result[0]);
     }
 
     #[Test]
@@ -741,7 +741,7 @@ SQL;
     {
         $result = $this->translator->translate("SELECT CONCAT(first_name, ' ', last_name) FROM t");
 
-        self::assertStringContainsString('CONCAT(', $result[0]);
+        self::assertStringContainsString("(first_name::text || ' ' || last_name::text)", $result[0]);
     }
 
     #[Test]
@@ -749,8 +749,7 @@ SQL;
     {
         $result = $this->translator->translate("SELECT DATEDIFF('2024-12-31', '2024-01-01')");
 
-        self::assertStringContainsString('DATE_PART', $result[0]);
-        self::assertStringContainsString('::timestamp', $result[0]);
+        self::assertStringContainsString("('2024-12-31'::date - '2024-01-01'::date)", $result[0]);
     }
 
     #[Test]
@@ -796,8 +795,8 @@ SQL;
     {
         $result = $this->translator->translate('SELECT LCASE(name), UCASE(title) FROM t');
 
-        self::assertStringContainsString('lower(name)', $result[0]);
-        self::assertStringContainsString('upper(title)', $result[0]);
+        self::assertStringContainsString('LOWER(name)', $result[0]);
+        self::assertStringContainsString('UPPER(title)', $result[0]);
     }
 
     #[Test]
@@ -813,7 +812,7 @@ SQL;
     {
         $result = $this->translator->translate("SELECT DATE_ADD(NOW(), INTERVAL 1 DAY)");
 
-        self::assertStringContainsString("NOW()", $result[0]);
+        self::assertStringContainsString('LOCALTIMESTAMP', $result[0]);
         self::assertStringContainsString("+ INTERVAL '1 day'", $result[0]);
     }
 
@@ -854,7 +853,7 @@ SQL;
     {
         $result = $this->translator->translate('SELECT CAST(val AS BINARY) FROM t');
 
-        self::assertStringContainsString('CAST(val AS BYTEA)', $result[0]);
+        self::assertStringContainsString('CAST(val AS TEXT)', $result[0]);
     }
 
     #[Test]
@@ -864,8 +863,8 @@ SQL;
             'SELECT status, COUNT(*) as cnt FROM `wp_posts` HAVING cnt > 5',
         );
 
-        self::assertStringContainsString('GROUP BY 1', $result[0]);
-        self::assertStringContainsString('HAVING', $result[0]);
+        self::assertStringNotContainsString('GROUP BY', $result[0]);
+        self::assertStringContainsString('HAVING (COUNT(*)) > 5', $result[0]);
     }
 
     #[Test]
@@ -912,7 +911,7 @@ SQL;
     {
         $result = $this->translator->translate('SELECT LOCALTIME()');
 
-        self::assertStringContainsString('NOW()', $result[0]);
+        self::assertStringContainsString('LOCALTIMESTAMP', $result[0]);
     }
 
     #[Test]
@@ -969,7 +968,7 @@ SQL;
     {
         $result = $this->translator->translate('SELECT VERSION()');
 
-        self::assertStringContainsString('version()', $result[0]);
+        self::assertStringContainsString('VERSION()', $result[0]);
     }
 
     #[Test]
@@ -977,7 +976,7 @@ SQL;
     {
         $result = $this->translator->translate('SELECT WEEK(created) FROM t');
 
-        self::assertStringContainsString('EXTRACT(WEEK', $result[0]);
+        self::assertStringContainsString('((EXTRACT(DOY FROM created) + 6 - EXTRACT(DOW FROM created))::int / 7)', $result[0]);
     }
 
     #[Test]
@@ -1015,7 +1014,7 @@ SQL;
     {
         $result = $this->translator->translate("SELECT * FROM t WHERE name LIKE '%\\_test%'");
 
-        self::assertStringContainsString('ESCAPE', $result[0]);
+        self::assertStringContainsString("ILIKE E'%\\\\_test%'", $result[0]);
     }
 
     #[Test]
@@ -1049,7 +1048,7 @@ SQL;
     {
         $result = $this->translator->translate('SELECT CONVERT(val, SIGNED) FROM t');
 
-        self::assertStringContainsString('CAST(val AS BIGINT)', $result[0]);
+        self::assertStringContainsString('::bigint, 0) END)', $result[0]);
     }
 
     #[Test]
@@ -1192,8 +1191,8 @@ SQL;
     {
         $result = $this->translator->translate("SELECT GET_LOCK('mylock', 10)");
 
-        self::assertStringContainsString('pg_try_advisory_lock', $result[0]);
-        self::assertStringContainsString('hashtext', $result[0]);
+        self::assertStringContainsString('PG_TRY_ADVISORY_LOCK', $result[0]);
+        self::assertStringContainsString('HASHTEXT', $result[0]);
     }
 
     #[Test]
@@ -1201,8 +1200,8 @@ SQL;
     {
         $result = $this->translator->translate("SELECT RELEASE_LOCK('mylock')");
 
-        self::assertStringContainsString('pg_advisory_unlock', $result[0]);
-        self::assertStringContainsString('hashtext', $result[0]);
+        self::assertStringContainsString('PG_ADVISORY_UNLOCK', $result[0]);
+        self::assertStringContainsString('HASHTEXT', $result[0]);
     }
 
     // ── WordPress compatibility tests ──
@@ -1230,14 +1229,13 @@ SQL;
     // ── Final gap closure tests ──
 
     #[Test]
-    public function distinctOrderByColumnInjection(): void
+    public function distinctOrderedByAnotherColumn(): void
     {
         $result = $this->translator->translate(
             'SELECT DISTINCT t.term_id FROM `wp_terms` t ORDER BY t.name ASC',
         );
 
-        self::assertStringContainsString('t.name', $result[0]);
-        self::assertStringContainsString('DISTINCT', $result[0]);
+        self::assertSame('SELECT t.term_id FROM "wp_terms" t GROUP BY 1 ORDER BY MIN(t.name)', $result[0]);
     }
 
     #[Test]
@@ -1258,7 +1256,7 @@ SQL;
             'SELECT * FROM `wp_postmeta` WHERE meta_value + 0 > 100',
         );
 
-        self::assertStringContainsString('substring(meta_value::text from ', $result[0]);
+        self::assertStringContainsString('SUBSTRING(meta_value::text FROM ', $result[0]);
         self::assertStringNotContainsString('+ 0', $result[0]);
     }
 
@@ -1269,7 +1267,7 @@ SQL;
             'SELECT * FROM `wp_postmeta` ORDER BY meta_value + 0 DESC',
         );
 
-        self::assertStringContainsString('substring(meta_value::text from ', $result[0]);
+        self::assertStringContainsString('SUBSTRING(meta_value::text FROM ', $result[0]);
     }
 
     #[Test]
@@ -1319,7 +1317,7 @@ SQL;
     {
         $result = $this->translator->translate('SELECT WEEK(post_date, 1) FROM t');
 
-        self::assertStringContainsString('EXTRACT(WEEK', $result[0]);
+        self::assertStringContainsString('((EXTRACT(DOY FROM post_date) + 10 - EXTRACT(ISODOW FROM post_date))::int / 7)', $result[0]);
     }
 
     #[Test]
@@ -1394,7 +1392,7 @@ SQL;
     {
         $result = $this->translator->translate('SELECT CURTIME()');
 
-        self::assertStringContainsString('CURRENT_TIME', $result[0]);
+        self::assertStringContainsString('::time(0)', $result[0]);
     }
 
     #[Test]
@@ -1418,7 +1416,7 @@ SQL;
     {
         $result = $this->translator->translate('SELECT MID(name, 2, 3) FROM t');
 
-        self::assertStringContainsString('SUBSTRING(name, 2, 3)', $result[0]);
+        self::assertStringContainsString('SUBSTRING(name::text FROM 2 FOR 3)', $result[0]);
     }
 
     #[Test]
@@ -1465,15 +1463,11 @@ SQL;
     }
 
     #[Test]
-    public function jsonExtractQuotedKeyWithCommaIsRefused(): void
+    public function jsonExtractKeepsAQuotedKeyWithAComma(): void
     {
-        // Path like $."a,b".c contains a comma inside a quoted key. PG's
-        // jsonb path-array '{a,b}' uses comma as a segment separator, so
-        // silently splitting the quoted key would corrupt the lookup. We
-        // refuse via UnsupportedFeatureException instead.
-        $this->expectException(\WPPack\Component\Database\Exception\UnsupportedFeatureException::class);
+        $result = $this->translator->translate("SELECT JSON_EXTRACT(meta, '\$.\"a,b\".c') FROM t");
 
-        $this->translator->translate("SELECT JSON_EXTRACT(meta, '\$.\"a,b\".c') FROM t");
+        self::assertStringContainsString("(meta::jsonb #> '{\"a,b\",c}')", $result[0]);
     }
 
     #[Test]
@@ -1493,7 +1487,7 @@ SQL;
     {
         $result = $this->translator->translate("SELECT STR_TO_DATE('Monday', '%W') FROM t");
 
-        self::assertStringContainsString("to_date('Monday', 'Day')", $result[0]);
+        self::assertStringContainsString("TO_DATE('Monday', 'Day')", $result[0]);
     }
 
     // ── FIND_IN_SET / SUBSTRING_INDEX ──
@@ -1503,7 +1497,7 @@ SQL;
     {
         $result = $this->translator->translate('SELECT FIND_IN_SET(role, role_list) FROM t');
 
-        self::assertStringContainsString('array_position(string_to_array(role_list', $result[0]);
+        self::assertStringContainsString('ARRAY_POSITION(STRING_TO_ARRAY(role_list', $result[0]);
         self::assertStringContainsString('COALESCE', $result[0]);
     }
 
@@ -1512,7 +1506,7 @@ SQL;
     {
         $result = $this->translator->translate("SELECT SUBSTRING_INDEX(path, '/', 2) FROM t");
 
-        self::assertStringContainsString("split_part(path, '/', 2)", $result[0]);
+        self::assertStringContainsString("ARRAY_TO_STRING((STRING_TO_ARRAY(path, '/'))[1:2], '/')", $result[0]);
     }
 
     #[Test]
@@ -1520,7 +1514,7 @@ SQL;
     {
         $result = $this->translator->translate("SELECT SUBSTRING_INDEX(path, '/', -1) FROM t");
 
-        self::assertStringContainsString('reverse(split_part(reverse(path)', $result[0]);
+        self::assertStringContainsString('REVERSE(SPLIT_PART(REVERSE(path)', $result[0]);
     }
 
     // ── FULLTEXT explicit rejection ──
@@ -1534,7 +1528,7 @@ SQL;
         // on.
         $result = $this->translator->translate('SELECT CONVERT(col USING utf8mb4) FROM t');
 
-        self::assertStringContainsString('(col)::text', $result[0]);
+        self::assertStringContainsString('col::text', $result[0]);
     }
 
     #[Test]
@@ -1553,8 +1547,8 @@ SQL;
     {
         $result = $this->translator->translate('SELECT PERIOD_DIFF(202406, 202312)');
 
-        self::assertStringContainsString('* 12 + ((202406) % 100)', $result[0]);
-        self::assertStringContainsString('* 12 + ((202312) % 100)', $result[0]);
+        self::assertStringContainsString('* 12 + 202406::int % 100', $result[0]);
+        self::assertStringContainsString('* 12 - 202312::int % 100', $result[0]);
     }
 
     #[Test]
@@ -1562,8 +1556,8 @@ SQL;
     {
         $result = $this->translator->translate('SELECT MAKEDATE(2024, 60) FROM t');
 
-        self::assertStringContainsString('make_date((2024)::int, 1, 1)', $result[0]);
-        self::assertStringContainsString("(60)::int - 1", $result[0]);
+        self::assertStringContainsString('MAKE_DATE(2024::int, 1, 1)', $result[0]);
+        self::assertStringContainsString("60::int - 1", $result[0]);
     }
 
     #[Test]
@@ -1582,7 +1576,7 @@ SQL;
     {
         $result = $this->translator->translate("SELECT STR_TO_DATE(col, '%Y-%m-%d') FROM t");
 
-        self::assertStringContainsString("to_date(col, 'YYYY-MM-DD')", $result[0]);
+        self::assertStringContainsString("TO_DATE(col, 'YYYY-MM-DD')", $result[0]);
     }
 
     #[Test]
@@ -1590,7 +1584,7 @@ SQL;
     {
         $result = $this->translator->translate("SELECT STR_TO_DATE(col, '%Y-%m-%d %H:%i:%s') FROM t");
 
-        self::assertStringContainsString("to_timestamp(col, 'YYYY-MM-DD HH24:MI:SS')", $result[0]);
+        self::assertStringContainsString("TO_TIMESTAMP(col, 'YYYY-MM-DD HH24:MI:SS')", $result[0]);
     }
 
     #[Test]
@@ -1598,7 +1592,7 @@ SQL;
     {
         $result = $this->translator->translate("SELECT STR_TO_DATE(col, '%d/%m/%Y') FROM t");
 
-        self::assertStringContainsString("to_date(col, 'DD/MM/YYYY')", $result[0]);
+        self::assertStringContainsString("TO_DATE(col, 'DD/MM/YYYY')", $result[0]);
     }
 
     // ── Extra MySQL function mappings ──
@@ -1608,8 +1602,8 @@ SQL;
     {
         $result = $this->translator->translate('SELECT LAST_DAY(d) FROM t');
 
-        self::assertStringContainsString("date_trunc('month', (d)::date)", $result[0]);
-        self::assertStringContainsString("interval '1 month - 1 day'", $result[0]);
+        self::assertStringContainsString("DATE_TRUNC('month', d)", $result[0]);
+        self::assertStringContainsString("INTERVAL '1 month - 1 day'", $result[0]);
     }
 
     #[Test]
@@ -1617,7 +1611,7 @@ SQL;
     {
         $result = $this->translator->translate('SELECT DAYNAME(d) FROM t');
 
-        self::assertStringContainsString("to_char((d)::timestamp, 'FMDay')", $result[0]);
+        self::assertStringContainsString("TO_CHAR(d, 'FMDay')", $result[0]);
     }
 
     #[Test]
@@ -1625,7 +1619,7 @@ SQL;
     {
         $result = $this->translator->translate('SELECT MONTHNAME(d) FROM t');
 
-        self::assertStringContainsString("to_char((d)::timestamp, 'FMMonth')", $result[0]);
+        self::assertStringContainsString("TO_CHAR(d, 'FMMonth')", $result[0]);
     }
 
     #[Test]
@@ -1641,7 +1635,7 @@ SQL;
     {
         $result = $this->translator->translate('SELECT SPACE(5) FROM t');
 
-        self::assertStringContainsString("repeat(' ', 5)", $result[0]);
+        self::assertStringContainsString("REPEAT(' ', 5)", $result[0]);
     }
 
     #[Test]
@@ -1649,7 +1643,7 @@ SQL;
     {
         $result = $this->translator->translate('SELECT TIME_TO_SEC(t) FROM t');
 
-        self::assertStringContainsString('EXTRACT(EPOCH FROM (t)::interval)', $result[0]);
+        self::assertStringContainsString('EXTRACT(EPOCH FROM t::interval)', $result[0]);
     }
 
     #[Test]
@@ -1657,7 +1651,7 @@ SQL;
     {
         $result = $this->translator->translate('SELECT SEC_TO_TIME(3605) FROM t');
 
-        self::assertStringContainsString("to_char((3605) * interval '1 second', 'HH24:MI:SS')", $result[0]);
+        self::assertStringContainsString("TO_CHAR(3605 * INTERVAL '1 second', 'HH24:MI:SS')", $result[0]);
     }
 
     // ── WP_Query meta_query / tax_query shapes ──
@@ -1792,7 +1786,7 @@ SQL;
     {
         $result = $this->translator->translate("SELECT UNHEX('48656C6C6F')");
 
-        self::assertStringContainsString("decode(", $result[0]);
+        self::assertStringContainsString("DECODE(", $result[0]);
         self::assertStringContainsString("'hex'", $result[0]);
     }
 
@@ -1801,7 +1795,7 @@ SQL;
     {
         $result = $this->translator->translate("SELECT TO_BASE64('Hello')");
 
-        self::assertStringContainsString("encode(", $result[0]);
+        self::assertStringContainsString("ENCODE(", $result[0]);
         self::assertStringContainsString("'base64'", $result[0]);
     }
 
@@ -1810,7 +1804,7 @@ SQL;
     {
         $result = $this->translator->translate("SELECT FROM_BASE64('SGVsbG8=')");
 
-        self::assertStringContainsString("decode(", $result[0]);
+        self::assertStringContainsString("DECODE(", $result[0]);
         self::assertStringContainsString("'base64'", $result[0]);
     }
 
@@ -1828,7 +1822,7 @@ SQL;
         $result = $this->translator->translate('SELECT INET_NTOA(167772161)');
 
         self::assertStringContainsString('::inet', $result[0]);
-        self::assertStringContainsString('::text', $result[0]);
+        self::assertStringContainsString("HOST('0.0.0.0'::inet", $result[0]);
     }
 
     #[Test]

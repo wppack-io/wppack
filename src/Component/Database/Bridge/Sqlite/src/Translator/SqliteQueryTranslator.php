@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Database\Bridge\Sqlite\Translator;
 
+use PhpMyAdmin\SqlParser\Lexer;
 use PhpMyAdmin\SqlParser\Parser;
 use PhpMyAdmin\SqlParser\Statements\AlterStatement;
 use PhpMyAdmin\SqlParser\Statements\CreateStatement;
@@ -28,6 +29,7 @@ use PhpMyAdmin\SqlParser\TokenType;
 use Psr\Log\LoggerInterface;
 use WPPack\Component\Database\Exception\ParserFailureException;
 use WPPack\Component\Database\Exception\UnsupportedFeatureException;
+use WPPack\Component\Database\Sql\MySQLStringLiteral;
 use WPPack\Component\Database\Sql\QueryRewriter;
 use WPPack\Component\Database\Translator\QueryTranslatorHelpersTrait;
 use WPPack\Component\Database\Translator\QueryTranslatorInterface;
@@ -38,8 +40,7 @@ use WPPack\Component\Database\Translator\QueryTranslatorInterface;
  * Uses phpmyadmin/sql-parser's Parser for AST (structural understanding) and
  * QueryRewriter for token-level manipulation (expression transformation).
  *
- * String literals (TokenType::String) are never transformed — they pass through
- * QueryRewriter::consume() untouched.
+ * The value of a string literal is never transformed.
  */
 final class SqliteQueryTranslator implements QueryTranslatorInterface
 {
@@ -109,6 +110,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
 
     public function translate(string $sql): array
     {
+        $sql = $this->normalizeLiterals($sql);
         $trimmed = trim($sql);
 
         // DO expr → SELECT expr (MySQL no-op / connection ping)
@@ -221,6 +223,42 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
             $stmt instanceof SetStatement => [],
             default => [$this->rewriteTokens($parser)],
         };
+    }
+
+    /**
+     * SQLite has no backslash escapes. A literal with one is rewritten so that
+     * the parser and SQLite read the same value, since parts of a statement
+     * reach SQLite as the parser returned them.
+     */
+    private function normalizeLiterals(string $sql): string
+    {
+        if (!str_contains($sql, '\\')) {
+            return $sql;
+        }
+
+        $isSchema = preg_match('/^\s*(?:CREATE|ALTER|DROP)\b/i', $sql) === 1;
+        $result = '';
+        $previous = null;
+        foreach ((new Lexer($sql))->list->tokens as $token) {
+            if ($token->type === TokenType::String && str_contains($token->token, '\\')) {
+                $value = MySQLStringLiteral::decode($token->token);
+                $literal = static fn(string $value): string => "'" . str_replace("'", "''", $value) . "'";
+                $result .= match (true) {
+                    !str_contains($value, '\\') => $literal($value),
+                    $previous === 'LIKE' => $literal(strtr($value, ['\\\\' => '\\', '\\' => "\x1a"])) . " ESCAPE '\x1a'",
+                    $isSchema || $previous === 'BINARY' => $token->token,
+                    default => "CAST(x'" . bin2hex($value) . "' AS TEXT)",
+                };
+            } else {
+                $result .= $token->token;
+            }
+
+            if (!$this->isSemanticVoid($token)) {
+                $previous = strtoupper($token->token);
+            }
+        }
+
+        return $result;
     }
 
     // ── DML handlers ──
@@ -2330,57 +2368,6 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
     }
 
     // ── Argument extraction helpers ──
-
-    /**
-     * Extract function arguments from the rewriter.
-     *
-     * Skips the function name and opening paren, collects argument tokens split
-     * by top-level commas, and skips the closing paren.
-     *
-     * @return list<list<Token>>|null Array of argument token lists, or null on failure
-     */
-    private function extractFunctionArgs(QueryRewriter $rw): ?array
-    {
-        $rw->skip(); // function name
-        $openParen = $rw->peek();
-        if ($openParen === null || $openParen->token !== '(') {
-            return null;
-        }
-        $rw->skip(); // (
-
-        $args = [[]];
-        $depth = 1;
-        $argIndex = 0;
-
-        while ($rw->hasMore()) {
-            $token = $rw->peek();
-            if ($token === null) {
-                break;
-            }
-
-            if ($token->type === TokenType::Operator && $token->token === '(') {
-                $depth++;
-            } elseif ($token->type === TokenType::Operator && $token->token === ')') {
-                $depth--;
-                if ($depth === 0) {
-                    $rw->skip(); // closing )
-                    break;
-                }
-            } elseif ($token->type === TokenType::Operator && $token->token === ',' && $depth === 1) {
-                $rw->skip(); // comma
-                $argIndex++;
-                $args[$argIndex] = [];
-                continue;
-            }
-
-            $consumed = $rw->skip();
-            if ($consumed !== null) {
-                $args[$argIndex][] = $consumed;
-            }
-        }
-
-        return \array_values($args);
-    }
 
     /**
      * Transform an argument token list into a SQL expression string.

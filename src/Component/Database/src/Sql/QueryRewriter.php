@@ -183,6 +183,30 @@ final class QueryRewriter
     }
 
     /**
+     * The very next token, be it whitespace, without advancing.
+     */
+    public function peekRaw(): ?Token
+    {
+        return $this->tokens[$this->index + 1] ?? null;
+    }
+
+    /**
+     * Advance by one token of any kind and return it, adding nothing to the
+     * output.
+     */
+    public function take(): ?Token
+    {
+        if (!$this->hasMore()) {
+            return null;
+        }
+
+        $token = $this->tokens[++$this->index];
+        $this->updateCallStack($token);
+
+        return $token;
+    }
+
+    /**
      * Add a raw string to the output.
      */
     public function add(string $value): void
@@ -250,6 +274,15 @@ final class QueryRewriter
         if ($token->type === TokenType::Symbol
             && ($token->flags & Token::FLAG_SYMBOL_BACKTICK) !== 0) {
             $this->output[] = '"' . str_replace('"', '""', (string) $token->value) . '"';
+
+            return;
+        }
+
+        // Only MySQL has `#` comments and runs what is in `/*! ... */`. Quotes
+        // and question marks in a comment would be taken for part of the SQL.
+        if ($token->type === TokenType::Comment
+            && ($token->token === '*/' || preg_match('~^#|^/\*!|[\'"?]|^/\*.*/\*~s', $token->token) === 1)) {
+            $this->output[] = ' ';
 
             return;
         }

@@ -1,0 +1,502 @@
+<?php
+
+/*
+ * This file is part of the WPPack package.
+ *
+ * (c) Tsuyoshi Tsurushima
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+declare(strict_types=1);
+
+namespace WPPack\Component\Database\Bridge\PostgreSQL\Translator;
+
+use PhpMyAdmin\SqlParser\Lexer;
+use PhpMyAdmin\SqlParser\Token;
+use PhpMyAdmin\SqlParser\TokenType;
+
+/**
+ * Rewrites what MySQL allows in a SELECT and PostgreSQL does not. The result
+ * is MySQL's SQL still, and is translated afterwards.
+ *
+ * - Columns that are neither grouped nor aggregated. WordPress turns
+ *   ONLY_FULL_GROUP_BY off, and its archives and meta queries order groups by
+ *   such columns. A selected one becomes ANY_VALUE(); groups are ordered by
+ *   the highest value for DESC, or else the lowest.
+ * - Aliases within HAVING and within the expressions of ORDER BY.
+ * - HAVING as a second WHERE, without groups.
+ * - DISTINCT with ORDER BY on something that is not selected, which becomes
+ *   GROUP BY.
+ *
+ * Only looks at the outermost SELECT, and leaves a UNION as it is.
+ */
+final class SelectNormalizer
+{
+    private const CLAUSES = [
+        'FROM', 'WHERE', 'GROUP BY', 'HAVING', 'ORDER BY', 'LIMIT', 'UNION', 'UNION ALL', 'UNION DISTINCT', 'INTERSECT', 'EXCEPT', 'WINDOW',
+        'INTO', 'FOR', 'FOR UPDATE', 'LOCK', 'LOCK IN SHARE MODE', 'PROCEDURE', 'OFFSET',
+    ];
+
+    private const REWRITABLE = ['', 'FROM', 'WHERE', 'GROUP BY', 'HAVING', 'ORDER BY', 'LIMIT'];
+
+    private const AGGREGATES = [
+        'COUNT', 'SUM', 'AVG', 'MIN', 'MAX', 'GROUP_CONCAT', 'ANY_VALUE', 'STD', 'STDDEV', 'STDDEV_POP', 'STDDEV_SAMP', 'VARIANCE', 'VAR_POP',
+        'VAR_SAMP', 'BIT_AND', 'BIT_OR', 'BIT_XOR', 'JSON_ARRAYAGG', 'JSON_OBJECTAGG', 'STRING_AGG', 'ARRAY_AGG', 'BOOL_OR', 'BOOL_AND',
+    ];
+
+    public function __construct(
+        private readonly PostgreSQLQueryTranslator $expressions,
+        private readonly TableInspector $inspector,
+    ) {}
+
+    public function normalize(string $sql): string
+    {
+        if (!preg_match('/^\s*SELECT\b/i', $sql) || !preg_match('/\b(?:GROUP\s+BY|HAVING|ORDER\s+BY|' . implode('|', self::AGGREGATES) . ')\b/i', $sql)) {
+            return $sql;
+        }
+
+        $clauses = StatementSplitter::clauses($sql, self::CLAUSES);
+        if (array_diff(array_keys($clauses), self::REWRITABLE) !== []
+            || !preg_match('/^SELECT\s+((?:(?:DISTINCT|DISTINCTROW|ALL|HIGH_PRIORITY|STRAIGHT_JOIN|SQL_\w+)\s+)*)(.+)$/is', $clauses[''], $m)) {
+            return $sql;
+        }
+
+        $original = $clauses;
+        $items = array_map($this->splitAlias(...), StatementSplitter::list($m[2]));
+        $hasAggregate = $this->hasAggregate($m[2]) || $this->hasAggregate($clauses['HAVING'] ?? '');
+        $aliases = $this->aliases($items);
+
+        if (isset($clauses['HAVING'])) {
+            if (!isset($clauses['GROUP BY']) && !$hasAggregate) {
+                return $this->filterRows($clauses);
+            }
+            $clauses['HAVING'] = $this->replaceAliases($clauses['HAVING'], $aliases);
+        }
+
+        $isDistinct = stripos($m[1], 'DISTINCT') !== false;
+        if ($isDistinct && !isset($clauses['GROUP BY']) && !$hasAggregate && $this->ordersByMore($clauses['ORDER BY'] ?? '', $items, $aliases)) {
+            $clauses['GROUP BY'] = implode(', ', range(1, \count($items)));
+            $clauses = array_merge(...array_map(static fn(string $name): array => isset($clauses[$name]) ? [$name => $clauses[$name]] : [], self::REWRITABLE));
+            $m[1] = (string) preg_replace('/\bDISTINCT(?:ROW)?\s+/i', '', $m[1]);
+        }
+
+        $isGrouped = isset($clauses['GROUP BY']) || $hasAggregate;
+        $groups = $isGrouped ? $this->groups($clauses['GROUP BY'] ?? '', $items, $aliases) : [];
+        $tables = $isGrouped ? $this->tables($clauses['FROM'] ?? '') : [];
+        if (isset($clauses['GROUP BY']) && !isset($original['GROUP BY'])) {
+            // Nothing says that these are keys.
+            $tables = array_filter($tables, fn(string $table): bool => $this->inspector->columns($table) !== []);
+        }
+
+        // Groups are distinct if what tells them apart is selected.
+        if ($isDistinct && isset($clauses['GROUP BY'])
+            && array_diff($groups, array_map(fn(array $item): string => $this->normalized($item[0]), $items), array_keys($aliases)) === []) {
+            $m[1] = (string) preg_replace('/\bDISTINCT(?:ROW)?\s+/i', '', $m[1]);
+        }
+
+        if ($isGrouped) {
+            $list = [];
+            foreach ($items as [$expression, $alias, $item]) {
+                $list[] = $this->isDetermined($expression, $groups, $tables) ? $item : \sprintf(
+                    'ANY_VALUE(%s)%s',
+                    $expression,
+                    match (true) {
+                        $alias !== null => ' AS ' . $alias,
+                        $this->isColumn($expression) => ' AS ' . $this->lastName($expression),
+                        default => '',
+                    },
+                );
+            }
+            $select = 'SELECT ' . $m[1] . implode(', ', $list);
+            $clauses[''] = $this->normalized($select) === $this->normalized($clauses['']) ? $clauses[''] : $select;
+        }
+
+        if (isset($clauses['ORDER BY'])) {
+            $clauses['ORDER BY'] = implode(', ', array_map(
+                fn(string $order): string => $this->order($order, $items, $aliases, $isGrouped ? $groups : null, $tables),
+                StatementSplitter::list($clauses['ORDER BY']),
+            ));
+        }
+
+        // As it was written, unless something had to change.
+        return $clauses === $original ? $sql : $this->join($clauses);
+    }
+
+    /**
+     * `SELECT id, a + b AS distance FROM t HAVING distance < 10` filters what
+     * has been computed.
+     *
+     * @param array<string, string> $clauses
+     */
+    private function filterRows(array $clauses): string
+    {
+        $outer = [
+            '' => 'SELECT *',
+            'FROM' => '(' . $this->join(array_diff_key($clauses, ['HAVING' => 0, 'ORDER BY' => 0, 'LIMIT' => 0])) . ') AS `_rows`',
+            'WHERE' => $this->unqualify($clauses['HAVING']),
+        ];
+        if (isset($clauses['ORDER BY'])) {
+            $outer['ORDER BY'] = $this->unqualify($clauses['ORDER BY']);
+        }
+        if (isset($clauses['LIMIT'])) {
+            $outer['LIMIT'] = $clauses['LIMIT'];
+        }
+
+        return $this->join($outer);
+    }
+
+    /**
+     * @param array<string, string> $clauses
+     */
+    private function join(array $clauses): string
+    {
+        $sql = '';
+        foreach ($clauses as $keyword => $clause) {
+            $sql .= ($keyword === '' ? '' : ' ' . $keyword . ' ') . $clause;
+        }
+
+        return $sql;
+    }
+
+    /**
+     * @param list<array{string, ?string, string}> $items
+     * @param array<string, string>                $aliases
+     * @param list<string>|null                    $groups  null when the rows are not grouped
+     * @param array<string, string>                $tables
+     */
+    private function order(string $order, array $items, array $aliases, ?array $groups, array $tables): string
+    {
+        $isDescending = preg_match('/\sDESC$/i', $order) === 1;
+        $expression = (string) preg_replace('/\s+(?:ASC|DESC)$/i', '', $order);
+
+        // An alias or the number of a column stands for a selected value.
+        if (ctype_digit($expression) || isset($aliases[$this->normalized($expression)])) {
+            return $order;
+        }
+        foreach ($items as [$selected, $alias]) {
+            if ($this->normalized($selected) === $this->normalized($expression) && ($alias === null || $groups === null)
+                && ($groups === null || $this->isDetermined($expression, $groups, $tables) || !str_contains($expression, '.'))) {
+                return $order;
+            }
+        }
+
+        $expression = $this->replaceAliases($expression, $aliases);
+        if ($groups === null || $this->isDetermined($expression, $groups, $tables)) {
+            return $expression . ($isDescending ? ' DESC' : (preg_match('/\sASC$/i', $order) ? ' ASC' : ''));
+        }
+
+        if ($this->expressions->isCondition($this->tokens($expression))) {
+            $expression = 'IF(' . $expression . ', 1, 0)';
+        }
+
+        return $isDescending ? 'MAX(' . $expression . ') DESC' : 'MIN(' . $expression . ')';
+    }
+
+    /**
+     * @param list<array{string, ?string, string}> $items
+     * @param array<string, string>                $aliases
+     */
+    private function ordersByMore(string $orders, array $items, array $aliases): bool
+    {
+        $selected = [];
+        foreach ($items as [$expression]) {
+            if (str_ends_with($expression, '*')) {
+                return false;
+            }
+            $selected[] = $this->normalized($expression);
+            if ($this->isColumn($expression)) {
+                $selected[] = $this->normalized($this->lastName($expression));
+            }
+        }
+
+        foreach (StatementSplitter::list($orders) as $order) {
+            $expression = $this->normalized((string) preg_replace('/\s+(?:ASC|DESC)$/i', '', $order));
+            if (!ctype_digit($expression) && !isset($aliases[$expression]) && !\in_array($expression, $selected, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether an expression has one value for each group.
+     *
+     * @param list<string>          $groups
+     * @param array<string, string> $tables
+     */
+    private function isDetermined(string $expression, array $groups, array $tables): bool
+    {
+        if (\in_array($this->normalized($expression), $groups, true) || $this->hasAggregate($expression) || preg_match('/\)\s*OVER\b/i', $expression)) {
+            return true;
+        }
+
+        foreach ($this->columns($expression) as $column) {
+            if (!\in_array($column, $groups, true)
+                && !\in_array($this->lastName($column), array_map($this->lastNameIfPlain(...), $groups, array_fill(0, \count($groups), $column)), true)
+                && !$this->isKeyGrouped($column, $groups, $tables)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * The grouped column that a name with or without its table means.
+     */
+    private function lastNameIfPlain(string $group, string $column): ?string
+    {
+        return $this->isColumn($group) && str_contains($group, '.') !== str_contains($column, '.') ? $this->lastName($group) : null;
+    }
+
+    /**
+     * A table grouped by its primary key has one row in each group.
+     *
+     * @param list<string>          $groups
+     * @param array<string, string> $tables
+     */
+    private function isKeyGrouped(string $column, array $groups, array $tables): bool
+    {
+        $owner = str_contains($column, '.') ? substr($column, 0, (int) strrpos($column, '.')) : null;
+        $candidates = [];
+        foreach ($tables as $name => $table) {
+            $columns = array_change_key_case($this->inspector->columns($table));
+            if ($owner !== null ? strcasecmp($name, $owner) === 0 : ($columns === [] || isset($columns[$column]))) {
+                $candidates[$name] = $table;
+            }
+        }
+
+        foreach ($candidates as $name => $table) {
+            $key = $this->inspector->rowKey($table);
+            $grouped = array_filter(array_map(
+                fn(string $group): ?string => $this->isColumn($group) && (!str_contains($group, '.') || str_starts_with($group, strtolower($name) . '.')) ? $this->lastName($group) : null,
+                $groups,
+            ));
+            // Without a description of the table, it is taken to be grouped
+            // by its key.
+            if ($grouped !== [] && ($key === ['ctid'] ? $this->inspector->columns($table) === [] : array_diff(array_map('strtolower', $key), $grouped) === [])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param list<array{string, ?string, string}> $items
+     * @param array<string, string>                $aliases
+     *
+     * @return list<string>
+     */
+    private function groups(string $clause, array $items, array $aliases): array
+    {
+        $groups = [];
+        foreach (StatementSplitter::list((string) preg_replace('/\s+WITH\s+ROLLUP$/i', '', $clause)) as $group) {
+            $group = (string) preg_replace('/\s+(?:ASC|DESC)$/i', '', $group);
+            $groups[] = $this->normalized(ctype_digit($group) ? $items[(int) $group - 1][0] ?? $group : $group);
+            if (isset($aliases[$this->normalized($group)])) {
+                $groups[] = $this->normalized($aliases[$this->normalized($group)]);
+            }
+        }
+
+        return $groups;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function tables(string $from): array
+    {
+        $tables = [];
+        $id = '(`[^`]+`|[\w$]+)';
+        foreach (preg_split('/,|\b(?:STRAIGHT_)?JOIN\b/i', $from) ?: [] as $reference) {
+            if (preg_match("/^[\\s(]*(?:$id\\s*\\.\\s*)?$id(?:\\s+(?:AS\\s+)?$id)?/i", $reference, $m)) {
+                $name = isset($m[3]) && !preg_match('/^(?:ON|USING|LEFT|RIGHT|INNER|CROSS|NATURAL|USE|FORCE|IGNORE)$/i', $m[3]) ? $m[3] : $m[2];
+                $tables[trim($name, '`')] = trim($m[2], '`');
+            }
+        }
+
+        return $tables;
+    }
+
+    /**
+     * @return array{string, ?string, string} the expression, its alias as written, and both
+     */
+    private function splitAlias(string $item): array
+    {
+        $name = '(`[^`]+`|\'[^\']+\'|"[^"]+"|[A-Za-z_$][\w$]*)';
+        if (preg_match("/^(.+)\\s+AS\\s+$name$/is", $item, $m) || preg_match("/^(.*[\\w)`'\"])\\s+$name$/s", $item, $m)) {
+            if (strcasecmp($m[2], 'END') !== 0 && !preg_match('/\b(?:AND|OR|NOT|IS|LIKE|IN|DIV|MOD|REGEXP|BINARY|INTERVAL|COLLATE|AS|ELSE|THEN|BETWEEN)$/i', $m[1])) {
+                return [$m[1], $m[2], $item];
+            }
+        }
+
+        return [$item, null, $item];
+    }
+
+    /**
+     * @param list<array{string, ?string, string}> $items
+     *
+     * @return array<string, string> expressions by normalized alias
+     */
+    private function aliases(array $items): array
+    {
+        $aliases = [];
+        foreach ($items as [$expression, $alias]) {
+            if ($alias !== null) {
+                $aliases[strtolower(trim($alias, '`\'"'))] = $expression;
+            }
+        }
+
+        return $aliases;
+    }
+
+    /**
+     * @param array<string, string> $aliases
+     */
+    private function replaceAliases(string $sql, array $aliases): string
+    {
+        $tokens = $this->tokens($sql);
+        $result = '';
+        foreach ($tokens as $i => $token) {
+            $name = strtolower(trim($token->token, '`'));
+            $expression = PostgreSQLFunctionTranslator::isName([$token]) && ($tokens[$i - 1]->token ?? '') !== '.' && !\in_array($tokens[$i + 1]->token ?? '', ['.', '('], true)
+                ? $aliases[$name] ?? null
+                : null;
+            // A placeholder cannot be repeated.
+            $result .= $expression === null || str_contains($expression, '?') || $this->normalized($expression) === $name
+                ? $token->token
+                : ($this->isColumn($expression) ? $expression : '(' . $expression . ')');
+        }
+
+        return $result;
+    }
+
+    private function unqualify(string $sql): string
+    {
+        $tokens = $this->tokens($sql);
+        $result = '';
+        foreach ($tokens as $i => $token) {
+            if ($token->token !== '.' && ($tokens[$i + 1]->token ?? '') !== '.') {
+                $result .= $token->token;
+            }
+        }
+
+        return $result;
+    }
+
+    private function hasAggregate(string $sql): bool
+    {
+        $tokens = array_values(array_filter($this->tokens($sql), static fn(Token $t): bool => $t->type !== TokenType::Whitespace));
+        $depth = 0;
+        foreach ($tokens as $i => $token) {
+            // Those of a subquery are its own.
+            if ($token->token === '(' && \in_array($tokens[$i + 1]->keyword ?? null, ['SELECT', 'WITH'], true)) {
+                $depth = 1;
+            } elseif ($depth > 0) {
+                $depth += match ($token->token) {
+                    '(' => 1,
+                    ')' => -1,
+                    default => 0,
+                };
+            } elseif (($tokens[$i + 1]->token ?? '') === '(' && $token->type !== TokenType::String && \in_array(strtoupper($token->token), self::AGGREGATES, true)
+                && !$this->isWindow($tokens, $i + 1)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether the parenthesis at $start is followed by OVER.
+     *
+     * @param list<Token> $tokens
+     */
+    private function isWindow(array $tokens, int $start): bool
+    {
+        $depth = 0;
+        for ($i = $start, $count = \count($tokens); $i < $count; ++$i) {
+            $depth += match ($tokens[$i]->token) {
+                '(' => 1,
+                ')' => -1,
+                default => 0,
+            };
+            if ($depth === 0) {
+                return strcasecmp($tokens[$i + 1]->token ?? '', 'OVER') === 0;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return list<string> the columns in an expression, normalized; none for `*`, which is not understood
+     */
+    private function columns(string $sql): array
+    {
+        if (preg_match('/(?:^|\.)\s*\*$/', $sql) || preg_match('/\(\s*SELECT\b/i', $sql)) {
+            return [];
+        }
+
+        $tokens = array_values(array_filter($this->tokens($sql), static fn(Token $t): bool => $t->type !== TokenType::Whitespace));
+        $columns = [];
+        $name = '';
+        foreach ($tokens as $i => $token) {
+            if ($token->token === '.' && $name !== '') {
+                $name .= '.';
+            } elseif (PostgreSQLFunctionTranslator::isName([$token]) && ($tokens[$i + 1]->token ?? '') !== '('
+                && !($token->type === TokenType::Keyword && $name === '' && PostgreSQLFunctionTranslator::isUnit($token))) {
+                $name .= strtolower(trim($token->token, '`'));
+            } else {
+                $name = '';
+            }
+            if ($name !== '' && !str_ends_with($name, '.') && ($tokens[$i + 1]->token ?? '') !== '.') {
+                $columns[] = $name;
+                $name = '';
+            }
+        }
+
+        return $columns;
+    }
+
+    private function isColumn(string $sql): bool
+    {
+        return preg_match('/^(?:(?:`[^`]+`|[\w$]+)\s*\.\s*)*(?:`[^`]+`|[A-Za-z_$][\w$]*)$/', $sql) === 1;
+    }
+
+    private function lastName(string $column): string
+    {
+        $parts = explode('.', $column);
+
+        return trim((string) end($parts));
+    }
+
+    private function normalized(string $sql): string
+    {
+        $result = '';
+        foreach ($this->tokens($sql) as $token) {
+            $result .= match ($token->type) {
+                TokenType::Whitespace => '',
+                TokenType::String => $token->token,
+                default => strtolower(trim($token->token, '`')),
+            };
+        }
+
+        return $result;
+    }
+
+    /**
+     * @return list<Token>
+     */
+    private function tokens(string $sql): array
+    {
+        return array_values(array_filter(
+            (new Lexer($sql))->list->tokens,
+            static fn(Token $t): bool => !\in_array($t->type, [TokenType::Comment, TokenType::Delimiter], true),
+        ));
+    }
+}
