@@ -874,7 +874,7 @@ new PostgreSQLDriver(host: 'localhost', ..., persistent: true);  // pg_pconnect 
 
 ### Transaction 深度トラッキング
 
-`BEGIN` / `START TRANSACTION` / `SAVEPOINT` でカウンタを +1、`COMMIT` / `ROLLBACK` / `RELEASE SAVEPOINT` で -1 して内部的に transaction 深度を追跡します。depth > 0 の状態でさらに `BEGIN` が実行されると MySQL は silently 外側の transaction を commit してしまう footgun があるため、logger に warning を記録します。`$wpdb->getTransactionDepth()` で現在の深度を問い合わせ可能です。
+`BEGIN` / `START TRANSACTION` で 1、開いている `SAVEPOINT` ごとに +1、`COMMIT` / `ROLLBACK` で 0 として、内部的に transaction 深度を追跡します。depth > 0 の状態でさらに `BEGIN` が実行されると MySQL は silently 外側の transaction を commit してしまう footgun があるため、logger に warning を記録します。`$wpdb->getTransactionDepth()` で現在の深度を問い合わせ可能です。
 
 ### 環境変数一覧
 

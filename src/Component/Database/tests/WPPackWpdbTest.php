@@ -1156,6 +1156,27 @@ final class WPPackWpdbTest extends TestCase
     }
 
     #[Test]
+    public function savepointsDoNotLogWarnings(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::never())->method('warning');
+
+        $wpdb = new WPPackWpdb(
+            writer: new SqliteDriver(':memory:'),
+            translator: new NullQueryTranslator(),
+            dbname: 'test',
+            logger: $logger,
+        );
+
+        // The second transaction follows one that ended with its savepoint open.
+        foreach (['BEGIN', 'SAVEPOINT a', 'SAVEPOINT b', 'ROLLBACK TO a', 'COMMIT', 'BEGIN', 'SAVEPOINT a', 'ROLLBACK', 'BEGIN', 'COMMIT'] as $sql) {
+            self::assertNotFalse($wpdb->query($sql), $sql);
+        }
+
+        self::assertSame(0, $wpdb->getTransactionDepth());
+    }
+
+    #[Test]
     public function nestedBeginLogsWarning(): void
     {
         $logger = $this->createMock(LoggerInterface::class);

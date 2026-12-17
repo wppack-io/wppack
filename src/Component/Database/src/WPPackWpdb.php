@@ -50,9 +50,8 @@ final class WPPackWpdb extends \wpdb
     private bool $stickyWriter = false;
 
     /**
-     * Logical transaction nesting depth. BEGIN / START TRANSACTION /
-     * SAVEPOINT increment, COMMIT / ROLLBACK / RELEASE SAVEPOINT decrement
-     * (clamped to 0). We use this purely for diagnostics (MySQL silently
+     * Logical transaction nesting depth: 1 after BEGIN / START TRANSACTION,
+     * one more for each open SAVEPOINT, 0 after COMMIT / ROLLBACK. We use this purely for diagnostics (MySQL silently
      * commits the outer transaction on a nested BEGIN — a classic plugin
      * footgun — so we log a warning when that happens). stickyWriter is
      * not affected: read-your-own-writes stays on for the rest of the
@@ -1250,29 +1249,39 @@ final class WPPackWpdb extends \wpdb
     {
         $trimmed = ltrim($sql);
 
-        if (preg_match('/^(BEGIN|START\s+TRANSACTION|SAVEPOINT)\b/i', $trimmed)) {
+        if (preg_match('/^(BEGIN|START\s+TRANSACTION)\b/i', $trimmed)) {
             if ($this->transactionDepth > 0) {
                 // On MySQL, issuing BEGIN inside an active transaction
-                // silently commits the previous one. On PostgreSQL it
-                // raises an error. SAVEPOINT is the intended primitive
-                // for nesting; warn so operators can spot the bug.
+                // silently commits the previous one; SQLite raises an
+                // error. SAVEPOINT is the intended primitive for nesting;
+                // warn so operators can spot the bug.
                 $this->logger?->warning('Nested transaction BEGIN detected — MySQL will auto-commit the outer transaction', [
                     'sql' => $trimmed,
                     'previous_depth' => $this->transactionDepth,
                 ]);
             }
-            $this->transactionDepth++;
+            $this->transactionDepth = 1;
 
             return;
         }
 
-        // `ROLLBACK TO SAVEPOINT sp1` rewinds to the savepoint but the outer
-        // transaction is still alive — it must NOT decrement depth. Only a
-        // bare COMMIT / ROLLBACK / RELEASE SAVEPOINT ends a nesting level.
-        // Match 'ROLLBACK' only when the next token is not 'TO'.
-        if (preg_match('/^(COMMIT|RELEASE\s+SAVEPOINT)\b/i', $trimmed)
-            || preg_match('/^ROLLBACK\b(?!\s+TO\b)/i', $trimmed)) {
-            $this->transactionDepth = max(0, $this->transactionDepth - 1);
+        // Outside a transaction a savepoint has no effect on MySQL.
+        if (preg_match('/^SAVEPOINT\b/i', $trimmed)) {
+            $this->transactionDepth += $this->transactionDepth > 0 ? 1 : 0;
+
+            return;
+        }
+
+        if (preg_match('/^RELEASE\s+SAVEPOINT\b/i', $trimmed)) {
+            $this->transactionDepth = max(min(1, $this->transactionDepth), $this->transactionDepth - 1);
+
+            return;
+        }
+
+        // Both end the transaction along with its savepoints. ROLLBACK TO
+        // rewinds to a savepoint and leaves the transaction open.
+        if (preg_match('/^(?:COMMIT\b|ROLLBACK\b(?!\s+(?:WORK\s+)?TO\b))/i', $trimmed)) {
+            $this->transactionDepth = 0;
         }
     }
 
