@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Database\Bridge\PostgreSQL\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
@@ -639,6 +640,31 @@ SQL;
         $result = $this->translator->translate('START TRANSACTION');
 
         self::assertSame(['BEGIN'], $result);
+    }
+
+    #[Test]
+    #[DataProvider('savepoints')]
+    public function savepoint(string $sql, string $expected): void
+    {
+        self::assertSame([$expected], $this->translator->translate($sql));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function savepoints(): iterable
+    {
+        yield 'SAVEPOINT' => ['SAVEPOINT sp1', 'SAVEPOINT "sp1"'];
+        yield 'quoted, in mixed case' => ['SAVEPOINT `My-Point`;', 'SAVEPOINT "my-point"'];
+        yield 'RELEASE SAVEPOINT' => ['RELEASE SAVEPOINT SP1', 'RELEASE SAVEPOINT "sp1"'];
+        yield 'ROLLBACK TO SAVEPOINT' => ['ROLLBACK TO SAVEPOINT `sp1`', 'ROLLBACK TO SAVEPOINT "sp1"'];
+        yield 'ROLLBACK WORK TO' => ['rollback work to sp1', 'ROLLBACK TO SAVEPOINT "sp1"'];
+    }
+
+    #[Test]
+    public function rollbackOfTheWholeTransactionIsNoSavepoint(): void
+    {
+        self::assertSame(['ROLLBACK'], $this->translator->translate('ROLLBACK'));
     }
 
     #[Test]

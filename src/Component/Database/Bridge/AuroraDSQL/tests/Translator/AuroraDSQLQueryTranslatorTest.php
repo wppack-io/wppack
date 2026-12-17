@@ -514,10 +514,17 @@ final class AuroraDSQLQueryTranslatorTest extends TestCase
         yield 'CREATE TABLE with columns AS SELECT' => ['CREATE TABLE a (id int) AS SELECT * FROM b'];
         yield 'a definition that is not understood' => ['CREATE TABLE a (id int, NOT A COLUMN (x), PRIMARY KEY (id))'];
         yield 'a generated column on an existing table' => ['ALTER TABLE t ADD d int AS (a * 2)'];
-        yield 'SAVEPOINT' => ['SAVEPOINT s'];
-        yield 'ROLLBACK TO' => ['ROLLBACK TO SAVEPOINT s'];
         yield 'GET_LOCK' => ["SELECT GET_LOCK('a', 1)"];
         yield 'a MySQL function' => ['CREATE FUNCTION f() RETURNS INT RETURN 1'];
+    }
+
+    #[Test]
+    public function savepointsAreAccepted(): void
+    {
+        $translator = new AuroraDSQLQueryTranslator();
+
+        self::assertSame(['SAVEPOINT "s"'], $translator->translate('SAVEPOINT s'));
+        self::assertSame(['ROLLBACK TO SAVEPOINT "s"'], $translator->translate('ROLLBACK TO s'));
     }
 
     #[Test]

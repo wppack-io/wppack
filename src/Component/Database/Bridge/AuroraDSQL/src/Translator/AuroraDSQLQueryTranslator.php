@@ -98,8 +98,6 @@ final class AuroraDSQLQueryTranslator implements QueryTranslatorInterface
             preg_match('/^CREATE\s+(?:DEFINER\s*=\s*\S+\s+)?(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b/i', $sql) === 1
                 && !PostgreSQLQueryTranslator::isNative($sql)
                 => 'Functions and procedures run as written for PostgreSQL (LANGUAGE sql or plpgsql); MySQL bodies are not translated.',
-            preg_match('/^(?:SAVEPOINT|RELEASE(?:\s+SAVEPOINT)?|ROLLBACK\s+(?:(?:WORK|TRANSACTION)\s+)?TO)\s/i', $sql) === 1
-                => 'SAVEPOINT is not among the transaction commands of Aurora DSQL.',
             $this->callsLockFunction($sql)
                 => 'Aurora DSQL has no advisory locks (GET_LOCK() and the like).',
             default => null,

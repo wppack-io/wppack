@@ -145,6 +145,11 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             return [(string) preg_replace('/^\s*DO\s+/i', 'SELECT ', $trimmed)];
         }
 
+        $savepoint = $this->translateSavepoint($trimmed);
+        if ($savepoint !== null) {
+            return [$savepoint];
+        }
+
         if (preg_match('/^(?:CREATE|ALTER|DROP|RENAME|TRUNCATE)\b/i', $trimmed)) {
             $statements = $this->schema->translate($trimmed);
             $this->inspector->forget();
@@ -319,6 +324,26 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         $parser->list = (new Lexer($sql))->list;
 
         return trim($this->rewriteTokens($parser));
+    }
+
+    /**
+     * The parser does not know these statements. MySQL ignores the case of a
+     * savepoint's name.
+     */
+    private function translateSavepoint(string $sql): ?string
+    {
+        $pattern = '/^(?:(SAVEPOINT)|(RELEASE)\s+SAVEPOINT|ROLLBACK\s+(?:WORK\s+)?TO(?:\s+SAVEPOINT)?)\s+(`[^`]+`|"[^"]+"|[\w$]+)\s*;?$/i';
+        if (!preg_match($pattern, $sql, $m)) {
+            return null;
+        }
+
+        $verb = match (true) {
+            $m[1] !== '' => 'SAVEPOINT',
+            $m[2] !== '' => 'RELEASE SAVEPOINT',
+            default => 'ROLLBACK TO SAVEPOINT',
+        };
+
+        return $verb . ' ' . $this->quoteId(strtolower(trim($m[3], '`"')));
     }
 
     private function quoteId(string $identifier): string

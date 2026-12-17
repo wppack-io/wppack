@@ -93,6 +93,28 @@ trait MySQLDialectTestTrait
         });
     }
 
+    #[Test]
+    public function aSavepointRecoversFromAnError(): void
+    {
+        $this->withTables(self::PAIR, function (\wpdb $wpdb): void {
+            $this->execute($wpdb, 'START TRANSACTION');
+            $this->execute($wpdb, 'INSERT INTO wpt_d_a (id) VALUES (1)');
+            $this->execute($wpdb, 'SAVEPOINT `Before`');
+            $this->execute($wpdb, 'INSERT INTO wpt_d_a (id) VALUES (2)');
+
+            $suppressed = $wpdb->suppress_errors();
+            self::assertFalse($wpdb->query('INSERT INTO wpt_d_a (id) VALUES (1)'));
+            $wpdb->suppress_errors($suppressed);
+
+            $this->execute($wpdb, 'ROLLBACK TO SAVEPOINT before');
+            $this->execute($wpdb, 'INSERT INTO wpt_d_a (id) VALUES (3)');
+            $this->execute($wpdb, 'RELEASE SAVEPOINT before');
+            $this->execute($wpdb, 'COMMIT');
+
+            self::assertSame(['1', '3'], $wpdb->get_col('SELECT id FROM wpt_d_a ORDER BY id'));
+        });
+    }
+
     /**
      * The query of delete_expired_transients().
      */
