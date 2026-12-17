@@ -1402,7 +1402,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
 
         if ($zeros === 0 && ($isComparison || $next?->keyword === 'BETWEEN' || \in_array($next?->token, ['+', '-', '*', '/', '%'], true))
             && ($this->isCurrentTime($rw, $offset + 1) || $second?->type === TokenType::Number || (\in_array($second?->token, ['-', '+'], true) && $rw->peekNth($offset + 2)?->type === TokenType::Number))) {
-            if (!self::isCoerced($name) || !$this->isTextColumn($name)) {
+            if (!$this->isCoerced($name) || !$this->isTextColumn($name)) {
                 return false;
             }
         } elseif ($zeros === 0) {
@@ -1521,7 +1521,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         $in = $not . $rw->peekNth($offset)->keyword;
         $first = $rw->peekNth($offset + 2);
         if ($first?->type === TokenType::Number) {
-            if (!self::isCoerced($name) || !$this->isTextColumn($name)) {
+            if (!$this->isCoerced($name) || !$this->isTextColumn($name)) {
                 return false;
             }
             $this->takeName($rw, $offset);
@@ -1561,13 +1561,16 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
     }
 
     /**
-     * An ID or a count is not worth a look at the table.
+     * An ID or a count in a table of WordPress is not worth a look at it. Other
+     * tables may keep an ID as text.
      *
      * @param list<Token> $name
      */
-    private static function isCoerced(array $name): bool
+    private function isCoerced(array $name): bool
     {
-        return self::isMetaName($name) || preg_match('/(?:^|_)(?:id|count|parent|order|author)`{0,1}$/i', $name[\count($name) - 1]->token) !== 1;
+        return self::isMetaName($name)
+            || preg_match('/(?:^|_)(?:id|count|parent|order|author)`{0,1}$/i', $name[\count($name) - 1]->token) !== 1
+            || preg_grep('/(?:posts|users|terms|comments|links|blogs|site|(?:post|user|term|comment|site|blog)meta|term_taxonomy|term_relationships)$/', $this->tables(), \PREG_GREP_INVERT) !== [];
     }
 
     /**

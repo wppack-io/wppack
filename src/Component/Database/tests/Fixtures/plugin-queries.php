@@ -27,7 +27,7 @@ return [
         'hits' => 'id int unsigned NOT NULL AUTO_INCREMENT, atTime double(17,6) NOT NULL, statusCode int NOT NULL DEFAULT 200, userAgent text, PRIMARY KEY (id)',
         'limits' => 'slot_id bigint unsigned NOT NULL AUTO_INCREMENT, slot varchar(50) NOT NULL, expires bigint unsigned NOT NULL, remaining smallint NOT NULL DEFAULT 0, PRIMARY KEY (slot_id), UNIQUE KEY slot (slot)',
         'commentnotes' => 'note_id bigint unsigned NOT NULL AUTO_INCREMENT, comment_id bigint unsigned NOT NULL, note varchar(40) NOT NULL DEFAULT \'\', PRIMARY KEY (note_id)',
-        'plans' => 'plan_id bigint unsigned NOT NULL AUTO_INCREMENT, holder bigint unsigned NOT NULL, price varchar(16) NOT NULL DEFAULT \'\', starts datetime NOT NULL, note text NOT NULL, place int DEFAULT "2" NOT NULL, coupon varchar(20) DEFAULT NULL, PRIMARY KEY (plan_id), KEY note (note(20))',
+        'plans' => 'plan_id bigint unsigned NOT NULL AUTO_INCREMENT, holder bigint unsigned NOT NULL, price varchar(16) NOT NULL DEFAULT \'\', starts datetime NOT NULL, note text NOT NULL, place int DEFAULT "2" NOT NULL, coupon varchar(20) DEFAULT NULL, code_id varchar(20) NOT NULL DEFAULT \'\', PRIMARY KEY (plan_id), KEY note (note(20))',
         'queue' => 'job_id bigint unsigned NOT NULL AUTO_INCREMENT, state varchar(20) NOT NULL, claim_id bigint unsigned NOT NULL DEFAULT 0, due datetime DEFAULT NULL, tries int NOT NULL DEFAULT 0, PRIMARY KEY (job_id)',
     ],
     'rows' => [
@@ -41,7 +41,7 @@ return [
         'INSERT INTO wpt_d_lookup (item_id) VALUES (1), (2), (3)',
         'INSERT INTO wpt_d_hits (atTime, statusCode, userAgent) VALUES (1709280000.5, 404, \'curl\'), (1709283600, 200, \'Mozilla\'), (1709366400.25, 200, NULL)',
         'INSERT INTO wpt_d_commentnotes (comment_id, note) VALUES (1, \'sent\'), (4, \'sent\'), (77, \'orphan\')',
-        'INSERT INTO wpt_d_plans (holder, price, starts, note, place, coupon) VALUES (1, \'12.50\', \'2024-03-01 00:30:00\', \'img/a.png\', 5, \'x\'), (2, \'8\', \'2024-07-01 12:00:00\', \'img/b.png\', 3, \'x\'), (2, \'\', \'2024-12-31 18:00:00\', \'img/c.png\', 4, NULL)',
+        'INSERT INTO wpt_d_plans (holder, price, starts, note, place, coupon, code_id) VALUES (1, \'12.50\', \'2024-03-01 00:30:00\', \'img/a.png\', 5, \'x\', \'1\'), (2, \'8\', \'2024-07-01 12:00:00\', \'img/b.png\', 3, \'x\', \'12\'), (2, \'\', \'2024-12-31 18:00:00\', \'img/c.png\', 4, NULL, \'new\')',
         'INSERT INTO wpt_d_queue (state, due) VALUES (\'waiting\', \'2024-03-01 00:00:00\'), (\'waiting\', \'2024-03-02 00:00:00\'), (\'done\', NULL), (\'waiting\', \'2024-03-03 00:00:00\')',
     ],
     'column names by another case (bbPress, Ninja Forms, WooCommerce)' => [
@@ -597,6 +597,18 @@ return [
             [['holder' => '1', 'average' => '12.5'], ['holder' => '2', 'average' => '4']],
         ],
     ],
+    'IDs kept as text (Smash Balloon Instagram Feed)' => [
+        [
+            'SELECT plan_id FROM wpt_d_plans WHERE code_id IN (1, 12) ORDER BY plan_id',
+            [],
+            [['plan_id' => '1'], ['plan_id' => '2']],
+        ],
+        [
+            'SELECT plan_id FROM wpt_d_plans WHERE code_id = 12',
+            [],
+            [['plan_id' => '2']],
+        ],
+    ],
     'distinct pairs (Smash Balloon Instagram Feed)' => [
         [
             'SELECT COUNT(DISTINCT holder, coupon) AS n FROM wpt_d_plans',
@@ -613,17 +625,17 @@ return [
         [
             'SELECT * FROM wpt_d_plans WHERE coupon = \'x\' GROUP BY holder ORDER BY holder',
             [],
-            [['plan_id' => '1', 'holder' => '1', 'price' => '12.50', 'starts' => '2024-03-01 00:30:00', 'note' => 'img/a.png', 'place' => '5', 'coupon' => 'x'], ['plan_id' => '2', 'holder' => '2', 'price' => '8', 'starts' => '2024-07-01 12:00:00', 'note' => 'img/b.png', 'place' => '3', 'coupon' => 'x']],
+            [['plan_id' => '1', 'holder' => '1', 'price' => '12.50', 'starts' => '2024-03-01 00:30:00', 'note' => 'img/a.png', 'place' => '5', 'coupon' => 'x', 'code_id' => '1'], ['plan_id' => '2', 'holder' => '2', 'price' => '8', 'starts' => '2024-07-01 12:00:00', 'note' => 'img/b.png', 'place' => '3', 'coupon' => 'x', 'code_id' => '12']],
         ],
         [
             'SELECT COUNT(i.item_id) AS items, i.basket AS owner, p.* FROM wpt_d_items i INNER JOIN wpt_d_plans p ON p.plan_id = i.basket AND p.holder = %d GROUP BY owner ORDER BY items DESC',
             [1],
-            [['items' => '2', 'owner' => '1', 'plan_id' => '1', 'holder' => '1', 'price' => '12.50', 'starts' => '2024-03-01 00:30:00', 'note' => 'img/a.png', 'place' => '5', 'coupon' => 'x']],
+            [['items' => '2', 'owner' => '1', 'plan_id' => '1', 'holder' => '1', 'price' => '12.50', 'starts' => '2024-03-01 00:30:00', 'note' => 'img/a.png', 'place' => '5', 'coupon' => 'x', 'code_id' => '1']],
         ],
         [
             'SELECT p.*, COUNT(plan_id) AS n, SUM(place) AS places FROM wpt_d_plans p WHERE holder = 1',
             [],
-            [['plan_id' => '1', 'holder' => '1', 'price' => '12.50', 'starts' => '2024-03-01 00:30:00', 'note' => 'img/a.png', 'place' => '5', 'coupon' => 'x', 'n' => '1', 'places' => '5']],
+            [['plan_id' => '1', 'holder' => '1', 'price' => '12.50', 'starts' => '2024-03-01 00:30:00', 'note' => 'img/a.png', 'place' => '5', 'coupon' => 'x', 'code_id' => '1', 'n' => '1', 'places' => '5']],
         ],
     ],
     'columns left out of INSERT (Smash Balloon Instagram Feed, GiveWP)' => [
