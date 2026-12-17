@@ -19,6 +19,7 @@ use WPPack\Component\Database\Driver\DriverInterface;
 use WPPack\Component\Database\Event\DatabaseQueryCompletedEvent;
 use WPPack\Component\Database\Event\DatabaseQueryFailedEvent;
 use WPPack\Component\Database\Placeholder\PreparedBank;
+use WPPack\Component\Database\Sql\MySQLStringLiteral;
 use WPPack\Component\Database\Sql\PlaceholderScanner;
 use WPPack\Component\Database\Translator\QueryTranslatorInterface;
 
@@ -137,7 +138,7 @@ final class WPPackWpdb extends \wpdb
      * Special cases:
      * - %i is expanded inline via quoteIdentifier() because identifiers cannot
      *   be parameterized.
-     * - A placeholder that lands inside a single-quoted string literal (e.g.
+     * - A placeholder that lands inside a quoted string literal (e.g.
      *   `"LIKE '%%%s%%'"`) folds the entire '...' into a single bound '?' —
      *   splicing the value would require engine-specific escape forms and
      *   MySQL would treat a spliced '?' as a literal byte. %i inside a
@@ -174,100 +175,105 @@ final class WPPackWpdb extends \wpdb
         $length = \strlen($query);
         $out = '';
 
-        // Literal buffering state. When we enter a '...' literal we stop
-        // emitting bytes directly and instead build the literal's *logical*
-        // string value here, resolving any %s/%d/%f placeholders the template
-        // embedded inside it. On close, if the literal contained at least one
-        // placeholder we replace the whole '...' with a single '?' bound to
-        // the composite string (MySQL would treat '?' inside a literal as a
-        // literal byte, so splicing the value won't work uniformly across
-        // engines — literal-wrap is the only engine-neutral form). Placeholder-
-        // free literals are re-emitted verbatim (with doubled-quote escape).
-        $inLiteral = false;
+        // Inside a literal the bytes are buffered twice: as written, and as
+        // the value they stand for with any placeholder filled in. With a
+        // placeholder the whole '...' becomes a single '?' bound to the value
+        // (a '?' inside a literal would be a literal byte); without one it is
+        // emitted as written.
+        $quote = '';
+        $literal = '';
         $literalContent = '';
         $literalHasPlaceholder = false;
 
         for ($i = 0; $i < $length; $i++) {
             $c = $query[$i];
 
-            if ($c === "'") {
-                if ($inLiteral) {
-                    // '' inside a literal is a doubled-quote escape for a
-                    // single '. Preserve it as a literal quote character in
-                    // the logical value.
-                    if (($query[$i + 1] ?? '') === "'") {
-                        $literalContent .= "'";
+            if ($quote !== '') {
+                $next = $query[$i + 1] ?? '';
+
+                if ($c === $quote) {
+                    // A doubled quote stands for the quote itself.
+                    if ($next === $quote) {
+                        $literal .= $c . $c;
+                        $literalContent .= $c;
                         $i++;
 
                         continue;
                     }
 
-                    // Closing the literal.
                     if ($literalHasPlaceholder) {
                         $out .= '?';
                         $boundParams[] = $literalContent;
                     } else {
-                        $out .= "'" . str_replace("'", "''", $literalContent) . "'";
+                        $out .= $quote . $literal . $quote;
                     }
 
-                    $inLiteral = false;
-                    $literalContent = '';
+                    $quote = $literal = $literalContent = '';
                     $literalHasPlaceholder = false;
 
                     continue;
                 }
 
-                // Opening the literal.
-                $inLiteral = true;
-
-                continue;
-            }
-
-            if ($inLiteral) {
-                // Backslash escape inside a literal (MySQL default sql_mode).
-                // \' is a single quote, \\ is a backslash; anything else
-                // passes the two bytes through.
-                if ($c === '\\' && $i + 1 < $length) {
-                    $next = $query[$i + 1];
-                    $literalContent .= ($next === "'" || $next === '\\') ? $next : $c . $next;
+                // Backslash escape (MySQL default sql_mode). `\%` stays as it
+                // is, so that the percent sign is looked at below.
+                if ($c === '\\' && $next !== '' && $next !== '%') {
+                    $literal .= $c . $next;
+                    $literalContent .= MySQLStringLiteral::decode("'" . $c . $next . "'");
                     $i++;
 
                     continue;
                 }
 
-                // %% inside a literal is a literal % character.
-                if ($c === '%' && ($query[$i + 1] ?? '') === '%') {
+                if ($c === '%' && $next === '%') {
+                    $literal .= '%';
                     $literalContent .= '%';
                     $i++;
 
                     continue;
                 }
 
-                // %s/%d/%f inside a literal contribute their (type-coerced)
-                // value to the logical string. They do NOT emit a marker
-                // here; the enclosing literal becomes a single parameterized
-                // '?' on close. %i inside a literal is semantically nonsense
-                // but still consumes an arg so it doesn't shift later binds;
-                // the quoted-identifier form is folded into the literal.
-                if ($c === '%' && $i + 1 < $length) {
-                    $spec = $query[$i + 1];
+                // %i inside a literal is semantically nonsense but still
+                // consumes an arg so it doesn't shift later binds.
+                if ($c === '%' && \in_array($next, ['s', 'd', 'f', 'i'], true)) {
+                    $value = $args[$paramIndex++] ?? null;
+                    $literalContent .= match ($next) {
+                        'd' => (string) (int) $value,
+                        'f' => (string) (float) $value,
+                        'i' => $this->writer->getPlatform()->quoteIdentifier((string) $value),
+                        default => (string) $value,
+                    };
+                    $literalHasPlaceholder = true;
+                    $i++;
 
-                    if ($spec === 's' || $spec === 'd' || $spec === 'f' || $spec === 'i') {
-                        $value = $args[$paramIndex++] ?? null;
-                        $literalContent .= match ($spec) {
-                            'd' => (string) (int) $value,
-                            'f' => (string) (float) $value,
-                            'i' => $this->writer->getPlatform()->quoteIdentifier((string) $value),
-                            default => (string) $value,
-                        };
-                        $literalHasPlaceholder = true;
-                        $i++;
-
-                        continue;
-                    }
+                    continue;
                 }
 
+                $literal .= $c;
                 $literalContent .= $c;
+
+                continue;
+            }
+
+            if ($c === "'" || $c === '"') {
+                $quote = $c;
+
+                continue;
+            }
+
+            // Quotes in a comment open nothing. Nothing can be bound there
+            // either: a placeholder takes its argument and disappears.
+            // `/*! ... */` is not a comment for MySQL.
+            if (($c === '#' || $c === '-' || $c === '/')
+                && preg_match('~\G(?:/\*(?!!).*?\*/|(?:\#|--(?=\s|$))[^\n]*)~s', $query, $comment, 0, $i) === 1) {
+                $out .= preg_replace_callback('/%([%sdfi])/', static function (array $m) use (&$paramIndex): string {
+                    if ($m[1] === '%') {
+                        return '%';
+                    }
+                    $paramIndex++;
+
+                    return '';
+                }, $comment[0]);
+                $i += \strlen($comment[0]) - 1;
 
                 continue;
             }
@@ -314,9 +320,9 @@ final class WPPackWpdb extends \wpdb
         // at the offending prepare() callsite. Fail fast with a clear
         // message instead: unterminated SQL literals are always a bug in
         // the caller's template string, never a legitimate runtime path.
-        if ($inLiteral) {
+        if ($quote !== '') {
             throw new \InvalidArgumentException(
-                'WPPackWpdb::prepare(): unterminated single-quoted literal in template. '
+                'WPPackWpdb::prepare(): unterminated quoted literal in template. '
                 . 'Check that every opening quote has a matching close quote. '
                 . '[Query: ' . (mb_strlen($query) > 200 ? mb_substr($query, 0, 200) . '...' : $query) . ']',
             );
@@ -544,8 +550,7 @@ final class WPPackWpdb extends \wpdb
         // RdsDataServiceClient on Aurora Data API / DSQL. Legacy plugin
         // code that assumes the mysqli API (e.g. $wpdb->dbh->real_escape_string)
         // will break on non-MySQL engines; callers that need engine-
-        // agnostic escaping should use $wpdb->_real_escape() which
-        // delegates to Driver::escapeStringContent.
+        // agnostic escaping should use $wpdb->_real_escape().
         $this->dbh = $this->writer->getNativeConnection();
         $this->is_mysql = $this->engineIs('mysql', 'mariadb');
         // Note: parent wpdb's `$use_mysqli` is private so a subclass

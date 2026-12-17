@@ -334,13 +334,37 @@ final class WPPackWpdbTest extends TestCase
     }
 
     #[Test]
+    public function prepareKeepsWhatItDoesNotFillIn(): void
+    {
+        $this->assertPrepared(<<<'SQL'
+            SELECT 'c:\\dir\\', 'a\n', "it's", 100 - 5 /* it's  */ FROM t WHERE a = ? -- don't
+            AND b = ? AND c LIKE 'x%' # isn't
+            SQL, ['A', 2], $this->wpdb->prepare(<<<'SQL'
+            SELECT 'c:\\dir\\', 'a\n', "it's", 100 - 5 /* it's %d */ FROM t WHERE a = %s -- don't
+            AND b = %d AND c LIKE 'x%%' # isn't
+            SQL, 1, 'A', 2));
+        $this->assertPrepared('SELECT ?, ?', ["a\nb's A", '\\%A\\_%'], $this->wpdb->prepare("SELECT 'a\\nb\\'s %s', \"\\%%%s\\_%%\"", 'A', 'A'));
+    }
+
+    /**
+     * @param list<mixed> $params
+     */
+    private function assertPrepared(string $sql, array $params, string $prepared): void
+    {
+        self::assertSame($sql, preg_replace('~/\*WPP:.*?\*/~', '', $prepared));
+        $this->wpdb->suppress_errors();
+        $this->wpdb->query($prepared);
+        self::assertSame($params, $this->wpdb->last_params);
+    }
+
+    #[Test]
     public function prepareRejectsUnterminatedLiteral(): void
     {
         // Missing close quote: prepare() must fail fast so the broken
         // template string is attributed to the caller, not to the driver's
         // eventual syntax error at execute() time.
         $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessageMatches('/unterminated single-quoted literal/i');
+        $this->expectExceptionMessageMatches('/unterminated quoted literal/i');
 
         $this->wpdb->prepare("SELECT * FROM t WHERE x = 'abc AND y = %d", 1);
     }
