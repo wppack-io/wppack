@@ -34,6 +34,15 @@ use WPPack\Component\Database\Translator\QueryTranslatorInterface;
  */
 final class WPPackWpdb extends \wpdb
 {
+    /**
+     * Statements that return rows, after comments and parentheses, as in
+     * `(SELECT ...) UNION (SELECT ...)`. PRAGMA is SQLite's.
+     */
+    private const READS = '~^(?:[\s(]|/\*(?!!).*?\*/|(?:\#|--\s)[^\n]*\n)*+(?:SELECT|SHOW|DESCRIBE|DESC|EXPLAIN|PRAGMA|WITH\b(?!.*\)\s*(?:INSERT|UPDATE|DELETE)\b))\b~is';
+
+    /** What wpdb::prepare() allows: the argument's number, the format and the type. */
+    private const PLACEHOLDER = "%((?:[1-9][0-9]*[$])?)([-+0-9]*(?: |0|'.)?[-+0-9]*(?:\\.[0-9]+)?)([sdfFi])";
+
     private readonly DriverInterface $writer;
     private readonly ?DriverInterface $reader;
     private readonly QueryTranslatorInterface $translator;
@@ -152,6 +161,10 @@ final class WPPackWpdb extends \wpdb
      *   clauses. Plugin code composing raw SQL through prepare() that needs
      *   NULL semantics must embed the literal `NULL` keyword itself.
      *
+     * - The formats of sprintf() work as in wpdb: %1$s, %05d, %.2f, %-10s.
+     *   Outside quotes a formatted %s is escaped but not quoted or bound;
+     *   never use it there for a value.
+     *
      * Accepts args passed as a single array for WordPress legacy compatibility
      * (`prepare($sql, [$a, $b])` === `prepare($sql, $a, $b)`).
      *
@@ -203,7 +216,7 @@ final class WPPackWpdb extends \wpdb
 
                     if ($literalHasPlaceholder) {
                         $out .= '?';
-                        $boundParams[] = $literalContent;
+                        $boundParams[] = $this->remove_placeholder_escape($literalContent);
                     } else {
                         $out .= $quote . $literal . $quote;
                     }
@@ -233,17 +246,17 @@ final class WPPackWpdb extends \wpdb
                 }
 
                 // %i inside a literal is semantically nonsense but still
-                // consumes an arg so it doesn't shift later binds.
-                if ($c === '%' && \in_array($next, ['s', 'd', 'f', 'i'], true)) {
-                    $value = $args[$paramIndex++] ?? null;
-                    $literalContent .= match ($next) {
-                        'd' => (string) (int) $value,
-                        'f' => (string) (float) $value,
-                        'i' => $this->writer->getPlatform()->quoteIdentifier((string) $value),
-                        default => (string) $value,
-                    };
+                // consumes an arg so it doesn't shift later binds. A quote as
+                // the padding character closes the literal instead.
+                if ($c === '%'
+                    && ($placeholder = $this->placeholderAt($query, $i, $args, $paramIndex)) !== null
+                    && !str_contains($placeholder['text'], $quote)) {
+                    $paramIndex = $placeholder['next'];
+                    $literalContent .= $placeholder['type'] === 'i'
+                        ? $this->quoteName($placeholder['value'])
+                        : $placeholder['value'];
                     $literalHasPlaceholder = true;
-                    $i++;
+                    $i += \strlen($placeholder['text']) - 1;
 
                     continue;
                 }
@@ -265,11 +278,13 @@ final class WPPackWpdb extends \wpdb
             // `/*! ... */` is not a comment for MySQL.
             if (($c === '#' || $c === '-' || $c === '/')
                 && preg_match('~\G(?:/\*(?!!).*?\*/|(?:\#|--(?=\s|$))[^\n]*)~s', $query, $comment, 0, $i) === 1) {
-                $out .= preg_replace_callback('/%([%sdfi])/', static function (array $m) use (&$paramIndex): string {
-                    if ($m[1] === '%') {
+                $out .= preg_replace_callback('/%%|' . self::PLACEHOLDER . '/', static function (array $m) use (&$paramIndex): string {
+                    if ($m[0] === '%%') {
                         return '%';
                     }
-                    $paramIndex++;
+                    if (($m[1] ?? '') === '') {
+                        $paramIndex++;
+                    }
 
                     return '';
                 }, $comment[0]);
@@ -287,27 +302,29 @@ final class WPPackWpdb extends \wpdb
                 continue;
             }
 
-            if ($c === '%' && $i + 1 < $length) {
-                $spec = $query[$i + 1];
+            if ($c === '%' && ($placeholder = $this->placeholderAt($query, $i, $args, $paramIndex)) !== null) {
+                ['text' => $text, 'format' => $format, 'type' => $type, 'value' => $value, 'next' => $paramIndex] = $placeholder;
+                $i += \strlen($text) - 1;
 
-                if ($spec === 'i' || $spec === 's' || $spec === 'd' || $spec === 'f') {
-                    $value = $args[$paramIndex++] ?? null;
-
-                    if ($spec === 'i') {
-                        $out .= $this->writer->getPlatform()->quoteIdentifier((string) $value);
-                    } else {
-                        $out .= '?';
-                        $boundParams[] = match ($spec) {
-                            'd' => (int) $value,
-                            'f' => (float) $value,
-                            default => (string) $value,
-                        };
-                    }
-
-                    $i++;
-
-                    continue;
+                if ($type === 'i') {
+                    $out .= $this->quoteName($value);
+                } elseif ($type === 's' && $format !== '') {
+                    // wpdb adds no quotes to %1$s or %5s, so plugins use them
+                    // for names and for numbers.
+                    $out .= \sprintf('%' . $placeholder['flags'] . 's', $this->_real_escape($placeholder['raw']));
+                } elseif ($type !== 's' && (preg_match('/[\w$`]$/', $out) === 1 || preg_match('/\G[\w$`]/', $query, offset: $i + 1) === 1)) {
+                    // A number that is part of a name: wp_%d_posts.
+                    $out .= $value;
+                } else {
+                    $out .= '?';
+                    $boundParams[] = match ($type) {
+                        'd' => (int) $placeholder['raw'],
+                        'f' => (float) ($format === '' ? $placeholder['raw'] : $value),
+                        default => $value,
+                    };
                 }
+
+                continue;
             }
 
             $out .= $c;
@@ -336,6 +353,67 @@ final class WPPackWpdb extends \wpdb
         $this->preparedBank->store($id, $boundParams);
 
         return $out . $this->preparedBank->markerFor($id);
+    }
+
+    /**
+     * Quotes a name as MySQL does on every engine: the SQL is MySQL's until it
+     * is translated, and there "..." is a string.
+     */
+    private function quoteName(string $name): string
+    {
+        return '`' . str_replace('`', '``', $name) . '`';
+    }
+
+    /**
+     * Writes "..." as '...', because the other engines take it for a name.
+     * Schema statements are left alone; a routine may be in the engine's own
+     * language.
+     */
+    private function singleQuoted(string $sql): string
+    {
+        if ($this->engineIs('mysql', 'mariadb') || !str_contains($sql, '"') || preg_match('/^\s*(?:CREATE|ALTER|DROP)\b/i', $sql)) {
+            return $sql;
+        }
+
+        return (string) preg_replace_callback(
+            '~/\*.*?\*/|(?:\#|--(?=\s))[^\n]*|\'(?:[^\'\\\\]++|\\\\.|\'\')*+\'|`[^`]*`|"(?:[^"\\\\]++|\\\\.|"")*+"~s',
+            static fn(array $m): string => $m[0][0] === '"' ? "'" . MySQLStringLiteral::escape(MySQLStringLiteral::decode($m[0])) . "'" : $m[0],
+            $sql,
+        );
+    }
+
+    /**
+     * Reads the placeholder at a percent sign and fills it in as sprintf()
+     * does: sequential ones count on their own, beside the numbered ones.
+     *
+     * @param array<int|string, mixed> $args
+     *
+     * @return array{text: string, format: string, flags: string, type: string, raw: mixed, value: string, next: int}|null
+     */
+    private function placeholderAt(string $query, int $offset, array $args, int $paramIndex): ?array
+    {
+        if (preg_match('/\G' . self::PLACEHOLDER . '/', $query, $m, 0, $offset) !== 1) {
+            return null;
+        }
+
+        [$text, $number, $flags, $type] = $m;
+        $type = strtolower($type);
+        $raw = $args[$number === '' ? $paramIndex : (int) $number - 1] ?? null;
+
+        return [
+            'text' => $text,
+            'format' => $number . $flags,
+            'flags' => $flags,
+            'type' => $type,
+            'raw' => $type === 's' ? (string) $raw : $raw,
+            // `%F` does not depend on the locale.
+            'value' => $flags === '' ? match ($type) {
+                'd' => (string) (int) $raw,
+                'f' => (string) (float) $raw,
+                default => (string) $raw,
+            } : \sprintf('%' . $flags . (['d' => 'd', 'f' => 'F'][$type] ?? 's'), $raw),
+            'next' => $paramIndex + ($number === '' ? 1 : 0),
+        ];
     }
 
     /**
@@ -483,13 +561,13 @@ final class WPPackWpdb extends \wpdb
         }
 
         $platform = $this->writer->getPlatform();
-        $quotedTable = $platform->quoteIdentifier($table);
+        $quotedTable = $this->quoteName($table);
 
         $setClauses = [];
         $params = [];
 
         foreach ($data as $column => $value) {
-            $setClauses[] = $platform->quoteIdentifier($column) . ' = ?';
+            $setClauses[] = $this->quoteName($column) . ' = ?';
             $params[] = $value;
         }
 
@@ -525,7 +603,7 @@ final class WPPackWpdb extends \wpdb
         }
 
         $platform = $this->writer->getPlatform();
-        $quotedTable = $platform->quoteIdentifier($table);
+        $quotedTable = $this->quoteName($table);
 
         [$whereClauses, $params] = $this->buildWhereClauses($where, $platform);
 
@@ -746,7 +824,7 @@ final class WPPackWpdb extends \wpdb
         $driver = $this->selectDriver($sql);
 
         try {
-            $translated = $this->translator->translate($sql);
+            $translated = $this->translator->translate($this->singleQuoted($sql));
         } catch (\Throwable $e) {
             $this->logger?->error('Query translation failed', $this->buildLogContext($sql, $params, [
                 'error' => $e->getMessage(),
@@ -1176,9 +1254,7 @@ final class WPPackWpdb extends \wpdb
 
     private function isSelectQuery(string $sql): bool
     {
-        $trimmed = ltrim($sql);
-
-        return (bool) preg_match('/^(SELECT|SHOW|DESCRIBE|EXPLAIN|PRAGMA)\b/i', $trimmed);
+        return preg_match(self::READS, $sql) === 1;
     }
 
     /**
@@ -1220,10 +1296,7 @@ final class WPPackWpdb extends \wpdb
             return $this->writer;
         }
 
-        // Keep this list in sync with isSelectQuery(); PRAGMA is a read-like
-        // SQLite statement whose result shape matches SELECT, so route it to
-        // the reader when available.
-        if (preg_match('/^(SELECT|SHOW|DESCRIBE|EXPLAIN|PRAGMA)\b/i', $trimmed)) {
+        if ($this->isSelectQuery($sql)) {
             return $this->reader;
         }
 
@@ -1316,9 +1389,9 @@ final class WPPackWpdb extends \wpdb
 
         foreach ($where as $column => $value) {
             if ($value === null) {
-                $clauses[] = $platform->quoteIdentifier($column) . ' IS NULL';
+                $clauses[] = $this->quoteName($column) . ' IS NULL';
             } else {
-                $clauses[] = $platform->quoteIdentifier($column) . ' = ?';
+                $clauses[] = $this->quoteName($column) . ' = ?';
                 $params[] = $value;
             }
         }
@@ -1389,13 +1462,13 @@ final class WPPackWpdb extends \wpdb
         }
 
         $platform = $this->writer->getPlatform();
-        $quotedTable = $platform->quoteIdentifier($table);
+        $quotedTable = $this->quoteName($table);
 
         $columns = [];
         $placeholders = [];
 
         foreach (array_keys($data) as $column) {
-            $columns[] = $platform->quoteIdentifier($column);
+            $columns[] = $this->quoteName($column);
             $placeholders[] = '?';
         }
 

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Database\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -347,6 +348,54 @@ final class WPPackWpdbTest extends TestCase
     }
 
     /**
+     * @param list<mixed> $args
+     * @param list<mixed> $params
+     */
+    #[Test]
+    #[DataProvider('formattedPlaceholders')]
+    public function prepareTakesTheFormatsOfSprintf(string $template, array $args, string $sql, array $params): void
+    {
+        $this->assertPrepared($sql, $params, $this->wpdb->prepare($template, ...$args));
+    }
+
+    /**
+     * @return iterable<string, array{string, list<mixed>, string, list<mixed>}>
+     */
+    public static function formattedPlaceholders(): iterable
+    {
+        yield 'numbered, in quotes' => ["a = '%1\$s' OR b = \"%2\$s and %1\$s\"", ['x', "y's"], 'a = ? OR b = ?', ['x', "y's and x"]];
+        yield 'numbered name, then value' => ['SELECT * FROM `%1$s` WHERE id = %2$d AND p = %2$d', ['t', '7'], 'SELECT * FROM `t` WHERE id = ? AND p = ?', [7, 7]];
+        yield 'sequential ones do not count the numbered' => ['a = %2$d AND b = %s AND c = %d', [1, 2], 'a = ? AND b = ? AND c = ?', [2, '1', 2]];
+        yield 'unquoted %1$s is escaped only' => ['a = %1$s', ["1'"], "a = 1''", []];
+        yield 'precision' => ['price > %.2f AND x = %1$.1F', [3.14159], 'price > ? AND x = ?', [3.14, 3.1]];
+        yield 'padding' => ["a = '%05d' AND b = '%-5s|' AND c = \"%'#5s\"", [42, 'ab', 'cd'], 'a = ? AND b = ? AND c = ?', ['00042', 'ab   |', '###cd']];
+        yield 'quote after a percent sign closes the string' => ["a LIKE 'x%' AND b = %s", ['s'], "a LIKE 'x%' AND b = ?", ['s']];
+        yield 'number in a name' => ['SELECT * FROM wp_%d_posts JOIN `t_%1$d` ON x = %1$d', [3], 'SELECT * FROM wp_3_posts JOIN `t_3` ON x = ?', [3]];
+        yield 'identifier' => ['%2$i = %1$s0', [1, 'c'], '`c` = 10', []];
+        yield 'percent signs' => ["a LIKE '%%%1\$s%%' AND b = %d%%", ['m', 5], 'a LIKE ? AND b = ?%', ['%m%', 0]];
+        yield 'comment' => ['a = %s /* %1$s %d */ AND b = %d', [1, 2, 3], 'a = ? /*   */ AND b = ?', ['1', 3]];
+    }
+
+    #[Test]
+    public function rowsAreReadFromEveryKindOfQuery(): void
+    {
+        foreach ([
+            "/* first */ SELECT 'a' AS x",
+            "-- first\nSELECT 'a' AS x",
+            "WITH t AS (SELECT 'a' AS x) SELECT x FROM t",
+            'SELECT "a" AS x',
+        ] as $sql) {
+            self::assertSame('a', $this->wpdb->get_var($sql), $sql);
+        }
+    }
+
+    #[Test]
+    public function prepareRestoresPercentSignsOfEscapedValues(): void
+    {
+        $this->assertPrepared('a LIKE ?', ['50%x%'], $this->wpdb->prepare("a LIKE '" . $this->wpdb->_real_escape('50%') . "%s%%'", 'x'));
+    }
+
+    /**
      * @param list<mixed> $params
      */
     private function assertPrepared(string $sql, array $params, string $prepared): void
@@ -664,8 +713,8 @@ final class WPPackWpdbTest extends TestCase
     {
         $sql = $this->wpdb->prepare('SELECT * FROM %i WHERE id = %d', 'wptests_posts', 1);
 
-        // %i is expanded inline via quoteIdentifier (SQLite uses double quotes)
-        self::assertStringContainsString('"wptests_posts"', $sql);
+        // Backticks on every engine: what prepare() returns is MySQL's SQL.
+        self::assertStringContainsString('`wptests_posts`', $sql);
         // %d becomes a '?' placeholder with a trailing bank marker
         self::assertStringContainsString('= ?', $sql);
         self::assertMatchesRegularExpression('#/\*WPP:[a-f0-9]{16}\*/$#', $sql);
