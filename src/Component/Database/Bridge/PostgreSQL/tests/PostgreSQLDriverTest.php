@@ -16,6 +16,7 @@ namespace WPPack\Component\Database\Bridge\PostgreSQL\Tests;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
+use WPPack\Component\Database\Exception\DriverException;
 use WPPack\Component\Dsn\Dsn;
 
 /**
@@ -139,6 +140,57 @@ final class PostgreSQLDriverTest extends TestCase
         $result = $this->driver->executeQuery('SELECT COUNT(*) FROM wppack_test_table');
 
         self::assertSame(0, (int) $result->fetchOne());
+    }
+
+    #[Test]
+    public function commitAfterAFailedStatementIsAnError(): void
+    {
+        foreach (['commit' => fn() => $this->driver->commit(), 'statement' => fn() => $this->driver->executeStatement('COMMIT')] as $how => $commit) {
+            $this->driver->executeStatement('BEGIN');
+            $this->driver->executeStatement("INSERT INTO wppack_test_table (name) VALUES ('Grace')");
+            try {
+                $this->driver->executeStatement('SELECT nowhere');
+                self::fail('The statement should have failed.');
+            } catch (DriverException) {
+            }
+
+            try {
+                $commit();
+                self::fail($how . ' reported the lost changes as saved.');
+            } catch (DriverException $e) {
+                self::assertStringContainsString('rolled back', $e->getMessage());
+            }
+
+            self::assertFalse($this->driver->inTransaction());
+            self::assertSame('0', $this->driver->executeQuery('SELECT COUNT(*) FROM wppack_test_table')->fetchOne());
+        }
+    }
+
+    #[Test]
+    public function conditionsAndBinaryDataReadAsInMySQL(): void
+    {
+        $row = $this->driver->executeQuery("SELECT 1 = 1 AS yes, 1 = 2 AS no, NULL::boolean AS unknown, 't'::text AS letter, '\\x00ff27'::bytea AS data")->fetchAssociative();
+
+        self::assertSame(['yes' => '1', 'no' => '0', 'unknown' => null, 'letter' => 't', 'data' => "\x00\xff'"], $row);
+    }
+
+    #[Test]
+    public function preparedStatementsBehaveLikeDirectOnes(): void
+    {
+        $this->driver->executeStatement('CREATE TEMPORARY TABLE dated (id SERIAL, at TIMESTAMP)');
+        $insert = $this->driver->prepare('INSERT INTO dated (at) VALUES (?) RETURNING id AS "' . PostgreSQLDriver::INSERT_ID_COLUMN . '"');
+        $insert->executeStatement(['0000-00-00 00:00:00']);
+        $insert->executeStatement(['2024-01-01 00:00:00']);
+
+        self::assertSame(2, $this->driver->lastInsertId());
+        $select = $this->driver->prepare('SELECT at > ? AS later FROM dated ORDER BY id');
+        self::assertSame([['later' => '0'], ['later' => '1']], $select->executeQuery(['0000-00-00 00:00:00'])->fetchAllAssociative());
+
+        // The session is gone: the next query opens a new one.
+        $this->driver->close();
+        $insert->close();
+        $this->expectExceptionMessage('Prepare it again');
+        $select->executeQuery(['2024-01-01']);
     }
 
     #[Test]

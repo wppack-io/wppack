@@ -31,6 +31,9 @@ class PostgreSQLDriver extends AbstractDriver
      */
     public const INSERT_ID_COLUMN = '_wppack_insert_id';
 
+    private const OID_BOOL = 16;
+    private const OID_BYTEA = 17;
+
     /** @var \PgSql\Connection|null */
     protected mixed $connection = null;
     protected bool $inTx = false;
@@ -311,11 +314,7 @@ class PostgreSQLDriver extends AbstractDriver
             $this->throwQueryError();
         }
 
-        /** @var list<array<string, mixed>> */
-        $rows = pg_fetch_all($pgResult, \PGSQL_ASSOC) ?: [];
-        pg_free_result($pgResult);
-
-        return new Result($rows);
+        return $this->createResult($pgResult);
     }
 
     protected function doExecuteStatement(string $sql, array $params = []): int
@@ -332,6 +331,51 @@ class PostgreSQLDriver extends AbstractDriver
             $this->throwQueryError();
         }
 
+        return $this->completeStatement($sql, $pgResult);
+    }
+
+    /**
+     * Values are strings as PostgreSQL writes them, except where MySQL code
+     * would read something else: a condition is 1 or 0 rather than t or f
+     * (a true "f" in PHP), and binary data is not in hexadecimal.
+     */
+    private function createResult(\PgSql\Result $pgResult): Result
+    {
+        /** @var list<array<string, mixed>> */
+        $rows = pg_fetch_all($pgResult, \PGSQL_ASSOC) ?: [];
+
+        $convert = [];
+        for ($i = 0, $count = $rows === [] ? 0 : pg_num_fields($pgResult); $i < $count; ++$i) {
+            $converter = match ((int) pg_field_type_oid($pgResult, $i)) {
+                self::OID_BOOL => static fn(string $value): string => $value === 't' ? '1' : '0',
+                self::OID_BYTEA => pg_unescape_bytea(...),
+                default => null,
+            };
+            $name = pg_field_name($pgResult, $i);
+            // The last of several columns of the same name is the one in the row.
+            unset($convert[$name]);
+            if ($converter !== null) {
+                $convert[$name] = $converter;
+            }
+        }
+        pg_free_result($pgResult);
+
+        if ($convert !== []) {
+            foreach ($rows as &$row) {
+                foreach ($convert as $name => $converter) {
+                    if ($row[$name] !== null) {
+                        $row[$name] = $converter($row[$name]);
+                    }
+                }
+            }
+            unset($row);
+        }
+
+        return new Result($rows);
+    }
+
+    private function completeStatement(string $sql, \PgSql\Result $pgResult): int
+    {
         if (preg_match('/^\s*(?:INSERT|WITH)\b/i', $sql)) {
             $this->generatedId = str_contains($sql, self::INSERT_ID_COLUMN)
                 ? (pg_num_rows($pgResult) > 0 ? (int) pg_fetch_result($pgResult, 0, self::INSERT_ID_COLUMN) : 0)
@@ -339,9 +383,24 @@ class PostgreSQLDriver extends AbstractDriver
         }
 
         $affected = pg_affected_rows($pgResult);
+        $this->assertCommitted($sql, $pgResult);
         pg_free_result($pgResult);
 
         return $affected;
+    }
+
+    /**
+     * After an error in a transaction PostgreSQL answers COMMIT with a
+     * rollback, and reports no error. MySQL keeps what succeeded, so its
+     * callers take a COMMIT without an error as saved.
+     */
+    private function assertCommitted(string $sql, \PgSql\Result $pgResult): void
+    {
+        if (pg_result_status($pgResult, \PGSQL_STATUS_STRING) === 'ROLLBACK' && preg_match('/^\s*(?:COMMIT|END)\b/i', $sql)) {
+            $this->inTx = false;
+
+            throw new DriverException('The transaction was rolled back instead of committed, because an earlier statement in it had failed.');
+        }
     }
 
     /**
@@ -445,41 +504,31 @@ class PostgreSQLDriver extends AbstractDriver
 
         $conn = $this->connection;
 
-        $executeQuery = static function (array $params) use ($conn, $stmtName): Result {
-            $pgResult = @pg_execute($conn, $stmtName, $params);
-
-            if ($pgResult === false) {
-                throw new DriverException((string) pg_last_error($conn));
+        $execute = function (array $params) use ($conn, $stmtName): \PgSql\Result {
+            if ($this->connection !== $conn) {
+                throw new DriverException('The connection this statement was prepared on is closed. Prepare it again.');
             }
 
-            /** @var list<array<string, mixed>> */
-            $rows = pg_fetch_all($pgResult, \PGSQL_ASSOC) ?: [];
-            pg_free_result($pgResult);
-
-            return new Result($rows);
-        };
-
-        $executeStatement = static function (array $params) use ($conn, $stmtName): int {
-            $pgResult = @pg_execute($conn, $stmtName, $params);
+            $pgResult = @pg_execute($conn, $stmtName, $this->normalizeZeroDateParams($params));
 
             if ($pgResult === false) {
-                throw new DriverException((string) pg_last_error($conn));
+                $this->throwQueryError();
             }
 
-            $affected = pg_affected_rows($pgResult);
-            pg_free_result($pgResult);
-
-            return $affected;
+            return $pgResult;
         };
 
-        $close = static function () use ($conn, $stmtName): void {
+        $executeQuery = fn(array $params): Result => $this->createResult($execute($params));
+        $executeStatement = fn(array $params): int => $this->completeStatement($sql, $execute($params));
+
+        $close = function () use ($conn, $stmtName): void {
             // Skip when the connection is already gone — PG servers clean up
             // prepared statements on their side when the session ends, so a
             // best-effort deallocate on a live connection is enough. The
             // error-suppression `@` used to hide even the 'connection
             // closed' case; now we gate on pg_connection_status first and
             // surface any other failure through the normal error channel.
-            if (@pg_connection_status($conn) !== \PGSQL_CONNECTION_OK) {
+            if ($this->connection !== $conn || pg_connection_status($conn) !== \PGSQL_CONNECTION_OK) {
                 return;
             }
 
@@ -533,8 +582,9 @@ class PostgreSQLDriver extends AbstractDriver
             $this->throwQueryError();
         }
 
-        pg_free_result($result);
         $this->inTx = false;
+        $this->assertCommitted('COMMIT', $result);
+        pg_free_result($result);
     }
 
     protected function doRollBack(): void
