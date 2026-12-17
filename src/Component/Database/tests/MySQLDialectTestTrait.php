@@ -91,6 +91,49 @@ trait MySQLDialectTestTrait
         });
     }
 
+    /**
+     * Topics of plugin-queries.php that the engine refuses.
+     *
+     * @return list<string>
+     */
+    protected function unsupportedTopics(): array
+    {
+        return [];
+    }
+
+    #[Test]
+    public function queriesOfPluginsReturnWhatMySQLReturns(): void
+    {
+        $fixture = require __DIR__ . '/Fixtures/plugin-queries.php';
+        ['tables' => $tables, 'rows' => $rows] = $fixture;
+        unset($fixture['tables'], $fixture['rows']);
+
+        $this->withTables($tables, function (\wpdb $wpdb) use ($rows, $fixture): void {
+            foreach ($rows as $insert) {
+                $this->execute($wpdb, $insert);
+            }
+
+            $normalize = static fn(array $rows): array => array_map(static fn(array $row): array => array_map(
+                static fn(?string $value): string|float|null => is_numeric($value) ? round((float) $value, 4) : $value,
+                $row,
+            ), $rows);
+
+            $failures = [];
+            foreach (array_diff_key($fixture, array_flip($this->unsupportedTopics())) as $topic => $cases) {
+                foreach ($cases as [$sql, $arguments, $expected]) {
+                    $query = $arguments === [] ? str_replace('%%', '%', $sql) : $wpdb->prepare($sql, ...$arguments);
+                    $actual = $expected === null ? $wpdb->query($query) : $wpdb->get_results($query, ARRAY_A);
+                    if ($wpdb->last_error !== '') {
+                        $failures[] = [$topic, $sql, $wpdb->last_error];
+                    } elseif ($expected !== null && $normalize($expected) !== $normalize($actual)) {
+                        $failures[] = [$topic, $sql, $expected, $actual];
+                    }
+                }
+            }
+            self::assertSame([], $failures);
+        });
+    }
+
     #[Test]
     public function escapedValuesStayWithinTheirQuotes(): void
     {

@@ -60,6 +60,53 @@ final class StatementSplitter
     }
 
     /**
+     * `a JOIN b WHERE a.id = b.id`: the condition may be left out in MySQL.
+     */
+    public static function completeJoins(string $sql): string
+    {
+        if (!preg_match('/\bJOIN\b/i', $sql)) {
+            return $sql;
+        }
+
+        $result = '';
+        // At each depth, whether a join still waits for its condition.
+        $open = [false];
+        $depth = 0;
+        foreach ((new Lexer($sql))->list->tokens as $token) {
+            $keyword = $token->type === TokenType::Keyword ? (string) preg_replace('/\s+/', ' ', strtoupper($token->token)) : '';
+            $isJoin = preg_match('/^(?:INNER |CROSS |STRAIGHT_)?JOIN$/', $keyword) === 1;
+            $ends = $isJoin || $token->token === ')' || $token->token === ',' || $token->token === ';'
+                || preg_match('/^(?:WHERE|SET|GROUP BY|ORDER BY|HAVING|LIMIT|FOR UPDATE|UNION.*|(?:LEFT|RIGHT|NATURAL)\b.*)$/', $keyword) === 1;
+
+            if ($ends && ($open[$depth] ?? false)) {
+                $result = self::closeJoin($result);
+                $open[$depth] = false;
+            }
+
+            if ($token->token === '(') {
+                $open[++$depth] = false;
+            } elseif ($token->token === ')') {
+                --$depth;
+            } elseif ($isJoin && $keyword !== 'CROSS JOIN' && !str_ends_with(rtrim($result), 'NATURAL')) {
+                $open[$depth] = true;
+            } elseif ($keyword === 'ON' || $keyword === 'USING') {
+                $open[$depth] = false;
+            }
+
+            $result .= $token->token;
+        }
+
+        return ($open[$depth] ?? false) ? self::closeJoin($result) : $result;
+    }
+
+    private static function closeJoin(string $sql): string
+    {
+        $end = rtrim($sql);
+
+        return $end . ' ON 1=1' . (substr($sql, \strlen($end)) ?: ' ');
+    }
+
+    /**
      * Splits at the first occurrence of each keyword.
      *
      * @param list<string> $keywords upper case, such as 'WHERE' or 'ORDER BY'

@@ -176,7 +176,9 @@ final class PostgreSQLWriteTranslator
         }
 
         $isJoin = \count(StatementSplitter::list($references)) > 1
-            || \count($this->tables($references)) > 1;
+            || \count($this->tables($references)) > 1
+            // UPDATE a JOIN (SELECT ...) AS b
+            || preg_match('/\bJOIN\b/i', (string) preg_replace('/\((?:[^()]++|(?0))*\)/', '', $references)) === 1;
 
         if ($isJoin) {
             return $this->updateJoin($sql, $references, $set, $clauses['WHERE'] ?? null);
@@ -193,7 +195,7 @@ final class PostgreSQLWriteTranslator
         return \sprintf(
             'UPDATE %s SET %s%s',
             $this->expressions->translateFragment($references),
-            $this->expressions->translateFragment(implode(', ', $assignments)),
+            $this->expressions->translateAssignments($assignments),
             $where !== null ? ' WHERE ' . $where : '',
         );
     }
@@ -370,7 +372,7 @@ final class PostgreSQLWriteTranslator
                 : [$clauses[''], false];
             $body = 'VALUES ' . $this->expressions->translateFragment($rows);
         } elseif (preg_match('/^(?:SELECT|WITH|\()/i', $body)) {
-            $select = $this->expressions->translate($body);
+            $select = $this->expressions->translate($this->selectedAs($body, $names, $known));
             $body = \count($select) === 1 ? $select[0] : $this->expressions->translateFragment($body);
             $isExplicitId = \in_array($autoIncrement, $names, true);
         } else {
@@ -406,6 +408,37 @@ final class PostgreSQLWriteTranslator
         return $isExplicitId && $autoIncrement !== null
             ? [$statement, $this->advanceSequence($table, $autoIncrement)]
             : [$statement];
+    }
+
+    /**
+     * Gives the literals, placeholders and meta values of INSERT ... SELECT the
+     * type of their column, which PostgreSQL only does for VALUES.
+     *
+     * @param list<string>                        $names
+     * @param array<string, array{type: string}> $known
+     */
+    private function selectedAs(string $select, array $names, array $known): string
+    {
+        $clauses = StatementSplitter::clauses($select, ['FROM', 'UNION', 'UNION ALL', 'UNION DISTINCT']);
+        if (\count($clauses) > 2 || isset($clauses['UNION']) || !preg_match('/^(SELECT\s+(?:(?:DISTINCT|ALL)\s+)?)(.+)$/is', $clauses[''], $m)) {
+            return $select;
+        }
+
+        $items = StatementSplitter::list($m[2]);
+        foreach ($items as $i => $item) {
+            $type = $known[$names[$i] ?? '']['type'] ?? '';
+            if (!preg_match('/^(?:\?|\'(?:[^\'\\\\]|\\\\.|\'\')*\'|(?:[\w$`]+\.)?[\w$`]+_value`?)$/s', $item)) {
+                continue;
+            }
+            $items[$i] = match (true) {
+                \in_array($type, ['bigint', 'integer', 'smallint'], true) => \sprintf('CAST(%s AS SIGNED)', $item),
+                str_starts_with($type, 'timestamp') => \sprintf('CAST(%s AS DATETIME)', $item),
+                $item === '?' && ($type === 'text' || str_starts_with($type, 'character')) => 'CAST(? AS CHAR)',
+                default => $item,
+            };
+        }
+
+        return $m[1] . implode(', ', $items) . (isset($clauses['FROM']) ? ' FROM ' . $clauses['FROM'] : '');
     }
 
     /**
@@ -546,7 +579,7 @@ final class PostgreSQLWriteTranslator
         return \sprintf(
             ' ON CONFLICT (%s) DO UPDATE SET %s',
             implode(', ', array_map($this->quote(...), $key)),
-            $this->expressions->translateFragment(implode(', ', array_map(
+            $this->expressions->translateAssignments(array_values(array_map(
                 fn(string $assignment): string => $this->updatedValue($assignment, $reference, $columns, $rowAlias),
                 $assignments,
             ))),

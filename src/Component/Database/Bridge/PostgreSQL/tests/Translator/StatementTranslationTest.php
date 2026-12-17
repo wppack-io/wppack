@@ -44,6 +44,34 @@ final class StatementTranslationTest extends TestCase
             'DELETE FROM a USING b WHERE a.id = b.id',
             ['DELETE FROM a USING b WHERE a.id = b.id'],
         ];
+        yield 'variable that counts rows in the condition' => [
+            'SELECT a FROM (SELECT @n := 0) i JOIN t WHERE b = ? AND (@n := @n + 1) % 2 = 0 ORDER BY c',
+            ['SELECT a FROM (SELECT *, ROW_NUMBER() OVER (ORDER BY c) AS _number FROM t WHERE b = ?) AS _counted WHERE _number  % 2 = 0 ORDER BY c'],
+        ];
+        yield 'variable that counts rows in a column' => [
+            "SELECT * FROM (SELECT @n:=@n+1 AS r, b FROM (SELECT @n:=0) x, t WHERE d = 'a)' ORDER BY b) y",
+            ["SELECT * FROM (SELECT ROW_NUMBER() OVER (ORDER BY b) AS r, b FROM  t WHERE d = 'a)' ORDER BY b) y"],
+        ];
+        yield 'joins without a condition' => [
+            'SELECT a FROM t JOIN u JOIN v ON v.id = t.id, w',
+            ['SELECT a FROM t JOIN u ON 1=1 JOIN v ON v.id = t.id , w'],
+        ];
+        yield 'nothing is compared in SET' => [
+            'UPDATE t SET a_value = 1 WHERE b = 2',
+            ['UPDATE t SET a_value = 1 WHERE b = 2'],
+        ];
+        yield 'rows are locked before they are counted' => [
+            'SELECT COUNT(a) FROM t WHERE b = 1 FOR UPDATE',
+            ['SELECT COUNT(_v)  FROM (SELECT a AS _v FROM t WHERE b = 1 FOR UPDATE) AS _rows'],
+        ];
+        yield 'every placeholder of a lock is used' => [
+            'SELECT GET_LOCK(?, ?)',
+            ['SELECT (CASE WHEN PG_TRY_ADVISORY_LOCK(HASHTEXT(?)::bigint) THEN 1 ELSE 0 * ?::int END)'],
+        ];
+        yield 'strings as names of columns' => [
+            "SELECT a 'x y', b + 1 'c', _utf8mb4'd' FROM t",
+            ['SELECT a AS "x y", b + 1 AS "c", _utf8mb4\'d\' FROM t'],
+        ];
         yield 'UPDATE strips what PostgreSQL does not have' => [
             'UPDATE LOW_PRIORITY IGNORE t SET t.a = TRUE, `b` = `b` + 1 WHERE ID = 1 ORDER BY ID',
             ['UPDATE t SET a = 1, "b" = "b" + 1 WHERE "ID" = 1'],

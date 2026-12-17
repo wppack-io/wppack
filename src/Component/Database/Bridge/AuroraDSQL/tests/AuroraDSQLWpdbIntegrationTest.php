@@ -69,6 +69,11 @@ final class AuroraDSQLWpdbIntegrationTest extends TestCase
         \wp_cache_flush();
     }
 
+    protected function unsupportedTopics(): array
+    {
+        return ['locks (The Events Calendar)'];
+    }
+
     protected function getTestWpdb(): \wpdb
     {
         return $this->testWpdb;

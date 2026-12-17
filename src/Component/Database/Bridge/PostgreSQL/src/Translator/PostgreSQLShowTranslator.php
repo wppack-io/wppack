@@ -44,7 +44,7 @@ final class PostgreSQLShowTranslator
 
     /** One row for each column of a table, with the table's name to be filled in. */
     private const COLUMNS = <<<'SQL'
-        SELECT a.attname::text AS "Field",
+        SELECT t.relname::text AS "Table", a.attname::text AS "Field",
         CASE b.base WHEN 'character varying' THEN 'varchar' || COALESCE(b.length, '(255)') WHEN 'character' THEN 'char' || COALESCE(b.length, '(1)')
         WHEN 'smallint' THEN 'smallint(6)' WHEN 'integer' THEN 'int(11)' WHEN 'bigint' THEN 'bigint(20)'
         WHEN 'numeric' THEN 'decimal' || COALESCE(b.length, '') WHEN 'real' THEN 'float' WHEN 'double precision' THEN 'double'
@@ -71,7 +71,7 @@ final class PostgreSQLShowTranslator
         LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
         CROSS JOIN LATERAL (SELECT regexp_replace(format_type(a.atttypid, a.atttypmod), '\([0-9,]+\)', '') AS base,
         substring(format_type(a.atttypid, a.atttypmod) from '\([0-9,]+\)') AS length, pg_get_expr(d.adbin, d.adrelid) AS expression) AS b
-        WHERE t.relname = %s AND pg_table_is_visible(t.oid) AND a.attnum > 0 AND NOT a.attisdropped
+        WHERE %s AND a.attnum > 0 AND NOT a.attisdropped
         SQL;
 
     /** Only key columns: the primary key of Aurora DSQL includes every other column as well. */
@@ -92,7 +92,7 @@ final class PostgreSQLShowTranslator
         JOIN pg_class c ON c.oid = i.indexrelid
         CROSS JOIN LATERAL generate_series(1, i.indnkeyatts::int) AS k(ord)
         LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = i.indkey[k.ord - 1]
-        WHERE t.relname = %s AND pg_table_is_visible(t.oid)
+        WHERE %s
         SQL;
 
     private const TABLES = <<<'SQL'
@@ -108,6 +108,84 @@ final class PostgreSQLShowTranslator
         'utf8mb4_unicode_ci' AS "Collation", NULL AS "Checksum", '' AS "Create_options", COALESCE(obj_description(c.oid, 'pg_class'), '') AS "Comment"
         FROM pg_class c WHERE c.relkind IN ('r', 'p') AND c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())
         SQL;
+
+    /** Views of MySQL's information_schema, by the columns plugins ask for. */
+    private const INFORMATION_SCHEMA = [
+        'TABLES' => [
+            'TABLE_CATALOG' => "'def'", 'TABLE_SCHEMA' => 'current_database()::text', 'TABLE_NAME' => '"Name"', 'TABLE_TYPE' => "'BASE TABLE'",
+            'ENGINE' => '"Engine"', 'VERSION' => '"Version"', 'ROW_FORMAT' => '"Row_format"', 'TABLE_ROWS' => '"Rows"',
+            'AVG_ROW_LENGTH' => '"Avg_row_length"', 'DATA_LENGTH' => '"Data_length"', 'MAX_DATA_LENGTH' => '"Max_data_length"',
+            'INDEX_LENGTH' => '"Index_length"', 'DATA_FREE' => '"Data_free"', 'AUTO_INCREMENT' => '"Auto_increment"',
+            'CREATE_TIME' => '"Create_time"', 'UPDATE_TIME' => '"Update_time"', 'CHECK_TIME' => '"Check_time"',
+            'TABLE_COLLATION' => '"Collation"', 'CHECKSUM' => '"Checksum"', 'CREATE_OPTIONS' => '"Create_options"', 'TABLE_COMMENT' => '"Comment"',
+        ],
+        'COLUMNS' => [
+            'TABLE_CATALOG' => "'def'", 'TABLE_SCHEMA' => 'current_database()::text', 'TABLE_NAME' => '"Table"', 'COLUMN_NAME' => '"Field"',
+            'ORDINAL_POSITION' => 'ordinal', 'COLUMN_DEFAULT' => '"Default"', 'IS_NULLABLE' => '"Null"',
+            'DATA_TYPE' => "substring(\"Type\" from '^[a-z]+')",
+            'CHARACTER_MAXIMUM_LENGTH' => "CASE WHEN \"Type\" ~ 'char' THEN substring(\"Type\" from '[0-9]+')::bigint WHEN \"Type\" ~ 'text|blob' THEN 4294967295 END",
+            'NUMERIC_PRECISION' => "CASE WHEN \"Type\" ~ 'decimal' THEN substring(\"Type\" from '[0-9]+')::bigint END",
+            'NUMERIC_SCALE' => "CASE WHEN \"Type\" ~ 'decimal' THEN substring(\"Type\" from ',([0-9]+)')::bigint END",
+            'CHARACTER_SET_NAME' => "CASE WHEN \"Collation\" IS NOT NULL THEN 'utf8mb4' END", 'COLLATION_NAME' => '"Collation"',
+            'COLUMN_TYPE' => '"Type"', 'COLUMN_KEY' => '"Key"', 'EXTRA' => '"Extra"', 'PRIVILEGES' => '"Privileges"', 'COLUMN_COMMENT' => '"Comment"',
+        ],
+        'STATISTICS' => [
+            'TABLE_CATALOG' => "'def'", 'TABLE_SCHEMA' => 'current_database()::text', 'TABLE_NAME' => '"Table"', 'NON_UNIQUE' => '"Non_unique"',
+            'INDEX_SCHEMA' => 'current_database()::text', 'INDEX_NAME' => '"Key_name"', 'SEQ_IN_INDEX' => '"Seq_in_index"', 'COLUMN_NAME' => '"Column_name"',
+            'COLLATION' => '"Collation"', 'CARDINALITY' => '"Cardinality"', 'SUB_PART' => '"Sub_part"', 'PACKED' => '"Packed"', 'NULLABLE' => '"Null"',
+            'INDEX_TYPE' => '"Index_type"', 'COMMENT' => '"Comment"', 'INDEX_COMMENT' => '"Index_comment"', 'IS_VISIBLE' => '"Visible"', 'EXPRESSION' => '"Expression"',
+        ],
+        'KEY_COLUMN_USAGE' => [
+            'CONSTRAINT_SCHEMA' => 'current_database()::text', 'CONSTRAINT_NAME' => "CASE o.contype WHEN 'p' THEN 'PRIMARY' ELSE o.conname::text END",
+            'TABLE_SCHEMA' => 'current_database()::text', 'TABLE_NAME' => 't.relname::text', 'COLUMN_NAME' => 'a.attname::text', 'ORDINAL_POSITION' => 'k.ord',
+            'REFERENCED_TABLE_SCHEMA' => 'CASE WHEN f.oid IS NOT NULL THEN current_database()::text END', 'REFERENCED_TABLE_NAME' => 'f.relname::text',
+            'REFERENCED_COLUMN_NAME' => 'b.attname::text',
+        ],
+    ];
+
+    private const KEY_COLUMNS = <<<'SQL'
+        pg_constraint o JOIN pg_class t ON t.oid = o.conrelid CROSS JOIN LATERAL generate_series(1, cardinality(o.conkey)) AS k(ord)
+        JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = o.conkey[k.ord]
+        LEFT JOIN pg_class f ON f.oid = o.confrelid AND o.contype = 'f' LEFT JOIN pg_attribute b ON b.attrelid = f.oid AND b.attnum = o.confkey[k.ord]
+        WHERE o.contype IN ('p', 'u', 'f') AND t.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())
+        SQL;
+
+    /**
+     * A query with the columns and rows of a view of MySQL's
+     * information_schema, where the schema is the database.
+     *
+     * @return string|null null for a view that is not provided
+     */
+    public static function informationSchema(string $view): ?string
+    {
+        $view = strtoupper($view);
+        $inSchema = "t.relkind IN ('r', 'p') AND t.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())";
+        $source = match ($view) {
+            'TABLES' => '(' . self::TABLE_STATUS . ') AS source',
+            'COLUMNS' => '(' . substr_replace(self::COLUMNS, $inSchema, (int) strrpos(self::COLUMNS, '%s'), 2) . ') AS source',
+            'STATISTICS' => '(' . substr_replace(self::INDEXES, $inSchema, (int) strrpos(self::INDEXES, '%s'), 2) . ') AS source',
+            'KEY_COLUMN_USAGE' => self::KEY_COLUMNS,
+            default => null,
+        };
+        if ($source === null) {
+            return null;
+        }
+
+        $columns = [];
+        foreach (self::INFORMATION_SCHEMA[$view] as $name => $expression) {
+            $columns[] = \sprintf('%s AS "%s"', $expression, $name);
+        }
+
+        return 'SELECT ' . implode(', ', $columns) . ' FROM ' . $source;
+    }
+
+    /**
+     * Whether a view of information_schema has a column of this name.
+     */
+    public static function isInformationSchemaColumn(string $name): bool
+    {
+        return isset(array_merge(...array_values(self::INFORMATION_SCHEMA))[strtoupper($name)]);
+    }
 
     /**
      * @return list<string>|null null when $sql is not a statement this class handles
@@ -180,6 +258,15 @@ final class PostgreSQLShowTranslator
                 => ["SELECT 'GRANT ALL PRIVILEGES ON *.* TO ''root''@''localhost''' AS \"Grants for root@localhost\""],
             preg_match('/^SHOW\s+CREATE\s+(?:PROCEDURE|FUNCTION)\b/i', $sql) === 1
                 => ['SELECT \'\' AS "Procedure", \'\' AS "Create Procedure" WHERE false'],
+            preg_match('/^SHOW\s+COUNT\s*\(\s*\*\s*\)\s+(WARNINGS|ERRORS)$/i', $sql, $m) === 1
+                => [\sprintf('SELECT 0 AS "@@session.%s"', strtolower($m[1]) === 'errors' ? 'error_count' : 'warning_count')],
+            preg_match('/^SHOW\s+(?:STORAGE\s+)?ENGINES$/i', $sql) === 1
+                => ["SELECT 'InnoDB' AS \"Engine\", 'DEFAULT' AS \"Support\", '' AS \"Comment\", 'YES' AS \"Transactions\", 'NO' AS \"XA\", 'YES' AS \"Savepoints\""],
+            // Those of PostgreSQL cannot be restored from what MySQL shows.
+            preg_match('/^SHOW\s+TRIGGERS\b/i', $sql) === 1
+                => ['SELECT \'\' AS "Trigger", \'\' AS "Event", \'\' AS "Table", \'\' AS "Statement", \'\' AS "Timing" WHERE false'],
+            preg_match('/^SHOW\s+(?:PROCEDURE|FUNCTION)\s+STATUS\b/i', $sql) === 1
+                => ['SELECT \'\' AS "Db", \'\' AS "Name", \'\' AS "Type" WHERE false'],
             preg_match('/^SHOW\s+(?:WARNINGS|ERRORS)\b/i', $sql) === 1
                 => ['SELECT \'\' AS "Level", 0 AS "Code", \'\' AS "Message" WHERE false'],
             default => null,
@@ -206,7 +293,7 @@ final class PostgreSQLShowTranslator
     {
         $at = (int) strrpos($query, '%s');
 
-        return substr($query, 0, $at) . $this->literal($table) . substr($query, $at + 2);
+        return substr($query, 0, $at) . 't.relname = ' . $this->literal($table) . ' AND pg_table_is_visible(t.oid)' . substr($query, $at + 2);
     }
 
     /**

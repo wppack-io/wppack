@@ -17,6 +17,7 @@ use PhpMyAdmin\SqlParser\Token;
 use PhpMyAdmin\SqlParser\TokenType;
 use WPPack\Component\Database\Exception\UnsupportedFeatureException;
 use WPPack\Component\Database\Sql\MySQLStringLiteral;
+use WPPack\Component\Database\Sql\QueryRewriter;
 use WPPack\Component\Database\Translator\QueryTranslatorHelpersTrait;
 
 /**
@@ -67,6 +68,9 @@ final class PostgreSQLFunctionTranslator
         '%Y', '%y', '%m', '%c', '%d', '%e', '%H', '%k', '%h', '%I', '%l', '%i', '%s', '%S', '%f', '%p', '%T', '%r', '%j', '%W', '%a', '%M', '%b', '%D',
     ];
 
+    /** The time of a date, in a pattern. */
+    private const TIME = '([ T]([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9]){0,1}){0,1}';
+
     private const DATE_RESULTS = ['CURDATE', 'CURRENT_DATE', 'DATE', 'LAST_DAY', 'MAKEDATE', 'UTC_DATE', 'FROM_DAYS'];
 
     public function __construct(
@@ -115,13 +119,14 @@ final class PostgreSQLFunctionTranslator
                 'FROM_DAYS' => \sprintf("(DATE '0001-01-01' + %s::int - 366)", $this->operand($args[0])),
                 'EXTRACT' => $this->extract($args[0]),
                 'UNIX_TIMESTAMP' => \sprintf('FLOOR(EXTRACT(EPOCH FROM %s::timestamptz))::bigint', $this->operand($args[0])),
-                'FROM_UNIXTIME' => \sprintf('TO_TIMESTAMP(%s)::timestamp', $sql(0)),
+                'FROM_UNIXTIME' => \sprintf('TO_TIMESTAMP(%s)::timestamp', $this->numeric($args[0])),
                 'SEC_TO_TIME' => \sprintf("TO_CHAR(%s * INTERVAL '1 second', 'HH24:MI:SS')", $this->operand($args[0])),
                 'TIME_TO_SEC' => \sprintf('EXTRACT(EPOCH FROM %s::interval)::int', $this->operand($args[0])),
                 'NOW', 'CURRENT_TIMESTAMP', 'SYSDATE', 'LOCALTIMESTAMP' => \sprintf('LOCALTIMESTAMP(%s)', $sql(0)),
                 'UTC_TIMESTAMP' => \sprintf("(NOW() AT TIME ZONE 'UTC')::timestamp(%s)", $sql(0)),
                 // Bytes in MySQL.
                 'LENGTH' => \sprintf('OCTET_LENGTH(%s)', self::isName($args[0]) ? $sql(0) : $this->operand($args[0]) . '::text'),
+                'OCTET_LENGTH' => self::isName($args[0]) ? null : \sprintf('OCTET_LENGTH(%s::text)', $this->operand($args[0])),
                 'CHAR_LENGTH', 'CHARACTER_LENGTH' => \sprintf('LENGTH(%s)', $sql(0)),
                 'LCASE' => \sprintf('LOWER(%s)', $sql(0)),
                 'UCASE' => \sprintf('UPPER(%s)', $sql(0)),
@@ -147,12 +152,12 @@ final class PostgreSQLFunctionTranslator
                 'JSON_UNQUOTE' => \sprintf("(%s #>> '{}')", ($args[0][0] ?? null) !== null && self::keyword($args[0][0]) === 'JSON_EXTRACT' ? $sql(0) : $this->operand($args[0]) . '::jsonb'),
                 'JSON_ARRAY' => \sprintf('JSON_BUILD_ARRAY(%s)', $sql(0)),
                 'SLEEP' => \sprintf('(SELECT 0 FROM PG_SLEEP(%s))', $sql(0)),
-                'RELEASE_LOCK' => \sprintf('PG_ADVISORY_UNLOCK(HASHTEXT(%s)::bigint)::int', $sql(0)),
-                'IS_FREE_LOCK' => $this->once([$args[0]], static fn(string $lock): string => \sprintf(
+                'RELEASE_LOCK' => \sprintf('PG_ADVISORY_UNLOCK(HASHTEXT(%s)::bigint)::int', $this->lockName($args[0])),
+                'IS_FREE_LOCK' => $this->once([$this->unhashed($args[0])], static fn(string $lock): string => \sprintf(
                     '(CASE WHEN PG_TRY_ADVISORY_LOCK(HASHTEXT(%1$s)::bigint) THEN PG_ADVISORY_UNLOCK(HASHTEXT(%1$s)::bigint)::int ELSE 0 END)',
                     $lock,
                 )),
-                default => \in_array($name, self::NUMERIC, true) && $this->isMetaValue($args[0]) ? \sprintf('%s(%s)', $name, $this->number($sql(0))) : null,
+                default => \in_array($name, self::NUMERIC, true) && $this->isText($args[0]) ? \sprintf('%s(%s)', $name, $this->numeric($args[0])) : null,
             };
 
             return $result;
@@ -162,15 +167,15 @@ final class PostgreSQLFunctionTranslator
             $name === 'GROUP_CONCAT' => $this->groupConcat($args),
             $name === 'NULLIF' && $count === 2 && $this->expressions->isCondition($args[0]) && \count($args[1]) === 1 && $args[1][0]->type === TokenType::Bool
                 => \sprintf('NULLIF(%s, %s)', $this->expressions->translateCondition($args[0]), strtoupper($args[1][0]->token)),
-            $name === 'IFNULL' && $count === 2 => \sprintf('COALESCE(%s, %s)', $sql(0), $sql(1)),
-            $name === 'IF' && $count === 3 => \sprintf('CASE WHEN %s THEN %s ELSE %s END', $this->expressions->translateCondition($args[0]), $sql(1), $sql(2)),
+            \in_array($name, ['IFNULL', 'COALESCE'], true) => \sprintf('COALESCE(%s)', implode(', ', $this->results($args))),
+            $name === 'IF' && $count === 3 => \sprintf('CASE WHEN %s THEN %s ELSE %s END', $this->expressions->translateCondition($args[0]), ...$this->results([$args[1], $args[2]])),
             $name === 'FIELD' => $this->field($args),
             $name === 'ELT' => $this->elt($args),
             \in_array($name, ['GREATEST', 'LEAST'], true) => $this->extreme($name, $args),
             $name === 'CONCAT' => $this->concat($args),
             $name === 'CONVERT' && $count === 2 => $this->castTo($args[0], $args[1]),
-            $name === 'ROUND' && $count === 2 => \sprintf('ROUND(%s::numeric, %s)', $this->operand($args[0]), $sql(1)),
-            $name === 'TRUNCATE' && $count === 2 => \sprintf('TRUNC(%s::numeric, %s)', $this->operand($args[0]), $sql(1)),
+            $name === 'ROUND' && $count === 2 => \sprintf('ROUND(%s::numeric, %s)', $this->numeric($args[0]), $sql(1)),
+            $name === 'TRUNCATE' && $count === 2 => \sprintf('TRUNC(%s::numeric, %s)', $this->numeric($args[0]), $sql(1)),
             $name === 'FORMAT' && $count === 2 => $this->format($args[0], $args[1]),
             $name === 'LEFT' && $count === 2 => \sprintf('SUBSTRING(%s::text FROM 1 FOR %s)', $this->operand($args[0]), $sql(1)),
             $name === 'RIGHT' && $count === 2 => \sprintf('RIGHT(%s::text, %s)', $this->operand($args[0]), $sql(1)),
@@ -203,7 +208,7 @@ final class PostgreSQLFunctionTranslator
             $name === 'TIMESTAMPADD' && $count === 3 => \sprintf('(%s + %s)', $this->interval($args[1], self::keyword($args[0][0] ?? null)), $this->timestamp($args[2])),
             $name === 'DATE_FORMAT' && $count === 2 => $this->dateFormat($this->temporal($args[0]), $args[1], $name),
             $name === 'TIME_FORMAT' && $count === 2 => $this->dateFormat($this->temporal($args[0]), $args[1], $name),
-            $name === 'FROM_UNIXTIME' && $count === 2 => $this->dateFormat(\sprintf('TO_TIMESTAMP(%s)', $sql(0)), $args[1], $name),
+            $name === 'FROM_UNIXTIME' && $count === 2 => $this->dateFormat(\sprintf('TO_TIMESTAMP(%s)', $this->numeric($args[0])), $args[1], $name),
             $name === 'STR_TO_DATE' && $count === 2 => $this->strToDate($args[0], $args[1]),
             $name === 'WEEK' && $count === 2 => $this->week($args[0], $this->mode($name, $args[1])),
             $name === 'YEARWEEK' && $count === 2 => $this->yearWeek($args[0], $this->mode($name, $args[1])),
@@ -221,7 +226,13 @@ final class PostgreSQLFunctionTranslator
             $name === 'JSON_EXTRACT' && $count === 2 => $this->jsonExtract($args[0], $args[1]),
             $name === 'JSON_ARRAY' => \sprintf('JSON_BUILD_ARRAY(%s)', implode(', ', array_map($this->expressions->translateTokens(...), $args))),
             $name === 'JSON_OBJECT' => \sprintf('JSON_BUILD_OBJECT(%s)', implode(', ', array_map($this->expressions->translateTokens(...), $args))),
-            $name === 'GET_LOCK' => \sprintf('PG_TRY_ADVISORY_LOCK(HASHTEXT(%s)::bigint)::int', $sql(0)),
+            // The lock is tried once; a timeout that is bound has to be used.
+            $name === 'GET_LOCK' && str_contains($sql(1), '?') => \sprintf(
+                '(CASE WHEN PG_TRY_ADVISORY_LOCK(HASHTEXT(%s)::bigint) THEN 1 ELSE 0 * %s::int END)',
+                $this->lockName($args[0]),
+                $this->operand($args[1]),
+            ),
+            $name === 'GET_LOCK' => \sprintf('PG_TRY_ADVISORY_LOCK(HASHTEXT(%s)::bigint)::int', $this->lockName($args[0])),
             default => null,
         };
     }
@@ -290,7 +301,7 @@ final class PostgreSQLFunctionTranslator
             return \sprintf("INTERVAL '%s %s'", $number, $name);
         }
 
-        return \sprintf("%s * INTERVAL '%d %s'", $this->operand($value), $factor, $name);
+        return \sprintf("%s * INTERVAL '%d %s'", $this->numeric($value), $factor, $name);
     }
 
     /**
@@ -727,7 +738,7 @@ final class PostgreSQLFunctionTranslator
                 'SIGNED', 'UNSIGNED' => $this->integer($sql),
                 'DECIMAL', 'FLOAT', 'DOUBLE', 'REAL' => $this->number($sql),
                 'DATE' => $this->date($sql, '', 'date'),
-                'DATETIME' => $this->date($sql, '([ T]([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9]){0,1}){0,1}', 'timestamp' . $precision),
+                'DATETIME' => $this->date($sql, self::TIME, 'timestamp' . $precision),
                 default => null,
             };
             if ($coerced !== null) {
@@ -781,11 +792,136 @@ final class PostgreSQLFunctionTranslator
     }
 
     /**
+     * Reads text as a value of a column's type, if that is not text itself.
+     */
+    public function readAs(?string $type, string $sql): ?string
+    {
+        return match (true) {
+            $type === null => null,
+            \in_array($type, ['bigint', 'integer', 'smallint'], true) => $this->integer($sql),
+            preg_match('/^(?:numeric|real|double)/', $type) === 1 => $this->number($sql),
+            str_starts_with($type, 'timestamp') => $this->date($sql, self::TIME, 'timestamp'),
+            $type === 'date' => $this->date($sql, '', 'date'),
+            default => null,
+        };
+    }
+
+    /**
+     * An operand that is read as a number if it is text.
+     *
      * @param list<Token> $tokens
      */
-    private function isMetaValue(array $tokens): bool
+    private function numeric(array $tokens): string
     {
-        return self::isName($tokens) && str_ends_with(rtrim($tokens[\count($tokens) - 1]->token, '`'), '_value') && $this->expressions->isTextColumn($tokens);
+        return $this->isText($tokens) ? $this->once([$tokens], $this->number(...)) : $this->operand($tokens);
+    }
+
+    /**
+     * Whether an expression gives text: a meta value, or a choice among
+     * values that has one.
+     *
+     * @param list<Token> $tokens
+     */
+    private function isText(array $tokens): bool
+    {
+        $tokens = $this->trimTokens($tokens);
+        if ($tokens === []) {
+            return false;
+        }
+
+        if (self::isName($tokens)) {
+            return str_ends_with(rtrim($tokens[\count($tokens) - 1]->token, '`'), '_value') && $this->expressions->isTextColumn($tokens);
+        }
+
+        if (\count($tokens) === 1) {
+            return $tokens[0]->type === TokenType::String && !is_numeric(MySQLStringLiteral::decode($tokens[0]->token));
+        }
+
+        $name = self::keyword($tokens[0]);
+        if ($name === 'CASE' && self::keyword($tokens[\count($tokens) - 1]) === 'END') {
+            return array_filter(PostgreSQLQueryTranslator::resultsOfCase(\array_slice($tokens, 1)), $this->isText(...)) !== [];
+        }
+
+        $isChoice = \in_array($name, ['IF', 'IFNULL', 'COALESCE', 'NULLIF', 'MAX', 'MIN', 'ANY_VALUE'], true);
+        if (!$isChoice && $name !== '(') {
+            return false;
+        }
+
+        $rw = new QueryRewriter($tokens, \count($tokens));
+        if ($name === '(') {
+            $inner = \array_slice($tokens, 1, -1);
+
+            return $tokens[\count($tokens) - 1]->token === ')' && self::keyword($this->trimTokens($inner)[0] ?? null) !== 'SELECT' && $this->isText($inner);
+        }
+        $args = $this->extractFunctionArgs($rw);
+        if ($args === null || $rw->peek() !== null) {
+            return false;
+        }
+
+        return array_filter($name === 'IF' ? \array_slice($args, 1) : $args, $this->isText(...)) !== [];
+    }
+
+    /**
+     * Whether text and something else are among the values to choose from.
+     * MySQL gives text then, and PostgreSQL refuses.
+     *
+     * @param list<list<Token>> $results
+     */
+    public function hasMixedResults(array $results): bool
+    {
+        $count = \count(array_filter($results, $this->isText(...)));
+
+        return $count > 0 && $count < \count($results);
+    }
+
+    /**
+     * @param list<list<Token>> $args
+     *
+     * @return list<string>
+     */
+    private function results(array $args): array
+    {
+        return array_map($this->hasMixedResults($args) ? $this->asText(...) : $this->expressions->translateTokens(...), $args);
+    }
+
+    /**
+     * Translates one of several values to choose from, as text.
+     *
+     * @param list<Token> $tokens
+     */
+    public function asText(array $tokens): string
+    {
+        $tokens = $this->trimTokens($tokens);
+        $sql = $this->expressions->translateTokens($tokens);
+
+        return match (true) {
+            \count($tokens) === 1 && $tokens[0]->type === TokenType::Number => "'" . $sql . "'",
+            \count($tokens) === 1 && (\in_array($tokens[0]->type, [TokenType::String, TokenType::Bool], true) || \in_array(self::keyword($tokens[0]), ['NULL', '?'], true)),
+            $this->isText($tokens),
+            self::isName($tokens) && $this->expressions->isTextColumn($tokens) => $sql,
+            default => $this->operand($tokens) . '::text',
+        };
+    }
+
+    /**
+     * Only the value of a lock's name matters, so SHA1(), which PostgreSQL
+     * does not have, can be left out.
+     *
+     * @param list<Token> $name
+     *
+     * @return list<Token>
+     */
+    private function unhashed(array $name): array
+    {
+        return self::keyword($name[0] ?? null) === 'SHA1' ? $this->trimTokens(\array_slice($name, 1)) : $name;
+    }
+
+    /**
+     * @param list<Token> $name
+     */
+    private function lockName(array $name): string
+    {
+        return $this->expressions->translateTokens($this->unhashed($name));
     }
 
     /**
@@ -876,7 +1012,8 @@ final class PostgreSQLFunctionTranslator
         return \sprintf('%s(%s%s)', $name, $distinct, match (true) {
             // Counts the rows that meet a condition.
             $this->expressions->isCondition($arg) => \sprintf('(%s)::int', $this->expressions->translateCondition($arg)),
-            self::isName($arg) && $this->expressions->isTextColumn($arg) => $this->number($sql),
+            $this->isText($arg) => $this->numeric($arg),
+            self::isName($arg) && $this->expressions->mayBeSelectedText($arg) => $this->number($sql),
             default => $sql,
         });
     }

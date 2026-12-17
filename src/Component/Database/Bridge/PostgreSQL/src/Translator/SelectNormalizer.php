@@ -57,6 +57,11 @@ final class SelectNormalizer
             return $sql;
         }
 
+        // PostgreSQL locks no rows that are aggregated in the same query.
+        if (preg_match('/^\s*SELECT\s+(COUNT|SUM|MIN|MAX)\s*\(\s*((?:[^()]++|\([^()]*\))+?)\s*\)\s*((?:AS\s+)?(?!FROM\b)[`\w]+)?\s*\bFROM\b(.+)\bFOR\s+UPDATE\s*;?\s*$/is', $sql, $m) && !preg_match('/\bGROUP\s+BY\b|^DISTINCT\b/i', $m[4] . ' ' . $m[2])) {
+            return \sprintf('SELECT %s(_v) %s FROM (SELECT %s AS _v FROM%sFOR UPDATE) AS _rows', $m[1], $m[3], $m[2] === '*' ? '1' : $m[2], $m[4]);
+        }
+
         $clauses = StatementSplitter::clauses($sql, self::CLAUSES);
         if (array_diff(array_keys($clauses), self::REWRITABLE) !== []
             || !preg_match('/^SELECT\s+((?:(?:DISTINCT|DISTINCTROW|ALL|HIGH_PRIORITY|STRAIGHT_JOIN|SQL_\w+)\s+)*)(.+)$/is', $clauses[''], $m)) {

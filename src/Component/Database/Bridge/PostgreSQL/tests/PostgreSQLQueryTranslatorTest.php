@@ -455,10 +455,10 @@ final class PostgreSQLQueryTranslatorTest extends TestCase
     public function fromUnixtimeInSelect(): void
     {
         $result = $this->translator->translate(
-            'SELECT FROM_UNIXTIME(meta_value) AS date FROM `wp_postmeta` WHERE meta_key = "_timestamp"',
+            'SELECT FROM_UNIXTIME(created) AS date FROM `wp_log`',
         );
 
-        self::assertStringContainsString('TO_TIMESTAMP(meta_value)', $result[0]);
+        self::assertSame('SELECT TO_TIMESTAMP(created)::timestamp AS date FROM "wp_log"', $result[0]);
     }
 
     // ── Multi-line and schema queries ──

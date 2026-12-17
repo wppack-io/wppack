@@ -1,0 +1,487 @@
+<?php
+
+/*
+ * This file is part of the WPPack package.
+ *
+ * (c) Tsuyoshi Tsurushima
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+declare(strict_types=1);
+
+// Queries of the kind that the plugins named send, on tables made up for this
+// test, in the order they are run; the rows are those of MySQL 8.4. A query
+// that returns none has null.
+return [
+    'tables' => [
+        'posts' => 'ID bigint unsigned NOT NULL AUTO_INCREMENT, post_title text NOT NULL, post_type varchar(20) NOT NULL DEFAULT \'post\', post_status varchar(20) NOT NULL DEFAULT \'publish\', post_parent bigint unsigned NOT NULL DEFAULT 0, post_date datetime NOT NULL DEFAULT \'0000-00-00 00:00:00\', menu_order int NOT NULL DEFAULT 0, PRIMARY KEY (ID), KEY type_status (post_type, post_status)',
+        'postmeta' => 'meta_id bigint unsigned NOT NULL AUTO_INCREMENT, post_id bigint unsigned NOT NULL DEFAULT 0, meta_key varchar(191) DEFAULT NULL, meta_value longtext, PRIMARY KEY (meta_id), KEY post_id (post_id)',
+        'comments' => 'comment_ID bigint unsigned NOT NULL AUTO_INCREMENT, comment_post_ID bigint unsigned NOT NULL DEFAULT 0, comment_approved varchar(20) NOT NULL DEFAULT \'1\', PRIMARY KEY (comment_ID)',
+        'options' => 'option_id bigint unsigned NOT NULL AUTO_INCREMENT, option_name varchar(191) NOT NULL DEFAULT \'\', option_value longtext NOT NULL, PRIMARY KEY (option_id), UNIQUE KEY option_name (option_name)',
+        'tickets' => 'ticket_id bigint unsigned NOT NULL AUTO_INCREMENT, holder bigint unsigned NOT NULL, uses_left varchar(9) DEFAULT NULL, valid_until datetime DEFAULT NULL, used bigint unsigned NOT NULL DEFAULT 0, PRIMARY KEY (ticket_id)',
+        'items' => 'item_id bigint unsigned NOT NULL AUTO_INCREMENT, basket bigint unsigned NOT NULL, kind varchar(20) NOT NULL DEFAULT \'\', PRIMARY KEY (item_id)',
+        'itemmeta' => 'meta_id bigint unsigned NOT NULL AUTO_INCREMENT, item_id bigint unsigned NOT NULL, meta_key varchar(191) DEFAULT NULL, meta_value longtext, PRIMARY KEY (meta_id)',
+        'lookup' => 'item_id bigint unsigned NOT NULL, low decimal(19,4) DEFAULT NULL, high decimal(19,4) DEFAULT NULL, stock double DEFAULT NULL, PRIMARY KEY (item_id)',
+        'hits' => 'id int unsigned NOT NULL AUTO_INCREMENT, atTime double(17,6) NOT NULL, statusCode int NOT NULL DEFAULT 200, userAgent text, PRIMARY KEY (id)',
+        'limits' => 'slot_id bigint unsigned NOT NULL AUTO_INCREMENT, slot varchar(50) NOT NULL, expires bigint unsigned NOT NULL, remaining smallint NOT NULL DEFAULT 0, PRIMARY KEY (slot_id), UNIQUE KEY slot (slot)',
+        'queue' => 'job_id bigint unsigned NOT NULL AUTO_INCREMENT, state varchar(20) NOT NULL, claim_id bigint unsigned NOT NULL DEFAULT 0, due datetime DEFAULT NULL, tries int NOT NULL DEFAULT 0, PRIMARY KEY (job_id)',
+    ],
+    'rows' => [
+        'INSERT INTO wpt_d_posts (post_title, post_type, post_status, post_parent, post_date, menu_order) VALUES (\'Mug\', \'ware\', \'publish\', 0, \'2024-03-01 09:00:00\', 2), (\'Plate\', \'ware\', \'publish\', 0, \'2024-03-05 10:00:00\', 1), (\'Blue mug\', \'ware_kind\', \'publish\', 1, \'2024-03-02 11:00:00\', 0), (\'Picture\', \'attachment\', \'inherit\', 1, \'2024-03-03 12:00:00\', 0), (\'Fair\', \'gathering\', \'publish\', 0, \'2024-02-01 00:00:00\', 0)',
+        'INSERT INTO wpt_d_postmeta (post_id, meta_key, meta_value) VALUES (1, \'_cost\', \'12.50\'), (2, \'_cost\', \'8\'), (3, \'_cost\', \'\'), (1, \'_image\', \'4\'), (2, \'_image\', \'\'), (1, \'_left\', \'7\'), (2, \'_left\', NULL), (5, \'_starts\', \'2024-06-01 18:00:00\'), (5, \'_lasts\', \'5400\'), (5, \'_ends\', \'\'), (1, \'_seen\', \'1709280000\'), (3, \'_seen\', \'never\')',
+        'INSERT INTO wpt_d_comments (comment_post_ID, comment_approved) VALUES (1, \'1\'), (1, \'spam\'), (2, \'0\'), (2, \'1\')',
+        'INSERT INTO wpt_d_options (option_name, option_value) VALUES (\'counter\', \'41\'), (\'setup\', \'0\'), (\'label\', \'"quoted" text\')',
+        'INSERT INTO wpt_d_tickets (holder, uses_left, valid_until, used) VALUES (1, \'3\', NULL, 0), (1, \'\', \'2024-12-31 00:00:00\', 5), (2, \'0\', \'2024-01-01 00:00:00\', 9), (2, \'10\', \'2030-01-01 00:00:00\', 1)',
+        'INSERT INTO wpt_d_items (basket, kind) VALUES (1, \'line\'), (1, \'fee\'), (2, \'line\')',
+        'INSERT INTO wpt_d_itemmeta (item_id, meta_key, meta_value) VALUES (1, \'ware\', \'1\'), (1, \'sum\', \'25.00\'), (1, \'number\', \'2\'), (2, \'sum\', \'3.5\'), (3, \'ware\', \'2\'), (3, \'sum\', \'8\'), (3, \'number\', \'1\')',
+        'INSERT INTO wpt_d_lookup (item_id) VALUES (1), (2), (3)',
+        'INSERT INTO wpt_d_hits (atTime, statusCode, userAgent) VALUES (1709280000.5, 404, \'curl\'), (1709283600, 200, \'Mozilla\'), (1709366400.25, 200, NULL)',
+        'INSERT INTO wpt_d_queue (state, due) VALUES (\'waiting\', \'2024-03-01 00:00:00\'), (\'waiting\', \'2024-03-02 00:00:00\'), (\'done\', NULL), (\'waiting\', \'2024-03-03 00:00:00\')',
+    ],
+    'column names by another case (bbPress, Ninja Forms, WooCommerce)' => [
+        [
+            'SELECT id FROM wpt_d_posts WHERE post_type = \'ware\' ORDER BY id DESC',
+            [],
+            [['id' => '2'], ['id' => '1']],
+        ],
+        [
+            'SELECT p.id, p.post_title FROM wpt_d_posts p LEFT JOIN wpt_d_postmeta m ON p.id = m.post_id AND m.meta_key = \'_cost\' WHERE m.meta_value <> \'\' ORDER BY p.id',
+            [],
+            [['id' => '1', 'post_title' => 'Mug'], ['id' => '2', 'post_title' => 'Plate']],
+        ],
+        [
+            'SELECT comment_id, comment_post_id FROM wpt_d_comments WHERE comment_post_id = %d ORDER BY comment_id',
+            [2],
+            [['comment_id' => '3', 'comment_post_id' => '2'], ['comment_id' => '4', 'comment_post_id' => '2']],
+        ],
+        [
+            'SELECT (SELECT COUNT(*) FROM wpt_d_comments c WHERE c.comment_post_id = p.ID) AS total, p.ID AS id FROM wpt_d_posts p WHERE p.post_parent = 0 ORDER BY id',
+            [],
+            [['total' => '2', 'id' => '1'], ['total' => '2', 'id' => '2'], ['total' => '0', 'id' => '5']],
+        ],
+        [
+            'SELECT STATUSCODE AS code, COUNT(*) AS n FROM wpt_d_hits GROUP BY STATUSCODE ORDER BY code',
+            [],
+            [['code' => '200', 'n' => '2'], ['code' => '404', 'n' => '1']],
+        ],
+    ],
+    'text in double quotes (Elementor, Yoast SEO, WPForms)' => [
+        [
+            'SELECT `post_id` FROM `wpt_d_postmeta` WHERE `meta_key` = "_cost" AND meta_value <> "" ORDER BY post_id',
+            [],
+            [['post_id' => '1'], ['post_id' => '2']],
+        ],
+        [
+            'SELECT option_name FROM wpt_d_options WHERE option_value LIKE \'%"quoted"%\'',
+            [],
+            [['option_name' => 'label']],
+        ],
+        [
+            'SELECT option_name AS n FROM wpt_d_options WHERE option_name IN ("label", \'setup\') AND option_value != "it\'s" ORDER BY 1',
+            [],
+            [['n' => 'label'], ['n' => 'setup']],
+        ],
+        [
+            'SELECT CONCAT(post_title, " ", %s) AS t FROM wpt_d_posts WHERE post_status = "%1$s" AND ID = 4',
+            ['inherit'],
+            [['t' => 'Picture inherit']],
+        ],
+        [
+            'SELECT %i FROM %i WHERE %i = "%s"',
+            ['option_value', 'wpt_d_options', 'option_name', 'label'],
+            [['option_value' => '"quoted" text']],
+        ],
+    ],
+    'meta values as keys of other tables (WooCommerce, The Events Calendar)' => [
+        [
+            'SELECT i.post_title AS image FROM wpt_d_postmeta m JOIN wpt_d_posts i ON i.ID = m.meta_value WHERE m.meta_key = \'_image\'',
+            [],
+            [['image' => 'Picture']],
+        ],
+        [
+            'SELECT ID FROM wpt_d_posts WHERE ID IN (SELECT meta_value FROM wpt_d_postmeta WHERE meta_key = %s)',
+            ['_image'],
+            [['ID' => '4']],
+        ],
+        [
+            'SELECT ID FROM wpt_d_posts WHERE post_type = \'attachment\' AND ID NOT IN (SELECT DISTINCT meta_value FROM wpt_d_postmeta WHERE meta_key = \'_image\')',
+            [],
+            [],
+        ],
+        [
+            'SELECT post_id FROM wpt_d_postmeta WHERE meta_key = \'_image\' AND meta_value IN (SELECT ID FROM wpt_d_posts)',
+            [],
+            [['post_id' => '1']],
+        ],
+        [
+            'SELECT post_id FROM wpt_d_postmeta WHERE meta_key = \'_cost\' AND meta_value IN (8, 12.5) ORDER BY post_id',
+            [],
+            [['post_id' => '1'], ['post_id' => '2']],
+        ],
+        [
+            'SELECT p.ID FROM wpt_d_posts p JOIN wpt_d_postmeta m ON m.post_id = p.ID AND m.meta_key = \'_starts\' WHERE p.post_date < m.meta_value',
+            [],
+            [['ID' => '5']],
+        ],
+    ],
+    'totals of meta values (Easy Digital Downloads, WooCommerce)' => [
+        [
+            'SELECT i.basket, SUM(CASE WHEN m.meta_key = \'sum\' THEN m.meta_value ELSE 0 END) AS total, MAX(CASE WHEN m.meta_key = \'number\' THEN m.meta_value END) AS number FROM wpt_d_items i JOIN wpt_d_itemmeta m ON m.item_id = i.item_id GROUP BY i.basket ORDER BY total DESC',
+            [],
+            [['basket' => '1', 'total' => '28.5', 'number' => '2'], ['basket' => '2', 'total' => '8', 'number' => '1']],
+        ],
+        [
+            'SELECT SUM(IF(meta_key = \'sum\', meta_value, 0)) AS a, ROUND(AVG(meta_value), 2) AS b, SUM(meta_value * 2) AS c FROM wpt_d_itemmeta WHERE meta_key = \'sum\'',
+            [],
+            [['a' => '36.5', 'b' => '12.17', 'c' => '73']],
+        ],
+        [
+            'SELECT COALESCE(MAX(meta_value), 0) AS m FROM wpt_d_postmeta WHERE meta_key = \'_left\' AND post_id = %d',
+            [2],
+            [['m' => '0']],
+        ],
+        [
+            'SELECT COALESCE(SUM(meta_value), 0) AS m FROM wpt_d_postmeta WHERE meta_key = %s',
+            ['none'],
+            [['m' => '0']],
+        ],
+        [
+            'SELECT ID, IFNULL(m.meta_value, \'none\') AS v, IF(m.meta_value > 0, m.meta_value, 0) AS w, COALESCE(m.meta_id, \'-\') AS x FROM wpt_d_posts LEFT JOIN wpt_d_postmeta m ON m.post_id = ID AND m.meta_key = \'_left\' WHERE post_type = \'ware\' ORDER BY ID',
+            [],
+            [['ID' => '1', 'v' => '7', 'w' => '7', 'x' => '6'], ['ID' => '2', 'v' => 'none', 'w' => '0', 'x' => '7']],
+        ],
+        [
+            'SELECT MIN(meta_value + 0) AS low, MAX(CAST(meta_value AS DECIMAL(10,2))) AS high, ROUND(meta_value, 1) AS one FROM wpt_d_postmeta WHERE meta_key = \'_cost\' AND post_id = 1 GROUP BY post_id',
+            [],
+            [['low' => '12.5', 'high' => '12.50', 'one' => '12.5']],
+        ],
+    ],
+    'dates in meta values (Easy Digital Downloads, The Events Calendar)' => [
+        [
+            'SELECT post_id, FROM_UNIXTIME(meta_value, \'%%Y\') AS y FROM wpt_d_postmeta WHERE meta_key = \'_seen\' ORDER BY post_id',
+            [],
+            [['post_id' => '1', 'y' => '2024'], ['post_id' => '3', 'y' => '1970']],
+        ],
+        [
+            'SELECT DATE_ADD(s.meta_value, INTERVAL l.meta_value SECOND) AS ends FROM wpt_d_postmeta s JOIN wpt_d_postmeta l ON l.post_id = s.post_id AND l.meta_key = \'_lasts\' WHERE s.meta_key = \'_starts\'',
+            [],
+            [['ends' => '2024-06-01 19:30:00']],
+        ],
+        [
+            'SELECT DATE_FORMAT(meta_value, \'%%d.%%m. %%H:%%i\') AS f, TIMESTAMPDIFF(DAY, \'2024-05-01\', meta_value) AS d FROM wpt_d_postmeta WHERE meta_key = %s',
+            ['_starts'],
+            [['f' => '01.06. 18:00', 'd' => '31']],
+        ],
+        [
+            'UPDATE wpt_d_postmeta e INNER JOIN wpt_d_postmeta s ON (e.post_id = s.post_id AND s.meta_key = \'_starts\') INNER JOIN wpt_d_postmeta l ON (e.post_id = l.post_id AND l.meta_key = \'_lasts\') SET e.meta_value = DATE_ADD(s.meta_value, INTERVAL l.meta_value SECOND) WHERE e.meta_key = \'_ends\' AND e.meta_value = \'\'',
+            [],
+            null,
+        ],
+        [
+            'SELECT meta_value FROM wpt_d_postmeta WHERE meta_key = \'_ends\'',
+            [],
+            [['meta_value' => '2024-06-01 19:30:00']],
+        ],
+    ],
+    'numbers in text columns (WooCommerce downloads)' => [
+        [
+            'SELECT ticket_id FROM wpt_d_tickets WHERE (uses_left > 0 OR uses_left = \'\') AND (valid_until IS NULL OR valid_until >= %s OR valid_until = \'0000-00-00 00:00:00\') ORDER BY ticket_id',
+            ['2024-06-01'],
+            [['ticket_id' => '1'], ['ticket_id' => '2'], ['ticket_id' => '4']],
+        ],
+        [
+            'UPDATE wpt_d_tickets SET used = used + 1, uses_left = IF(uses_left = \'\', \'\', GREATEST(0, uses_left - 1)) WHERE holder = %d',
+            [1],
+            null,
+        ],
+        [
+            'SELECT ticket_id, used, uses_left FROM wpt_d_tickets ORDER BY ticket_id',
+            [],
+            [['ticket_id' => '1', 'used' => '1', 'uses_left' => '2'], ['ticket_id' => '2', 'used' => '6', 'uses_left' => ''], ['ticket_id' => '3', 'used' => '9', 'uses_left' => '0'], ['ticket_id' => '4', 'used' => '1', 'uses_left' => '10']],
+        ],
+        [
+            'DELETE FROM wpt_d_tickets WHERE (uses_left != \'\' AND uses_left = 0) OR (valid_until IS NOT NULL AND valid_until < %s)',
+            ['2024-02-01'],
+            null,
+        ],
+        [
+            'SELECT COUNT(*) AS n FROM wpt_d_tickets',
+            [],
+            [['n' => '3']],
+        ],
+        [
+            'SELECT comment_ID FROM wpt_d_comments WHERE comment_approved = 1 ORDER BY comment_ID',
+            [],
+            [['comment_ID' => '1'], ['comment_ID' => '4']],
+        ],
+    ],
+    'options as counters (WooCommerce install, MonsterInsights)' => [
+        [
+            'UPDATE wpt_d_options SET option_value = 1 WHERE option_name = \'setup\' AND option_value < 1',
+            [],
+            null,
+        ],
+        [
+            'UPDATE wpt_d_options SET option_value = option_value + 1 WHERE option_name = %s',
+            ['counter'],
+            null,
+        ],
+        [
+            'INSERT INTO wpt_d_options (option_name, option_value) VALUES (\'counter\', 1), (\'fresh\', 1) ON DUPLICATE KEY UPDATE option_value = option_value + 1',
+            [],
+            null,
+        ],
+        [
+            'SELECT option_name, option_value FROM wpt_d_options WHERE option_name <> \'label\' ORDER BY option_name',
+            [],
+            [['option_name' => 'counter', 'option_value' => '43'], ['option_name' => 'fresh', 'option_value' => '1'], ['option_name' => 'setup', 'option_value' => '1']],
+        ],
+        [
+            'INSERT INTO wpt_d_options (option_name, option_value) VALUES (%s, %d) ON DUPLICATE KEY UPDATE option_value = 5',
+            ['counter', 9],
+            null,
+        ],
+        [
+            'SELECT option_value FROM wpt_d_options WHERE option_name = \'counter\'',
+            [],
+            [['option_value' => '5']],
+        ],
+    ],
+    'joins without a condition (WooCommerce order items)' => [
+        [
+            'SELECT i.item_id, m.meta_key FROM wpt_d_items i INNER JOIN wpt_d_itemmeta m WHERE m.item_id = i.item_id AND i.kind = \'fee\'',
+            [],
+            [['item_id' => '2', 'meta_key' => 'sum']],
+        ],
+        [
+            'SELECT COUNT(*) AS n FROM wpt_d_items a JOIN wpt_d_items b JOIN wpt_d_items c ON c.item_id = a.item_id',
+            [],
+            [['n' => '9']],
+        ],
+        [
+            'DELETE m FROM wpt_d_itemmeta AS m INNER JOIN wpt_d_items AS i WHERE m.item_id = i.item_id AND i.basket = %d AND i.kind = %s',
+            [1, 'fee'],
+            null,
+        ],
+        [
+            'SELECT COUNT(*) AS n FROM wpt_d_itemmeta',
+            [],
+            [['n' => '6']],
+        ],
+    ],
+    'lookup tables filled from meta (WooCommerce)' => [
+        [
+            'UPDATE wpt_d_lookup lt INNER JOIN (SELECT lt.item_id, MIN(meta_value + 0) AS low, MAX(meta_value + 0) AS high FROM wpt_d_lookup lt LEFT JOIN wpt_d_postmeta c ON lt.item_id = c.post_id AND c.meta_key = \'_cost\' WHERE c.meta_value <> \'\' GROUP BY lt.item_id) AS source ON source.item_id = lt.item_id SET lt.low = source.low, lt.high = source.high',
+            [],
+            null,
+        ],
+        [
+            'SELECT item_id, low, high FROM wpt_d_lookup ORDER BY item_id',
+            [],
+            [['item_id' => '1', 'low' => '12.5000', 'high' => '12.5000'], ['item_id' => '2', 'low' => '8.0000', 'high' => '8.0000'], ['item_id' => '3', 'low' => null, 'high' => null]],
+        ],
+        [
+            'INSERT INTO wpt_d_items (basket, kind) SELECT DISTINCT p.ID, %s FROM wpt_d_posts p LEFT JOIN wpt_d_items i ON i.basket = p.ID WHERE i.item_id IS NULL AND p.post_type = \'gathering\'',
+            ['gift'],
+            null,
+        ],
+        [
+            'INSERT INTO wpt_d_items (basket, kind) SELECT DISTINCT \'9\', post_type FROM wpt_d_posts WHERE post_type = \'ware\'',
+            [],
+            null,
+        ],
+        [
+            'SELECT basket, kind FROM wpt_d_items WHERE basket > 2 ORDER BY basket',
+            [],
+            [['basket' => '5', 'kind' => 'gift'], ['basket' => '9', 'kind' => 'ware']],
+        ],
+        [
+            'SELECT COUNT(meta_id) AS n FROM wpt_d_postmeta WHERE meta_key LIKE %s AND post_id = %d FOR UPDATE',
+            ['\\_c%', 1],
+            [['n' => '1']],
+        ],
+    ],
+    'rate limits by upsert (WooCommerce)' => [
+        [
+            'INSERT INTO wpt_d_limits (slot, expires, remaining) VALUES (%s, %d, %d) ON DUPLICATE KEY UPDATE remaining = IF(expires < %d, VALUES(remaining), GREATEST(remaining - 1, 0)), expires = IF(expires < %d, VALUES(expires), expires)',
+            ['qr', 100, 3, 50, 50],
+            null,
+        ],
+        [
+            'INSERT INTO wpt_d_limits (slot, expires, remaining) VALUES (%s, %d, %d) ON DUPLICATE KEY UPDATE remaining = IF(expires < %d, VALUES(remaining), GREATEST(remaining - 1, 0))',
+            ['qr', 200, 3, 60],
+            null,
+        ],
+        [
+            'SELECT slot, expires, remaining FROM wpt_d_limits',
+            [],
+            [['slot' => 'qr', 'expires' => '100', 'remaining' => '2']],
+        ],
+    ],
+    'claimed jobs (Action Scheduler)' => [
+        [
+            'UPDATE wpt_d_queue SET claim_id = %d, tries = tries + 1 WHERE claim_id = 0 AND state = %s AND due <= %s ORDER BY tries ASC, due ASC, job_id ASC LIMIT %d',
+            [7, 'waiting', '2024-03-02 12:00:00', 2],
+            null,
+        ],
+        [
+            'SELECT job_id, claim_id, tries FROM wpt_d_queue ORDER BY job_id',
+            [],
+            [['job_id' => '1', 'claim_id' => '7', 'tries' => '1'], ['job_id' => '2', 'claim_id' => '7', 'tries' => '1'], ['job_id' => '3', 'claim_id' => '0', 'tries' => '0'], ['job_id' => '4', 'claim_id' => '0', 'tries' => '0']],
+        ],
+        [
+            'SELECT job_id FROM wpt_d_queue WHERE state IN (%s, %s) AND claim_id = %d ORDER BY FIELD(state, \'waiting\', \'done\'), due DESC LIMIT 0, 5',
+            ['waiting', 'done', 0],
+            [['job_id' => '4'], ['job_id' => '3']],
+        ],
+        [
+            'SELECT q.state, COUNT(q.state) AS number FROM wpt_d_queue q GROUP BY q.state HAVING number > 1',
+            [],
+            [['state' => 'waiting', 'number' => '3']],
+        ],
+    ],
+    'traffic log (Wordfence, WP Statistics)' => [
+        [
+            'SELECT DATE(FROM_UNIXTIME(atTime)) AS day, COUNT(*) AS hits, SUM(statusCode = 404) AS missing FROM wpt_d_hits GROUP BY day ORDER BY day DESC',
+            [],
+            [['day' => '2024-03-02', 'hits' => '1', 'missing' => '0'], ['day' => '2024-03-01', 'hits' => '2', 'missing' => '1']],
+        ],
+        [
+            'SELECT !ISNULL(userAgent) AS known FROM wpt_d_hits ORDER BY id',
+            [],
+            [['known' => '1'], ['known' => '1'], ['known' => '0']],
+        ],
+        [
+            'SELECT id, atTime FROM wpt_d_hits WHERE atTime > %.6f ORDER BY atTime DESC LIMIT %d',
+            [1709280001.5, 1],
+            [['id' => '3', 'atTime' => '1709366400.250000']],
+        ],
+        [
+            'SELECT FLOOR(atTime / 3600) * 3600 AS slot, COUNT(DISTINCT userAgent) AS agents FROM wpt_d_hits GROUP BY slot ORDER BY slot',
+            [],
+            [['slot' => '1709280000', 'agents' => '1'], ['slot' => '1709283600', 'agents' => '1'], ['slot' => '1709366400', 'agents' => '0']],
+        ],
+    ],
+    'information_schema (All in One SEO, Ninja Forms, Wordfence)' => [
+        [
+            'SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND COLUMN_NAME = \'atTime\'',
+            ['wpt_d_hits'],
+            [['COLUMN_NAME' => 'atTime']],
+        ],
+        [
+            'SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = \'wpt_d_limits\' ORDER BY ordinal_position',
+            [],
+            [['COLUMN_NAME' => 'slot_id'], ['COLUMN_NAME' => 'slot'], ['COLUMN_NAME' => 'expires'], ['COLUMN_NAME' => 'remaining']],
+        ],
+        [
+            'SELECT DATA_TYPE AS t, CHARACTER_MAXIMUM_LENGTH AS l, IS_NULLABLE AS n, COLUMN_KEY AS k FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'wpt_d_limits\' AND COLUMN_NAME = \'slot\'',
+            [],
+            [['t' => 'varchar', 'l' => '50', 'n' => 'NO', 'k' => 'UNI']],
+        ],
+        [
+            'SELECT COUNT(*) AS n FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'wpt_d_posts\' AND INDEX_NAME = \'PRIMARY\'',
+            [],
+            [['n' => '1']],
+        ],
+        [
+            'SELECT s.INDEX_NAME, s.COLUMN_NAME, s.NON_UNIQUE FROM information_schema.statistics s WHERE s.table_schema = DATABASE() AND s.table_name = \'wpt_d_posts\' AND s.index_name = \'type_status\' ORDER BY s.SEQ_IN_INDEX',
+            [],
+            [['INDEX_NAME' => 'type_status', 'COLUMN_NAME' => 'post_type', 'NON_UNIQUE' => '1'], ['INDEX_NAME' => 'type_status', 'COLUMN_NAME' => 'post_status', 'NON_UNIQUE' => '1']],
+        ],
+        [
+            'SELECT TABLE_NAME AS name, ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE \'wpt\\_d\\_item%%\' ORDER BY name',
+            [],
+            [['name' => 'wpt_d_itemmeta', 'engine' => 'InnoDB'], ['name' => 'wpt_d_items', 'engine' => 'InnoDB']],
+        ],
+        [
+            'SELECT table_name AS \'name\', round(((data_length + index_length) / 1024 / 1024), 0) * 0 \'size\' FROM information_schema.TABLES WHERE table_schema = DATABASE() AND table_name = \'wpt_d_hits\'',
+            [],
+            [['name' => 'wpt_d_hits', 'size' => '0']],
+        ],
+        [
+            'SELECT COUNT(*) AS n FROM information_schema.key_column_usage WHERE table_schema = DATABASE() AND table_name = \'wpt_d_limits\' AND referenced_table_name IS NULL',
+            [],
+            [['n' => '2']],
+        ],
+        [
+            'SHOW TRIGGERS LIKE \'wpt_d_%%\'',
+            [],
+            [],
+        ],
+    ],
+    'locks (The Events Calendar)' => [
+        [
+            'SELECT GET_LOCK(SHA1(%s), %d) AS l',
+            ['import', 1],
+            [['l' => '1']],
+        ],
+        [
+            'SELECT RELEASE_LOCK(SHA1(%s)) AS l',
+            ['import'],
+            [['l' => '1']],
+        ],
+    ],
+    'every nth row (sitemaps of Yoast SEO, All in One SEO, Rank Math)' => [
+        [
+            'SELECT %i FROM (SELECT @n:=0) start JOIN %i USE INDEX (%i) WHERE %i IN (%s, %s) AND %i = %s AND (@n:=@n+1) %% %d = 0 ORDER BY %i ASC',
+            ['post_date', 'wpt_d_posts', 'type_status', 'post_status', 'publish', 'inherit', 'post_type', 'ware', 2, 'ID'],
+            [['post_date' => '2024-03-05 10:00:00']],
+        ],
+        [
+            'SELECT MAX(changed) AS changed, COUNT(*) AS total FROM (SELECT @line := @line + 1 AS number, GREATEST(x.post_date, x.post_date) AS changed FROM (SELECT * FROM wpt_d_posts WHERE post_status = \'publish\' ORDER BY post_date ASC LIMIT 9999) AS x CROSS JOIN (SELECT @line := 0) AS vars) AS y GROUP BY CEIL(number / 3) ORDER BY CEIL(number / 3)',
+            [],
+            [['changed' => '2024-03-02 11:00:00', 'total' => '3'], ['changed' => '2024-03-05 10:00:00', 'total' => '1']],
+        ],
+        [
+            'SELECT ID FROM (SELECT @line := @line + 1 AS number, ID, post_date FROM (SELECT p.ID, p.post_date FROM wpt_d_posts p WHERE p.post_parent = 0 ORDER BY p.post_date DESC) AS x CROSS JOIN (SELECT @line := 0) AS vars ORDER BY post_date DESC) AS y WHERE number = 1 OR number %% %d = 1',
+            [2],
+            [['ID' => '2'], ['ID' => '5']],
+        ],
+        [
+            'SELECT post_date FROM (SELECT @c:=@c c, wpt_d_posts.post_date FROM (SELECT @c:=0) r, wpt_d_posts WHERE post_type = %s ORDER BY post_date ASC) x WHERE c %% %d = 0 ORDER BY post_date DESC',
+            ['ware', 2],
+            [['post_date' => '2024-03-05 10:00:00'], ['post_date' => '2024-03-01 09:00:00']],
+        ],
+    ],
+    'totals of a subquery (WooCommerce statistics)' => [
+        [
+            'SELECT way, SUM(total) AS sums, COUNT(basket) AS n FROM (SELECT i.basket, IFNULL(MAX(CASE WHEN m.meta_key = \'via\' THEN m.meta_value END), \'\') way, MAX(CASE WHEN m.meta_key = \'sum\' THEN m.meta_value END) total FROM wpt_d_items i LEFT JOIN wpt_d_itemmeta m ON m.item_id = i.item_id WHERE i.kind = \'line\' GROUP BY i.basket) AS baskets GROUP BY way',
+            [],
+            [['way' => '', 'sums' => '33', 'n' => '2']],
+        ],
+    ],
+    'listings (Polylang, TablePress, Jetpack)' => [
+        [
+            'SELECT DISTINCT post_type FROM wpt_d_posts WHERE post_status NOT IN (\'trash\', \'auto-draft\') ORDER BY post_type',
+            [],
+            [['post_type' => 'attachment'], ['post_type' => 'gathering'], ['post_type' => 'ware'], ['post_type' => 'ware_kind']],
+        ],
+        [
+            'SELECT p.ID, GROUP_CONCAT(m.meta_key ORDER BY m.meta_key SEPARATOR \',\') AS names FROM wpt_d_posts p LEFT JOIN wpt_d_postmeta m ON m.post_id = p.ID WHERE p.post_type LIKE \'ware%%\' GROUP BY p.ID ORDER BY p.menu_order',
+            [],
+            [['ID' => '3', 'names' => '_cost,_seen'], ['ID' => '2', 'names' => '_cost,_image,_left'], ['ID' => '1', 'names' => '_cost,_image,_left,_seen']],
+        ],
+        [
+            'SELECT COALESCE(SUM(OCTET_LENGTH(option_name) + OCTET_LENGTH(OCTET_LENGTH(option_name))), 0) + 1 AS bytes FROM wpt_d_options WHERE option_name = \'label\'',
+            [],
+            [['bytes' => '7']],
+        ],
+        [
+            'SELECT COALESCE(MAX(ID), 0) AS last FROM wpt_d_posts WHERE post_type = \'none\'',
+            [],
+            [['last' => '0']],
+        ],
+        [
+            '(SELECT ID, post_title FROM wpt_d_posts WHERE post_type = \'ware\' LIMIT 1) UNION ALL (SELECT comment_ID, comment_approved FROM wpt_d_comments WHERE comment_ID = 2)',
+            [],
+            [['ID' => '1', 'post_title' => 'Mug'], ['ID' => '2', 'post_title' => 'spam']],
+        ],
+        [
+            'SELECT SQL_CALC_FOUND_ROWS p.ID FROM wpt_d_posts p WHERE 1=1 AND (((p.post_title LIKE \'%%mug%%\') OR (p.post_type LIKE \'%%mug%%\'))) ORDER BY p.post_title LIKE \'%%mug%%\' DESC, p.post_date DESC LIMIT 0, 10',
+            [],
+            [['ID' => '3'], ['ID' => '1']],
+        ],
+    ],
+];

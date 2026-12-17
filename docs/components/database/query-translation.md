@@ -404,7 +404,24 @@ MySQL の条件は数値であり、数値はそのまま条件になる。Postg
 | `WHERE n`、`NOT n`、`IF(n, ...)` | `n <> 0` |
 | `SUM(status = 'publish')` | `SUM((status = 'publish')::int)` |
 | `meta_value > 9`、`SUM(meta_value)` | 文字列の先頭にある数値（なければ 0）で計算する |
+| `posts.ID = meta.meta_value`、`ID IN (SELECT meta_value ...)` | `meta_value` を相手のカラムの型（整数、小数、日時）で読む |
+| `COALESCE(MAX(meta_value), 0)`、`IF(a = '', '', b - 1)` | 文字列と数値が混ざる選択は、どちらも文字列にする |
 | `DATE_FORMAT(d, '%H.%i') >= 9.3` | どちらも同じ書き方の文字列にそろえて比べる（`WP_Date_Query` の時刻） |
+
+#### プラグインの SQL に合わせた変換
+
+利用者の多いプラグイン 25 種類の SQL を調べ、MySQL で動いて PostgreSQL で動かなかったものに対応した。同じ形の SQL を `src/Component/Database/tests/Fixtures/plugin-queries.php` に置き、MySQL 8.4 の結果と比べている。
+
+| MySQL | PostgreSQL | 使っているプラグインの例 |
+|-------|------------|------------------------|
+| `p.id`（カラムは `ID`） | `p."ID"`。結果のカラム名は書かれたとおり | bbPress、Ninja Forms、WooCommerce |
+| `meta_key = "_key"` | `meta_key = '_key'` | Elementor、Yoast SEO、WPForms |
+| `information_schema.TABLES` / `COLUMNS` / `STATISTICS` / `KEY_COLUMN_USAGE` | MySQL と同じカラムを持つサブクエリ。`TABLE_SCHEMA` はデータベース名 | All in One SEO、Wordfence、LiteSpeed Cache |
+| `(SELECT @n := 0)` と `@n := @n + 1` | `ROW_NUMBER() OVER (...)` | Yoast SEO、All in One SEO、Rank Math のサイトマップ |
+| `a INNER JOIN b WHERE ...` | `a INNER JOIN b ON 1=1 WHERE ...` | WooCommerce |
+| `SELECT COUNT(a) ... FOR UPDATE` | 行をロックするサブクエリの件数 | WooCommerce のクーポン |
+| `GET_LOCK(SHA1(name), n)` | `PG_TRY_ADVISORY_LOCK(HASHTEXT(name))` | The Events Calendar |
+| `SHOW TRIGGERS`、`SHOW FUNCTION STATUS` など | 空の結果 | UpdraftPlus |
 
 #### PostgreSQL DDL のゼロ日付変換
 
@@ -456,14 +473,16 @@ INSERT INTO wp_options (option_name, option_value) VALUES (...)
 
 #### 変換できないもの
 
-- 二重引用符の文字列（`"publish"`）は、`prepare()` の `%i` が作る識別子と区別できないため、識別子として扱う
-- `meta_value` などの `_value` で終わるカラム以外では、文字列カラムと数値の比較（`post_title < 5`）は、PostgreSQL では文字列としての比較か、型のエラーになる。`CAST(col AS SIGNED)` か `col + 0` を使う
+- 二重引用符の文字列（`"publish"`）は `$wpdb` では文字列、`Connection` では識別子として扱う。スキーマ操作の文では `$wpdb` でも識別子になる
 - `=`、`IN`、`ORDER BY`、`GROUP BY`、ユニークキーは、PostgreSQL では大文字と小文字を区別する（`LIKE` と `REGEXP` は区別しない）
 - `NULL` は、PostgreSQL の昇順では最後に、MySQL では最初に並ぶ
 - カラムの型に合わない値を、MySQL は変換して保存し、PostgreSQL はエラーにする
 - `UPDATE t SET a = a + 1, b = a` の `b` は、MySQL では更新後の `a`、PostgreSQL では更新前の `a` になる
 - `UPDATE` の件数は、PostgreSQL では値が変わらなかった行も数える
-- ユーザー変数（`@a := 1`）、`WITH ROLLUP`、`TIMEDIFF()` は変換しない
+- ユーザー変数（`@a := 1`）は、行番号を数える使い方だけを変換する
+- `WITH ROLLUP` と `TIMEDIFF()` は変換しない
+- `GET_LOCK()` は待ち時間を無視し、1 回だけ試す
+- バインドした数値（`%d`）と文字列カラムの比較は、文字列としての比較になる
 - 複数のテーブルを同時に更新する `UPDATE` と、`ON` と `SET` の両方にプレースホルダがあって順序を保てない `UPDATE` は `UnsupportedFeatureException` になる
 - 複数のテーブルから削除する `DELETE` の件数は、最後のテーブルの分だけになる
 - `CREATE TABLE ... LIKE` で写したインデックスには PostgreSQL が名前を付ける
