@@ -33,6 +33,9 @@ class PostgreSQLDriver extends AbstractDriver
 
     private const OID_BOOL = 16;
     private const OID_BYTEA = 17;
+    private const OID_DATE = 1082;
+    private const OID_TIMESTAMP = 1114;
+    private const OID_TIMESTAMPTZ = 1184;
 
     /** @var \PgSql\Connection|null */
     protected mixed $connection = null;
@@ -337,7 +340,8 @@ class PostgreSQLDriver extends AbstractDriver
     /**
      * Values are strings as PostgreSQL writes them, except where MySQL code
      * would read something else: a condition is 1 or 0 rather than t or f
-     * (a true "f" in PHP), and binary data is not in hexadecimal.
+     * (a true "f" in PHP), binary data is not in hexadecimal, and a zero
+     * date is what it was when it was written.
      */
     private function createResult(\PgSql\Result $pgResult): Result
     {
@@ -349,6 +353,7 @@ class PostgreSQLDriver extends AbstractDriver
             $converter = match ((int) pg_field_type_oid($pgResult, $i)) {
                 self::OID_BOOL => static fn(string $value): string => $value === 't' ? '1' : '0',
                 self::OID_BYTEA => pg_unescape_bytea(...),
+                self::OID_DATE, self::OID_TIMESTAMP, self::OID_TIMESTAMPTZ => self::restoreZeroDate(...),
                 default => null,
             };
             $name = pg_field_name($pgResult, $i);
@@ -372,6 +377,15 @@ class PostgreSQLDriver extends AbstractDriver
         }
 
         return new Result($rows);
+    }
+
+    private static function restoreZeroDate(string $value): string
+    {
+        return match ($value) {
+            '0001-01-01 00:00:00' => '0000-00-00 00:00:00',
+            '0001-01-01' => '0000-00-00',
+            default => $value,
+        };
     }
 
     private function completeStatement(string $sql, \PgSql\Result $pgResult): int
