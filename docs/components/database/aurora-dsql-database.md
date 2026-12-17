@@ -66,7 +66,64 @@ define('DATABASE_DSN', 'dsql://admin@host/postgres?tokenDurationSecs=600&occMaxR
 
 ## DSQL 固有のクエリ翻訳
 
-`AuroraDSQLQueryTranslator` はスキーマ操作の文を自分で変換し、それ以外を `PostgreSQLQueryTranslator` に渡します。変換の一覧、拒否する構文、行数・サイズ・インデックスの上限などの注意点は [クエリ変換: Aurora DSQL 固有の変換](./query-translation.md#aurora-dsql-固有の変換) を参照してください。
+`AuroraDSQLQueryTranslator` はスキーマ操作の文を自分で変換し、それ以外を `PostgreSQLQueryTranslator` に渡します。変換の一覧、拒否する構文、変換の注意点は [クエリ変換: Aurora DSQL 固有の変換](./query-translation.md#aurora-dsql-固有の変換) を参照してください。
+
+## 制限事項
+
+2026-12-16 時点の [AWS ドキュメント](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html)で確認した内容です。「変更」の列に印がないものは、AWS に申請しても引き上げられません。
+
+### トランザクション
+
+| 項目 | 上限 | 影響 |
+|------|------|------|
+| 変更できる行数 | 3,000 行 | インデックスの数は関係しない。外部キーの `CASCADE` などで変わる行も数える。`ROLLBACK TO SAVEPOINT` で取り消した行は数えない |
+| 変更できるデータ量 | 10 MiB | 行数とは別に数える |
+| 実行時間 | 5 分 | 時間のかかるバッチは分割する |
+| メモリ | 128 MiB | 大きな並べ替えや集計が `out of memory` で失敗することがある |
+| DDL | 1 文 | DDL と、`INSERT` などの DML は同じトランザクションに入れられない |
+
+- 分離レベルは `REPEATABLE READ` だけ。スナップショットは、最初の `SELECT` ではなく `BEGIN` の時点で取られる
+- ロックを待つことはなく、競合は `COMMIT` でエラー (`40001`) になる。`SAVEPOINT` に戻っても回復しないため、トランザクション全体をやり直す
+
+### サイズと個数
+
+| 項目 | 上限 | 変更 | 影響 |
+|------|------|------|------|
+| テーブル | 1,000 | | マルチサイトは 1 サイトに 10 テーブル使うため、プラグインのテーブルがなくても 100 サイトに届かない |
+| 1 テーブルのカラム | 255 | | 削除したカラムを含めて、累計 1,600 まで |
+| 1 テーブルのインデックス | 24 | | |
+| 主キー・インデックスのカラム | 8 | | 超えるものは変換時に `UnsupportedFeatureException` になる |
+| 主キー・インデックスのサイズ | 1 KiB | | カラムの合計。圧縮されない |
+| 1 行 | 2 MiB | | |
+| 1 カラム | 1 MiB | | `LONGTEXT`（`post_content`、`meta_value`、`option_value` など）も `text` になり、この上限を受ける。`text`、`varchar`、`jsonb` は圧縮後のサイズで数える |
+| `char` / `varchar` | 4,096 / 65,535 バイト | | 文字数ではなくバイト数 |
+| 1 メッセージ（SQL 文） | 10 MiB | | |
+| シーケンス / ビュー / スキーマ | 5,000 / 5,000 / 1,000 | | `AUTO_INCREMENT` のカラム 1 つにつき、シーケンスを 1 つ使う |
+| クラスタのストレージ | 10 TiB | ✅ | 申請で 256 TiB まで |
+
+### 接続
+
+| 項目 | 上限 | 変更 | 影響 |
+|------|------|------|------|
+| 同時接続 | 10,000 | ✅ | |
+| 新しい接続 | 毎秒 100 | | 1,000 までは一時的に超えられる。リクエストごとに接続するため、アクセスが集中すると `rate exceeded` になることがある |
+| 接続の長さ | 60 分 | | ドライバは 55 分で接続し直す |
+
+### MySQL と違う動作
+
+| 項目 | DSQL の動作 |
+|------|------------|
+| 照合順序 | `C` だけ。`ORDER BY` は文字コードの順になり、大文字は小文字より前に並ぶ |
+| タイムゾーン | システムのタイムゾーンは UTC |
+| `ON UPDATE CURRENT_TIMESTAMP` | 使えない。トリガーもないため、`UPDATE` で値を設定する |
+| 一時テーブル、`GET_LOCK()` | 使えない |
+| 既存のカラム | 型の変更、`NOT NULL` の追加、主キーの変更、主キーのカラムの削除はできない |
+| PL/pgSQL | `EXCEPTION` ブロックと、明示的なカーソルは使えない |
+| `public` スキーマ | `admin` だけがオブジェクトを作れる。ほかのユーザーで接続するときは、スキーマを作って権限を与え、DSN で `?schema=` を指定する |
+
+### DSQL のバージョン
+
+一般提供されているのは PostgreSQL 16 ベースの `MVR.2025.1` です。PostgreSQL 18 ベースの `MVR.2026.1` はプレビューで、本ドライバでは確認していません。仕様の変更は[ドキュメントの更新履歴](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/doc-history.html)で確認できます。
 
 ## テスト
 
@@ -76,8 +133,8 @@ define('DATABASE_DSN', 'dsql://admin@host/postgres?tokenDurationSecs=600&occMaxR
 
 - [PostgreSQL compatibility overview](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility.html)
 - [Supported SQL features](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-supported-sql-features.html)
-- [Unsupported features](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-unsupported-features.html)
-- [Concurrency control (OCC)](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/concurrency-control.html)
+- [Differences from PostgreSQL](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-migration-guide.html#working-with-postgresql-compatibility-unsupported-limitations)
+- [Concurrency control (OCC)](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-concurrency-control.html)
 
 ## 関連ドキュメント
 

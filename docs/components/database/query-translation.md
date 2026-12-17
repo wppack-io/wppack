@@ -583,16 +583,17 @@ PostgreSQL のサブセット。`AuroraDSQLQueryTranslator` はスキーマ操�
 
 - 1 トランザクションで変更できるのは 3,000 行まで。それより大きいテーブルでは
   `TRUNCATE` と `ADD COLUMN … DEFAULT` が失敗するので、分割して実行する
-- 1 トランザクションで変更できるデータは、行数とは別に合計 10 MiB まで
-- `text` の値は圧縮後で 1 MiB まで。MySQL の `LONGTEXT`（`post_content`、
-  `meta_value`、`option_value` など）も `text` になるため、この上限を受ける
 - `CREATE INDEX ASYNC` はインデックスの完成を待たずに戻る。UNIQUE インデックス
-  は完成するまで重複を拒否しない。完成を待つには
+  は完成するまで重複を拒否しない。既存の行に重複があると作成に失敗し、
+  無効なインデックスが残る。残っている間は重複する書き込みも拒否されるので、
+  重複を直し、`DROP INDEX` してから作り直す。完成を待つには
   `CALL sys.wait_for_job('<job_id>')` を使う（[AWS ドキュメント][dsql-create-index]）
-- インデックスは 1 テーブルに 24 個まで、1 つのインデックスと主キーは 8 列まで、
-  キーは 1 KiB まで
+- インデックスの `DESC` は外す。DSQL の `CREATE INDEX` には並び順の指定がない
+- `BINARY` / `VARBINARY` / `BLOB` は `bytea`、`JSON` は `jsonb` になる。DSQL では
+  どちらも主キーやインデックスに使えない
 
-上限の一覧は [AWS ドキュメント][dsql-quotas]を参照。
+サイズや個数の上限など、DSQL そのものの制限は
+[Aurora DSQL の制限事項](./aurora-dsql-database.md#制限事項)にまとめてある。
 
 ### UnsupportedFeatureException を投げるケース
 
@@ -659,13 +660,12 @@ DSN で `occMaxRetries=0` を指定するとリトライを無効化。
 
 - [PostgreSQL 互換性の概要][dsql-compat]
 - [サポートされる SQL 機能][dsql-sql-support]
-- [未対応機能一覧][dsql-unsupported]
+- [PostgreSQL との違い][dsql-unsupported]
 - [`CREATE INDEX ASYNC` 構文][dsql-create-index]
 - [OCC（楽観的同時実行制御）モデル][dsql-concurrency]
 
 [dsql-compat]: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility.html
 [dsql-sql-support]: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-supported-sql-features.html
-[dsql-unsupported]: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-unsupported-features.html
+[dsql-unsupported]: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-migration-guide.html#working-with-postgresql-compatibility-unsupported-limitations
 [dsql-create-index]: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-create-index-async.html
-[dsql-quotas]: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html
-[dsql-concurrency]: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/concurrency-control.html
+[dsql-concurrency]: https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-concurrency-control.html

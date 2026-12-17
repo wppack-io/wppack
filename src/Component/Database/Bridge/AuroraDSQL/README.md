@@ -101,23 +101,34 @@ Things to know when you use it:
 
 - A transaction changes at most 3,000 rows. `TRUNCATE` and `ADD COLUMN …
   DEFAULT` on a larger table fail; do those in batches.
-- A transaction changes at most 10 MiB of data, whatever the number of rows.
-- A `text` value is at most 1 MiB after compression. That includes MySQL's
-  `LONGTEXT`, such as `post_content`, `meta_value` and `option_value`.
+- A transaction changes at most 10 MiB of data, whatever the number of rows,
+  and lasts at most 5 minutes. It holds one DDL statement, or DML, not both.
+- A conflict (`40001`) ends the whole transaction: `ROLLBACK TO SAVEPOINT`
+  does not recover from it.
+- A database has at most 1,000 tables. A multisite network uses 10 for each
+  site, so it stays below 100 sites even without plugin tables.
+- A `text` value is at most 1 MiB after compression, and a row 2 MiB. That
+  includes MySQL's `LONGTEXT`, such as `post_content`, `meta_value` and
+  `option_value`.
 - `CREATE INDEX ASYNC` returns before the index exists. A unique index does
-  not reject duplicates until it is built. `CALL sys.wait_for_job('<id>')`
-  waits for it.
+  not reject duplicates until it is built. If the build fails, drop the index
+  and create it again. `CALL sys.wait_for_job('<id>')` waits for it.
 - A table has at most 24 indexes. An index or a primary key has at most 8
-  columns, and its key is at most 1 KiB.
+  columns, and its key is at most 1 KiB. `DESC` is left out, and `bytea`
+  (`BINARY`, `BLOB`) and `jsonb` columns cannot be part of a key.
+- The collation is `C`: `ORDER BY` puts upper case before lower case.
+- Only `admin` creates objects in the `public` schema. Give other users a
+  schema of their own and name it with `?schema=`.
 
-All limits are in the [AWS documentation](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html).
+As of 2026-12-16. All limits are in the [AWS documentation](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html).
 
 Refused with `UnsupportedFeatureException`: temporary tables, triggers,
 functions and procedures with a MySQL body (those written for PostgreSQL,
 `LANGUAGE sql` or `plpgsql`, run as they are), `GET_LOCK()` and its relatives,
 `CREATE TABLE … AS SELECT`, a new type for a column, a primary key,
-`AUTO_INCREMENT` or generated column added to an existing table, a key of more than 8 columns, and a `CREATE TABLE` with a definition that cannot
-be parsed. No part of a refused `CREATE TABLE` is run.
+`AUTO_INCREMENT` or generated column added to an existing table, a key of more
+than 8 columns, and a `CREATE TABLE` with a definition that cannot be parsed. No
+part of a refused `CREATE TABLE` is run.
 
 To change the type of a column:
 
@@ -137,8 +148,8 @@ tests run when `WPPACK_TEST_DSQL_DSN` is set. IAM authentication and the
 
 - [PostgreSQL compatibility overview](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility.html)
 - [Supported SQL features](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-supported-sql-features.html)
-- [Unsupported features](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-unsupported-features.html)
-- [Concurrency control (OCC)](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/concurrency-control.html)
+- [Differences from PostgreSQL](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-migration-guide.html#working-with-postgresql-compatibility-unsupported-limitations)
+- [Concurrency control (OCC)](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-concurrency-control.html)
 
 ## License
 
