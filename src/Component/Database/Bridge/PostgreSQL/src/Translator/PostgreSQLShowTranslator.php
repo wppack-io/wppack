@@ -158,6 +158,7 @@ final class PostgreSQLShowTranslator
         'ENGINES' => [
             'ENGINE' => "'InnoDB'", 'SUPPORT' => "'DEFAULT'", 'COMMENT' => "''", 'TRANSACTIONS' => "'YES'", 'XA' => "'NO'", 'SAVEPOINTS' => "'YES'",
         ],
+        'COLLATION_CHARACTER_SET_APPLICABILITY' => ['COLLATION_NAME' => 'name', 'CHARACTER_SET_NAME' => "'utf8mb4'"],
         'USER_PRIVILEGES' => [
             'GRANTEE' => "'''' || current_user || ''''", 'TABLE_CATALOG' => "'def'", 'PRIVILEGE_TYPE' => 'privilege', 'IS_GRANTABLE' => "'NO'",
         ],
@@ -198,6 +199,8 @@ final class PostgreSQLShowTranslator
             'REFERENTIAL_CONSTRAINTS' => self::CONSTRAINTS . " ('f')",
             'VIEWS' => 'pg_views WHERE schemaname = current_schema()',
             'ENGINES' => '(VALUES (1)) AS source',
+            // The collations that tables are said to have.
+            'COLLATION_CHARACTER_SET_APPLICABILITY' => "(VALUES ('utf8mb4_unicode_ci'), ('utf8mb4_unicode_520_ci'), ('utf8mb4_general_ci'), ('utf8mb4_0900_ai_ci')) AS source (name)",
             'USER_PRIVILEGES' => "(VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('CREATE'), ('DROP'), ('INDEX'), ('ALTER'), ('CREATE TEMPORARY TABLES'), ('LOCK TABLES'), ('CREATE VIEW')) AS source (privilege)",
             default => null,
         };
@@ -279,6 +282,14 @@ final class PostgreSQLShowTranslator
                 $rows[] = \sprintf('(%s, %s)', $this->literal($name), $this->literal($value));
             }
             $query = 'SELECT * FROM (VALUES ' . implode(', ', $rows) . ') AS variables ("Variable_name", "Value")';
+
+            return [$this->filter($sql, $query, ['Variable_name', 'Value'], $m[1] ?? '', 'Variable_name')];
+        }
+
+        // Plugins wait while the server is busy. It is not looked up, which
+        // Aurora DSQL would not allow: no more than one thread is said to run.
+        if (preg_match('/^SHOW\s+(?:GLOBAL\s+|SESSION\s+)?STATUS(?:\s+((?:LIKE|WHERE)\b.+))?$/is', $sql, $m)) {
+            $query = 'SELECT * FROM (VALUES (\'Threads_running\', \'1\'), (\'Threads_connected\', \'1\')) AS status ("Variable_name", "Value")';
 
             return [$this->filter($sql, $query, ['Variable_name', 'Value'], $m[1] ?? '', 'Variable_name')];
         }
@@ -411,6 +422,18 @@ final class PostgreSQLShowTranslator
         }
 
         return 'SELECT ' . implode(', ', $columns);
+    }
+
+    /**
+     * The value of a system variable that is known, as a literal.
+     *
+     * @internal
+     */
+    public static function variable(string $name): ?string
+    {
+        $value = self::VARIABLES[strtolower($name)] ?? null;
+
+        return $value === null ? null : "'" . str_replace("'", "''", $value) . "'";
     }
 
     private function unquote(string $identifier): string

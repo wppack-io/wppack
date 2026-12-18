@@ -15,6 +15,7 @@ namespace WPPack\Component\Database\Bridge\PostgreSQL\Translator;
 
 use PhpMyAdmin\SqlParser\Token;
 use PhpMyAdmin\SqlParser\TokenType;
+use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
 use WPPack\Component\Database\Exception\UnsupportedFeatureException;
 use WPPack\Component\Database\Sql\MySQLStringLiteral;
 use WPPack\Component\Database\Sql\QueryRewriter;
@@ -148,6 +149,21 @@ final class PostgreSQLFunctionTranslator
                     $this->lockName($args[0]),
                 ),
                 'SUM', 'AVG' => $this->aggregate($name, $args[0]),
+                // MAX(p.ID IS NOT NULL): a condition is a number in MySQL.
+                'MAX', 'MIN' => $this->expressions->isCondition($args[0]) ? \sprintf('%s((%s)::int)', $name, $this->expressions->translateCondition($args[0])) : null,
+                // UPDATE t SET n = LAST_INSERT_ID(n + 1): a sequence of one's own.
+                'LAST_INSERT_ID' => $this->once($args, static fn(string $value): string => \sprintf(
+                    "(CASE WHEN SET_CONFIG('%s', (%s)::bigint::text, false) IS NOT NULL THEN %s END)",
+                    PostgreSQLDriver::INSERT_ID_SETTING,
+                    $value,
+                    $value,
+                )),
+                'JSON_VALID' => $this->once($args, static fn(string $value): string => \sprintf(
+                    "(CASE WHEN %1\$s IS NULL THEN NULL WHEN PG_INPUT_IS_VALID(%1\$s::text, 'jsonb') THEN 1 ELSE 0 END)",
+                    $value,
+                )),
+                // Not CRC32, but a number of 32 bits that is the same for the same text.
+                'CRC32' => \sprintf("('x' || SUBSTRING(MD5(%s::text) FROM 1 FOR 8))::bit(32)::bigint", $this->operand($args[0])),
                 'STD', 'STDDEV' => \sprintf('STDDEV_POP(%s)', $sql(0)),
                 'VARIANCE' => \sprintf('VAR_POP(%s)', $sql(0)),
                 'ANY_VALUE' => \sprintf('(ARRAY_AGG(%s))[1]', $sql(0)),
@@ -244,6 +260,12 @@ final class PostgreSQLFunctionTranslator
                 $b . '::int',
             )),
             $name === 'JSON_EXTRACT' && $count === 2 => $this->jsonExtract($args[0], $args[1]),
+            $name === 'JSON_CONTAINS' && $count === 2 => \sprintf('(%s::jsonb @> %s::jsonb)::int', $this->operand($args[0]), $this->operand($args[1])),
+            $name === 'JSON_CONTAINS' && $count === 3 => \sprintf('((%s)::jsonb @> %s::jsonb)::int', $this->jsonExtract($args[0], $args[2]), $this->operand($args[1])),
+            $name === 'JSON_OBJECTAGG' && $count === 2 => \sprintf('JSONB_OBJECT_AGG(%s, %s)', $sql(0), $sql(1)),
+            // REPLACE(type, 'a', 1): MySQL replaces with the text of a number.
+            $name === 'REPLACE' && $count === 3 && array_filter($args, self::isNumber(...)) !== []
+                => \sprintf('REPLACE(%s::text, %s::text, %s::text)', $this->operand($args[0]), $this->operand($args[1]), $this->operand($args[2])),
             $name === 'JSON_ARRAY' => \sprintf('JSON_BUILD_ARRAY(%s)', implode(', ', array_map($this->expressions->translateTokens(...), $args))),
             $name === 'JSON_OBJECT' => \sprintf('JSON_BUILD_OBJECT(%s)', implode(', ', array_map($this->expressions->translateTokens(...), $args))),
             // The lock is tried once; a timeout that is bound has to be used.
@@ -277,7 +299,7 @@ final class PostgreSQLFunctionTranslator
             'DATABASE', 'SCHEMA' => 'CURRENT_DATABASE()',
             'USER', 'CURRENT_USER', 'SESSION_USER', 'SYSTEM_USER' => 'CURRENT_USER',
             'CONNECTION_ID' => 'PG_BACKEND_PID()',
-            'LAST_INSERT_ID' => 'LASTVAL()',
+            'LAST_INSERT_ID' => \sprintf("COALESCE(NULLIF(CURRENT_SETTING('%s', true), '')::bigint, LASTVAL())", PostgreSQLDriver::INSERT_ID_SETTING),
             'FOUND_ROWS' => '-1',
             default => null,
         };
@@ -860,7 +882,7 @@ final class PostgreSQLFunctionTranslator
         }
 
         if (self::isName($tokens)) {
-            return str_ends_with(rtrim($tokens[\count($tokens) - 1]->token, '`'), '_value') && $this->expressions->isTextColumn($tokens);
+            return $this->expressions->isTextColumn($tokens);
         }
 
         if (\count($tokens) === 1) {

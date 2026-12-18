@@ -129,6 +129,11 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
 
     private const TEXT_FUNCTIONS = ['SUBSTRING_INDEX', 'SUBSTRING', 'SUBSTR', 'MID', 'LEFT', 'RIGHT', 'JSON_UNQUOTE'];
 
+    /** Those that return what they are given, which may be text. */
+    private const PASSING_FUNCTIONS = ['COALESCE', 'IFNULL', 'NULLIF', 'IF'];
+
+    private const ARITHMETIC = ['+', '-', '*', '/', '%'];
+
     /** Columns of WordPress with capitals, which plugins write without. */
     private const MIXED_CASE = [
         'id' => '/(?:posts|users)$/', 'comment_id' => '/comments$/', 'comment_post_id' => '/comments$/', 'comment_author_ip' => '/comments$/',
@@ -294,10 +299,12 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         $labels = [];
         foreach (StatementSplitter::list($list) as $i => $item) {
             // PostgreSQL cuts longer names. What is bound is not known here.
-            if (\strlen($item) <= 63 && preg_match('/^(?:\w+\s*\(.*\)|\d+)$/s', $item) === 1 && !str_contains($item, '?')) {
-                $labels[$i] = $item;
-            } elseif (preg_match('/^\'([^\'\\\\]{1,63})\'$/', $item, $m) === 1) {
+            if (preg_match('/^\'([^\'\\\\]{1,63})\'$/', $item, $m) === 1) {
                 $labels[$i] = $m[1];
+            } elseif (\strlen($item) <= 63 && !str_contains($item, '?') && !str_starts_with($item, "'") && SelectNormalizer::splitAlias($item)[1] === null
+                // A column is named as it is, also in parentheses; MySQL names an expression as it is written.
+                && (preg_match('/^(?![0-9])[(\s]*(?:(?:`[^`]+`|[\w$]+)\s*\.\s*)*(?:`[^`]+`|[\w$]+|\*)[)\s]*$/', $item) !== 1 || preg_match('/^(?:NULL|TRUE|FALSE)$/i', $item) === 1)) {
+                $labels[$i] = $item;
             }
         }
 
@@ -587,7 +594,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             return $type === 'text' || str_starts_with($type, 'character');
         }
 
-        return str_ends_with(trim($tokens[\count($tokens) - 1]->token, '`'), '_value');
+        return str_ends_with(trim($tokens[\count($tokens) - 1]->token, '`'), '_value') || $this->mayBeSelectedText($tokens);
     }
 
     /**
@@ -636,10 +643,21 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             }
 
             $m = array_map(static fn(array $group): string => $group[0], $match);
-            $table = trim($m[2], '`');
-            $tables[$table] = $table;
-            if (isset($m[3]) && !preg_match('/^(?:ON|USING|WHERE|LEFT|RIGHT|INNER|CROSS|JOIN|NATURAL|SET|GROUP|ORDER|HAVING|LIMIT|USE|FORCE|IGNORE|UNION|VALUES|SELECT|AS|STRAIGHT_JOIN)$/i', $m[3])) {
-                $tables[trim($m[3], '`')] = $table;
+            $end = $match[0][1] + \strlen($m[0]);
+            $isFrom = strncasecmp($m[0], 'FROM', 4) === 0;
+            // FROM a AS x, b AS y
+            while (true) {
+                $table = trim($m[2], '`');
+                $tables[$table] = $table;
+                $isAlias = isset($m[3]) && !preg_match('/^(?:ON|USING|WHERE|LEFT|RIGHT|INNER|CROSS|JOIN|NATURAL|SET|GROUP|ORDER|HAVING|LIMIT|USE|FORCE|IGNORE|UNION|VALUES|SELECT|AS|STRAIGHT_JOIN)$/i', $m[3]);
+                if ($isAlias) {
+                    $tables[trim($m[3], '`')] = $table;
+                }
+                if (!$isFrom || (isset($m[3]) && !$isAlias) || preg_match("/\\G\\s*,\\s*(?:$id\\s*\\.\\s*)?$id(?:\\s+(?:AS\\s+)?$id)?/i", $statement, $next, 0, $end) !== 1) {
+                    break;
+                }
+                $end += \strlen($next[0]);
+                $m = $next;
             }
         }
 
@@ -727,8 +745,10 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             }
 
             $found = false;
+            $plain = strtolower(str_replace('`', '', $orderExpr));
             foreach ($selectExprs as $se) {
-                if ($se === $orderExpr || str_ends_with($se, '.' . $orderExpr)) {
+                $se = strtolower(str_replace('`', '', $se));
+                if ($se === $plain || str_ends_with($se, '.' . $plain)) {
                     $found = true;
                     break;
                 }
@@ -766,7 +786,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             return;
         }
 
-        if ($this->translateNumericCoercion($rw)) {
+        if ($this->translateSystemVariable($rw) || $this->translateNumericCoercion($rw)) {
             return;
         }
 
@@ -1001,8 +1021,17 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         // SUBSTRING_INDEX(option_value, '|', 1) + 0
         $next = $rw->peek()?->token;
         $isNumeric = $next === '+0' || (\in_array($next, ['=', '<', '>', '<=', '>=', '<>', '!=', '+', '-', '*', '/', '%'], true)
-            && ($rw->peekNth(2)?->type === TokenType::Number || $this->isCurrentTime($rw, 2)));
-        if ($isNumeric && \in_array($name, self::TEXT_FUNCTIONS, true)) {
+            && ($rw->peekNth(2)?->type === TokenType::Number || $this->isCurrentTime($rw, 2)))
+            // SUBSTRING_INDEX(a, ':', -1) IN (SELECT ID FROM wp_posts ...)
+            || ($rw->peek()?->keyword === 'IN' && $rw->peekNth(2)?->token === '(' && $rw->peekNth(3)?->keyword === 'SELECT'
+                && $rw->peekNth(5)?->keyword === 'FROM' && ($column = $rw->peekNth(4)) !== null && PostgreSQLFunctionTranslator::isName([$column])
+                && preg_match('/^(?:smallint|integer|bigint|numeric)\b/', (string) $this->columnType([$column])) === 1);
+        // COALESCE(NULLIF(meta_value, ''), 0) + 0, a - IFNULL(b.meta_value, 0)
+        $isCalculated = ((\in_array($next, self::ARITHMETIC, true) && $rw->peekNth(2)?->keyword !== 'INTERVAL')
+            || ($rw->peek()?->type === TokenType::Number && preg_match('/^[-+]/', (string) $next) === 1)
+            || \in_array($call->previous()?->token, self::ARITHMETIC, true))
+            && \in_array($name, self::PASSING_FUNCTIONS, true) && $this->passesText($args);
+        if (($isNumeric && \in_array($name, self::TEXT_FUNCTIONS, true)) || $isCalculated) {
             $tokens = [];
             while ($call->peekRaw() !== $rw->peekRaw() && ($token = $call->take()) !== null) {
                 $tokens[] = $token;
@@ -1212,7 +1241,13 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         $depth = $cases = 0;
         $part = [];
         $opener = '';
-        $isText = $this->functions->hasMixedResults($this->caseResults(clone $rw));
+        $results = $this->caseResults(clone $rw);
+        $isText = $this->functions->hasMixedResults($results);
+        // THEN LEFT(a, 20) ELSE (LENGTH(a) > 0): MySQL returns text.
+        if (!$isText && array_filter($results, fn(array $result): bool => $result !== [] && $this->isCondition($result)) !== []) {
+            $isText = array_filter($results, fn(array $result): bool => $result !== [] && !$this->isCondition($result)
+                && !(\count($result) === 1 && ($result[0]->type === TokenType::Number || strcasecmp($result[0]->token, 'NULL') === 0))) !== [];
+        }
 
         while (($token = $rw->take()) !== null) {
             $keyword = self::keywordOf($token);
@@ -1223,9 +1258,13 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             };
 
             if ($depth === 0 && $cases === 0 && \in_array($keyword, ['WHEN', 'THEN', 'ELSE', 'END'], true)) {
-                $rw->add(($isText && \in_array($opener, ['THEN', 'ELSE'], true)
-                    ? ' ' . $this->functions->asText($part) . ' '
-                    : $this->translateCasePart($part, $isSearched && $opener === 'WHEN')) . $keyword);
+                $isResult = \in_array($opener, ['THEN', 'ELSE'], true);
+                $rw->add(match (true) {
+                    // ELSE (LENGTH(a) > 0): a condition is a number in MySQL.
+                    $isResult && $part !== [] && $this->isCondition($part) => \sprintf(' (%s)::int%s ', $this->translateCondition($part), $isText ? '::text' : ''),
+                    $isText && $isResult => ' ' . $this->functions->asText($part) . ' ',
+                    default => $this->translateCasePart($part, $isSearched && $opener === 'WHEN'),
+                } . $keyword);
                 $part = [];
                 $opener = $keyword;
                 if ($opener === 'END') {
@@ -1399,6 +1438,9 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         }
 
         $next = $rw->peekNth($offset);
+        if ($next?->token === '(') {
+            return false;
+        }
         $second = $rw->peekNth($offset + 1);
         $isComparison = \in_array($next?->token, ['=', '<', '>', '<=', '>=', '<>', '!='], true);
         $zeros = match (true) {
@@ -1407,17 +1449,22 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             default => 0,
         };
 
-        if ($this->translateUnderscoreRange($rw, $name, $offset)) {
+        if ($this->translateUnderscoreRange($rw, $name, $offset) || ($isComparison && $this->translateComparedTime($rw, $name, $offset))) {
             return true;
         }
 
-        if ($zeros === 0 && ($isComparison || $next?->keyword === 'BETWEEN' || \in_array($next?->token, ['+', '-', '*', '/', '%'], true))
-            && ($this->isCurrentTime($rw, $offset + 1) || $second?->type === TokenType::Number || (\in_array($second?->token, ['-', '+'], true) && $rw->peekNth($offset + 2)?->type === TokenType::Number))) {
+        // MySQL calculates with numbers only: `meta_value + 0.00`, `a.meta_value - b.meta_value`.
+        $isArithmetic = (\in_array($next?->token, self::ARITHMETIC, true) && $second?->keyword !== 'INTERVAL')
+            || ($next?->type === TokenType::Number && preg_match('/^[-+]/', $next->token) === 1)
+            || (\in_array($rw->previous()?->token, self::ARITHMETIC, true) && $next?->keyword !== 'INTERVAL');
+        if ($zeros === 0 && (($isComparison || $next?->keyword === 'BETWEEN' || \in_array($next?->token, self::ARITHMETIC, true))
+            && ($this->isCurrentTime($rw, $offset + 1) || $second?->type === TokenType::Number || (\in_array($second?->token, ['-', '+'], true) && $rw->peekNth($offset + 2)?->type === TokenType::Number))
+            || $isArithmetic)) {
             if (!$this->isCoerced($name) || !$this->isTextColumn($name)) {
                 return false;
             }
         } elseif ($zeros === 0) {
-            return ($isComparison && $this->translateComparedColumns($rw, $name))
+            return ($isComparison && ($this->translateEmptyNumber($rw, $name, $offset) || $this->translateComparedColumns($rw, $name)))
                 || $this->translateMixedList($rw, $name);
         }
 
@@ -1471,13 +1518,116 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
     }
 
     /**
-     * `UNIX_TIMESTAMP()` or `(UNIX_TIMESTAMP() - 60)`
+     * Whether a function that returns one of its arguments may return text:
+     * that of a meta value, a string, or a function of text.
+     *
+     * @param list<list<Token>> $args
+     */
+    private function passesText(array $args): bool
+    {
+        foreach ($args as $arg) {
+            foreach ($arg as $i => $token) {
+                if ($token->type === TokenType::String && !is_numeric($token->value)
+                    || (PostgreSQLFunctionTranslator::isName([$token]) && ($arg[$i + 1]->token ?? '') !== '(' && self::isMetaName([$token]))
+                    || \in_array(strtoupper($token->token), [...self::TEXT_FUNCTIONS, ...self::PASSING_FUNCTIONS], true)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * `@@hostname` or `@@session.sql_mode` within an expression.
+     */
+    private function translateSystemVariable(QueryRewriter $rw): bool
+    {
+        $token = $rw->peek();
+        if ($token?->type !== TokenType::Symbol || !str_starts_with($token->token, '@@')) {
+            return false;
+        }
+
+        $count = 1;
+        $name = substr($token->token, 2);
+        if (\in_array(strtolower($name), ['session', 'global', 'local'], true) && $rw->peekNth(2)?->token === '.') {
+            $count = 3;
+            $name = (string) $rw->peekNth(3)?->token;
+        }
+        $value = match (strtolower($name)) {
+            'hostname' => "COALESCE(HOST(INET_SERVER_ADDR()), 'localhost')",
+            'port' => 'COALESCE(INET_SERVER_PORT(), 5432)',
+            'time_zone', 'system_time_zone' => null,
+            default => PostgreSQLShowTranslator::variable($name),
+        };
+        if ($value === null) {
+            return false;
+        }
+
+        $this->takeName($rw, $count);
+        $rw->add($value);
+
+        return true;
+    }
+
+    /**
+     * `UNIX_TIMESTAMP()`, `(UNIX_TIMESTAMP() - 60)` or `UNIX_TIMESTAMP(NOW() - INTERVAL 1 DAY)`
      */
     private function isCurrentTime(QueryRewriter $rw, int $offset): bool
     {
         $offset += $rw->peekNth($offset)?->token === '(' ? 1 : 0;
 
-        return strtoupper((string) $rw->peekNth($offset)?->token) === 'UNIX_TIMESTAMP' && $rw->peekNth($offset + 2)?->token === ')';
+        return strtoupper((string) $rw->peekNth($offset)?->token) === 'UNIX_TIMESTAMP' && $rw->peekNth($offset + 1)?->token === '(';
+    }
+
+    /**
+     * `server_side = ''` on a number: MySQL reads the empty text as 0.
+     *
+     * @param list<Token> $name
+     */
+    private function translateEmptyNumber(QueryRewriter $rw, array $name, int $offset): bool
+    {
+        $value = $rw->peekNth($offset + 1);
+        if ($value?->type !== TokenType::String || $value->value !== '' || \in_array($rw->peekNth($offset + 2)?->token, [...self::ARITHMETIC, '.', '('], true)
+            || preg_match('/^(?:smallint|integer|bigint|numeric|real|double precision)\b/', (string) $this->columnType($name)) !== 1) {
+            return false;
+        }
+
+        $operator = (string) $rw->peekNth($offset)?->token;
+        $this->takeName($rw, $offset + 1);
+        $rw->add(\sprintf('%s %s 0', $this->nameSql($name), $operator));
+
+        return true;
+    }
+
+    /**
+     * `meta_value < NOW()`: MySQL reads the text as a time. Times written as
+     * MySQL writes them are in the order of their text; other text is the zero
+     * time to MySQL.
+     *
+     * @param list<Token> $name
+     */
+    private function translateComparedTime(QueryRewriter $rw, array $name, int $offset): bool
+    {
+        $function = strtoupper((string) $rw->peekNth($offset + 1)?->token);
+        $format = match ($function) {
+            'NOW', 'CURRENT_TIMESTAMP', 'SYSDATE', 'LOCALTIME', 'LOCALTIMESTAMP', 'UTC_TIMESTAMP' => 'YYYY-MM-DD HH24:MI:SS',
+            'CURDATE', 'CURRENT_DATE', 'UTC_DATE' => 'YYYY-MM-DD',
+            default => null,
+        };
+        $hasParentheses = $rw->peekNth($offset + 2)?->token === '(';
+        $end = $offset + ($hasParentheses ? 3 : 1);
+        if ($format === null || ($hasParentheses && $rw->peekNth($end)?->token !== ')')
+            || \in_array($rw->peekNth($end + 1)?->token, [...self::ARITHMETIC, '.'], true)
+            || !self::isMetaName($name) || !$this->isTextColumn($name)) {
+            return false;
+        }
+
+        $operator = (string) $rw->peekNth($offset)?->token;
+        $this->takeName($rw, $end);
+        $rw->add(\sprintf("(CASE WHEN %1\$s ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN %1\$s ELSE '0000-00-00' END) %2\$s TO_CHAR(%3\$s, '%4\$s')", $this->nameSql($name), $operator, $this->functions->translate($function, []) ?? 'LOCALTIMESTAMP', $format));
+
+        return true;
     }
 
     /**
@@ -1491,11 +1641,15 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
     {
         $offset = \count($left) + 2;
         $right = $this->nameAt($rw, $offset);
-        if ($right === [] || $rw->peekNth($offset + \count($right))?->token === '(' || self::isMetaName($left) === self::isMetaName($right)) {
+        if ($right === [] || $rw->peekNth($offset + \count($right))?->token === '(') {
+            return false;
+        }
+        // ON rev.order_id = orders.ID, where rev selects meta values.
+        if ($this->mayBeText($left) === $this->mayBeText($right)) {
             return false;
         }
 
-        [$text, $other] = self::isMetaName($left) ? [$left, $right] : [$right, $left];
+        [$text, $other] = $this->mayBeText($left) ? [$left, $right] : [$right, $left];
         $type = $this->isTextColumn($text) ? $this->columnType($other) : null;
         $coerced = $this->functions->readAs($type, $this->nameSql($text));
         if ($coerced === null) {
@@ -1512,6 +1666,14 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         ));
 
         return true;
+    }
+
+    /**
+     * @param list<Token> $name
+     */
+    private function mayBeText(array $name): bool
+    {
+        return self::isMetaName($name) || ($this->mayBeSelectedText($name) && $this->columnType($name) === null);
     }
 
     /**
@@ -1707,8 +1869,9 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         } elseif ((!$this->isFilter && preg_match('/\bAS\s+`{0,1}' . preg_quote($column, '/') . '\b/', $this->statement) === 1) || $this->mayBeOfSubquery($column)) {
             return null;
         }
-        // As it is in the tables of WordPress, and only there.
-        if ($core !== null && (preg_grep($core, $tables) === []) === ($column === $lower)) {
+        // As it is in the tables of WordPress, and only there. A plugin's
+        // table may have an ID too.
+        if ($core !== null && (preg_grep($core, $tables) === []) === ($column === $lower) && $column !== 'id') {
             return null;
         }
 
@@ -1781,12 +1944,22 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         $token = $rw->peek();
         $name = strtolower((string) $token?->token);
         $previous = $rw->previous();
-        if ($token === null || $token->type === TokenType::Symbol || !\in_array($name, self::RESERVED, true) || $rw->peekNth(2)?->token === '('
+        if ($token === null || $token->type === TokenType::Symbol || $rw->peekNth(2)?->token === '('
             || preg_match('/^[\s(]*(?:SELECT|INSERT|REPLACE|UPDATE|DELETE|WITH)\b/i', $this->statement) !== 1) {
             return false;
         }
 
-        return $rw->peekNth(2)?->token === '.' || $previous?->token === '.' || $previous?->keyword === 'AS' || !\in_array($name, self::KEYWORDS, true);
+        // `order`.id: MySQL takes any word before a dot for a table.
+        if ($token->type === TokenType::Keyword && $rw->peekNth(2)?->token === '.' && $previous?->token !== '.' && preg_match('/^[a-z_]\w*$/', $name) === 1) {
+            return true;
+        }
+        if (!\in_array($name, self::RESERVED, true)) {
+            return false;
+        }
+
+        return $rw->peekNth(2)?->token === '.' || $previous?->token === '.' || $previous?->keyword === 'AS' || !\in_array($name, self::KEYWORDS, true)
+            // SELECT start, end: no CASE ends where a value is due.
+            || ($name === 'end' && (\in_array($previous?->token, [',', '('], true) || \in_array($previous?->keyword, ['SELECT', 'DISTINCT', 'BY', 'WHERE', 'AND', 'OR', 'ON', 'SET'], true)));
     }
 
     private function mayBeOfSubquery(string $column): bool

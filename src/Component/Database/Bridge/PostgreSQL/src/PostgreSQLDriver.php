@@ -31,8 +31,15 @@ class PostgreSQLDriver extends AbstractDriver
      */
     public const INSERT_ID_COLUMN = '_wppack_insert_id';
 
+    /**
+     * The setting of the session in which LAST_INSERT_ID(expr) keeps its
+     * value for LAST_INSERT_ID().
+     */
+    public const INSERT_ID_SETTING = 'wppack.last_insert_id';
+
     private const OID_BOOL = 16;
     private const OID_BYTEA = 17;
+    private const OID_BPCHAR = 1042;
     private const OID_DATE = 1082;
     private const OID_TIMESTAMP = 1114;
     private const OID_TIMESTAMPTZ = 1184;
@@ -45,6 +52,9 @@ class PostgreSQLDriver extends AbstractDriver
 
     /** null when the last INSERT did not say, and the session has to be asked. */
     private ?int $generatedId = null;
+
+    /** Whether LAST_INSERT_ID(expr) has set a value, which an ID generated later replaces. */
+    private bool $hasInsertIdSetting = false;
 
     public function __construct(
         protected readonly string $host,
@@ -301,6 +311,7 @@ class PostgreSQLDriver extends AbstractDriver
 
         $this->connection = null;
         $this->inTx = false;
+        $this->hasInsertIdSetting = false;
     }
 
     protected function doExecuteQuery(string $sql, array $params = []): Result
@@ -316,6 +327,7 @@ class PostgreSQLDriver extends AbstractDriver
         if ($pgResult === false) {
             $this->throwQueryError();
         }
+        $this->noteInsertIdSetting($sql);
 
         return $this->createResult($pgResult);
     }
@@ -340,8 +352,8 @@ class PostgreSQLDriver extends AbstractDriver
     /**
      * Values are strings as PostgreSQL writes them, except where MySQL code
      * would read something else: a condition is 1 or 0 rather than t or f
-     * (a true "f" in PHP), binary data is not in hexadecimal, and a zero
-     * date is what it was when it was written.
+     * (a true "f" in PHP), binary data is not in hexadecimal, a CHAR has no
+     * spaces at its end, and a zero date is what it was when it was written.
      */
     private function createResult(\PgSql\Result $pgResult): Result
     {
@@ -353,6 +365,8 @@ class PostgreSQLDriver extends AbstractDriver
             $converter = match ((int) pg_field_type_oid($pgResult, $i)) {
                 self::OID_BOOL => static fn(string $value): string => $value === 't' ? '1' : '0',
                 self::OID_BYTEA => pg_unescape_bytea(...),
+                // MySQL takes the spaces that fill a CHAR off again.
+                self::OID_BPCHAR => static fn(string $value): string => rtrim($value, ' '),
                 self::OID_DATE, self::OID_TIMESTAMP, self::OID_TIMESTAMPTZ => self::restoreZeroDate(...),
                 default => null,
             };
@@ -394,13 +408,27 @@ class PostgreSQLDriver extends AbstractDriver
             $this->generatedId = str_contains($sql, self::INSERT_ID_COLUMN)
                 ? (pg_num_rows($pgResult) > 0 ? (int) pg_fetch_result($pgResult, 0, self::INSERT_ID_COLUMN) : 0)
                 : null;
+            // LAST_INSERT_ID() is that of this row from now on.
+            if ($this->generatedId > 0 && $this->hasInsertIdSetting && !str_contains($sql, self::INSERT_ID_SETTING) && $this->connection !== null) {
+                $reset = @pg_query($this->connection, \sprintf("SELECT SET_CONFIG('%s', '', false)", self::INSERT_ID_SETTING));
+                if ($reset !== false) {
+                    pg_free_result($reset);
+                    $this->hasInsertIdSetting = false;
+                }
+            }
         }
+        $this->noteInsertIdSetting($sql);
 
         $affected = pg_affected_rows($pgResult);
         $this->assertCommitted($sql, $pgResult);
         pg_free_result($pgResult);
 
         return $affected;
+    }
+
+    private function noteInsertIdSetting(string $sql): void
+    {
+        $this->hasInsertIdSetting = $this->hasInsertIdSetting || str_contains($sql, "SET_CONFIG('" . self::INSERT_ID_SETTING . "'");
     }
 
     /**

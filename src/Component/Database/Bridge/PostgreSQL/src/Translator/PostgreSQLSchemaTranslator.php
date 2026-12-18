@@ -447,12 +447,13 @@ class PostgreSQLSchemaTranslator
                 : $token->token;
         }
 
-        $translated = $this->expressions->translate($query);
-        if (\count($translated) !== 1 || !str_starts_with($translated[0], 'SELECT (')) {
+        // With an alias, so that the expression gets no name.
+        $translated = $this->expressions->translate($query . ' AS _expression');
+        if (\count($translated) !== 1 || !preg_match('/^SELECT (\(.*\)) AS "?_expression"?$/s', $translated[0], $m)) {
             throw $this->unsupported($sql, \sprintf('The expression "%s" could not be translated.', $expression));
         }
 
-        return substr($translated[0], \strlen('SELECT '));
+        return $m[1];
     }
 
     protected function foreignKey(string $sql, CreateDefinition $field): string

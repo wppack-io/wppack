@@ -29,8 +29,10 @@ use PhpMyAdmin\SqlParser\TokenType;
  * - HAVING as a second WHERE, without groups.
  * - DISTINCT with ORDER BY on something that is not selected, which becomes
  *   GROUP BY.
+ * - GROUP BY ... WITH ROLLUP, which is GROUP BY ROLLUP (...).
  *
- * Only looks at the outermost SELECT, and leaves a UNION as it is.
+ * Each subquery is rewritten on its own, before the SELECT around it. A
+ * UNION is left as it is.
  */
 final class SelectNormalizer
 {
@@ -53,6 +55,57 @@ final class SelectNormalizer
 
     public function normalize(string $sql): string
     {
+        if (!preg_match('/^\s*SELECT\b/i', $sql)) {
+            return $sql;
+        }
+
+        return $this->normalizeOne(preg_match('/\(\s*SELECT\b/i', $sql) ? $this->normalizeSubqueries($sql) : $sql);
+    }
+
+    /**
+     * The subqueries of a statement, each normalized.
+     */
+    private function normalizeSubqueries(string $sql): string
+    {
+        $tokens = $this->tokens($sql);
+        $result = '';
+        for ($i = 0, $count = \count($tokens); $i < $count; ++$i) {
+            $next = $i + 1;
+            while ($next < $count && $tokens[$next]->type === TokenType::Whitespace) {
+                ++$next;
+            }
+            if ($tokens[$i]->token !== '(' || ($tokens[$next]->keyword ?? null) !== 'SELECT') {
+                $result .= $tokens[$i]->token;
+
+                continue;
+            }
+
+            $inner = '';
+            $depth = 1;
+            for ($j = $i + 1; $j < $count; ++$j) {
+                $depth += match ($tokens[$j]->token) {
+                    '(' => 1,
+                    ')' => -1,
+                    default => 0,
+                };
+                if ($depth === 0) {
+                    break;
+                }
+                $inner .= $tokens[$j]->token;
+            }
+            if ($depth !== 0) {
+                return $sql;
+            }
+
+            $result .= '(' . $this->normalize(trim($inner)) . ')';
+            $i = $j;
+        }
+
+        return $result;
+    }
+
+    private function normalizeOne(string $sql): string
+    {
         if (!preg_match('/^\s*SELECT\b/i', $sql) || !preg_match('/\b(?:GROUP\s+BY|HAVING|ORDER\s+BY|' . implode('|', self::AGGREGATES) . ')\b/i', $sql)) {
             return $sql;
         }
@@ -69,7 +122,7 @@ final class SelectNormalizer
         }
 
         $original = $clauses;
-        $items = array_map($this->splitAlias(...), StatementSplitter::list($m[2]));
+        $items = array_map(self::splitAlias(...), StatementSplitter::list($m[2]));
         $hasAggregate = $this->hasAggregate($m[2]) || $this->hasAggregate($clauses['HAVING'] ?? '');
         $aliases = $this->aliases($items);
 
@@ -88,8 +141,8 @@ final class SelectNormalizer
         }
 
         $isGrouped = isset($clauses['GROUP BY']) || $hasAggregate;
-        $groups = $isGrouped ? $this->groups($clauses['GROUP BY'] ?? '', $items, $aliases) : [];
         $tables = $isGrouped ? $this->tables($clauses['FROM'] ?? '') : [];
+        $groups = $isGrouped ? $this->groups($clauses['GROUP BY'] ?? '', $items, $aliases, $tables) : [];
         if (isset($clauses['GROUP BY']) && !isset($original['GROUP BY'])) {
             // Nothing says that these are keys.
             $tables = array_filter($tables, fn(string $table): bool => $this->inspector->columns($table) !== []);
@@ -129,6 +182,17 @@ final class SelectNormalizer
                 fn(string $order): string => $this->order($order, $items, $aliases, $isGrouped ? $groups : null, $tables),
                 StatementSplitter::list($clauses['ORDER BY']),
             ));
+        }
+
+        // GROUP BY a WITH ROLLUP adds a row for all groups, which MySQL puts
+        // after them.
+        if (isset($clauses['GROUP BY']) && preg_match('/^(.+?)\s+WITH\s+ROLLUP$/is', $clauses['GROUP BY'], $rollup)) {
+            $clauses['GROUP BY'] = 'ROLLUP (' . $rollup[1] . ')';
+            $list = StatementSplitter::list($rollup[1]);
+            if (!isset($clauses['ORDER BY']) && array_filter($list, ctype_digit(...)) === []) {
+                $clauses['ORDER BY'] = implode(', ', array_map(static fn(string $group): string => \sprintf('GROUPING(%1$s), %1$s IS NOT NULL, %1$s', $group), $list));
+                $clauses = array_merge(...array_map(static fn(string $name): array => isset($clauses[$name]) ? [$name => $clauses[$name]] : [], self::REWRITABLE));
+            }
         }
 
         // As it was written, unless something had to change.
@@ -280,7 +344,7 @@ final class SelectNormalizer
             return true;
         }
 
-        foreach ($this->columns($expression) as $column) {
+        foreach ([...$this->columns($expression), ...$this->outerColumns($expression, $tables)] as $column) {
             if (!\in_array($column, $groups, true)
                 && !\in_array($this->lastName($column), array_map($this->lastNameIfPlain(...), $groups, array_fill(0, \count($groups), $column)), true)
                 && !$this->isKeyGrouped($column, $groups, $tables)) {
@@ -333,23 +397,41 @@ final class SelectNormalizer
     }
 
     /**
+     * A name in GROUP BY is that of a column of the tables before it is an
+     * alias, in MySQL as in PostgreSQL.
+     *
      * @param list<array{string, ?string, string}> $items
      * @param array<string, string>                $aliases
+     * @param array<string, string>                $tables
      *
      * @return list<string>
      */
-    private function groups(string $clause, array $items, array $aliases): array
+    private function groups(string $clause, array $items, array $aliases, array $tables): array
     {
         $groups = [];
         foreach (StatementSplitter::list((string) preg_replace('/\s+WITH\s+ROLLUP$/i', '', $clause)) as $group) {
             $group = (string) preg_replace('/\s+(?:ASC|DESC)$/i', '', $group);
             $groups[] = $this->normalized(ctype_digit($group) ? $items[(int) $group - 1][0] ?? $group : $group);
-            if (isset($aliases[$this->normalized($group)])) {
+            if (isset($aliases[$this->normalized($group)]) && !$this->isColumnOf($this->normalized($group), $tables)) {
                 $groups[] = $this->normalized($aliases[$this->normalized($group)]);
             }
         }
 
         return $groups;
+    }
+
+    /**
+     * @param array<string, string> $tables
+     */
+    private function isColumnOf(string $name, array $tables): bool
+    {
+        foreach ($tables as $table) {
+            if (isset(array_change_key_case($this->inspector->columns($table))[$name])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -370,9 +452,11 @@ final class SelectNormalizer
     }
 
     /**
+     * @internal
+     *
      * @return array{string, ?string, string} the expression, its alias as written, and both
      */
-    private function splitAlias(string $item): array
+    public static function splitAlias(string $item): array
     {
         $name = '(`[^`]+`|\'[^\']+\'|"[^"]+"|[A-Za-z_$][\w$]*)';
         if (preg_match("/^(.+)\\s+AS\\s+$name$/is", $item, $m) || preg_match("/^(.*[\\w)`'\"])\\s+$name$/s", $item, $m)) {
@@ -504,6 +588,34 @@ final class SelectNormalizer
             if ($name !== '' && !str_ends_with($name, '.') && ($tokens[$i + 1]->token ?? '') !== '.') {
                 $columns[] = $name;
                 $name = '';
+            }
+        }
+
+        return $columns;
+    }
+
+    /**
+     * The columns of the tables given that a subquery in an expression refers
+     * to, normalized: `(SELECT MAX(d) FROM t2 WHERE t2.a = t1.a)` depends on t1.a.
+     *
+     * @param array<string, string> $tables by alias
+     *
+     * @return list<string>
+     */
+    private function outerColumns(string $sql, array $tables): array
+    {
+        if (!preg_match('/\(\s*SELECT\b/i', $sql)) {
+            return [];
+        }
+
+        $owners = array_change_key_case(array_flip(array_keys($tables)));
+        $columns = [];
+        $id = '(?:`[^`]+`|[A-Za-z_$][\w$]*)';
+        preg_match_all("/(?<![\\w$.`])($id)\\s*\\.\\s*($id)(?!\\s*[.(])/", (string) preg_replace("/'(?:[^'\\\\]|\\\\.|'')*'/s", "''", $sql), $matches, \PREG_SET_ORDER);
+        foreach ($matches as $m) {
+            $owner = strtolower(trim($m[1], '`'));
+            if (isset($owners[$owner])) {
+                $columns[] = $owner . '.' . strtolower(trim($m[2], '`'));
             }
         }
 
