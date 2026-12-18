@@ -124,6 +124,34 @@ final class StatementTranslationTest extends TestCase
             'SELECT post_id FROM postmeta WHERE meta_value < NOW()',
             ['SELECT post_id FROM postmeta WHERE (CASE WHEN meta_value ~ \'^[0-9]{4}-[0-9]{2}-[0-9]{2}T\' THEN OVERLAY(meta_value PLACING \' \' FROM 11 FOR 1) WHEN meta_value ~ \'^[0-9]{4}-[0-9]{2}-[0-9]{2}\' THEN meta_value WHEN meta_value ~ \'^[0-9]{8}$\' THEN SUBSTR(meta_value, 1, 4) || \'-\' || SUBSTR(meta_value, 5, 2) || \'-\' || SUBSTR(meta_value, 7, 2) ELSE \'0000-00-00\' END) < TO_CHAR(DATE_TRUNC(\'second\', LOCALTIMESTAMP), \'YYYY-MM-DD HH24:MI:SS\')'],
         ];
+        yield 'JSON_REMOVE, one path after the other' => [
+            'SELECT JSON_REMOVE(doc, \'$.queue[0]\', \'$.owner\') AS rest FROM t',
+            ['SELECT (doc::jsonb #- \'{queue,0}\' #- \'{owner}\')::text AS rest FROM t'],
+        ];
+        yield 'tables in parentheses' => [
+            'SELECT a, b FROM ((SELECT COUNT(*) AS a FROM t) AS x, (SELECT COUNT(*) AS b FROM u) AS y) WHERE a > 0',
+            ['SELECT a, b FROM (SELECT COUNT(*) AS a FROM t) AS x, (SELECT COUNT(*) AS b FROM u) AS y WHERE a > 0'],
+        ];
+        yield 'a table in parentheses with an alias is left alone' => [
+            'SELECT a FROM ((SELECT 1 AS a) AS x) AS y',
+            ['SELECT a FROM ((SELECT 1 AS a) AS x) AS y'],
+        ];
+        yield 'FOR UPDATE with a LEFT JOIN locks the first table' => [
+            'SELECT p.a, m.b FROM t AS p LEFT JOIN u m ON m.id = p.id WHERE p.id = ? FOR UPDATE',
+            ['SELECT p.a, m.b FROM t AS p LEFT JOIN u m ON m.id = p.id WHERE p.id = ? FOR UPDATE OF p'],
+        ];
+        yield 'FOR UPDATE with a RIGHT JOIN is left alone' => [
+            'SELECT p.a FROM t p RIGHT JOIN u m ON m.id = p.id FOR UPDATE',
+            ['SELECT p.a FROM t p RIGHT JOIN u m ON m.id = p.id FOR UPDATE'],
+        ];
+        yield 'a counter started on its own' => [
+            'SELECT @spot := 0',
+            ['SELECT 0 AS "@spot := 0"'],
+        ];
+        yield 'SHOW PROCESSLIST' => [
+            'SHOW FULL PROCESSLIST',
+            ['SELECT "ID" AS "Id", "USER" AS "User", "HOST" AS "Host", "DB" AS "db", "COMMAND" AS "Command", "TIME" AS "Time", "STATE" AS "State", "INFO" AS "Info" FROM (SELECT pid::bigint AS "ID", usename::text AS "USER", COALESCE(HOST(client_addr), \'localhost\') AS "HOST", datname::text AS "DB", CASE WHEN state = \'active\' THEN \'Query\' ELSE \'Sleep\' END AS "COMMAND", COALESCE(EXTRACT(EPOCH FROM now() - state_change)::bigint, 0) AS "TIME", CASE WHEN state = \'active\' THEN \'executing\' ELSE \'\' END AS "STATE", CASE WHEN state = \'active\' THEN query END AS "INFO" FROM pg_stat_activity WHERE datname = current_database() AND backend_type = \'client backend\') AS processes ORDER BY "Id"'],
+        ];
         yield 'joins without a condition' => [
             'SELECT a FROM t JOIN u JOIN v ON v.id = t.id, w',
             ['SELECT a FROM t JOIN u ON 1=1 JOIN v ON v.id = t.id , w'],
@@ -273,6 +301,14 @@ final class StatementTranslationTest extends TestCase
         yield 'a variable that numbers the rows' => [
             'UPDATE t SET n = (@i := @i + 1) WHERE slug = ? ORDER BY n',
             ['UPDATE "t" AS "_target" SET "n" = "_source"."v0"::integer FROM (SELECT "t"."id" AS "k0", "_values".* FROM t INNER JOIN (SELECT "id" AS _key, ROW_NUMBER() OVER (ORDER BY n) * 1 AS _number FROM t WHERE slug = ?) AS _counted ON t."id" = _counted._key CROSS JOIN LATERAL (SELECT _counted._number AS "v0") AS "_values") AS "_source" WHERE "_target"."id" = "_source"."k0"'],
+        ];
+        yield 'what a function gives has the type of its column' => [
+            "INSERT INTO t (slug, n) VALUES (?, NULLIF(?, ''))",
+            ['INSERT INTO t (slug, n) VALUES (?, CAST(NULLIF(?, \'\') AS BIGINT)) RETURNING "t"."id" AS "_wppack_insert_id"'],
+        ];
+        yield 'a counter ordered by placeholders keeps them in their order' => [
+            'UPDATE t SET t.n = (@i := @i + 1) WHERE t.id IN (?, ?) ORDER BY FIELD(t.id, ?, ?)',
+            ['UPDATE "t" AS "_target" SET "n" = "_source"."v0"::integer FROM (SELECT "t"."id" AS "k0", "_values".* FROM t INNER JOIN (SELECT t."id" AS _key, ROW_NUMBER() OVER (ORDER BY _o._o0) * 1 AS _number FROM (SELECT * FROM t WHERE t.id IN (?, ?)) AS t CROSS JOIN LATERAL (SELECT CASE WHEN t.id = ? THEN 1 WHEN t.id = ? THEN 2 ELSE 0 END AS _o0) AS _o) AS _counted ON t."id" = _counted._key CROSS JOIN LATERAL (SELECT _counted._number AS "v0") AS "_values") AS "_source" WHERE "_target"."id" = "_source"."k0"'],
         ];
         yield 'the unique key is the target, although it is updated' => [
             'INSERT INTO t (slug, n) VALUES (?, ?) ON DUPLICATE KEY UPDATE slug = VALUES(slug), n = VALUES(n)',

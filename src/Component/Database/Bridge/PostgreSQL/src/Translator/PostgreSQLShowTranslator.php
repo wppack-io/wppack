@@ -159,6 +159,11 @@ final class PostgreSQLShowTranslator
             'ENGINE' => "'InnoDB'", 'SUPPORT' => "'DEFAULT'", 'COMMENT' => "''", 'TRANSACTIONS' => "'YES'", 'XA' => "'NO'", 'SAVEPOINTS' => "'YES'",
         ],
         'COLLATION_CHARACTER_SET_APPLICABILITY' => ['COLLATION_NAME' => 'name', 'CHARACTER_SET_NAME' => "'utf8mb4'"],
+        'PROCESSLIST' => [
+            'ID' => 'pid::bigint', 'USER' => 'usename::text', 'HOST' => "COALESCE(HOST(client_addr), 'localhost')", 'DB' => 'datname::text',
+            'COMMAND' => "CASE WHEN state = 'active' THEN 'Query' ELSE 'Sleep' END", 'TIME' => 'COALESCE(EXTRACT(EPOCH FROM now() - state_change)::bigint, 0)',
+            'STATE' => "CASE WHEN state = 'active' THEN 'executing' ELSE '' END", 'INFO' => "CASE WHEN state = 'active' THEN query END",
+        ],
         'USER_PRIVILEGES' => [
             'GRANTEE' => "'''' || current_user || ''''", 'TABLE_CATALOG' => "'def'", 'PRIVILEGE_TYPE' => 'privilege', 'IS_GRANTABLE' => "'NO'",
         ],
@@ -201,6 +206,8 @@ final class PostgreSQLShowTranslator
             'ENGINES' => '(VALUES (1)) AS source',
             // The collations that tables are said to have.
             'COLLATION_CHARACTER_SET_APPLICABILITY' => "(VALUES ('utf8mb4_unicode_ci'), ('utf8mb4_unicode_520_ci'), ('utf8mb4_general_ci'), ('utf8mb4_0900_ai_ci')) AS source (name)",
+            // The connections to this database.
+            'PROCESSLIST' => "pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend'",
             'USER_PRIVILEGES' => "(VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('CREATE'), ('DROP'), ('INDEX'), ('ALTER'), ('CREATE TEMPORARY TABLES'), ('LOCK TABLES'), ('CREATE VIEW')) AS source (privilege)",
             default => null,
         };
@@ -305,6 +312,11 @@ final class PostgreSQLShowTranslator
                 => ['SELECT \'\' AS "Procedure", \'\' AS "Create Procedure" WHERE false'],
             preg_match('/^SHOW\s+COUNT\s*\(\s*\*\s*\)\s+(WARNINGS|ERRORS)$/i', $sql, $m) === 1
                 => [\sprintf('SELECT 0 AS "@@session.%s"', strtolower($m[1]) === 'errors' ? 'error_count' : 'warning_count')],
+            preg_match('/^SHOW\s+(?:FULL\s+)?PROCESSLIST$/i', $sql) === 1
+                => [\sprintf('SELECT %s FROM (%s) AS processes ORDER BY "Id"', implode(', ', array_map(
+                    static fn(string $name): string => \sprintf('"%s" AS "%s"', $name, $name === 'DB' ? 'db' : ucfirst(strtolower($name))),
+                    array_keys(self::INFORMATION_SCHEMA['PROCESSLIST']),
+                )), (string) self::informationSchema('PROCESSLIST'))],
             preg_match('/^SHOW\s+(?:STORAGE\s+)?ENGINES$/i', $sql) === 1
                 => ["SELECT 'InnoDB' AS \"Engine\", 'DEFAULT' AS \"Support\", '' AS \"Comment\", 'YES' AS \"Transactions\", 'NO' AS \"XA\", 'YES' AS \"Savepoints\""],
             // Those of PostgreSQL cannot be restored from what MySQL shows.

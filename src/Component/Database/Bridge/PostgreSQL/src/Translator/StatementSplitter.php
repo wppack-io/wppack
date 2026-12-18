@@ -64,6 +64,7 @@ final class StatementSplitter
      */
     public static function completeJoins(string $sql): string
     {
+        $sql = self::unwrapTables($sql);
         if (!preg_match('/\bJOIN\b/i', $sql)) {
             return $sql;
         }
@@ -97,6 +98,57 @@ final class StatementSplitter
         }
 
         return ($open[$depth] ?? false) ? self::closeJoin($result) : $result;
+    }
+
+    /**
+     * `FROM ((SELECT ...) AS a, (SELECT ...) AS b)`: MySQL takes tables in
+     * parentheses, PostgreSQL only joins.
+     */
+    private static function unwrapTables(string $sql): string
+    {
+        if (!preg_match_all('/\bFROM\s*\(\s*\(/i', $sql, $matches, \PREG_OFFSET_CAPTURE)) {
+            return $sql;
+        }
+
+        foreach (array_reverse($matches[0]) as [$from, $at]) {
+            $open = $at + strrpos($from, '(', -2);
+            $close = self::closing($sql, $open);
+            if ($close === null) {
+                continue;
+            }
+
+            $inner = substr($sql, $open + 1, $close - $open - 1);
+            $after = substr($sql, $close + 1);
+            if (\count(self::list($inner)) > 1 && !preg_match('/^\s*SELECT\b/i', $inner)
+                && preg_match('/^\s*(?:$|[);]|(?:WHERE|GROUP|HAVING|ORDER|LIMIT|UNION|FOR|LOCK|(?:INNER|CROSS|LEFT|RIGHT|NATURAL|STRAIGHT_JOIN|JOIN))\b)/i', $after)) {
+                $sql = substr($sql, 0, $open) . $inner . $after;
+            }
+        }
+
+        return $sql;
+    }
+
+    /**
+     * The offset of the parenthesis that closes the one at $open.
+     */
+    private static function closing(string $sql, int $open): ?int
+    {
+        $depth = 0;
+        $length = \strlen($sql);
+        for ($i = $open; $i < $length; ++$i) {
+            $char = $sql[$i];
+            if ($char === "'" || $char === '"' || $char === '`') {
+                while (++$i < $length && $sql[$i] !== $char) {
+                    $i += $sql[$i] === '\\' ? 1 : 0;
+                }
+            } elseif ($char === '(') {
+                ++$depth;
+            } elseif ($char === ')' && --$depth === 0) {
+                return $i;
+            }
+        }
+
+        return null;
     }
 
     private static function closeJoin(string $sql): string

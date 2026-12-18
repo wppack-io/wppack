@@ -1041,4 +1041,89 @@ return [
             [['ID' => '1', 'since' => '2024-03-01 09:00:00'], ['ID' => '3', 'since' => '2024-03-02 11:00:00']],
         ],
     ],
+    'numbers and conditions as the results of CASE' => [
+        [
+            'SELECT SUM(CASE WHEN post_type = %s THEN 10 ELSE post_status = %s END) AS score FROM wpt_d_posts',
+            ['ware', 'inherit'],
+            [['score' => '21']],
+        ],
+    ],
+    'WITH ROLLUP of an alias' => [
+        [
+            'SELECT YEAR(post_date) AS y, COUNT(*) AS n FROM wpt_d_posts GROUP BY y WITH ROLLUP',
+            [],
+            [['y' => '2024', 'n' => '5'], ['y' => null, 'n' => '5']],
+        ],
+    ],
+    'dates of ACF and ISO dates compared with the day' => [
+        [
+            'SELECT d.meta_value FROM (SELECT \'20240501\' AS meta_value UNION ALL SELECT \'20990501\' UNION ALL SELECT \'2099-01-01T08:00\' UNION ALL SELECT \'soon\') d WHERE d.meta_value >= CURDATE() ORDER BY d.meta_value',
+            [],
+            [['meta_value' => '2099-01-01T08:00'], ['meta_value' => '20990501']],
+        ],
+    ],
+    'JSON_REMOVE (Hummingbird)' => [
+        [
+            'SELECT JSON_REMOVE(%s, \'$.queue[0]\', \'$.owner\') AS rest',
+            ['{"queue": ["a", "b"], "owner": 7, "since": 1}'],
+            [['rest' => '{"queue": ["b"], "since": 1}']],
+        ],
+    ],
+    'tables in parentheses (Hummingbird)' => [
+        [
+            'SELECT drafts, notes, drafts + notes AS total FROM ((SELECT COUNT(*) AS drafts FROM wpt_d_posts WHERE post_status <> \'publish\') AS p, (SELECT COUNT(*) AS notes FROM wpt_d_comments) AS c)',
+            [],
+            [['drafts' => '1', 'notes' => '4', 'total' => '5']],
+        ],
+    ],
+    'an ID in lowercase compared with meta values (Featured Image from URL)' => [
+        [
+            'SELECT meta_id FROM wpt_d_postmeta WHERE meta_key = %s AND NOT EXISTS (SELECT 1 FROM wpt_d_posts p WHERE p.id = meta_value) ORDER BY meta_id',
+            ['_image'],
+            [['meta_id' => '5']],
+        ],
+    ],
+    'FOR UPDATE with a LEFT JOIN (Featured Image from URL)' => [
+        [
+            'SELECT p.ID, m.meta_value FROM wpt_d_posts p LEFT JOIN wpt_d_postmeta m ON m.post_id = p.ID AND m.meta_key = \'_left\' WHERE p.ID IN (%d, %d) ORDER BY p.ID FOR UPDATE',
+            [1, 2],
+            [['ID' => '1', 'meta_value' => '7'], ['ID' => '2', 'meta_value' => null]],
+        ],
+    ],
+    'the processes of the database (Backup Migration)' => [
+        [
+            'SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE ID = CONNECTION_ID()',
+            [],
+            [['n' => '1']],
+        ],
+    ],
+    'NULLIF into a time (Easy MCP AI)' => [
+        [
+            'INSERT INTO wpt_d_queue (state, due) VALUES (%s, NULLIF(%s, \'\')), (%s, NULLIF(%s, \'\'))',
+            ['open', '', 'later', '2030-01-01 08:00:00'],
+            null,
+        ],
+        [
+            'SELECT state, due FROM wpt_d_queue WHERE state IN (\'open\', \'later\') ORDER BY state',
+            [],
+            [['state' => 'later', 'due' => '2030-01-01 08:00:00'], ['state' => 'open', 'due' => null]],
+        ],
+    ],
+    'a counter started on its own, ordered by FIELD (Enhanced Media Library)' => [
+        [
+            'SELECT @spot := 0',
+            [],
+            [['@spot := 0' => '0']],
+        ],
+        [
+            'UPDATE wpt_d_posts SET wpt_d_posts.menu_order = ( @spot := @spot + 1 ) WHERE wpt_d_posts.ID IN (%d, %d, %d) AND post_type <> %s ORDER BY FIELD(wpt_d_posts.ID, %d, %d, %d)',
+            [1, 2, 3, 'revision', 3, 1, 2],
+            null,
+        ],
+        [
+            'SELECT ID, menu_order FROM wpt_d_posts WHERE ID IN (1, 2, 3) ORDER BY ID',
+            [],
+            [['ID' => '1', 'menu_order' => '2'], ['ID' => '2', 'menu_order' => '3'], ['ID' => '3', 'menu_order' => '1']],
+        ],
+    ],
 ];

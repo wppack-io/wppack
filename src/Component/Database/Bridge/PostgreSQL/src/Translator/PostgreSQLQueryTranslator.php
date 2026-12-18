@@ -226,7 +226,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         }
 
         $labels = self::labels($trimmed);
-        $sql = RowCounter::rewrite(TreeWalker::rewrite($sql));
+        $sql = self::lockJoined(RowCounter::rewrite(TreeWalker::rewrite($sql)));
         $trimmed = StatementSplitter::completeJoins($trimmed);
         $statements = $this->write->translate($trimmed);
         if ($statements !== null) {
@@ -612,7 +612,9 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         }
 
         foreach ($tables as $table) {
-            $type = $this->inspector->columns($table)[$column]['type'] ?? null;
+            $columns = $this->inspector->columns($table);
+            // p.id for p.ID: MySQL ignores the case of column names.
+            $type = $columns[$column]['type'] ?? array_change_key_case($columns)[strtolower($column)]['type'] ?? null;
             if ($type !== null) {
                 return $type;
             }
@@ -825,9 +827,11 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         // identifiers are left untouched — PG's fold happens to match
         // the stored name on both sides.
         if ($token->type === TokenType::None) {
-            // WITH RECURSIVE: the parser does not know the word.
-            $isRecursive = strcasecmp($token->token, 'RECURSIVE') === 0 && $rw->previous()?->keyword === 'WITH';
-            if (!$isCall && !$isRecursive && preg_match('/[A-Z]/', $token->token) === 1) {
+            // WITH RECURSIVE and FOR UPDATE OF: the parser does not know the words.
+            $previous = $rw->previous()?->keyword;
+            $isKeyword = (strcasecmp($token->token, 'RECURSIVE') === 0 && $previous === 'WITH')
+                || (strcasecmp($token->token, 'OF') === 0 && \in_array($previous, ['UPDATE', 'FOR UPDATE'], true));
+            if (!$isCall && !$isKeyword && preg_match('/[A-Z]/', $token->token) === 1) {
                 $rw->skip();
                 $rw->add($this->quoteId($token->token));
             } else {
@@ -1948,6 +1952,26 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
     /**
      * A table or column named as a reserved word of PostgreSQL: `users AS user`.
      */
+    /**
+     * `SELECT ... FROM a LEFT JOIN b ... FOR UPDATE`: PostgreSQL locks no row
+     * that a LEFT JOIN may leave out, so only the rows of the first table are.
+     */
+    private static function lockJoined(string $sql): string
+    {
+        if (!preg_match('/^\s*SELECT\b.*\bLEFT\s+(?:OUTER\s+)?JOIN\b.*\bFOR\s+UPDATE\s*;?\s*$/is', $sql)
+            || preg_match('/\bRIGHT\s+(?:OUTER\s+)?JOIN\b/i', $sql)) {
+            return $sql;
+        }
+
+        $from = StatementSplitter::clauses($sql, ['FROM', 'WHERE', 'GROUP BY', 'HAVING', 'ORDER BY', 'LIMIT', 'FOR UPDATE'])['FROM'] ?? '';
+        $stop = 'LEFT|RIGHT|INNER|CROSS|OUTER|JOIN|STRAIGHT_JOIN|NATURAL|USE|FORCE|IGNORE';
+        if (!preg_match("/^\s*(?:`?\w+`?\s*\.\s*)?(`?\w+`?)(?:\s+(?:AS\s+)?(?!(?:$stop)\b)(`?\w+`?))?/i", $from, $m)) {
+            return $sql;
+        }
+
+        return (string) preg_replace('/\bFOR\s+UPDATE(\s*;?\s*)$/i', 'FOR UPDATE OF ' . ($m[2] ?? $m[1]) . '$1', $sql);
+    }
+
     private function isReservedName(QueryRewriter $rw): bool
     {
         $token = $rw->peek();

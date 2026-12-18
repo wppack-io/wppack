@@ -189,7 +189,33 @@ final class PostgreSQLWriteTranslator
 
         // UPDATE a SET position = (@n := @n + 1) ORDER BY position
         $key = str_contains($set, ':=') ? $this->inspector->rowKey($this->unquote($references)) : [];
-        if (preg_match("/^($id)\s*=\s*\(?\s*@(\w+)\s*:=\s*@\\2\s*\+\s*(\d+)\s*\)?$/", $set, $m) && \count($key) === 1 && $key !== ['ctid'] && !isset($clauses['LIMIT'])) {
+        if (preg_match("/^(?:$id\s*\.\s*)?($id)\s*=\s*\(?\s*@(\w+)\s*:=\s*@\\2\s*\+\s*(\d+)\s*\)?$/", $set, $m) && \count($key) === 1 && $key !== ['ctid'] && !isset($clauses['LIMIT'])) {
+            // ORDER BY FIELD(ID, ?, ?) after WHERE ID IN (?, ?): the order is
+            // computed after the rows are found, to keep the placeholders in
+            // their order.
+            if (str_contains($clauses['ORDER BY'] ?? '', '?') && str_contains($clauses['WHERE'] ?? '', '?') && preg_match("/($id)\s*$/", $references, $alias) === 1) {
+                $orders = [];
+                $expressions = [];
+                foreach (StatementSplitter::list((string) $clauses['ORDER BY']) as $i => $order) {
+                    $direction = preg_match('/\s+(ASC|DESC)$/i', $order, $parts) === 1 ? ' ' . $parts[1] : '';
+                    $orders[] = '_o._o' . $i . $direction;
+                    $expressions[] = substr($order, 0, \strlen($order) - \strlen($parts[0] ?? '')) . ' AS _o' . $i;
+                }
+
+                return $this->update(\sprintf(
+                    'UPDATE %1$s INNER JOIN (SELECT %2$s.%3$s AS _key, ROW_NUMBER() OVER (ORDER BY %4$s) * %5$d AS _number FROM (SELECT * FROM %1$s WHERE %6$s) AS %2$s'
+                    . ' CROSS JOIN LATERAL (SELECT %7$s) AS _o) AS _counted ON %2$s.%3$s = _counted._key SET %2$s.%8$s = _counted._number',
+                    $references,
+                    $alias[1],
+                    '`' . $key[0] . '`',
+                    implode(', ', $orders),
+                    $m[3],
+                    $clauses['WHERE'],
+                    implode(', ', $expressions),
+                    $m[1],
+                ));
+            }
+
             return $this->update(\sprintf(
                 'UPDATE %1$s INNER JOIN (SELECT %2$s AS _key, ROW_NUMBER() OVER (%3$s) * %4$d AS _number FROM %1$s%5$s) AS _counted ON %1$s.%2$s = _counted._key SET %1$s.%6$s = _counted._number',
                 $references,
@@ -381,6 +407,7 @@ final class PostgreSQLWriteTranslator
             $body = 'DEFAULT VALUES';
         } elseif (preg_match('/^VALUES?\b\s*(.+)$/is', $body, $n)) {
             $clauses = StatementSplitter::clauses($n[1], ['AS']);
+            $clauses[''] = $this->typedRows($clauses[''], $names, $known);
             $rowAlias = isset($clauses['AS']) ? $this->rowAlias($clauses['AS'], $names) : null;
             $position = $autoIncrement !== null ? array_search($autoIncrement, $names, true) : false;
             [$rows, $isExplicitId] = $position !== false
@@ -467,6 +494,42 @@ final class PostgreSQLWriteTranslator
             $m[1] . implode(', ', $isExtended ? [...$items, ...array_values($implicit)] : $items) . (isset($clauses['FROM']) ? ' FROM ' . $clauses['FROM'] : ''),
             $isExtended,
         ];
+    }
+
+    /**
+     * `VALUES (NULLIF(?, ''))` for a time: PostgreSQL gives a literal or a
+     * placeholder the type of its column, but not what a function returns.
+     *
+     * @param list<string>                        $names
+     * @param array<string, array{type: string}> $known
+     */
+    private function typedRows(string $rows, array $names, array $known): string
+    {
+        if (!preg_match('/\b(?:NULLIF|IFNULL|COALESCE|IF)\s*\(/i', $rows)) {
+            return $rows;
+        }
+
+        return implode(', ', array_map(function (string $row) use ($names, $known): string {
+            if (!preg_match('/^\((.*)\)$/s', $row, $m)) {
+                return $row;
+            }
+
+            $values = StatementSplitter::list($m[1]);
+            foreach ($values as $i => $value) {
+                $type = $known[$names[$i] ?? '']['type'] ?? '';
+                if (!preg_match('/^(?:NULLIF|IFNULL|COALESCE|IF)\s*\(.*\)$/is', $value)) {
+                    continue;
+                }
+                $values[$i] = match (true) {
+                    \in_array($type, ['bigint', 'integer', 'smallint'], true) => \sprintf('CAST(%s AS SIGNED)', $value),
+                    str_starts_with($type, 'timestamp') => \sprintf('CAST(%s AS DATETIME)', $value),
+                    $type === 'date' => \sprintf('CAST(%s AS DATE)', $value),
+                    default => $value,
+                };
+            }
+
+            return '(' . implode(', ', $values) . ')';
+        }, StatementSplitter::list($rows)));
     }
 
     /**

@@ -30,6 +30,11 @@ final class RowCounter
 
     public static function rewrite(string $sql): string
     {
+        // SELECT @n := 0, before an UPDATE that counts: the value.
+        if (preg_match("/^\\s*SELECT\\s+@\\w+\\s*:=\\s*(-?\\d+|'[^'\\\\]*')\\s*;?\\s*$/i", $sql, $m)) {
+            return 'SELECT ' . $m[1];
+        }
+
         $init = '\(\s*SELECT\s+@(\w+)\s*:=\s*0\s*\)\s*(?:AS\s+)?\w+';
         if (!str_contains($sql, ':=') || preg_match_all("/$init/i", $sql, $m) !== 1) {
             return $sql;

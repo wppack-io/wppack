@@ -201,6 +201,7 @@ final class PostgreSQLFunctionTranslator
                 $new,
             )),
             $name === 'JSON_SET' && $count % 2 === 1 => $this->jsonSet($args),
+            $name === 'JSON_REMOVE' => $this->jsonRemove($args),
             $name === 'NULLIF' && $count === 2 && $this->expressions->isCondition($args[0]) && \count($args[1]) === 1 && $args[1][0]->type === TokenType::Bool
                 => \sprintf('NULLIF(%s, %s)', $this->expressions->translateCondition($args[0]), strtoupper($args[1][0]->token)),
             \in_array($name, ['IFNULL', 'COALESCE'], true) => \sprintf('COALESCE(%s)', implode(', ', $this->results($args))),
@@ -1255,6 +1256,21 @@ final class PostgreSQLFunctionTranslator
         }
 
         return $sql . '::text';
+    }
+
+    /**
+     * JSON_REMOVE(col, '$[0]', '$.a'): one after the other, as in MySQL.
+     *
+     * @param list<list<Token>> $args
+     */
+    private function jsonRemove(array $args): string
+    {
+        $sql = '(' . $this->operand($args[0]) . '::jsonb';
+        foreach (\array_slice($args, 1) as $path) {
+            $sql .= ' #- ' . ($this->jsonPath('JSON_REMOVE', $path) ?? throw $this->unsupported('JSON_REMOVE(..., \'$\')', 'The document itself cannot be removed.'));
+        }
+
+        return $sql . ')::text';
     }
 
     /**

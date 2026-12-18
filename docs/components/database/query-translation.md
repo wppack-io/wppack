@@ -410,7 +410,7 @@ MySQL の条件は数値であり、数値はそのまま条件になる。Postg
 
 #### プラグインの SQL に合わせた変換
 
-利用者の多いプラグイン 239 種類の SQL を調べ、MySQL で動いて PostgreSQL で動かなかったものに対応した。同じ形の SQL を `src/Component/Database/tests/Fixtures/plugin-queries.php` に置き、MySQL 8.4 の結果と比べている。
+利用者の多いプラグイン 470 種類の SQL を調べ、MySQL で動いて PostgreSQL で動かなかったものに対応した。同じ形の SQL を `src/Component/Database/tests/Fixtures/plugin-queries.php` に置き、MySQL 8.4 の結果と比べている。
 
 | MySQL | PostgreSQL | 使っているプラグインの例 |
 |-------|------------|------------------------|
@@ -457,6 +457,13 @@ MySQL の条件は数値であり、数値はそのまま条件になる。Postg
 | `SHOW GLOBAL STATUS`、`@@hostname`、`@@port`、`information_schema.COLLATION_CHARACTER_SET_APPLICABILITY` | 実行中のスレッドは 1 と答える。サーバーのアドレスとポート。`utf8mb4` の照合順序 | Contextual Related Posts、WP Staging、WP Activity Log、Real Cookie Banner |
 | `UPDATE t SET n = LAST_INSERT_ID(n + 1)` のあと `SELECT LAST_INSERT_ID()` | 値をセッションの設定 `wppack.last_insert_id` に持つ。あとの `INSERT` が ID を作れば、そちらを返す | Slimstat、Forminator |
 | `REPLACE(type, 'a', 1)` | 数値を文字列にして置き換える | Quiz and Survey Master |
+| `JSON_REMOVE(doc, '$[0]', '$.a')` | `(doc::jsonb #- '{0}' #- '{a}')::text` | Hummingbird |
+| `FROM ((SELECT ...) AS a, (SELECT ...) AS b)` | 括弧を外す | Hummingbird |
+| `... LEFT JOIN ... FOR UPDATE` | `FOR UPDATE OF` 最初のテーブル。LEFT JOIN で欠けうる行はロックしない | Featured Image from URL |
+| `information_schema.PROCESSLIST`、`SHOW PROCESSLIST` | `pg_stat_activity` のこのデータベースへの接続 | Backup Migration |
+| `VALUES (NULLIF(?, ''))`（日時や数値のカラム） | カラムの型に変換する | Easy MCP AI |
+| `SELECT @n := 0` のあとの `UPDATE t SET t.pos = (@n := @n + 1) ... ORDER BY FIELD(ID, ...)` | 値だけを返す。`ROW_NUMBER()`。プレースホルダの順序は保つ | Enhanced Media Library |
+| `p.id`（カラムは `ID`）と `meta_value` の比較 | 大文字と小文字を区別せずにカラムの型を探す | Featured Image from URL |
 | `CRC32(s)` | `MD5` から作る 32 ビットの数。同じ文字列なら同じ値だが、MySQL の `CRC32` とは値が違う | Advanced Database Cleaner |
 
 #### PostgreSQL DDL のゼロ日付変換
@@ -522,6 +529,8 @@ INSERT INTO wp_options (option_name, option_value) VALUES (...)
 - `CRC32()` の値は MySQL と違う
 - `JSON_VALID()` は PostgreSQL 16 以降の `PG_INPUT_IS_VALID()` を使う。`LAST_INSERT_ID(expr)` はセッションの設定を使う。どちらも Aurora DSQL 本体では確認していない
 - `LAST_INSERT_ID(expr)` の値は、トランザクションをロールバックすると消える。MySQL では残る
+- `FOR UPDATE` と LEFT JOIN を合わせると、最初のテーブルの行だけをロックする
+- `PROCESSLIST` は `pg_stat_activity` を読む。Aurora DSQL 本体では確認していない
 - JSON でない値への `JSON_SET()` は、MySQL では値を変えず、PostgreSQL ではエラーになる
 - `GET_LOCK()` は待ち時間を無視し、1 回だけ試す
 - バインドした数値（`%d`）と文字列カラムの比較は、文字列としての比較になる
