@@ -21,6 +21,24 @@ final class SqliteQueryTranslatorTest extends TestCase
 {
     private SqliteQueryTranslator $translator;
 
+    private function dateFormat(string $date, string $format): string
+    {
+        return $this->value('SELECT DATE_FORMAT(?, ?)', [$date, $format]);
+    }
+
+    /**
+     * What the translated query returns on a connection of its own.
+     *
+     * @param list<mixed> $params
+     */
+    private function value(string $sql, array $params = []): string
+    {
+        $driver = new \WPPack\Component\Database\Bridge\Sqlite\SqliteDriver(':memory:');
+        $driver->connect();
+
+        return (string) $driver->executeQuery($this->translator->translate($sql)[0], $params)->fetchOne();
+    }
+
     protected function setUp(): void
     {
         $this->translator = new SqliteQueryTranslator();
@@ -170,7 +188,9 @@ final class SqliteQueryTranslatorTest extends TestCase
     {
         $result = $this->translator->translate('SELECT LAST_INSERT_ID()');
 
-        self::assertStringContainsString('last_insert_rowid()', $result[0]);
+        // A function of the driver, which also keeps LAST_INSERT_ID(expr).
+        self::assertStringContainsString('LAST_INSERT_ID()', $result[0]);
+        self::assertStringNotContainsString('last_insert_rowid()', $result[0]);
     }
 
     #[Test]
@@ -186,7 +206,7 @@ final class SqliteQueryTranslatorTest extends TestCase
     {
         $result = $this->translator->translate('SELECT FROM_UNIXTIME(1234567890)');
 
-        self::assertStringContainsString("datetime(1234567890, 'unixepoch')", $result[0]);
+        self::assertStringContainsString("datetime(CAST(1234567890 AS NUMERIC), 'unixepoch')", $result[0]);
     }
 
     #[Test]
@@ -194,7 +214,7 @@ final class SqliteQueryTranslatorTest extends TestCase
     {
         $result = $this->translator->translate("SELECT DATE_ADD('2024-01-01', INTERVAL 1 DAY)");
 
-        self::assertStringContainsString("datetime('2024-01-01', '+1 day')", $result[0]);
+        self::assertStringContainsString("_WPPACK_DATE_ADD('2024-01-01', 1, 'DAY', 1, 1)", $result[0]);
     }
 
     #[Test]
@@ -202,7 +222,7 @@ final class SqliteQueryTranslatorTest extends TestCase
     {
         $result = $this->translator->translate("SELECT DATE_SUB('2024-01-01', INTERVAL 30 MINUTE)");
 
-        self::assertStringContainsString("datetime('2024-01-01', '-30 minute')", $result[0]);
+        self::assertStringContainsString("_WPPACK_DATE_ADD('2024-01-01', 30, 'MINUTE', -1, 1)", $result[0]);
     }
 
     #[Test]
@@ -210,7 +230,8 @@ final class SqliteQueryTranslatorTest extends TestCase
     {
         $result = $this->translator->translate("SELECT DATE_FORMAT(created_at, '%Y-%m-%d')");
 
-        self::assertStringContainsString("strftime('%Y-%m-%d', created_at)", $result[0]);
+        // A function of the driver, with the specifiers of MySQL.
+        self::assertStringContainsString("DATE_FORMAT(created_at, '%Y-%m-%d')", $result[0]);
     }
 
     #[Test]
@@ -320,7 +341,7 @@ final class SqliteQueryTranslatorTest extends TestCase
     #[Test]
     public function showVariables(): void
     {
-        self::assertStringContainsString('WHERE 0', $this->translator->translate('SHOW VARIABLES')[0]);
+        self::assertStringContainsString("'max_allowed_packet' AS \"Variable_name\"", $this->translator->translate('SHOW VARIABLES')[0]);
     }
 
     #[Test]
@@ -404,10 +425,10 @@ final class SqliteQueryTranslatorTest extends TestCase
     {
         $result = $this->translator->translate('ALTER TABLE `wp_posts` ADD INDEX `idx_status` (`post_status`)');
 
-        self::assertCount(1, $result);
-        self::assertStringContainsString('CREATE INDEX', $result[0]);
-        self::assertStringContainsString('"idx_status"', $result[0]);
-        self::assertStringContainsString('ON', $result[0]);
+        // Index names are of the whole schema in SQLite: the table's name comes first.
+        self::assertCount(2, $result);
+        self::assertSame('CREATE INDEX IF NOT EXISTS "wp_posts__idx_status" ON "wp_posts" ("post_status")', $result[0]);
+        self::assertStringContainsString('{"name":"idx_status","sub":[null]}', $result[1]);
     }
 
     #[Test]
@@ -561,7 +582,7 @@ final class SqliteQueryTranslatorTest extends TestCase
             'SELECT p.ID, DATE_FORMAT(p.post_date, "%Y-%m-%d") AS d, IF(p.comment_count > 0, "yes", "no") AS c FROM `wp_posts` p INNER JOIN `wp_users` u ON p.post_author = u.ID WHERE p.post_date > DATE_SUB(NOW(), INTERVAL 7 DAY) LIMIT 5, 10',
         );
 
-        self::assertStringContainsString('strftime', $result[0]);
+        self::assertStringContainsString('DATE_FORMAT(p.post_date', $result[0]);
         self::assertStringContainsString('CASE WHEN', $result[0]);
         self::assertStringContainsString("datetime(", $result[0]);
         self::assertStringContainsString('LIMIT 10 OFFSET 5', $result[0]);
@@ -833,7 +854,7 @@ SQL;
 
         self::assertCount(1, $result);
         self::assertStringContainsString("datetime('now')", $result[0]);
-        self::assertStringContainsString("-30 day", $result[0]);
+        self::assertStringContainsString("30, 'DAY', -1, 0)", $result[0]);
         self::assertStringNotContainsString('`', $result[0]);
     }
 
@@ -1003,7 +1024,7 @@ SQL);
             "SELECT DATE_FORMAT(created, '%Y-%m-%d'), 'DATE_FORMAT test' FROM t WHERE status = 'CURDATE()'",
         );
 
-        self::assertStringContainsString('strftime', $result[0]);
+        self::assertStringContainsString("DATE_FORMAT(created, '%Y-%m-%d')", $result[0]);
         self::assertStringContainsString("'CURDATE()'", $result[0]);
         self::assertStringContainsString("'DATE_FORMAT test'", $result[0]);
     }
@@ -1027,15 +1048,14 @@ SQL);
         $result = $this->translator->translate("SELECT CONCAT(first_name, ' ', last_name) FROM t");
 
         self::assertStringContainsString('||', $result[0]);
-        self::assertStringNotContainsString('CONCAT', $result[0]);
+        self::assertStringNotContainsString('CONCAT(first_name', strstr($result[0], ' AS ', true) ?: $result[0]);
     }
 
     #[Test]
     public function concatWsFunction(): void
     {
-        $result = $this->translator->translate("SELECT CONCAT_WS('-', a, b, c) FROM t");
-
-        self::assertStringContainsString('||', $result[0]);
+        // A function of the driver, which skips NULL values as MySQL does.
+        self::assertSame('a-c', $this->value("SELECT CONCAT_WS('-', 'a', NULL, 'c')"));
     }
 
     #[Test]
@@ -1049,10 +1069,8 @@ SQL);
     #[Test]
     public function datediffFunction(): void
     {
-        $result = $this->translator->translate("SELECT DATEDIFF('2024-12-31', '2024-01-01')");
-
-        self::assertStringContainsString('julianday', $result[0]);
-        self::assertStringContainsString('CAST(', $result[0]);
+        // A function of the driver, which counts days without the times.
+        self::assertSame('2', $this->value("SELECT DATEDIFF('2024-03-01 00:00:00', '2024-02-28 23:59:59')"));
     }
 
     #[Test]
@@ -1115,8 +1133,7 @@ SQL);
     {
         $result = $this->translator->translate("SELECT DATE_ADD(NOW(), INTERVAL 1 DAY)");
 
-        self::assertStringContainsString("datetime(datetime('now')", $result[0]);
-        self::assertStringContainsString("'+1 day'", $result[0]);
+        self::assertStringContainsString("_WPPACK_DATE_ADD(datetime('now'), 1, 'DAY', 1, 1)", $result[0]);
     }
 
     // ── End-to-end: extended functions on SQLite ──
@@ -1316,9 +1333,7 @@ SQL);
     #[Test]
     public function dateFormatExtendedSpecifiers(): void
     {
-        $result = $this->translator->translate("SELECT DATE_FORMAT(created, '%Y-%m-%d %H:%i:%s %p')");
-
-        self::assertStringContainsString('strftime', $result[0]);
+        self::assertSame('2024-01-07 17:03:09 PM', $this->dateFormat('2024-01-07 17:03:09', '%Y-%m-%d %H:%i:%s %p'));
     }
 
     #[Test]
@@ -1338,9 +1353,9 @@ SQL);
     {
         $result = $this->translator->translate('ALTER TABLE `wp_posts` DROP COLUMN `post_password`');
 
-        self::assertCount(1, $result);
-        self::assertStringContainsString('DROP', $result[0]);
-        self::assertStringContainsString('"post_password"', $result[0]);
+        self::assertCount(2, $result);
+        self::assertSame('ALTER TABLE "wp_posts" DROP COLUMN "post_password"', $result[0]);
+        self::assertStringContainsString('DELETE FROM _mysql_data_types_cache', $result[1]);
     }
 
     #[Test]
@@ -1562,8 +1577,9 @@ SQL);
     {
         $result = $this->translator->translate('ALTER TABLE `wp_posts` CHANGE `post_title` `post_title` TEXT NOT NULL');
 
-        // Same name → type change only → no-op in SQLite (dynamic typing)
-        self::assertSame([], $result);
+        // Same name → type change only: SQLite keeps any value, the type is recorded for DESCRIBE.
+        self::assertCount(1, $result);
+        self::assertStringContainsString("VALUES ('wp_posts', 'post_title', 'text')", $result[0]);
     }
 
     #[Test]
@@ -1571,7 +1587,7 @@ SQL);
     {
         $result = $this->translator->translate('ALTER TABLE `wp_posts` CHANGE `old_col` `new_col` TEXT NOT NULL');
 
-        self::assertCount(1, $result);
+        self::assertCount(3, $result);
         self::assertStringContainsString('RENAME COLUMN', $result[0]);
         self::assertStringContainsString('"old_col"', $result[0]);
         self::assertStringContainsString('"new_col"', $result[0]);
@@ -1582,8 +1598,9 @@ SQL);
     {
         $result = $this->translator->translate('ALTER TABLE `wp_posts` MODIFY `post_title` VARCHAR(255) NOT NULL');
 
-        // MODIFY = type change only → no-op in SQLite
-        self::assertSame([], $result);
+        // MODIFY = type change only: the type is recorded for DESCRIBE.
+        self::assertCount(1, $result);
+        self::assertStringContainsString("'varchar(255)'", $result[0]);
     }
 
     #[Test]
@@ -1626,9 +1643,8 @@ SQL);
     #[Test]
     public function weekFunction(): void
     {
-        $result = $this->translator->translate('SELECT WEEK(created) FROM t');
-
-        self::assertStringContainsString("strftime('%W'", $result[0]);
+        // Mode 0: weeks begin on Sunday, the days before the first are week 0.
+        self::assertSame('0 1', $this->value("SELECT CONCAT_WS(' ', WEEK('2022-01-01'), WEEK('2022-01-02'))"));
     }
 
     #[Test]
@@ -1691,8 +1707,9 @@ SQL);
     {
         $result = $this->translator->translate('SHOW TABLES');
 
-        // Underscore-prefixed tables (like _mysql_data_types_cache) should be excluded
-        self::assertStringContainsString("NOT LIKE '\\_", $result[0]);
+        // The tables of the driver are not the site's.
+        self::assertStringContainsString("'_mysql_data_types_cache'", $result[0]);
+        self::assertStringContainsString("'_wppack_locks'", $result[0]);
     }
 
     // ── PG4WP parity tests ──
@@ -1824,25 +1841,20 @@ SQL);
     #[Test]
     public function weekWithModeParameter(): void
     {
-        $result = $this->translator->translate('SELECT WEEK(post_date, 1) FROM t');
-
-        self::assertStringContainsString("strftime('%W'", $result[0]);
+        self::assertSame('5 53 202501', $this->value("SELECT CONCAT_WS(' ', WEEK('2024-01-31', 1), WEEK('2024-12-30', 1), YEARWEEK('2024-12-30', 1))"));
     }
 
     #[Test]
     public function dateFormatExtendedKSpecifier(): void
     {
-        $result = $this->translator->translate("SELECT DATE_FORMAT(post_date, '%k:%i')");
-
-        self::assertStringContainsString('strftime', $result[0]);
+        self::assertSame('5:03', $this->dateFormat('2024-01-07 05:03:00', '%k:%i'));
     }
 
     #[Test]
     public function dateFormatExtendedUSpecifier(): void
     {
-        $result = $this->translator->translate("SELECT DATE_FORMAT(post_date, '%U')");
-
-        self::assertStringContainsString('strftime', $result[0]);
+        // Weeks begin on Sunday; the days before the first Sunday are week 0.
+        self::assertSame('00 01', $this->dateFormat('2024-01-06 00:00:00', '%U') . ' ' . $this->dateFormat('2024-01-07 00:00:00', '%U'));
     }
 
     // ── Coverage gap tests ──
@@ -1890,9 +1902,8 @@ SQL);
     #[Test]
     public function locateFunction(): void
     {
-        $result = $this->translator->translate("SELECT LOCATE('abc', name) FROM t");
-
-        self::assertStringContainsString('INSTR', $result[0]);
+        // Without case, from a position.
+        self::assertSame('4 0', $this->value("SELECT CONCAT_WS(' ', LOCATE('a', 'Banana', 3), LOCATE('x', 'Banana'))"));
     }
 
     #[Test]
@@ -1928,28 +1939,20 @@ SQL);
     #[Test]
     public function findInSetRewritesToInstrBasedCase(): void
     {
-        $result = $this->translator->translate("SELECT FIND_IN_SET(role, role_list) FROM t");
-
-        self::assertStringContainsString('instr(', $result[0]);
-        self::assertStringContainsString('CASE', $result[0]);
+        // A placeholder is read once.
+        self::assertSame('2', $this->value('SELECT FIND_IN_SET(?, ?)', ['B', 'a,b,c']));
     }
 
     #[Test]
     public function substringIndexPositiveOneUsesInstrPrefix(): void
     {
-        $result = $this->translator->translate("SELECT SUBSTRING_INDEX(path, '/', 1) FROM t");
-
-        self::assertStringContainsString("instr(path, '/')", $result[0]);
-        self::assertStringContainsString('substr(path', $result[0]);
+        self::assertSame('a', $this->value("SELECT SUBSTRING_INDEX('a/b/c', '/', 1)"));
     }
 
     #[Test]
-    public function substringIndexNegativeCountRaisesTranslationException(): void
+    public function substringIndexCountsFromTheEndWithANegativeCount(): void
     {
-        $this->expectException(\WPPack\Component\Database\Exception\TranslationException::class);
-        $this->expectExceptionMessageMatches('/SUBSTRING_INDEX.*negative/');
-
-        $this->translator->translate("SELECT SUBSTRING_INDEX(path, '/', -1) FROM t");
+        self::assertSame('b/c', $this->value("SELECT SUBSTRING_INDEX('a/b/c', '/', -2)"));
     }
 
     // ── FULLTEXT explicit rejection ──
@@ -1988,9 +1991,8 @@ SQL);
         // a semantic no-op — emit the inner expression unchanged.
         $result = $this->translator->translate('SELECT CONVERT(col USING utf8mb4) FROM t');
 
-        self::assertMatchesRegularExpression('/SELECT\s+col\s+FROM\s+t/i', $result[0]);
-        self::assertStringNotContainsString('CONVERT', $result[0]);
-        self::assertStringNotContainsString('USING', $result[0]);
+        // The column is named as MySQL names it.
+        self::assertSame('SELECT col AS "CONVERT(col USING utf8mb4)" FROM t', $result[0]);
     }
 
     #[Test]
@@ -2254,7 +2256,7 @@ SQL;
     {
         $result = $this->translator->translate("SELECT GROUP_CONCAT(name SEPARATOR '|') FROM t GROUP BY id");
 
-        self::assertStringContainsString("group_concat(name, '|')", $result[0]);
+        self::assertStringContainsString("_WPPACK_GROUP_CONCAT(name, '|', 0)", $result[0]);
     }
 
     #[Test]
@@ -2262,18 +2264,16 @@ SQL;
     {
         $result = $this->translator->translate('SELECT GROUP_CONCAT(name) FROM t GROUP BY id');
 
-        self::assertStringContainsString("group_concat(name, ',')", $result[0]);
+        self::assertStringContainsString("_WPPACK_GROUP_CONCAT(name, ',', 0)", $result[0]);
     }
 
     #[Test]
     public function groupConcatWithDistinct(): void
     {
-        // SQLite's group_concat supports DISTINCT as a modifier; we must
-        // preserve the space between DISTINCT and the column so it remains
-        // a syntactic keyword (rather than collapsing to `DISTINCTname`).
-        $result = $this->translator->translate("SELECT GROUP_CONCAT(DISTINCT name SEPARATOR '|') FROM t");
+        // SQLite's group_concat takes no separator with DISTINCT: a function of the driver does.
+        $result = $this->translator->translate("SELECT GROUP_CONCAT(DISTINCT name ORDER BY name DESC SEPARATOR '|') FROM t");
 
-        self::assertStringContainsString("group_concat(DISTINCT name, '|')", $result[0]);
+        self::assertStringContainsString("_WPPACK_GROUP_CONCAT(name, '|', 1 ORDER BY name DESC)", $result[0]);
     }
 
     #[Test]
@@ -2343,5 +2343,174 @@ SQL;
         $translator = new SqliteQueryTranslator($logger);
 
         $translator->translate('ROLLBACK');
+    }
+
+    // ── Translations that read the schema, run on a connection ──
+
+    /**
+     * Runs each statement a query is translated to; the rows of the last.
+     *
+     * @param list<mixed> $params
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function runAll(\WPPack\Component\Database\Bridge\Sqlite\SqliteDriver $driver, string $sql, array $params = []): array
+    {
+        $rows = [];
+        foreach ($driver->getQueryTranslator()->translate($sql) as $statement) {
+            $rows = $driver->executeQuery($statement, str_contains($statement, '?') ? $params : [])->fetchAllAssociative();
+        }
+
+        return $rows;
+    }
+
+    private function connection(string ...$tables): \WPPack\Component\Database\Bridge\Sqlite\SqliteDriver
+    {
+        $driver = new \WPPack\Component\Database\Bridge\Sqlite\SqliteDriver(':memory:');
+        $driver->connect();
+        foreach ($tables as $table) {
+            $this->runAll($driver, $table);
+        }
+
+        return $driver;
+    }
+
+    #[Test]
+    public function columnsAreNamedAsMySQLNamesThem(): void
+    {
+        $driver = $this->connection('CREATE TABLE t (ID bigint NOT NULL, holder int, PRIMARY KEY (ID))');
+        $this->runAll($driver, 'INSERT INTO t (ID, holder) VALUES (1, 5)');
+
+        self::assertSame(
+            [['id' => '1', 'holder' => '5', 'COUNT(*)' => '1', 'x' => 'x', 'NOW() IS NOT NULL' => '1']],
+            $this->runAll($driver, "SELECT id, (holder), COUNT(*), 'x', NOW() IS NOT NULL FROM t"),
+        );
+    }
+
+    #[Test]
+    public function insertFillsTheColumnsMySQLFills(): void
+    {
+        $driver = $this->connection("CREATE TABLE t (id int NOT NULL AUTO_INCREMENT, n int NOT NULL, at datetime NOT NULL, note varchar(10) NOT NULL, d varchar(5) NOT NULL DEFAULT 'x', PRIMARY KEY (id))");
+
+        $result = $driver->getQueryTranslator()->translate('INSERT INTO t (id) VALUES (0)');
+        self::assertSame("INSERT INTO t (id, \"n\", \"at\", \"note\") VALUES (NULL, 0, '0000-00-00 00:00:00', '') RETURNING \"id\" AS \"_wppack_insert_id\"", $result[0]);
+
+        $this->runAll($driver, 'INSERT INTO t SET note = ?', ['a']);
+        self::assertSame([['id' => '1', 'n' => '0', 'at' => '0000-00-00 00:00:00', 'note' => 'a', 'd' => 'x']], $this->runAll($driver, 'SELECT * FROM t'));
+        self::assertSame('1', (string) $driver->lastInsertId());
+    }
+
+    #[Test]
+    public function updateWithAJoinSetsTheValuesOfTheJoinedRows(): void
+    {
+        $driver = $this->connection('CREATE TABLE a (id int NOT NULL, n int, PRIMARY KEY (id))', 'CREATE TABLE b (id int NOT NULL, n int, PRIMARY KEY (id))');
+        $this->runAll($driver, 'INSERT INTO a (id, n) VALUES (1, 0), (2, 0)');
+        $this->runAll($driver, 'INSERT INTO b (id, n) VALUES (1, 10), (2, 20)');
+
+        $sql = 'UPDATE a JOIN b ON b.id = a.id SET a.n = b.n + ? WHERE b.n > ?';
+        self::assertStringContainsString('FROM (SELECT "a".rowid AS "_row", b.n + ?1 AS "_v0" FROM a JOIN b ON b.id = a.id WHERE b.n > ?2)', $driver->getQueryTranslator()->translate($sql)[0]);
+
+        $this->runAll($driver, $sql, [1, 10]);
+        self::assertSame([['n' => '0'], ['n' => '21']], $this->runAll($driver, 'SELECT n FROM a ORDER BY id'));
+    }
+
+    #[Test]
+    public function deleteFromTwoTablesFindsTheRowsFirst(): void
+    {
+        $driver = $this->connection('CREATE TABLE a (id int NOT NULL, PRIMARY KEY (id))', 'CREATE TABLE b (id int NOT NULL, a int, PRIMARY KEY (id))');
+        $this->runAll($driver, 'INSERT INTO a (id) VALUES (1), (2)');
+        $this->runAll($driver, 'INSERT INTO b (id, a) VALUES (1, 1), (2, 1), (3, 2)');
+
+        $statements = $driver->getQueryTranslator()->translate('DELETE a, b FROM a JOIN b ON b.a = a.id WHERE a.id = 1');
+        self::assertCount(4, $statements);
+        self::assertStringStartsWith('CREATE TEMP TABLE', $statements[0]);
+
+        $this->runAll($driver, 'DELETE a, b FROM a JOIN b ON b.a = a.id WHERE a.id = 1');
+        self::assertSame([['id' => '2']], $this->runAll($driver, 'SELECT id FROM a'));
+        self::assertSame([['id' => '3']], $this->runAll($driver, 'SELECT id FROM b'));
+    }
+
+    #[Test]
+    public function aCounterInAnUpdateNumbersTheRowsInOrder(): void
+    {
+        $driver = $this->connection('CREATE TABLE t (id int NOT NULL, place int, PRIMARY KEY (id))');
+        $this->runAll($driver, 'INSERT INTO t (id, place) VALUES (1, 30), (2, 10), (3, 20)');
+
+        $this->runAll($driver, 'UPDATE t SET place = (@i := @i + 1) WHERE id < ? ORDER BY place', [9]);
+
+        self::assertSame([['place' => '3'], ['place' => '1'], ['place' => '2']], $this->runAll($driver, 'SELECT place FROM t ORDER BY id'));
+    }
+
+    #[Test]
+    public function aTextIsComparedWithANumberAsANumber(): void
+    {
+        $driver = $this->connection('CREATE TABLE m (id int NOT NULL, v longtext, flag int, PRIMARY KEY (id))');
+        $this->runAll($driver, "INSERT INTO m (id, v, flag) VALUES (1, '12.50', 0), (2, '8', 1), (3, 'x', NULL)");
+
+        self::assertStringContainsString('CAST(v AS NUMERIC) IN (8, 12.5)', $driver->getQueryTranslator()->translate('SELECT id FROM m WHERE v IN (8, 12.5)')[0]);
+        self::assertSame([['id' => '1'], ['id' => '2']], $this->runAll($driver, 'SELECT id FROM m WHERE v IN (8, 12.5) ORDER BY id'));
+        // A number column compared with a text that is no number: with 0.
+        self::assertSame([['id' => '1']], $this->runAll($driver, "SELECT id FROM m WHERE flag = ''"));
+    }
+
+    #[Test]
+    public function informationSchemaIsAQueryOfTheSchema(): void
+    {
+        $driver = $this->connection("CREATE TABLE t (id int NOT NULL, slot varchar(50) NOT NULL, PRIMARY KEY (id), UNIQUE KEY slot (slot))");
+
+        self::assertSame(
+            [['COLUMN_NAME' => 'id', 't' => 'int'], ['COLUMN_NAME' => 'slot', 't' => 'varchar']],
+            $this->runAll($driver, "SELECT column_name, DATA_TYPE AS t FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 't' ORDER BY ordinal_position"),
+        );
+        self::assertSame([['n' => '2']], $this->runAll($driver, "SELECT COUNT(*) AS n FROM information_schema.statistics s WHERE s.table_name = 't'"));
+    }
+
+    #[Test]
+    public function renamedTablesKeepTheNamesOfTheirIndexes(): void
+    {
+        $driver = $this->connection('CREATE TABLE x (id int NOT NULL, a int, PRIMARY KEY (id), KEY k (a))');
+
+        $this->runAll($driver, 'RENAME TABLE x TO y');
+
+        self::assertSame([['Key_name' => 'k']], array_map(
+            static fn(array $row): array => ['Key_name' => $row['Key_name']],
+            $this->runAll($driver, "SHOW INDEX FROM y WHERE Key_name = 'k'"),
+        ));
+        $this->runAll($driver, 'ALTER TABLE y DROP INDEX k');
+        self::assertCount(1, $this->runAll($driver, 'SHOW INDEX FROM y'));
+    }
+
+    #[Test]
+    public function withRollupAddsTheRowOfAllGroups(): void
+    {
+        $driver = $this->connection('CREATE TABLE t (id int NOT NULL, type varchar(10), PRIMARY KEY (id))');
+        $this->runAll($driver, "INSERT INTO t (id, type) VALUES (1, 'a'), (2, 'b'), (3, 'b')");
+
+        self::assertSame(
+            [['kind' => 'a', 'n' => '1'], ['kind' => 'b', 'n' => '2'], ['kind' => 'all', 'n' => '3']],
+            $this->runAll($driver, "SELECT IFNULL(type, 'all') AS kind, COUNT(*) AS n FROM t GROUP BY type WITH ROLLUP"),
+        );
+    }
+
+    #[Test]
+    public function jsonIsWrittenAsMySQLWritesIt(): void
+    {
+        self::assertSame('{"b": [1, 2], "aa": 1.0}', $this->value("SELECT JSON_SET('{\"aa\": 1.0}', '$.b', JSON_ARRAY(1, 2))"));
+        self::assertSame('{"a": 1}', $this->value("SELECT JSON_REMOVE('{\"a\":1,\"b\":2}', '$.b')"));
+    }
+
+    #[Test]
+    public function datesAreAddedAsMySQLAddsThem(): void
+    {
+        self::assertSame('2024-02-29', $this->value("SELECT DATE_ADD('2024-01-31', INTERVAL 1 MONTH)"));
+        self::assertSame('2024-03-01 01:00:00', $this->value("SELECT '2024-02-29 23:00:00' + INTERVAL 2 HOUR"));
+        self::assertSame('', $this->value("SELECT DATE_ADD('soon', INTERVAL 1 DAY)"));
+    }
+
+    #[Test]
+    public function operatorsOfMySQL(): void
+    {
+        self::assertSame('1 1 3 1 0.5', $this->value('SELECT CONCAT_WS(\' \', 1 && (0 || 1), NULL <=> NULL, 7 DIV 2, !0, 1 / 2)'));
+        self::assertSame('2', $this->value("SELECT COUNT(DISTINCT a, b) FROM (SELECT 1 AS a, 2 AS b UNION ALL SELECT 1, 2 UNION ALL SELECT 1, 3 UNION ALL SELECT 1, NULL) t"));
     }
 }

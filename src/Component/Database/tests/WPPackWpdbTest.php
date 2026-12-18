@@ -1112,7 +1112,8 @@ final class WPPackWpdbTest extends TestCase
         $rows = $wpdb->get_results('SELECT id, name FROM t ORDER BY id', ARRAY_A);
         self::assertIsArray($rows);
         self::assertCount(2, $rows);
-        self::assertSame(['id' => 1, 'name' => 'alice'], $rows[0]);
+        // Values are texts, as mysqli returns them.
+        self::assertSame(['id' => '1', 'name' => 'alice'], $rows[0]);
     }
 
     // ── Multisite — inherited set_blog_id ──

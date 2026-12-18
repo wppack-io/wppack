@@ -15,6 +15,7 @@ namespace WPPack\Component\Database\Bridge\Sqlite\Tests;
 
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Database\Bridge\Sqlite\SqliteDriver;
+use WPPack\Component\Database\Tests\MySQLDialectTestTrait;
 use WPPack\Component\Database\Tests\WpdbIntegrationTestTrait;
 use WPPack\Component\Database\WPPackWpdb;
 
@@ -28,12 +29,30 @@ use WPPack\Component\Database\WPPackWpdb;
  */
 final class SqliteWpdbIntegrationTest extends TestCase
 {
+    use MySQLDialectTestTrait;
     use WpdbIntegrationTestTrait;
 
     private WPPackWpdb $testWpdb;
     private SqliteDriver $driver;
     private ?\wpdb $originalWpdb = null;
     private ?string $originalTablePrefix = null;
+
+    /**
+     * SQLite keeps the types that MySQL was given.
+     *
+     * @return list<list<string|null>>
+     */
+    protected function describedShape(): array
+    {
+        return [
+            ['id', 'bigint(20) unsigned', 'NO', 'PRI', null, 'auto_increment'],
+            ['slug', 'varchar(200)', 'NO', 'UNI', "it's", ''],
+            ['body', 'longtext', 'NO', 'MUL', null, ''],
+            ['flag', 'tinyint(1)', 'YES', '', '1', ''],
+            ['at', 'datetime', 'NO', 'MUL', '0000-00-00 00:00:00', ''],
+            ['price', 'decimal(10,2)', 'YES', '', null, ''],
+        ];
+    }
 
     protected function setUp(): void
     {

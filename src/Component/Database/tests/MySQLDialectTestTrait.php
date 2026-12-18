@@ -384,20 +384,31 @@ trait MySQLDialectTestTrait
         });
     }
 
+    /**
+     * How DESCRIBE shows the table of tablesAreDescribedAsInMySQL(): an
+     * engine that keeps the types MySQL was given shows them as they were.
+     *
+     * @return list<list<string|null>>
+     */
+    protected function describedShape(): array
+    {
+        return [
+            ['id', 'bigint(20)', 'NO', 'PRI', null, 'auto_increment'],
+            ['slug', 'varchar(200)', 'NO', 'UNI', "it's", ''],
+            ['body', 'longtext', 'NO', '', null, ''],
+            ['flag', 'smallint(6)', 'YES', '', '1', ''],
+            ['at', 'datetime', 'NO', 'MUL', '0000-00-00 00:00:00', ''],
+            ['price', 'decimal(10,2)', 'YES', '', null, ''],
+        ];
+    }
+
     #[Test]
     public function tablesAreDescribedAsInMySQL(): void
     {
         $this->withTables([
             'shape' => "id bigint(20) unsigned NOT NULL AUTO_INCREMENT, slug varchar(200) NOT NULL DEFAULT 'it''s', body longtext NOT NULL, flag bool DEFAULT TRUE, at datetime NOT NULL DEFAULT '0000-00-00 00:00:00', price decimal(10,2) DEFAULT NULL, PRIMARY KEY (id), UNIQUE KEY slug (slug), KEY body (body(50)), KEY at_flag (at, flag)",
         ], function (\wpdb $wpdb): void {
-            $described = [
-                ['id', 'bigint(20)', 'NO', 'PRI', null, 'auto_increment'],
-                ['slug', 'varchar(200)', 'NO', 'UNI', "it's", ''],
-                ['body', 'longtext', 'NO', '', null, ''],
-                ['flag', 'smallint(6)', 'YES', '', '1', ''],
-                ['at', 'datetime', 'NO', 'MUL', '0000-00-00 00:00:00', ''],
-                ['price', 'decimal(10,2)', 'YES', '', null, ''],
-            ];
+            $described = $this->describedShape();
             self::assertSame($described, $wpdb->get_results('DESCRIBE wpt_d_shape', ARRAY_N), $wpdb->last_error);
             self::assertSame($described, $wpdb->get_results('SHOW COLUMNS FROM `wpt_d_shape`', ARRAY_N));
             self::assertSame(['slug'], $wpdb->get_col("SHOW COLUMNS FROM wpt_d_shape LIKE 'sl%'"));
@@ -422,7 +433,7 @@ trait MySQLDialectTestTrait
             self::assertNull($wpdb->get_var("SHOW TABLES LIKE 'wptXdXshape'"));
 
             $create = (string) $wpdb->get_var('SHOW CREATE TABLE wpt_d_shape', 1);
-            foreach (['`id` bigint(20) NOT NULL AUTO_INCREMENT', 'PRIMARY KEY (`id`)', 'UNIQUE KEY `slug` (`slug`)', 'KEY `body` (`body`(50))', "DEFAULT 'it''s'"] as $part) {
+            foreach ([\sprintf('`id` %s NOT NULL AUTO_INCREMENT', $described[0][1]), 'PRIMARY KEY (`id`)', 'UNIQUE KEY `slug` (`slug`)', 'KEY `body` (`body`(50))', "DEFAULT 'it''s'"] as $part) {
                 self::assertStringContainsString($part, $create);
             }
         });

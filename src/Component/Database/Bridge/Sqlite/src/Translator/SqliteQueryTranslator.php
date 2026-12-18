@@ -27,12 +27,17 @@ use PhpMyAdmin\SqlParser\Statements\UpdateStatement;
 use PhpMyAdmin\SqlParser\Token;
 use PhpMyAdmin\SqlParser\TokenType;
 use Psr\Log\LoggerInterface;
+use WPPack\Component\Database\Bridge\Sqlite\SqliteDriver;
+use WPPack\Component\Database\Driver\DriverInterface;
 use WPPack\Component\Database\Exception\ParserFailureException;
 use WPPack\Component\Database\Exception\UnsupportedFeatureException;
 use WPPack\Component\Database\Sql\MySQLStringLiteral;
 use WPPack\Component\Database\Sql\QueryRewriter;
 use WPPack\Component\Database\Translator\QueryTranslatorHelpersTrait;
 use WPPack\Component\Database\Translator\QueryTranslatorInterface;
+use WPPack\Component\Database\Translator\RowCounter;
+use WPPack\Component\Database\Translator\StatementSplitter;
+use WPPack\Component\Database\Translator\TreeWalker;
 
 /**
  * Translates MySQL SQL to SQLite SQL using AST-guided token rewriting.
@@ -46,9 +51,70 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
 {
     use QueryTranslatorHelpersTrait;
 
+    private const AFTER_SELECT_LIST = ['FROM', 'WHERE', 'UNION', 'UNION ALL', 'UNION DISTINCT', 'ORDER BY', 'LIMIT', 'INTO', 'FOR UPDATE', 'GROUP BY', 'HAVING', 'WINDOW'];
+
+    private readonly SqliteTableInspector $inspector;
+
+    private readonly SqliteShowTranslator $show;
+
+    private readonly SqliteWriteTranslator $write;
+
+    /** Within ON DUPLICATE KEY UPDATE, where VALUES(col) is the new row. */
+    private bool $inUpsert = false;
+
+    /** Within the columns of a SELECT, where a date is shown as a date. */
+    private bool $inSelectList = false;
+
+    /** The name of the new row in ON DUPLICATE KEY UPDATE. */
+    private ?string $rowAlias = null;
+
+    /** Within a function whose JSON is written as MySQL writes it. */
+    private bool $inJson = false;
+
+    /**
+     * The types of the columns of the tables of the statement, by their name
+     * in lower case; null when they are not known.
+     *
+     * @var array<string, string>|null
+     */
+    private ?array $columnTypes = null;
+
+    /**
+     * The names of those columns as their tables declare them.
+     *
+     * @var array<string, string>|null
+     */
+    private ?array $columnNames = null;
+
+    /** Functions that return JSON, written as MySQL writes it. */
+    private const JSON_RESULTS = ['JSON_SET', 'JSON_INSERT', 'JSON_REPLACE', 'JSON_REMOVE', 'JSON_ARRAY', 'JSON_OBJECT', 'JSON_MERGE_PATCH', 'JSON_ARRAYAGG'];
+
+    /** Functions whose value is a number. */
+    private const NUMBER_FUNCTIONS = ['UNIX_TIMESTAMP', 'FLOOR', 'CEIL', 'CEILING', 'ROUND', 'ABS', 'LENGTH', 'CHAR_LENGTH', 'TIMESTAMPDIFF', 'DATEDIFF', 'CRC32', 'COUNT', 'TIME_TO_SEC', 'TO_DAYS'];
+
+    /** Functions whose value is a time. */
+    private const TIME_FUNCTIONS = ['NOW', 'CURDATE', 'CURRENT_DATE', 'CURRENT_TIMESTAMP', 'UTC_TIMESTAMP', 'UTC_DATE', 'SYSDATE', 'LOCALTIME', 'LOCALTIMESTAMP', 'DATE_SUB', 'DATE_ADD'];
+
+    /**
+     * @param DriverInterface|null $driver the connection whose tables translations depend on:
+     *                                     the columns an INSERT leaves out, the names of indexes
+     */
     public function __construct(
         private readonly ?LoggerInterface $logger = null,
-    ) {}
+        ?DriverInterface $driver = null,
+    ) {
+        $this->inspector = new SqliteTableInspector($driver);
+        $this->show = new SqliteShowTranslator();
+        $this->write = new SqliteWriteTranslator($this);
+    }
+
+    /**
+     * @internal
+     */
+    public function inspector(): SqliteTableInspector
+    {
+        return $this->inspector;
+    }
 
     /** @var list<string> */
     private const IGNORED_PATTERNS = [
@@ -98,7 +164,6 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
      */
     private const RENAME_MAP = [
         'RAND' => 'random',
-        'LAST_INSERT_ID' => 'last_insert_rowid',
         'SUBSTRING' => 'SUBSTR',
         'CHAR_LENGTH' => 'LENGTH',
         'CHARACTER_LENGTH' => 'LENGTH',
@@ -111,17 +176,21 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
     public function translate(string $sql): array
     {
         $sql = $this->normalizeLiterals($sql);
-        $trimmed = trim($sql);
+        $trimmed = rtrim(trim($sql), "; \t\r\n");
 
         // DO expr → SELECT expr (MySQL no-op / connection ping)
-        if (preg_match('/^\s*DO\s+/i', $trimmed)) {
-            return [(string) preg_replace('/^\s*DO\s+/i', 'SELECT ', $trimmed)];
+        if (preg_match('/^DO\s+/i', $trimmed)) {
+            return $this->translate((string) preg_replace('/^DO\s+/i', 'SELECT ', $trimmed));
+        }
+
+        if (preg_match('/^(?:CREATE|ALTER|DROP|RENAME|TRUNCATE)\b/i', $trimmed)) {
+            $this->inspector->forget();
         }
 
         // DROP TEMPORARY TABLE → DROP TABLE — SQLite has no TEMPORARY
         // keyword on DROP (temp tables just use plain DROP TABLE).
-        if (preg_match('/^\s*DROP\s+TEMPORARY\s+TABLE\b/i', $trimmed)) {
-            return [(string) preg_replace('/^\s*DROP\s+TEMPORARY\s+TABLE\b/i', 'DROP TABLE', $trimmed)];
+        if (preg_match('/^DROP\s+TEMPORARY\s+TABLE\b/i', $trimmed)) {
+            return [(string) preg_replace('/^DROP\s+TEMPORARY\s+TABLE\b/i', 'DROP TABLE', $trimmed)];
         }
 
         foreach (self::IGNORED_PATTERNS as $pattern) {
@@ -132,6 +201,11 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
 
         if ($result = $this->translateMetaCommand($trimmed)) {
             return $result;
+        }
+
+        $shown = $this->show->translate($trimmed);
+        if ($shown !== null) {
+            return $shown;
         }
 
         if (preg_match('/^\s*(SAVEPOINT|RELEASE\s+SAVEPOINT|ROLLBACK\s+TO\s+SAVEPOINT)\b/i', $trimmed)) {
@@ -166,6 +240,27 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
                 'sqlite',
                 ['Spatial functions (ST_*, GeomFromText, etc.) are not supported on SQLite without the SpatiaLite extension'],
             );
+        }
+
+        if (preg_match('/^RENAME\s+TABLES?\s+(.+)$/is', $trimmed, $m)) {
+            return $this->renameTables($m[1]);
+        }
+
+        // Rewrites within MySQL's SQL, of what SQLite has another form for.
+        $sql = RowCounter::rewrite(TreeWalker::rewrite($trimmed));
+        // SELECT @n := 0 is named as it is written.
+        $initial = $sql !== $trimmed && preg_match('/^SELECT\s+\S+$/i', $sql) === 1 ? self::labels($trimmed, false) : null;
+        $sql = $this->rewriteIntervals($sql);
+        $sql = $this->rewriteRollup($sql);
+        $sql = self::unparenthesizeUnion($sql);
+        $schemaViews = [];
+        $sql = $this->replaceInformationSchema($sql, $schemaViews);
+        $this->columnTypes = $this->columnTypesOf($sql);
+        $labels = $initial ?? self::labels($sql, $schemaViews !== [], $this->columnNames);
+
+        $statements = $this->write->translate(StatementSplitter::completeJoins($sql));
+        if ($statements !== null) {
+            return $this->restoreInformationSchema($statements, $schemaViews);
         }
 
         $parser = new Parser($sql);
@@ -208,21 +303,303 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
                 'sql' => $sql,
             ]);
 
-            return [$this->rewriteTokens($parser)];
+            return $this->restoreInformationSchema([$this->rewriteTokens($parser)], $schemaViews);
         }
 
-        return match (true) {
-            $stmt instanceof SelectStatement => [$this->translateSelect($stmt, $parser)],
-            $stmt instanceof InsertStatement => $this->translateInsert($stmt, $parser),
-            $stmt instanceof ReplaceStatement => [$this->translateReplace($parser)],
-            $stmt instanceof UpdateStatement => [$this->translateUpdate($stmt, $parser)],
-            $stmt instanceof DeleteStatement => [$this->translateDelete($stmt, $parser)],
+        $statements = match (true) {
+            $stmt instanceof SelectStatement => [$this->translateSelect($stmt, $parser, $labels)],
+            $stmt instanceof InsertStatement => $this->translateInsert($stmt, $parser, $sql),
+            $stmt instanceof ReplaceStatement => $this->translateInsert($stmt, $parser, $sql),
             $stmt instanceof CreateStatement => $this->translateCreate($stmt, $parser),
             $stmt instanceof AlterStatement => $this->translateAlter($stmt, $parser),
             $stmt instanceof TruncateStatement => $this->translateTruncate($stmt),
             $stmt instanceof SetStatement => [],
             default => [$this->rewriteTokens($parser)],
         };
+
+        return $this->restoreInformationSchema($statements, $schemaViews);
+    }
+
+    /**
+     * Translates a part of a statement: a list of expressions, a condition,
+     * table references.
+     *
+     * @internal
+     */
+    public function translateFragment(string $sql): string
+    {
+        $parser = new Parser();
+        $parser->list = (new Lexer($sql))->list;
+
+        return trim($this->rewriteTokens($parser));
+    }
+
+    /**
+     * The names that MySQL gives to the columns of a result without an alias:
+     * a column as it is named in the query, an expression as it is written.
+     * SQLite names a column as its table declares it, an expression as it
+     * reads after translation.
+     *
+     * @param array<string, string>|null $columnNames the columns of the tables, by their name in lower case
+     *
+     * @return array<int, string> by the position of the column
+     */
+    private static function labels(string $sql, bool $informationSchema, ?array $columnNames = null): array
+    {
+        if (preg_match('/^SELECT\b/i', $sql) !== 1) {
+            return [];
+        }
+
+        $list = StatementSplitter::clauses($sql, self::AFTER_SELECT_LIST)[''];
+        $list = (string) preg_replace('/^SELECT\s+(?:(?:DISTINCT|DISTINCTROW|ALL|HIGH_PRIORITY|STRAIGHT_JOIN|SQL_\w+)\b\s*)*/i', '', $list);
+        $labels = [];
+        foreach (StatementSplitter::list($list) as $i => $item) {
+            // What is bound is not known here.
+            if (str_contains($item, '?') || is_numeric($item) || preg_match('/^(?:NULL|TRUE|FALSE)$/i', $item) === 1) {
+                continue;
+            }
+
+            if (preg_match("/^'((?:[^'\\\\]|'')*)'$/", $item, $m) === 1) {
+                $labels[$i] = str_replace("''", "'", $m[1]);
+            } elseif (preg_match('/^[(\s]*(?:(?:`[^`]+`|[\w$]+)\s*\.\s*)*(`[^`]+`|[\w$]+)[)\s]*$/', $item, $m) === 1 && substr_count($item, '(') === substr_count($item, ')')) {
+                // SQLite names a column as its table declares it.
+                $name = trim($m[1], '`');
+                $declared = $columnNames === null ? $name : $columnNames[strtolower($name)] ?? null;
+                if ($informationSchema || str_starts_with($item, '(') || $declared !== $name) {
+                    $labels[$i] = $informationSchema ? strtoupper($name) : $name;
+                }
+            } elseif (!str_starts_with($item, "'") && !str_starts_with($item, '"')) {
+                $labels[$i] = $item;
+            }
+        }
+
+        return $labels;
+    }
+
+    /**
+     * RENAME TABLE a TO b, c TO d
+     *
+     * @return list<string>
+     */
+    private function renameTables(string $list): array
+    {
+        $statements = [];
+        foreach (StatementSplitter::list($list) as $pair) {
+            if (preg_match('/^((?:`[^`]+`|"[^"]+"|[\w$]+)\s*\.\s*)?(`[^`]+`|"[^"]+"|[\w$]+)\s+TO\s+((?:`[^`]+`|"[^"]+"|[\w$]+)\s*\.\s*)?(`[^`]+`|"[^"]+"|[\w$]+)$/is', $pair, $m) !== 1) {
+                throw new UnsupportedFeatureException('RENAME TABLE ' . $list, 'sqlite', [\sprintf('"%s" is not a table renamed to another.', $pair)]);
+            }
+
+            $from = trim($m[2], '`"');
+            $to = trim($m[4], '`"');
+            $statements[] = \sprintf('ALTER TABLE %s RENAME TO %s', $this->quoteId($from), $this->quoteId($to));
+            $statements[] = $this->renameCache($from, $to);
+        }
+
+        return $statements;
+    }
+
+    private function renameCache(string $from, string $to): string
+    {
+        return \sprintf(
+            'UPDATE _mysql_data_types_cache SET "table" = %s WHERE "table" = %s',
+            $this->quoteLiteral($to),
+            $this->quoteLiteral($from),
+        );
+    }
+
+    private function quoteLiteral(string $value): string
+    {
+        return "'" . str_replace("'", "''", $value) . "'";
+    }
+
+    /**
+     * `x + INTERVAL n unit` → DATE_ADD(x, INTERVAL n unit)
+     */
+    private function rewriteIntervals(string $sql): string
+    {
+        if (stripos($sql, 'INTERVAL') === false) {
+            return $sql;
+        }
+
+        $operand = "(?<operand>(?:[\\w$]+\\s*)?(?<p>\\((?:[^()']++|'(?:[^'\\\\]|''|\\\\.)*'|(?&p))*\\))|'(?:[^'\\\\]|''|\\\\.)*'|\\?|(?:`[^`]+`|[\\w$]+)(?:\\s*\\.\\s*(?:`[^`]+`|[\\w$]+))*)";
+        $value = "(?<value>-?\\d+(?:\\.\\d+)?|\\?|'[^']*'|(?:`[^`]+`|[\\w$]+)(?:\\s*\\.\\s*(?:`[^`]+`|[\\w$]+))*|(?<q>\\((?:[^()]++|(?&q))*\\)))";
+        $pattern = "/$operand\\s*(?<sign>[-+])\\s*INTERVAL\\s+$value\\s+(?<unit>[A-Z_]+)\\b/i";
+
+        do {
+            $previous = $sql;
+            $sql = (string) preg_replace_callback(
+                $pattern,
+                static function (array $m): string {
+                    if (preg_match('/^(?:WHERE|AND|OR|ON|SELECT|BY|THEN|ELSE|WHEN|NOT|SET)$/i', $m['operand']) === 1) {
+                        return $m[0];
+                    }
+
+                    return \sprintf('%s(%s, INTERVAL %s %s)', $m['sign'] === '+' ? 'DATE_ADD' : 'DATE_SUB', $m['operand'], $m['value'], $m['unit']);
+                },
+                $sql,
+                1,
+            );
+        } while ($sql !== $previous);
+
+        return $sql;
+    }
+
+    /**
+     * GROUP BY a single expression WITH ROLLUP: the groups, then the row of
+     * all of them, in which the expression is NULL.
+     */
+    private function rewriteRollup(string $sql): string
+    {
+        if (preg_match('/\bWITH\s+ROLLUP\s*$/i', $sql) !== 1) {
+            return $sql;
+        }
+
+        $sql = SqliteWriteTranslator::numberPlaceholders((string) preg_replace('/\s*\bWITH\s+ROLLUP\s*$/i', '', $sql));
+        $clauses = StatementSplitter::clauses($sql, ['FROM', 'WHERE', 'GROUP BY', 'HAVING', 'ORDER BY', 'LIMIT']);
+        $groups = StatementSplitter::list($clauses['GROUP BY'] ?? '');
+        if (\count($groups) !== 1 || isset($clauses['HAVING']) || isset($clauses['ORDER BY']) || isset($clauses['LIMIT'])) {
+            throw new UnsupportedFeatureException($sql, 'sqlite', ['WITH ROLLUP is supported for a single expression of GROUP BY, without HAVING, ORDER BY or LIMIT.']);
+        }
+
+        $group = $groups[0];
+        $list = (string) preg_replace('/^SELECT\s+/i', '', $clauses['']);
+        $items = StatementSplitter::list($list);
+        $totals = [];
+        $name = preg_quote(trim($group, '`'), '/');
+        foreach ($items as $item) {
+            if (preg_match('/^(.+?)\s+(?:AS\s+)?(`[^`]+`|[\w$]+)$/is', $item, $m) === 1 && strcasecmp(trim($m[2], '`'), trim($group, '`')) === 0) {
+                $totals[] = 'NULL AS ' . $m[2];
+            } else {
+                $totals[] = (string) preg_replace("/(?<![\\w$.`'])`?$name`?(?![\\w$`'(])/i", 'NULL', $item);
+            }
+        }
+
+        $from = isset($clauses['FROM']) ? ' FROM ' . $clauses['FROM'] : '';
+        $where = isset($clauses['WHERE']) ? ' WHERE ' . $clauses['WHERE'] : '';
+
+        return \sprintf(
+            'SELECT * FROM (SELECT %s%s%s GROUP BY %s ORDER BY %s) UNION ALL SELECT * FROM (SELECT %s%s%s)',
+            $list,
+            $from,
+            $where,
+            $group,
+            $group,
+            implode(', ', $totals),
+            $from,
+            $where,
+        );
+    }
+
+    /**
+     * (SELECT ...) UNION (SELECT ...): SQLite has no parentheses around the
+     * parts of a compound query.
+     */
+    private static function unparenthesizeUnion(string $sql): string
+    {
+        if (!str_starts_with($sql, '(') || stripos($sql, 'UNION') === false) {
+            return $sql;
+        }
+
+        $result = '';
+        $depth = 0;
+        $part = '';
+        foreach ((new Lexer($sql))->list->tokens as $token) {
+            if ($token->type === TokenType::Delimiter) {
+                continue;
+            }
+
+            if ($token->token === '(' && $token->type === TokenType::Operator) {
+                if ($depth++ === 0) {
+                    $part = '';
+
+                    continue;
+                }
+            } elseif ($token->token === ')' && $token->type === TokenType::Operator) {
+                if (--$depth === 0) {
+                    $result .= preg_match('/^\s*SELECT\b/i', $part) === 1 ? 'SELECT * FROM (' . $part . ')' : '(' . $part . ')';
+
+                    continue;
+                }
+            }
+
+            if ($depth > 0) {
+                $part .= $token->token;
+            } else {
+                $result .= $token->token;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Replaces each view of information_schema with a name that the parser
+     * reads as a table.
+     *
+     * @param array<string, string> $views views by the name put in their place
+     */
+    private function replaceInformationSchema(string $sql, array &$views): string
+    {
+        if (stripos($sql, 'information_schema') === false) {
+            return $sql;
+        }
+
+        $result = '';
+        $tokens = (new Lexer($sql))->list->tokens;
+        $count = \count($tokens);
+        for ($i = 0; $i < $count; ++$i) {
+            $token = $tokens[$i];
+            if ($token->type !== TokenType::String && strcasecmp(trim($token->token, '`'), 'information_schema') === 0
+                && ($tokens[$i + 1]->token ?? '') === '.' && isset($tokens[$i + 2])) {
+                $view = strtoupper(trim($tokens[$i + 2]->token, '`'));
+                if (SqliteShowTranslator::informationSchema($view) === null) {
+                    throw new UnsupportedFeatureException($sql, 'sqlite', [\sprintf('information_schema.%s is not provided.', $view)]);
+                }
+
+                $name = '__wppack_is_' . \count($views) . '__';
+                $views[$name] = $view;
+                $result .= $name;
+                $i += 2;
+
+                // A view without an alias is named by its own name.
+                $j = $i + 1;
+                while (isset($tokens[$j]) && $tokens[$j]->type === TokenType::Whitespace) {
+                    ++$j;
+                }
+                $next = $tokens[$j] ?? null;
+                if ($next === null || $next->type === TokenType::Delimiter || $next->token === ',' || $next->token === ')'
+                    || ($next->type === TokenType::Keyword && $next->keyword !== 'AS' && ($next->flags & Token::FLAG_KEYWORD_RESERVED) !== 0)) {
+                    $result .= ' AS ' . $this->quoteId($tokens[$i]->token === '' ? $view : trim($tokens[$i]->token, '`'));
+                }
+
+                continue;
+            }
+
+            $result .= $token->token;
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param list<string>          $statements
+     * @param array<string, string> $views
+     *
+     * @return list<string>
+     */
+    private function restoreInformationSchema(array $statements, array $views): array
+    {
+        if ($views === []) {
+            return $statements;
+        }
+
+        return array_map(static function (string $statement) use ($views): string {
+            foreach ($views as $name => $view) {
+                $statement = (string) preg_replace('/"?' . $name . '"?/', '(' . SqliteShowTranslator::informationSchema($view) . ')', $statement);
+            }
+
+            return $statement;
+        }, $statements);
     }
 
     /**
@@ -263,14 +640,63 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
 
     // ── DML handlers ──
 
-    private function translateSelect(SelectStatement $stmt, Parser $parser): string
+    /**
+     * @param array<int, string> $labels
+     */
+    private function translateSelect(SelectStatement $stmt, Parser $parser, array $labels = []): string
     {
         $rw = $this->createRewriter($parser);
+        $labels = array_filter(
+            $labels,
+            static fn(int $i): bool => isset($stmt->expr[$i]) && $stmt->expr[$i]->alias === null && !str_ends_with((string) $stmt->expr[$i]->expr, '*'),
+            \ARRAY_FILTER_USE_KEY,
+        );
+        $position = 0;
+        $isSelectList = true;
+        $inGroupBy = false;
+        $previous = null;
+
+        // GROUP BY names an alias before a column; SQLite a column before an alias.
+        $aliases = [];
+        foreach ($stmt->expr as $expression) {
+            if ($expression->alias !== null && $expression->expr !== null && !str_contains($expression->expr, '?')) {
+                $aliases[strtolower($expression->alias)] = $expression->expr;
+            }
+        }
 
         while ($rw->hasMore()) {
             $token = $rw->peek();
             if ($token === null) {
                 break;
+            }
+
+            $depth = $rw->getDepth();
+            if ($depth === 0 && $token->type === TokenType::Keyword) {
+                $inGroupBy = $token->keyword === 'GROUP BY' || ($inGroupBy && !\in_array($token->keyword, ['HAVING', 'ORDER BY', 'LIMIT', 'UNION', 'UNION ALL', 'WINDOW', 'FOR UPDATE'], true));
+            }
+
+            if ($isSelectList && $depth === 0
+                && ($token->token === ',' || $token->type === TokenType::Delimiter || ($token->type === TokenType::Keyword && \in_array($token->keyword, self::AFTER_SELECT_LIST, true)))) {
+                if (isset($labels[$position])) {
+                    $rw->add(' AS ' . $this->quoteId($labels[$position]));
+                }
+                ++$position;
+                $isSelectList = $token->token === ',';
+            }
+
+            if ($inGroupBy && $depth === 0 && ($token->type === TokenType::None || ($token->type === TokenType::Symbol && ($token->flags & Token::FLAG_SYMBOL_BACKTICK) !== 0))
+                && isset($aliases[strtolower((string) $token->value)]) && $previous !== '.'
+                && !\in_array($rw->peekNth(2)?->token, ['.', '('], true)
+                && strcasecmp(trim($aliases[strtolower((string) $token->value)], '`'), (string) $token->value) !== 0) {
+                $rw->skip();
+                $rw->add('(' . $this->translateFragment($aliases[strtolower((string) $token->value)]) . ')');
+                $previous = (string) $token->value;
+
+                continue;
+            }
+
+            if (!$this->isSemanticVoid($token)) {
+                $previous = $token->token;
             }
 
             // Composed keyword: FOR UPDATE → strip
@@ -310,345 +736,250 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
             }
 
             // HAVING without GROUP BY → inject GROUP BY 1
-            if ($token->type === TokenType::Keyword && $token->keyword === 'HAVING'
+            if ($token->type === TokenType::Keyword && $token->keyword === 'HAVING' && $depth === 0
                 && $stmt->having !== null && $stmt->group === null) {
                 $rw->add(' GROUP BY 1');
                 // Fall through to consume HAVING normally
             }
 
             // LIMIT: rewrite using AST info
-            if ($token->type === TokenType::Keyword && $token->keyword === 'LIMIT' && $stmt->limit !== null) {
+            if ($token->type === TokenType::Keyword && $token->keyword === 'LIMIT' && $depth === 0 && $stmt->limit !== null) {
                 $this->rewriteLimit($rw, $stmt->limit->offset, $stmt->limit->rowCount);
                 continue;
             }
 
-            $this->translateExpression($rw);
+            $this->inSelectList = $isSelectList;
+            try {
+                $this->translateExpression($rw);
+            } finally {
+                $this->inSelectList = false;
+            }
+        }
+
+        if ($isSelectList && isset($labels[$position])) {
+            $rw->add(' AS ' . $this->quoteId($labels[$position]));
         }
 
         return $rw->getResult();
     }
 
     /**
+     * INSERT and REPLACE. MySQL fills the columns that are left out and have
+     * no default with the zero of their type, and generates an ID for 0;
+     * the ID generated is returned with the rows, for insert_id.
+     *
      * @return list<string>
      */
-    private function translateInsert(InsertStatement $stmt, Parser $parser): array
+    private function translateInsert(InsertStatement|ReplaceStatement $stmt, Parser $parser, string $sql): array
     {
         // INSERT ... SET col=val → INSERT ... (col) VALUES (val)
         if ($stmt->set !== null && $stmt->set !== []) {
-            return $this->translateInsertSet($stmt);
-        }
-
-        $rw = $this->createRewriter($parser);
-        $hasIgnore = $stmt->options !== null && $stmt->options->has('IGNORE');
-        $hasOnDuplicate = $stmt->onDuplicateSet !== null && $stmt->onDuplicateSet !== [];
-        $inOnConflictUpdate = false;
-
-        while ($rw->hasMore()) {
-            $token = $rw->peek();
-            if ($token === null) {
-                break;
+            $clauses = StatementSplitter::clauses($sql, ['SET', 'ON']);
+            $columns = $values = [];
+            foreach (StatementSplitter::list($clauses['SET'] ?? '') as $assignment) {
+                if (preg_match('/^((?:`[^`]+`|"[^"]+"|[\w$]+)\s*\.\s*)?(`[^`]+`|"[^"]+"|[\w$]+)\s*=(.+)$/s', $assignment, $m) !== 1) {
+                    throw new UnsupportedFeatureException($sql, 'sqlite', [\sprintf('The assignment "%s" could not be parsed.', $assignment)]);
+                }
+                $columns[] = '`' . trim($m[2], '`"') . '`';
+                $values[] = trim($m[3]);
             }
 
-            // INSERT [IGNORE] → INSERT OR IGNORE
-            if ($token->type === TokenType::Keyword && $token->keyword === 'INSERT') {
-                if ($hasIgnore) {
-                    $rw->skip(); // skip INSERT
-                    $next = $rw->peek();
-                    if ($next !== null && $next->type === TokenType::Keyword && $next->keyword === 'IGNORE') {
-                        $rw->skip(); // skip IGNORE
+            $sql = \sprintf('%s (%s) VALUES (%s)%s', $clauses[''], implode(', ', $columns), implode(', ', $values), isset($clauses['ON']) ? ' ON ' . $clauses['ON'] : '');
+            $parser = new Parser($sql);
+            $stmt = $parser->statements[0] ?? null;
+            if (!$stmt instanceof InsertStatement && !$stmt instanceof ReplaceStatement || ($stmt->set !== null && $stmt->set !== [])) {
+                throw new ParserFailureException($sql, 'sqlite', ['INSERT ... SET could not be rewritten.']);
+            }
+        }
+
+        $dest = $stmt->into?->dest;
+        $table = $dest instanceof \PhpMyAdmin\SqlParser\Components\Expression ? $dest->table : null;
+        $known = $table !== null && $this->inspector->table($table) !== null ? $this->inspector->columns($table) : [];
+        $given = $stmt->into?->columns;
+        $autoIncrement = null;
+        foreach ($known as $column) {
+            if ($column['autoIncrement']) {
+                $autoIncrement = $column['name'];
+            }
+        }
+
+        $missing = [];
+        if ($given !== null && $known !== []) {
+            $named = array_map('strtolower', $given);
+            foreach ($known as $key => $column) {
+                if (!\in_array($key, $named, true) && $column['notNull'] && $column['default'] === null && !$column['autoIncrement']
+                    && !($column['primary'] && preg_match('/int/i', $column['type']) === 1)) {
+                    $missing[$column['name']] = self::zeroOf($column['type']);
+                }
+            }
+        }
+        if (preg_match('/\bUNION\b/i', $sql) === 1) {
+            $missing = [];
+        }
+
+        $position = null;
+        if ($autoIncrement !== null) {
+            $names = $given ?? array_map(static fn(array $column): string => $column['name'], array_values($known));
+            foreach ($names as $i => $name) {
+                if (strcasecmp($name, $autoIncrement) === 0) {
+                    $position = $i;
+                }
+            }
+        }
+
+        $extraColumns = implode('', array_map(fn(string $name): string => ', ' . $this->quoteId($name), array_keys($missing)));
+        $extraValues = implode('', array_map(static fn(string $value): string => ', ' . $value, $missing));
+        $isIgnore = $stmt->options !== null && $stmt->options->has('IGNORE');
+
+        $rw = $this->createRewriter($parser);
+        $phase = 'head';
+        $item = 0;
+        $added = false;
+        $selectClauses = [];
+
+        try {
+            while ($rw->hasMore()) {
+                $token = $rw->peek();
+                if ($token === null) {
+                    break;
+                }
+
+                $depth = $rw->getDepth();
+                $keyword = $token->type === TokenType::Keyword ? $token->keyword : null;
+
+                if ($phase === 'head' && $depth === 0 && \in_array($keyword, ['INSERT', 'REPLACE'], true)) {
+                    $rw->skip();
+                    while (($next = $rw->peek()) !== null && ($this->isSemanticVoid($next)
+                        || ($next->type === TokenType::Keyword && \in_array($next->keyword, ['IGNORE', 'LOW_PRIORITY', 'DELAYED', 'HIGH_PRIORITY'], true)))) {
+                        $rw->skip();
                     }
-                    $rw->add('INSERT OR IGNORE');
-                } else {
-                    $rw->consume();
-                }
+                    $rw->add(match (true) {
+                        $keyword === 'REPLACE' => 'INSERT OR REPLACE',
+                        $isIgnore => 'INSERT OR IGNORE',
+                        default => 'INSERT',
+                    });
 
-                continue;
-            }
-
-            // ON DUPLICATE KEY UPDATE → ON CONFLICT DO UPDATE SET
-            if ($token->type === TokenType::Keyword && $token->keyword === 'ON' && $hasOnDuplicate) {
-                $next = $rw->peekNth(2);
-                if ($next !== null && $next->keyword === 'DUPLICATE') {
-                    // Skip ON, DUPLICATE, KEY, UPDATE
-                    $rw->skip();
-                    $rw->skip();
-                    $rw->skip();
-                    $rw->skip();
-                    $rw->add('ON CONFLICT DO UPDATE SET');
-                    $inOnConflictUpdate = true;
                     continue;
                 }
-            }
 
-            // VALUES(col) in ON CONFLICT context → excluded.col
-            if ($inOnConflictUpdate && $token->type === TokenType::Keyword
-                && $token->keyword === 'VALUES'
-                && $rw->peekNth(2)?->token === '(') {
-                $rw->skip(); // skip VALUES
-                $rw->skip(); // skip (
-                $inner = $rw->peek();
-                $colName = $inner !== null ? ($inner->type === TokenType::Symbol && ($inner->flags & Token::FLAG_SYMBOL_BACKTICK) !== 0
-                    ? '"' . str_replace('"', '""', (string) $inner->value) . '"'
-                    : $inner->token) : '';
-                $rw->skip(); // skip column name
-                $rw->skip(); // skip )
-                $rw->add('excluded.' . $colName);
-                continue;
-            }
+                if ($phase === 'head' && $depth === 0 && $token->token === '(' && $token->type === TokenType::Operator && $given !== null) {
+                    $phase = 'columns';
+                } elseif ($phase === 'columns' && $depth === 1 && $token->token === ')') {
+                    $rw->add($extraColumns);
+                    $phase = 'named';
+                } elseif (\in_array($phase, ['head', 'named'], true) && $depth === 0 && \in_array($keyword, ['VALUES', 'VALUE'], true)) {
+                    $rw->skip();
+                    $rw->add('VALUES');
+                    $phase = 'values';
 
-            // LIMIT rewrite
-            if ($token->type === TokenType::Keyword && $token->keyword === 'LIMIT') {
-                // Peek for InsertStatement — INSERT doesn't have limit, but just in case
-                $this->rewriteLimitFromTokens($rw);
-                continue;
-            }
+                    continue;
+                } elseif ($phase === 'values' && $depth === 0 && $token->token === '(') {
+                    $item = 0;
+                } elseif ($phase === 'values' && $depth === 1 && $token->token === ',') {
+                    ++$item;
+                } elseif ($phase === 'values' && $depth === 1 && $token->token === ')') {
+                    $rw->add($extraValues);
+                } elseif ($phase === 'values' && $depth === 1 && $item === $position
+                    && \in_array($token->token, ['0', "'0'", '?'], true) && \in_array($this->nextMeaningful($rw)?->token, [',', ')'], true)) {
+                    // 0 asks for an ID, as NULL does.
+                    $rw->skip();
+                    $rw->add($token->token === '?' ? 'NULLIF(?, 0)' : 'NULL');
 
-            $this->translateExpression($rw);
-        }
+                    continue;
+                } elseif ($phase === 'values' && $depth === 0 && $keyword === 'AS') {
+                    // VALUES (...) AS new: the new row, which SQLite names excluded.
+                    $rw->skip();
+                    $this->rowAlias = trim((string) $rw->skip()?->token, '`');
 
-        return [$rw->getResult()];
-    }
-
-    /**
-     * INSERT ... SET col=val, col2=val2 → INSERT INTO t (col, col2) VALUES (val, val2)
-     *
-     * @return list<string>
-     */
-    private function translateInsertSet(InsertStatement $stmt): array
-    {
-        $table = $this->quoteId($stmt->into->dest->table ?? '');
-        $columns = [];
-        $values = [];
-
-        foreach ($stmt->set ?? [] as $set) {
-            $columns[] = $this->quoteId($set->column);
-            $values[] = $set->value;
-        }
-
-        return [\sprintf(
-            'INSERT INTO %s (%s) VALUES (%s)',
-            $table,
-            implode(', ', $columns),
-            implode(', ', $values),
-        )];
-    }
-
-    private function translateReplace(Parser $parser): string
-    {
-        $rw = $this->createRewriter($parser);
-
-        while ($rw->hasMore()) {
-            $token = $rw->peek();
-            if ($token === null) {
-                break;
-            }
-
-            // REPLACE → INSERT OR REPLACE (DML, not function)
-            if ($token->type === TokenType::Keyword && $token->keyword === 'REPLACE'
-                && $rw->peekNth(2)?->token !== '(') {
-                $rw->skip();
-                $rw->add('INSERT OR REPLACE');
-                continue;
-            }
-
-            $this->translateExpression($rw);
-        }
-
-        return $rw->getResult();
-    }
-
-    private function translateUpdate(UpdateStatement $stmt, Parser $parser): string
-    {
-        // SQLite does not support UPDATE ... LIMIT — wrap with rowid subquery
-        if ($stmt->limit !== null) {
-            return $this->rewriteWithRowidSubquery($stmt, $parser, 'UPDATE');
-        }
-
-        return $this->rewriteTokens($parser);
-    }
-
-    private function translateDelete(DeleteStatement $stmt, Parser $parser): string
-    {
-        // SQLite does not support DELETE ... LIMIT — wrap with rowid subquery
-        if ($stmt->limit !== null) {
-            return $this->rewriteWithRowidSubquery($stmt, $parser, 'DELETE');
-        }
-
-        // DELETE JOIN: DELETE a FROM t1 a JOIN t2 b ON ... WHERE ...
-        // → DELETE FROM t1 WHERE rowid IN (SELECT t1.rowid FROM t1 JOIN t2 ...)
-        if ($stmt->join !== null && $stmt->join !== []) {
-            return $this->rewriteDeleteJoin($stmt);
-        }
-
-        return $this->rewriteTokens($parser);
-    }
-
-    /**
-     * Rewrite DELETE JOIN (MySQL multi-table delete) to SQLite-compatible subquery.
-     *
-     * MySQL:  DELETE a FROM t1 a JOIN t2 b ON ... WHERE ...
-     * SQLite: DELETE FROM t1 WHERE rowid IN (SELECT t1.rowid FROM t1 JOIN t2 ON ... WHERE ...)
-     */
-    /**
-     * Render a JoinKeyword::$type back to the original join keyword form.
-     *
-     * phpmyadmin/sql-parser collapses `LEFT JOIN` to just `LEFT` etc. for
-     * the public $type property, which made the old rewrite emit
-     * `LEFT "t2" b` and drop the `JOIN` token.
-     */
-    private static function joinKeywordFromType(string $type): string
-    {
-        return match ($type) {
-            'LEFT'               => 'LEFT JOIN',
-            'RIGHT'              => 'RIGHT JOIN',
-            'INNER'              => 'INNER JOIN',
-            'CROSS'              => 'CROSS JOIN',
-            'FULL'               => 'FULL JOIN',
-            'NATURAL'            => 'NATURAL JOIN',
-            'NATURAL LEFT'       => 'NATURAL LEFT JOIN',
-            'NATURAL RIGHT'      => 'NATURAL RIGHT JOIN',
-            'NATURAL LEFT OUTER' => 'NATURAL LEFT OUTER JOIN',
-            'NATURAL RIGHT OUTER' => 'NATURAL RIGHT OUTER JOIN',
-            'STRAIGHT'           => 'STRAIGHT_JOIN',
-            default              => 'JOIN',
-        };
-    }
-
-    private function rewriteDeleteJoin(DeleteStatement $stmt): string
-    {
-        $table = $stmt->from[0]->table ?? '';
-        $alias = $stmt->from[0]->alias ?? $table;
-        $quotedTable = $this->quoteId($table);
-
-        $joinClauses = [];
-        foreach ($stmt->join ?? [] as $join) {
-            $joinKeyword = self::joinKeywordFromType($join->type ?? 'JOIN');
-            $joinTable = $join->expr->table ?? $join->expr->expr ?? '';
-            $joinAlias = $join->expr->alias ?? '';
-            $joinRef = $this->quoteId($joinTable) . ($joinAlias !== '' ? ' ' . $joinAlias : '');
-
-            $clauseTail = '';
-            if ($join->on !== null) {
-                $onParts = [];
-                foreach ($join->on as $cond) {
-                    $onParts[] = $cond->expr;
+                    continue;
+                } elseif (\in_array($phase, ['head', 'named'], true) && $depth === 0 && $keyword === 'SELECT') {
+                    $phase = 'select';
+                } elseif ($phase === 'select' && $depth === 0 && $keyword === 'FROM' && !$added) {
+                    $rw->add($extraValues . ' ');
+                    $added = true;
+                } elseif ($phase === 'select' && $depth === 0 && $keyword !== null) {
+                    $selectClauses[] = $keyword;
                 }
-                if ($onParts !== []) {
-                    $clauseTail = ' ON ' . implode(' ', $onParts);
-                }
-            } elseif ($join->using !== null) {
-                // USING (col1, col2) — ArrayObj::build() returns '(c1, c2)'
-                $clauseTail = ' USING ' . $join->using->build();
-            }
 
-            $joinClauses[] = $joinKeyword . ' ' . $joinRef . $clauseTail;
-        }
+                // ON DUPLICATE KEY UPDATE → ON CONFLICT DO UPDATE SET
+                if ($depth === 0 && $keyword === 'ON' && $rw->peekNth(2)?->keyword === 'DUPLICATE') {
+                    if ($phase === 'select') {
+                        if (!$added) {
+                            $rw->add($extraValues);
+                            $added = true;
+                        }
+                        // SQLite reads ON after a SELECT without WHERE as a join.
+                        if (array_intersect($selectClauses, ['WHERE', 'GROUP BY', 'HAVING', 'ORDER BY', 'LIMIT']) === []) {
+                            $rw->add(' WHERE true');
+                        }
+                    }
+                    while (($taken = $rw->take()) !== null && $taken->keyword !== 'UPDATE') {
+                        // ON DUPLICATE KEY UPDATE
+                    }
+                    $rw->add(' ON CONFLICT DO UPDATE SET');
+                    $phase = 'upsert';
+                    $this->inUpsert = true;
 
-        $whereParts = [];
-        if ($stmt->where !== null) {
-            foreach ($stmt->where as $cond) {
-                $whereParts[] = $cond->expr;
-            }
-        }
-        $whereClause = $whereParts !== [] ? ' WHERE ' . implode(' ', $whereParts) : '';
-
-        return \sprintf(
-            'DELETE FROM %s WHERE rowid IN (SELECT %s.rowid FROM %s %s %s%s)',
-            $quotedTable,
-            $alias,
-            $quotedTable,
-            $alias,
-            implode(' ', $joinClauses),
-            $whereClause,
-        );
-    }
-
-    /**
-     * Rewrite UPDATE/DELETE with LIMIT using rowid subquery.
-     *
-     * MySQL:   UPDATE t SET col = val WHERE cond LIMIT N
-     * SQLite:  UPDATE t SET col = val WHERE rowid IN (SELECT rowid FROM t WHERE cond LIMIT N)
-     *
-     * MySQL:   DELETE FROM t WHERE cond ORDER BY col LIMIT N
-     * SQLite:  DELETE FROM t WHERE rowid IN (SELECT rowid FROM t WHERE cond ORDER BY col LIMIT N)
-     */
-    private function rewriteWithRowidSubquery(UpdateStatement|DeleteStatement $stmt, Parser $parser, string $verb): string
-    {
-        // Extract table name from AST
-        $tableName = match (true) {
-            $stmt instanceof UpdateStatement => $stmt->tables[0]->table ?? null,
-            $stmt instanceof DeleteStatement => $stmt->from[0]->table ?? null,
-        };
-
-        if ($tableName === null || $stmt->limit === null) {
-            return $this->rewriteTokens($parser);
-        }
-
-        $quotedTable = $this->quoteId($tableName);
-        $limit = $stmt->limit->rowCount;
-
-        // Build WHERE conditions from AST
-        $whereParts = [];
-        if ($stmt->where !== null) {
-            foreach ($stmt->where as $cond) {
-                $whereParts[] = $cond->expr;
-            }
-        }
-        $whereClause = $whereParts !== [] ? implode(' ', $whereParts) : '1=1';
-
-        // Build ORDER BY from AST
-        $orderParts = [];
-        if ($stmt->order !== null) {
-            foreach ($stmt->order as $order) {
-                if ($order->expr === null) {
                     continue;
                 }
-                $orderParts[] = $order->expr->expr . ' ' . $order->type->value;
+
+                if ($token->type === TokenType::Keyword && $token->keyword === 'LIMIT') {
+                    $this->rewriteLimitFromTokens($rw);
+
+                    continue;
+                }
+
+                $this->translateExpression($rw);
             }
-        }
-        $orderClause = $orderParts !== [] ? ' ORDER BY ' . implode(', ', $orderParts) : '';
-
-        // Build the rowid subquery
-        $subquery = \sprintf(
-            'rowid IN (SELECT rowid FROM %s WHERE %s%s LIMIT %s)',
-            $quotedTable,
-            $whereClause,
-            $orderClause,
-            $limit,
-        );
-
-        // Rewrite the statement, replacing WHERE/ORDER/LIMIT with rowid subquery
-        $rw = $this->createRewriter($parser);
-
-        while ($rw->hasMore()) {
-            $token = $rw->peek();
-            if ($token === null) {
-                break;
-            }
-
-            // Stop at WHERE, ORDER BY, or LIMIT — replace with our subquery
-            if ($token->type === TokenType::Keyword
-                && \in_array($token->keyword, ['WHERE', 'ORDER BY', 'LIMIT'], true)) {
-                // Discard remaining tokens
-                do {
-                    $rw->skip();
-                } while ($rw->peek() !== null);
-
-                $rw->add(' WHERE ' . $subquery);
-
-                return $rw->getResult();
-            }
-
-            $this->translateExpression($rw);
+        } finally {
+            $this->inUpsert = false;
+            $this->rowAlias = null;
         }
 
-        // No WHERE/ORDER/LIMIT found — append subquery
-        $rw->add(' WHERE ' . $subquery);
+        if ($phase === 'select' && !$added) {
+            $rw->add($extraValues);
+        }
 
-        return $rw->getResult();
+        $result = (string) preg_replace('/^\s*(INSERT(?: OR \w+)?)\s+/', '$1 ', rtrim($rw->getResult(), "; \t\r\n"));
+        if ($known !== []) {
+            $result .= $autoIncrement !== null
+                ? ' RETURNING ' . $this->quoteId($autoIncrement) . ' AS "' . SqliteDriver::INSERT_ID . '"'
+                : ' RETURNING 0 AS "' . SqliteDriver::INSERT_ID . '"';
+        }
+
+        return [$result];
+    }
+
+    private function nextMeaningful(QueryRewriter $rw): ?Token
+    {
+        for ($i = 2; ($token = $rw->peekNth($i)) !== null; ++$i) {
+            if (!$this->isSemanticVoid($token)) {
+                return $token;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The value MySQL gives a column that is left out and has no default.
+     */
+    private static function zeroOf(string $type): string
+    {
+        $type = strtolower($type);
+
+        return match (true) {
+            str_starts_with($type, 'datetime'), str_starts_with($type, 'timestamp') => "'0000-00-00 00:00:00'",
+            str_starts_with($type, 'date') => "'0000-00-00'",
+            str_starts_with($type, 'time') => "'00:00:00'",
+            str_starts_with($type, 'enum(') => (string) preg_replace("/^enum\\(('(?:[^']|'')*').*$/s", '$1', $type),
+            preg_match('/int|dec|numeric|float|double|real|bool|bit|year/', $type) === 1 => '0',
+            default => "''",
+        };
     }
 
     // ── DDL handlers ──
+
 
     /**
      * Translate CREATE TABLE using AST CreateDefinition[] directly.
@@ -733,17 +1064,23 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
                     continue;
                 }
 
-                // PRIMARY KEY and UNIQUE constraints stay inline;
-                // regular KEY/INDEX must be separate CREATE INDEX statements in SQLite
-                if ($field->key->type === 'PRIMARY KEY' || $field->key->type === 'UNIQUE KEY') {
+                // PRIMARY KEY stays inline; other keys are indexes named
+                // after their table, as SQLite names indexes in the schema.
+                if ($field->key->type === 'PRIMARY KEY') {
                     $parts[] = $this->buildKeyDef($field->key);
                 } else {
-                    $indexStatements[] = $this->buildCreateIndex($rawTableName, $field->key);
+                    array_push($indexStatements, ...$this->buildCreateIndex($rawTableName, $field->key));
                 }
             }
         }
 
         $results = [\sprintf("CREATE TABLE %s%s (%s)", $ifNotExists, $tableName, implode(', ', $parts))];
+
+        // AUTO_INCREMENT = n
+        $start = $stmt->entityOptions?->get('AUTO_INCREMENT');
+        if ($autoIncrementCol !== null && is_numeric($start) && (int) $start > 1) {
+            array_push($cacheInserts, ...$this->autoIncrementFrom($rawTableName, (int) $start));
+        }
 
         return [...$results, ...$indexStatements, ...$triggers, ...$cacheInserts];
     }
@@ -801,7 +1138,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         // DEFAULT
         $defaultExpr = $field->options?->get('DEFAULT', true);
         if ($defaultExpr instanceof \PhpMyAdmin\SqlParser\Components\Expression && $defaultExpr->expr !== null && $defaultExpr->expr !== '') {
-            $clauses[] = 'DEFAULT ' . $defaultExpr->expr;
+            $clauses[] = 'DEFAULT ' . self::defaultOf($defaultExpr->expr);
         }
 
         return implode(' ', $clauses);
@@ -830,31 +1167,86 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
     }
 
     /**
-     * Build a CREATE INDEX statement for a regular KEY/INDEX.
-     *
-     * SQLite does not support inline KEY definitions in CREATE TABLE.
+     * The default of a column, as SQLite reads it.
      */
-    private function buildCreateIndex(string $table, \PhpMyAdmin\SqlParser\Components\Key $key): string
+    private static function defaultOf(string $expression): string
+    {
+        return match (true) {
+            preg_match('/^"((?:[^"]|"")*)"$/s', $expression, $m) === 1 => "'" . str_replace(['""', "'"], ['"', "''"], $m[1]) . "'",
+            strcasecmp($expression, 'TRUE') === 0 => '1',
+            strcasecmp($expression, 'FALSE') === 0 => '0',
+            preg_match('/^(?:CURRENT_TIMESTAMP|NOW|LOCALTIME|LOCALTIMESTAMP)\s*(?:\(\s*\d*\s*\))?$/i', $expression) === 1 => 'CURRENT_TIMESTAMP',
+            default => $expression,
+        };
+    }
+
+    /**
+     * A KEY, UNIQUE KEY or INDEX: CREATE INDEX, with the name and the prefix
+     * lengths MySQL knows it by kept in the type cache.
+     *
+     * @return list<string>
+     */
+    private function buildCreateIndex(string $table, \PhpMyAdmin\SqlParser\Components\Key $key): array
     {
         $columns = [];
-
+        $sub = [];
         foreach ($key->columns as $col) {
             if (isset($col['name'])) {
                 $columns[] = $this->quoteId($col['name']);
+                $sub[] = isset($col['length']) ? (string) $col['length'] : null;
             }
         }
 
-        $indexName = $key->name ?? implode('_', array_map(
-            static fn(array $c): string => $c['name'] ?? '',
-            $key->columns,
-        ));
+        $name = $key->name ?? ($key->columns[0]['name'] ?? 'index');
 
-        return \sprintf(
-            'CREATE INDEX IF NOT EXISTS %s ON %s (%s)',
-            $this->quoteId($indexName),
-            $this->quoteId($table),
-            implode(', ', $columns),
-        );
+        return $this->createIndex($table, $name, $columns, $sub, str_contains(strtoupper($key->type ?? ''), 'UNIQUE'));
+    }
+
+    /**
+     * @param list<string>      $columns quoted
+     * @param list<string|null> $sub     the prefix lengths
+     *
+     * @return list<string>
+     */
+    private function createIndex(string $table, string $name, array $columns, array $sub, bool $unique): array
+    {
+        $index = $table . '__' . $name;
+        $json = json_encode(['name' => $name, 'sub' => $sub], \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES | \JSON_THROW_ON_ERROR);
+
+        return [
+            \sprintf(
+                'CREATE %sINDEX IF NOT EXISTS %s ON %s (%s)',
+                $unique ? 'UNIQUE ' : '',
+                $this->quoteId($index),
+                $this->quoteId($table),
+                implode(', ', $columns),
+            ),
+            \sprintf(
+                "INSERT OR REPLACE INTO _mysql_data_types_cache (\"table\", \"column_or_index\", \"mysql_type\") VALUES ('#index', %s, %s)",
+                $this->quoteLiteral($index),
+                $this->quoteLiteral($json),
+            ),
+        ];
+    }
+
+    /**
+     * IDs given after AUTO_INCREMENT = $start, or after the highest in use.
+     *
+     * @return list<string>
+     */
+    private function autoIncrementFrom(string $table, int $start): array
+    {
+        $name = $this->quoteLiteral($table);
+
+        return [
+            "INSERT INTO sqlite_sequence (name, seq) SELECT $name, 0 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = $name)",
+            \sprintf(
+                'UPDATE sqlite_sequence SET seq = MAX(%d, COALESCE((SELECT MAX(rowid) FROM %s), 0)) WHERE name = %s',
+                $start - 1,
+                $this->quoteId($table),
+                $name,
+            ),
+        ];
     }
 
     private function mapSqliteType(string $mysqlType): string
@@ -917,99 +1309,150 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
      */
     private function translateAlter(AlterStatement $stmt, Parser $parser): array
     {
-        $rw = $this->createRewriter($parser);
-        $rw->consumeAll();
-        $sql = $rw->getResult();
+        $sql = '';
+        foreach ($parser->list->tokens ?? [] as $token) {
+            $sql .= $token->type === TokenType::Delimiter ? '' : $token->token;
+        }
+        $sql = rtrim(trim($sql), '; ');
+        $id = '(?:`[^`]+`|"[^"]+"|[\w$]+)';
 
-        $table = $stmt->table->table ?? '';
-
-        // ADD INDEX / ADD KEY / ADD UNIQUE → CREATE INDEX
-        if (preg_match('/\bADD\s+(UNIQUE\s+)?(INDEX|KEY)\b/i', $sql)) {
-            $unique = preg_match('/\bADD\s+UNIQUE\b/i', $sql) ? 'UNIQUE ' : '';
-            // Extract index name and columns from the SQL
-            if (preg_match('/(?:INDEX|KEY)\s+"?(\w+)"?\s*(\([^)]+\))/i', $sql, $m)) {
-                return [\sprintf(
-                    'CREATE %sINDEX %s ON %s %s',
-                    $unique,
-                    $this->quoteId($m[1]),
-                    $this->quoteId($table),
-                    $m[2],
-                )];
-            }
-
-            return [];
+        if (preg_match("/^ALTER\\s+(?:ONLINE\\s+|IGNORE\\s+)*TABLE\\s+(?:$id\\s*\\.\\s*)?($id)\\s+(.+)$/is", $sql, $m) !== 1) {
+            return [$this->rewriteTokens($parser)];
         }
 
-        // DROP INDEX → DROP INDEX IF EXISTS
-        if (preg_match('/\bDROP\s+(INDEX|KEY)\s+"?(\w+)"?/i', $sql, $m)) {
-            return [\sprintf('DROP INDEX IF EXISTS %s', $this->quoteId($m[2]))];
+        $table = trim($m[1], '`"');
+        $statements = [];
+        foreach (StatementSplitter::list($m[2]) as $operation) {
+            array_push($statements, ...$this->alterOperation($sql, $table, $operation));
         }
 
-        // ADD COLUMN (but not ADD INDEX, ADD KEY, etc.)
-        if (preg_match('/\bADD\s+(?!INDEX\b|KEY\b|UNIQUE\b|PRIMARY\b|CONSTRAINT\b)/i', $sql)) {
-            return [$this->transformDdlTypes($sql)];
-        }
-
-        // DROP COLUMN — SQLite 3.35.0+ supports this natively
-        if (preg_match('/\bDROP\s+COLUMN\b/i', $sql)) {
-            return [$sql];
-        }
-
-        // CHANGE COLUMN / MODIFY COLUMN
-        if ($stmt->altered !== null) {
-            foreach ($stmt->altered as $alter) {
-                $optStr = strtoupper(trim(implode(' ', array_filter($alter->options->options ?? [], '\is_string'))));
-                if (str_contains($optStr, 'CHANGE') || str_contains($optStr, 'MODIFY')) {
-                    return $this->translateAlterChangeColumn($stmt, $alter, str_contains($optStr, 'CHANGE'));
-                }
-            }
-        }
-
-        // RENAME
-        if (preg_match('/\bRENAME\b/i', $sql)) {
-            return [$sql];
-        }
-
-        return [];
+        return $statements;
     }
 
     /**
-     * ALTER TABLE CHANGE/MODIFY COLUMN for SQLite.
-     *
-     * SQLite uses dynamic typing (type affinity), so column type changes have
-     * no effect on stored data. The translator handles this as follows:
-     *
-     * - MODIFY COLUMN (same name): no-op — type changes are irrelevant in SQLite
-     * - CHANGE COLUMN (same name): no-op — type changes only
-     * - CHANGE COLUMN (rename): ALTER TABLE RENAME COLUMN (SQLite 3.25.0+)
-     *
      * @return list<string>
      */
-    private function translateAlterChangeColumn(
-        AlterStatement $stmt,
-        \PhpMyAdmin\SqlParser\Components\AlterOperation $alter,
-        bool $isChange,
-    ): array {
-        $table = $stmt->table->table ?? '';
-        $oldName = $alter->field->column ?? $alter->field->name ?? '';
+    private function alterOperation(string $sql, string $table, string $operation): array
+    {
+        $id = '(?:`[^`]+`|"[^"]+"|[\w$]+)';
+        $quoted = $this->quoteId($table);
+        $unquote = static fn(string $name): string => trim($name, '`"');
 
-        if ($isChange && $alter->unknown !== []) {
-            // CHANGE: first unknown token is the new column name
-            $newNameRaw = $alter->unknown[0]->value ?? '';
-            $newName = \is_string($newNameRaw) ? $newNameRaw : '';
-
-            if ($newName !== '' && $newName !== $oldName) {
-                return [\sprintf(
-                    'ALTER TABLE %s RENAME COLUMN %s TO %s',
-                    $this->quoteId($table),
-                    $this->quoteId($oldName),
-                    $this->quoteId($newName),
-                )];
+        // ADD [UNIQUE|FULLTEXT|SPATIAL] {INDEX|KEY} [name] (columns), ADD [CONSTRAINT [name]] UNIQUE [KEY] [name] (columns)
+        if (preg_match("/^ADD\\s+(?:CONSTRAINT\\s+(?:$id\\s+)?)?(UNIQUE|FULLTEXT|SPATIAL)?\\s*(?:INDEX|KEY)?\\s*($id)?\\s*(?:USING\\s+\\w+\\s*)?\\((.+)\\)(?:\\s+USING\\s+\\w+)?$/is", $operation, $m) === 1
+            && preg_match('/^ADD\s+(?:CONSTRAINT\b|UNIQUE\b|FULLTEXT\b|SPATIAL\b|INDEX\b|KEY\b)/i', $operation) === 1) {
+            $columns = $sub = [];
+            foreach (StatementSplitter::list($m[3]) as $column) {
+                if (preg_match("/^($id)\\s*(?:\\(\\s*(\\d+)\\s*\\))?(?:\\s+(?:ASC|DESC))?$/i", $column, $c) !== 1) {
+                    throw new UnsupportedFeatureException($sql, 'sqlite', [\sprintf('The column "%s" of an index could not be read.', $column)]);
+                }
+                $columns[] = $this->quoteId($unquote($c[1]));
+                $sub[] = ($c[2] ?? '') !== '' ? $c[2] : null;
             }
+            $name = $m[2] !== '' && !preg_match('/^(?:INDEX|KEY)$/i', $m[2]) ? $unquote($m[2]) : $unquote(trim($columns[0], '"'));
+
+            return $this->createIndex($table, $name, $columns, $sub, strcasecmp($m[1], 'UNIQUE') === 0);
         }
 
-        // MODIFY or CHANGE with same name: type change only → no-op in SQLite
-        return [];
+        if (preg_match('/^ADD\s+(?:CONSTRAINT\s+\S+\s+)?(?:PRIMARY\s+KEY|FOREIGN\s+KEY|CHECK)\b/i', $operation) === 1) {
+            throw new UnsupportedFeatureException($sql, 'sqlite', ['SQLite cannot add a PRIMARY KEY, FOREIGN KEY or CHECK constraint to a table.']);
+        }
+
+        // ADD [COLUMN] name definition [FIRST | AFTER col]
+        if (preg_match("/^ADD\\s+(?:COLUMN\\s+)?(?!\\()($id)\\s+(.+?)(?:\\s+(?:FIRST|AFTER\\s+$id))?$/is", $operation, $m) === 1) {
+            $field = $this->columnDefinition($unquote($m[1]), $m[2]);
+            $definition = $this->buildColumnDef($field, null);
+            // MySQL gives the rows a column has the zero of its type.
+            if ($field->options?->has('NOT NULL') && !$field->options->has('DEFAULT')) {
+                $definition .= ' DEFAULT ' . self::zeroOf($this->buildMySQLTypeString($field));
+            }
+
+            return [
+                \sprintf('ALTER TABLE %s ADD COLUMN %s', $quoted, $definition),
+                $this->buildCacheInsert($table, $unquote($m[1]), $this->buildMySQLTypeString($field)),
+            ];
+        }
+
+        // DROP {INDEX|KEY} name
+        if (preg_match("/^DROP\\s+(?:INDEX|KEY)\\s+($id)$/i", $operation, $m) === 1) {
+            $index = $this->inspector->indexName($table, $unquote($m[1])) ?? $table . '__' . $unquote($m[1]);
+
+            return [
+                'DROP INDEX IF EXISTS ' . $this->quoteId($index),
+                \sprintf('DELETE FROM _mysql_data_types_cache WHERE "table" = \'#index\' AND column_or_index = %s', $this->quoteLiteral($index)),
+            ];
+        }
+
+        if (preg_match('/^DROP\s+(?:PRIMARY\s+KEY|FOREIGN\s+KEY|CONSTRAINT|CHECK)\b/i', $operation) === 1) {
+            throw new UnsupportedFeatureException($sql, 'sqlite', ['SQLite cannot drop a PRIMARY KEY, FOREIGN KEY or CHECK constraint of a table.']);
+        }
+
+        // DROP [COLUMN] name
+        if (preg_match("/^DROP\\s+(?:COLUMN\\s+)?($id)$/i", $operation, $m) === 1) {
+            return [
+                \sprintf('ALTER TABLE %s DROP COLUMN %s', $quoted, $this->quoteId($unquote($m[1]))),
+                \sprintf('DELETE FROM _mysql_data_types_cache WHERE "table" = %s AND column_or_index = %s', $this->quoteLiteral($table), $this->quoteLiteral($unquote($m[1]))),
+            ];
+        }
+
+        // CHANGE [COLUMN] old new definition, MODIFY [COLUMN] name definition:
+        // SQLite keeps any value in any column; the name and the type MySQL is told change.
+        if (preg_match("/^(?:CHANGE\\s+(?:COLUMN\\s+)?($id)\\s+|MODIFY\\s+(?:COLUMN\\s+)?)($id)\\s+(.+?)(?:\\s+(?:FIRST|AFTER\\s+$id))?$/is", $operation, $m) === 1) {
+            $old = $unquote($m[1] !== '' ? $m[1] : $m[2]);
+            $new = $unquote($m[2]);
+            $statements = [];
+            if ($old !== $new) {
+                $statements[] = \sprintf('ALTER TABLE %s RENAME COLUMN %s TO %s', $quoted, $this->quoteId($old), $this->quoteId($new));
+                $statements[] = \sprintf('DELETE FROM _mysql_data_types_cache WHERE "table" = %s AND column_or_index = %s', $this->quoteLiteral($table), $this->quoteLiteral($old));
+            }
+            $statements[] = $this->buildCacheInsert($table, $new, $this->buildMySQLTypeString($this->columnDefinition($new, $m[3])));
+
+            return $statements;
+        }
+
+        // RENAME COLUMN a TO b
+        if (preg_match("/^RENAME\\s+COLUMN\\s+($id)\\s+TO\\s+($id)$/i", $operation, $m) === 1) {
+            return [
+                \sprintf('ALTER TABLE %s RENAME COLUMN %s TO %s', $quoted, $this->quoteId($unquote($m[1])), $this->quoteId($unquote($m[2]))),
+                \sprintf('UPDATE _mysql_data_types_cache SET column_or_index = %s WHERE "table" = %s AND column_or_index = %s', $this->quoteLiteral($unquote($m[2])), $this->quoteLiteral($table), $this->quoteLiteral($unquote($m[1]))),
+            ];
+        }
+
+        // RENAME [TO|AS] name
+        if (preg_match("/^RENAME\\s+(?:TO\\s+|AS\\s+)?(?:$id\\s*\\.\\s*)?($id)$/i", $operation, $m) === 1) {
+            return [
+                \sprintf('ALTER TABLE %s RENAME TO %s', $quoted, $this->quoteId($unquote($m[1]))),
+                $this->renameCache($table, $unquote($m[1])),
+            ];
+        }
+
+        // AUTO_INCREMENT = n
+        if (preg_match('/^AUTO_INCREMENT\s*=?\s*(\d+)$/i', $operation, $m) === 1) {
+            return $this->autoIncrementFrom($table, (int) $m[1]);
+        }
+
+        // What SQLite has no equivalent for, and which changes no data:
+        // the engine, the character set, comments, defaults of columns.
+        if (preg_match('/^(?:ENGINE|(?:DEFAULT\s+)?(?:CHARACTER\s+SET|CHARSET|COLLATE)|CONVERT\s+TO|COMMENT|ROW_FORMAT|ALGORITHM|LOCK|FORCE|ORDER\s+BY|ALTER\s+(?:COLUMN\s+)?\S+\s+(?:SET|DROP)\s+DEFAULT|(?:ENABLE|DISABLE)\s+KEYS)\b/i', $operation) === 1) {
+            return [];
+        }
+
+        throw new UnsupportedFeatureException($sql, 'sqlite', [\sprintf('ALTER TABLE ... %s is not supported on SQLite.', $operation)]);
+    }
+
+    /**
+     * Reads `name definition` as CREATE TABLE reads it.
+     */
+    private function columnDefinition(string $name, string $definition): \PhpMyAdmin\SqlParser\Components\CreateDefinition
+    {
+        $parser = new Parser(\sprintf('CREATE TABLE _t (`%s` %s)', str_replace('`', '``', $name), $definition));
+        $stmt = $parser->statements[0] ?? null;
+        $fields = $stmt instanceof CreateStatement && \is_array($stmt->fields) ? $stmt->fields : [];
+        if (!isset($fields[0]) || $fields[0]->type === null) {
+            throw new ParserFailureException($definition, 'sqlite', ['The definition of the column could not be read.']);
+        }
+
+        return $fields[0];
     }
 
     /**
@@ -1050,6 +1493,118 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         if ($token === null) {
             return;
         }
+
+        // ! → NOT, except in !=
+        if ($token->type === TokenType::Operator && $token->token === '!') {
+            $rw->skip();
+            $rw->add('NOT ');
+
+            return;
+        }
+
+        // && and || are AND and OR in MySQL; <=> is IS.
+        if ($token->type === TokenType::Operator && \in_array($token->token, ['&&', '||', '<=>'], true)) {
+            $rw->skip();
+            $rw->add(match ($token->token) {
+                '&&' => ' AND ',
+                '||' => ' OR ',
+                default => ' IS ',
+            });
+
+            return;
+        }
+
+        if ($token->type === TokenType::Keyword && \in_array($token->keyword, ['DIV', 'MOD'], true) && $rw->peekNth(2)?->token !== '(') {
+            $rw->skip();
+            $rw->add($token->keyword === 'DIV' ? ' / ' : ' % ');
+
+            return;
+        }
+
+        // MySQL divides as decimals, SQLite integers as integers.
+        if ($token->type === TokenType::Operator && $token->token === '/') {
+            $rw->skip();
+            $rw->add('* 1.0 / ');
+
+            return;
+        }
+
+        // @@time_zone, @@global.sql_mode
+        if ($token->type === TokenType::Symbol && str_starts_with($token->token, '@@')) {
+            $rw->skip();
+            $name = substr($token->token, 2);
+            if (\in_array(strtolower($name), ['global', 'session', 'local'], true) && $rw->peekRaw()?->token === '.') {
+                $rw->skip();
+                $name = (string) $rw->skip()?->token;
+            }
+            $rw->add(SqliteShowTranslator::variable(trim($name, '`')));
+
+            return;
+        }
+
+        if ($this->inUpsert && $this->rowAlias !== null && $rw->peekNth(2)?->token === '.'
+            && strcasecmp(trim($token->token, '`'), $this->rowAlias) === 0 && $rw->previous()?->token !== '.') {
+            $rw->skip();
+            $rw->add('excluded');
+
+            return;
+        }
+
+        // A keyword that names a table or column: order.item_id, t.order
+        if ($token->type === TokenType::Keyword && ($rw->peekNth(2)?->token === '.' || $rw->previous()?->token === '.')
+            && preg_match('/^[A-Za-z_]\w*$/', $token->token) === 1) {
+            $rw->skip();
+            $rw->add($this->quoteId($token->token));
+
+            return;
+        }
+
+        if ($token->type === TokenType::Keyword && $token->keyword !== null && $rw->peekNth(2)?->token === '(') {
+            // VALUES(col) in ON DUPLICATE KEY UPDATE → excluded.col
+            if ($this->inUpsert && $token->keyword === 'VALUES') {
+                $rw->skip();
+                $rw->skip();
+                $inner = $rw->skip();
+                $rw->skip();
+                $plain = $inner !== null && ($inner->type === TokenType::None || ($inner->type === TokenType::Keyword && ($inner->flags & Token::FLAG_KEYWORD_RESERVED) === 0));
+                $rw->add('excluded.' . ($plain ? $inner->token : $this->quoteId(trim((string) $inner?->token, '`"'))));
+
+                return;
+            }
+
+            // INSERT(str, pos, len, new)
+            if ($token->keyword === 'INSERT') {
+                $rw->skip();
+                $rw->add('_WPPACK_INSERT');
+
+                return;
+            }
+
+            // SQLite writes JSON without spaces, MySQL with.
+            if (!$this->inJson && \in_array($token->keyword, self::JSON_RESULTS, true)) {
+                $this->inJson = true;
+                try {
+                    $depth = $rw->getDepth();
+                    $rw->skip();
+                    $rw->add('_WPPACK_JSON(' . ($token->keyword === 'JSON_ARRAYAGG' ? 'json_group_array' : strtolower($token->keyword)));
+                    $rw->consume();
+                    while ($rw->peek() !== null && $rw->getDepth() > $depth) {
+                        $this->translateExpression($rw);
+                    }
+                    $rw->add(')');
+                } finally {
+                    $this->inJson = false;
+                }
+
+                return;
+            }
+        }
+
+        if ($this->columnTypes !== null && ($token->type === TokenType::None || ($token->type === TokenType::Symbol && ($token->flags & Token::FLAG_SYMBOL_BACKTICK) !== 0))
+            && $rw->previous()?->token !== '.' && $this->translateComparedColumn($rw)) {
+            return;
+        }
+
 
         // String literals → pass through (with ISO 8601 date normalization for SQLite)
         if ($token->type === TokenType::String) {
@@ -1250,6 +1805,162 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         $rw->consume();
     }
 
+    /**
+     * Translates `col = expr, col2 = expr`: the names are columns to set,
+     * not to compare.
+     *
+     * @internal
+     *
+     * @param list<string> $assignments
+     */
+    public function translateAssignments(array $assignments): string
+    {
+        return implode(', ', array_map(function (string $assignment): string {
+            return preg_match('/^((?:`[^`]+`|"[^"]+"|[\w$]+))\s*=(?!=)\s*(.+)$/s', $assignment, $m) === 1
+                ? $this->quoteId(trim($m[1], '`"')) . ' = ' . $this->translateFragment($m[2])
+                : $this->translateFragment($assignment);
+        }, $assignments));
+    }
+
+    /**
+     * The types of the columns of the tables a statement names.
+     *
+     * @return array<string, string>|null
+     */
+    private function columnTypesOf(string $sql): ?array
+    {
+        $this->columnNames = null;
+        if (!$this->inspector->isAvailable()) {
+            return null;
+        }
+
+        $types = $this->columnNames = [];
+        preg_match_all('/\b(?:FROM|JOIN|UPDATE|INTO)\s+(?:`?[\w$]+`?\s*\.\s*)?`?([\w$]+)`?/i', $sql, $matches);
+        foreach (array_unique($matches[1]) as $name) {
+            if ($this->inspector->table($name) === null) {
+                continue;
+            }
+            foreach ($this->inspector->columns($name) as $key => $column) {
+                $this->columnNames[$key] ??= $column['name'];
+                // A name that is a number in one table and a text in another is a text.
+                if (!isset($types[$key]) || self::isNumberType($types[$key])) {
+                    $types[$key] = $column['type'];
+                }
+            }
+        }
+
+        return $types;
+    }
+
+    private static function isNumberType(string $type): bool
+    {
+        return preg_match('/int|dec|numeric|float|double|real|bool|bit|year/i', $type) === 1;
+    }
+
+    /**
+     * MySQL compares a text with a number as numbers, and with a time as
+     * times; SQLite compares them as texts. A column that is compared so is
+     * converted, unless it holds numbers or times already. A column of
+     * numbers compared with a text that is no number is compared with the
+     * number MySQL reads in it.
+     */
+    private function translateComparedColumn(QueryRewriter $rw): bool
+    {
+        // In ON DUPLICATE KEY UPDATE, a column to set.
+        if ($this->inUpsert && $rw->getDepth() === 0 && \in_array($rw->previous()?->token, [',', 'UPDATE'], true)) {
+            return false;
+        }
+
+        // The name: a, t.a, `t`.`a`
+        $n = 1;
+        while (true) {
+            $part = $rw->peekNth($n);
+            if ($part === null || ($n > 1 && $part->type !== TokenType::None && $part->type !== TokenType::Symbol && $part->type !== TokenType::Keyword)) {
+                return false;
+            }
+            if ($rw->peekNth($n + 1)?->token !== '.') {
+                break;
+            }
+            $n += 2;
+        }
+
+        $name = strtolower(trim((string) $rw->peekNth($n)?->token, '`'));
+        $operator = $rw->peekNth($n + 1);
+        $operand = $rw->peekNth($n + 2);
+        if ($operator === null || $operand === null) {
+            return false;
+        }
+
+        $type = $this->columnTypes[$name] ?? null;
+        $isNumber = $type !== null && self::isNumberType($type);
+        $isTime = $type !== null && preg_match('/^(?:date|time|year)/i', $type) === 1;
+        $kind = null;
+
+        if ($operator->type === TokenType::Operator && \in_array($operator->token, ['=', '<', '>', '<=', '>=', '<>', '!=', '<=>'], true)) {
+            $kind = match (true) {
+                $operand->type === TokenType::Number,
+                $operand->token === '-' && $rw->peekNth($n + 3)?->type === TokenType::Number,
+                $operand->type === TokenType::Keyword && \in_array($operand->keyword, self::NUMBER_FUNCTIONS, true) && $rw->peekNth($n + 3)?->token === '(' => 'number',
+                $operand->type === TokenType::Keyword && \in_array($operand->keyword, self::TIME_FUNCTIONS, true) => 'time',
+                $operand->type === TokenType::String && $isNumber => 'text',
+                default => null,
+            };
+        } elseif ($operator->type === TokenType::Keyword && $operator->keyword === 'IN' && $operand->token === '(') {
+            $kind = 'number';
+            for ($k = $n + 3; ($item = $rw->peekNth($k)) !== null && $item->token !== ')'; ++$k) {
+                if ($item->type !== TokenType::Number && $item->token !== ',') {
+                    $kind = null;
+
+                    break;
+                }
+            }
+        } elseif ($operator->type === TokenType::Keyword && $operator->keyword === 'BETWEEN' && $operand->type === TokenType::Number) {
+            $kind = 'number';
+        }
+
+        if ($kind === null || ($kind === 'number' && $isNumber) || ($kind === 'time' && ($isTime || $isNumber))) {
+            return false;
+        }
+
+        if ($kind === 'text') {
+            $value = trim((string) $operand->value);
+            if (is_numeric($value)) {
+                return false;
+            }
+            for ($i = 0; $i <= $n; ++$i) {
+                $this->consumeName($rw);
+            }
+            $rw->skip();
+            $rw->add(' ' . (preg_match('/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/i', $value, $m) === 1 ? $m[0] : '0'));
+
+            return true;
+        }
+
+        $name = '';
+        for ($i = 0; $i < $n; ++$i) {
+            $part = $rw->skip();
+            $name .= match (true) {
+                $part === null => '',
+                $part->type === TokenType::Symbol, $part->type === TokenType::Keyword && $part->token !== '.' => $this->quoteId((string) $part->value),
+                default => $part->token,
+            };
+        }
+        $rw->add($kind === 'number' ? 'CAST(' . $name . ' AS NUMERIC)' : '_WPPACK_DATETIME(' . $name . ')');
+
+        return true;
+    }
+
+    private function consumeName(QueryRewriter $rw): void
+    {
+        $token = $rw->peek();
+        if ($token?->type === TokenType::Keyword && $token->token !== '.' && preg_match('/^[A-Za-z_]\w*$/', $token->token) === 1 && $rw->previous()?->token === '.') {
+            $rw->skip();
+            $rw->add($this->quoteId($token->token));
+        } else {
+            $rw->consume();
+        }
+    }
+
     // ── Structural transforms ──
 
     private function tryStructuralTransform(QueryRewriter $rw, string $kw): bool
@@ -1257,15 +1968,18 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         return match ($kw) {
             'DATE_ADD' => $this->transformDateAddSub($rw, '+'),
             'DATE_SUB' => $this->transformDateAddSub($rw, '-'),
-            'DATE_FORMAT' => $this->transformDateFormat($rw),
+            'ADDDATE' => $this->transformDateAddSub($rw, '+'),
+            'SUBDATE' => $this->transformDateAddSub($rw, '-'),
+            'CAST' => $this->transformCast($rw),
+            'COUNT' => $this->transformCount($rw),
+            'TIMESTAMPDIFF' => $this->transformTimestampDiff($rw),
+            'UNIX_TIMESTAMP' => $this->transformUnixTimestamp($rw),
             'STR_TO_DATE' => $this->transformStrToDate($rw),
             'FROM_UNIXTIME' => $this->transformFromUnixtime($rw),
             'LEFT' => $this->transformLeftFunc($rw),
             'RIGHT' => $this->transformRightFunc($rw),
             'IF' => $this->transformIfFunc($rw),
             'CONCAT' => $this->transformConcat($rw),
-            'CONCAT_WS' => $this->transformConcatWs($rw),
-            'DATEDIFF' => $this->transformDatediff($rw),
             'MONTH' => $this->transformDateExtract($rw, '%m'),
             'YEAR' => $this->transformDateExtract($rw, '%Y'),
             'DAY', 'DAYOFMONTH' => $this->transformDateExtract($rw, '%d'),
@@ -1274,7 +1988,6 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
             'SECOND' => $this->transformDateExtract($rw, '%S'),
             'DAYOFWEEK' => $this->transformDayOfWeek($rw),
             'DAYOFYEAR' => $this->transformDateExtract($rw, '%j'),
-            'WEEK' => $this->transformWeek($rw),
             'WEEKDAY' => $this->transformWeekday($rw),
             'GREATEST' => $this->transformGreatestLeast($rw, 'MAX'),
             'LEAST' => $this->transformGreatestLeast($rw, 'MIN'),
@@ -1283,8 +1996,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
             'CONVERT' => $this->transformConvert($rw),
             'FIELD' => $this->transformField($rw),
             'GROUP_CONCAT' => $this->transformGroupConcat($rw),
-            'FIND_IN_SET' => $this->transformFindInSet($rw),
-            'SUBSTRING_INDEX' => $this->transformSubstringIndex($rw),
+            'LENGTH', 'OCTET_LENGTH' => $this->transformLength($rw),
             'SPACE' => $this->transformSpace($rw),
             'TIME_TO_SEC' => $this->transformTimeToSec($rw),
             'SEC_TO_TIME' => $this->transformSecToTime($rw),
@@ -1297,67 +2009,157 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
             'RPAD' => $this->transformRpad($rw),
             'PERIOD_ADD' => $this->transformPeriodAdd($rw),
             'PERIOD_DIFF' => $this->transformPeriodDiff($rw),
-            'LOCATE' => $this->transformLocate($rw),
             default => false,
         };
     }
 
     /**
-     * DATE_ADD(d, INTERVAL n unit) → datetime(d, '+n unit')
-     * DATE_SUB(d, INTERVAL n unit) → datetime(d, '-n unit')
+     * DATE_ADD(d, INTERVAL n unit), DATE_SUB(...), ADDDATE(d, n), SUBDATE(...)
+     * → _WPPACK_DATE_ADD(d, n, 'unit', ±1), which adds as MySQL adds: to a
+     * date, a date; to an invalid date, NULL.
      */
     private function transformDateAddSub(QueryRewriter $rw, string $sign): bool
     {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
+        $args = $this->extractFunctionArgs($rw) ?? [];
+        if (\count($args) !== 2) {
+            throw new UnsupportedFeatureException('DATE_ADD', 'sqlite', ['DATE_ADD takes a date and an interval.']);
         }
 
-        // Parse INTERVAL n unit from second argument
-        $intervalParts = $this->parseIntervalArg($args[1]);
-        if ($intervalParts === null) {
-            return false;
+        $interval = $args[1];
+        $unit = 'DAY';
+        if (($interval[0] ?? null)?->keyword === 'INTERVAL') {
+            $last = array_pop($interval);
+            $unit = strtoupper($last->token);
+            array_shift($interval);
         }
 
-        [$number, $unit] = $intervalParts;
-        $dateExpr = $this->transformArgExpression($args[0]);
-
-        $rw->add(\sprintf("datetime(%s, '%s%s %s')", $dateExpr, $sign, $number, strtolower($unit)));
+        $rw->add(\sprintf(
+            "_WPPACK_DATE_ADD(%s, %s, '%s', %d, %d)",
+            $this->transformArgExpression($args[0]),
+            $this->transformArgExpression($interval),
+            $unit,
+            $sign === '-' ? -1 : 1,
+            $this->inSelectList ? 1 : 0,
+        ));
 
         return true;
     }
 
     /**
-     * DATE_FORMAT(d, 'format') → strftime('converted_format', d)
+     * CAST(x AS type) as MySQL casts.
      */
-    private function transformDateFormat(QueryRewriter $rw): bool
+    private function transformCast(QueryRewriter $rw): bool
     {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
+        $args = $this->extractFunctionArgs($rw) ?? [];
+        $tokens = $args[0] ?? [];
+        $as = null;
+        $depth = 0;
+        foreach ($tokens as $i => $token) {
+            if ($token->type === TokenType::Operator) {
+                $depth += match ($token->token) {
+                    '(' => 1,
+                    ')' => -1,
+                    default => 0,
+                };
+            }
+            if ($depth === 0 && $token->type === TokenType::Keyword && $token->keyword === 'AS') {
+                $as = $i;
+            }
+        }
+        if ($as === null || \count($args) !== 1) {
+            throw new UnsupportedFeatureException('CAST', 'sqlite', ['CAST takes an expression and a type.']);
         }
 
-        $dateExpr = $this->transformArgExpression($args[0]);
-        $formatToken = $this->findStringToken($args[1]);
-        if ($formatToken === null) {
-            return false;
+        $expression = $this->transformArgExpression(\array_slice($tokens, 0, $as));
+        $type = strtoupper(trim($this->joinTokensWithSpaces(\array_slice($tokens, $as + 1))));
+        $scale = preg_match('/^DEC(?:IMAL)?\s*\(\s*\d+\s*,\s*(\d+)\s*\)$/', $type, $m) === 1 ? (int) $m[1] : 0;
+
+        $rw->add(match (true) {
+            $type === 'DATETIME' || str_starts_with($type, 'DATETIME(') => "_WPPACK_DATETIME($expression)",
+            $type === 'DATE' => "_WPPACK_DATETIME($expression, 'date')",
+            $type === 'TIME' || str_starts_with($type, 'TIME(') => "_WPPACK_DATETIME($expression, 'time')",
+            preg_match('/^(?:SIGNED|UNSIGNED)(?:\s+INT(?:EGER)?)?$/', $type) === 1 => "CAST($expression AS INTEGER)",
+            str_starts_with($type, 'DEC') || str_starts_with($type, 'NUMERIC') => "CAST(ROUND(CAST($expression AS REAL), $scale) AS REAL)",
+            preg_match('/^(?:FLOAT|DOUBLE|REAL)/', $type) === 1 => "CAST($expression AS REAL)",
+            str_starts_with($type, 'BINARY') => "CAST($expression AS BLOB)",
+            $type === 'JSON' => "_WPPACK_JSON($expression)",
+            default => "CAST($expression AS TEXT)",
+        });
+
+        return true;
+    }
+
+    /**
+     * COUNT(DISTINCT a, b): rows in which no column is NULL, counted once.
+     */
+    private function transformCount(QueryRewriter $rw): bool
+    {
+        $args = $this->extractFunctionArgs($rw) ?? [];
+        if (\count($args) > 1 && ($args[0][0] ?? null)?->keyword === 'DISTINCT') {
+            array_shift($args[0]);
+            $columns = array_map(fn(array $tokens): string => $this->transformArgExpression($tokens), $args);
+            $rw->add(\sprintf(
+                'COUNT(DISTINCT CASE WHEN %s THEN json_array(%s) END)',
+                implode(' AND ', array_map(static fn(string $column): string => $column . ' IS NOT NULL', $columns)),
+                implode(', ', $columns),
+            ));
+
+            return true;
         }
 
-        // Use strtr() for simultaneous replacement (str_replace cascades:
-        // %i→%M then %M→%F would turn minutes into month name)
-        $format = strtr((string) $formatToken->value, [
-            '%Y' => '%Y', '%y' => '%y', '%m' => '%m', '%c' => '%n',
-            '%d' => '%d', '%e' => '%j', '%H' => '%H', '%h' => '%h',
-            '%I' => '%h', '%i' => '%M', '%s' => '%S', '%S' => '%S',
-            '%j' => '%z', '%W' => '%l', '%w' => '%w', '%p' => '%A',
-            '%T' => '%H:%M:%S', '%r' => '%h:%M:%S %A',
-            '%a' => '%D', '%b' => '%M', '%M' => '%F',
-            '%D' => '%jS', '%k' => '%G', '%l' => '%g',
-            '%U' => '%W', '%u' => '%W', '%V' => '%W', '%v' => '%W',
-            '%X' => '%Y', '%x' => '%o', '%f' => '000000',
-        ]);
+        $rw->add('COUNT(' . implode(', ', array_map(fn(array $tokens): string => $this->transformArgExpression($tokens), $args)) . ')');
 
-        $rw->add(\sprintf("strftime('%s', %s)", $format, $dateExpr));
+        return true;
+    }
+
+    /**
+     * An operand of an operator: in parentheses, unless it is a name or a value.
+     */
+    private static function operand(string $expression): string
+    {
+        return preg_match('/^(?:[\w$.]+|"(?:[^"]|"")*"|\'(?:[^\']|\'\')*\'|\?\d*)$/', $expression) === 1 ? $expression : '(' . $expression . ')';
+    }
+
+    /**
+     * LENGTH(s): in bytes, as MySQL counts.
+     */
+    private function transformLength(QueryRewriter $rw): bool
+    {
+        $args = $this->extractFunctionArgs($rw) ?? [];
+        $rw->add(\sprintf('length(CAST(%s AS BLOB))', $this->transformArgExpression($args[0] ?? [])));
+
+        return true;
+    }
+
+    /**
+     * TIMESTAMPDIFF(unit, a, b): the unit is a word, given to the function as a text.
+     */
+    private function transformTimestampDiff(QueryRewriter $rw): bool
+    {
+        $args = $this->extractFunctionArgs($rw) ?? [];
+        if (\count($args) !== 3) {
+            throw new UnsupportedFeatureException('TIMESTAMPDIFF', 'sqlite', ['TIMESTAMPDIFF takes a unit and two times.']);
+        }
+
+        $rw->add(\sprintf(
+            "TIMESTAMPDIFF('%s', %s, %s)",
+            strtoupper(trim($this->joinTokensWithSpaces($args[0]), "'\"")),
+            $this->transformArgExpression($args[1]),
+            $this->transformArgExpression($args[2]),
+        ));
+
+        return true;
+    }
+
+    /**
+     * UNIX_TIMESTAMP(t)
+     */
+    private function transformUnixTimestamp(QueryRewriter $rw): bool
+    {
+        $args = $this->extractFunctionArgs($rw) ?? [];
+        $rw->add($args === [] || $args === [[]]
+            ? "CAST(strftime('%s', 'now') AS INTEGER)"
+            : \sprintf("CAST(strftime('%%s', %s) AS INTEGER)", $this->transformArgExpression($args[0])));
 
         return true;
     }
@@ -1415,17 +2217,17 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
     }
 
     /**
-     * FROM_UNIXTIME(t) → datetime(t, 'unixepoch')
+     * FROM_UNIXTIME(t) → datetime(t, 'unixepoch'); FROM_UNIXTIME(t, format) → DATE_FORMAT(...)
      */
     private function transformFromUnixtime(QueryRewriter $rw): bool
     {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
+        $args = $this->extractFunctionArgs($rw) ?? [];
+        if ($args === [] || $args[0] === []) {
+            throw new UnsupportedFeatureException('FROM_UNIXTIME', 'sqlite', ['FROM_UNIXTIME takes a time.']);
         }
 
-        $expr = $this->transformArgExpression($args[0]);
-        $rw->add(\sprintf("datetime(%s, 'unixepoch')", $expr));
+        $time = \sprintf("datetime(CAST(%s AS NUMERIC), 'unixepoch')", $this->transformArgExpression($args[0]));
+        $rw->add(isset($args[1]) ? \sprintf('DATE_FORMAT(%s, %s)', $time, $this->transformArgExpression($args[1])) : $time);
 
         return true;
     }
@@ -1477,31 +2279,10 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
 
         $parts = [];
         foreach ($args as $arg) {
-            $parts[] = $this->transformArgExpression($arg);
+            $parts[] = self::operand($this->transformArgExpression($arg));
         }
 
-        $rw->add(implode(' || ', $parts));
-
-        return true;
-    }
-
-    /**
-     * CONCAT_WS(sep, a, b) → a || sep || b
-     */
-    private function transformConcatWs(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
-        }
-
-        $sep = $this->transformArgExpression($args[0]);
-        $parts = [];
-        for ($i = 1, $c = \count($args); $i < $c; $i++) {
-            $parts[] = $this->transformArgExpression($args[$i]);
-        }
-
-        $rw->add(implode(' || ' . $sep . ' || ', $parts));
+        $rw->add(\count($parts) > 1 ? '(' . implode(' || ', $parts) . ')' : $parts[0]);
 
         return true;
     }
@@ -1519,23 +2300,6 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         $strExpr = $this->transformArgExpression($args[0]);
         $lenExpr = $this->transformArgExpression($args[1]);
         $rw->add(\sprintf('SUBSTR(%s, -%s)', $strExpr, $lenExpr));
-
-        return true;
-    }
-
-    /**
-     * DATEDIFF(d1, d2) → CAST(julianday(d1) - julianday(d2) AS INTEGER)
-     */
-    private function transformDatediff(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
-        }
-
-        $d1 = $this->transformArgExpression($args[0]);
-        $d2 = $this->transformArgExpression($args[1]);
-        $rw->add(\sprintf('CAST(julianday(%s) - julianday(%s) AS INTEGER)', $d1, $d2));
 
         return true;
     }
@@ -1733,177 +2497,59 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
     }
 
     /**
-     * LOCATE(needle, haystack) → INSTR(haystack, needle)
-     *
-     * MySQL LOCATE and SQLite INSTR have reversed argument order.
-     */
-    private function transformLocate(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
-        }
-
-        $needle = $this->transformArgExpression($args[0]);
-        $haystack = $this->transformArgExpression($args[1]);
-
-        $rw->add("INSTR({$haystack}, {$needle})");
-
-        return true;
-    }
-
-    /**
-     * GROUP_CONCAT(expr [SEPARATOR sep]) → group_concat(expr, sep)
-     *
-     * MySQL's SEPARATOR keyword is inside the function args (not comma-separated).
-     * We split the token list at the SEPARATOR keyword.
+     * GROUP_CONCAT([DISTINCT] a[, b...] [ORDER BY ...] [SEPARATOR s])
+     * → _WPPACK_GROUP_CONCAT(a || b, s, distinct [ORDER BY ...])
      */
     private function transformGroupConcat(QueryRewriter $rw): bool
     {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || $args === []) {
-            return false;
+        $args = $this->extractFunctionArgs($rw) ?? [];
+        $distinct = ($args[0][0] ?? null)?->keyword === 'DISTINCT';
+        if ($distinct) {
+            array_shift($args[0]);
         }
 
-        // All tokens are in args[0] (no commas inside GROUP_CONCAT typically)
-        // Split at SEPARATOR keyword
-        $allTokens = $args[0];
-        $exprTokens = [];
-        $separator = "','";
+        // ORDER BY and SEPARATOR follow the last value.
+        $last = array_pop($args) ?? [];
+        $value = $order = $separator = [];
+        $part = 'value';
+        foreach ($last as $token) {
+            if ($token->type === TokenType::Keyword && \in_array($token->keyword, ['ORDER BY', 'SEPARATOR'], true)) {
+                $part = $token->keyword;
 
-        $foundSep = false;
-        foreach ($allTokens as $token) {
-            if (!$foundSep && $token->type === TokenType::Keyword && $token->keyword === 'SEPARATOR') {
-                $foundSep = true;
                 continue;
             }
-            if ($foundSep) {
-                if ($token->type === TokenType::String) {
-                    $separator = $token->token;
+            match ($part) {
+                'value' => $value[] = $token,
+                'ORDER BY' => $order[] = $token,
+                default => $separator[] = $token,
+            };
+        }
+        $args[] = $value;
+
+        // Of the order, the values of the columns given last.
+        $orderBy = [];
+        if ($order !== []) {
+            $items = [[]];
+            foreach ($order as $token) {
+                if ($token->token === ',') {
+                    $items[] = [];
+                } else {
+                    $items[array_key_last($items)][] = $token;
                 }
-            } else {
-                $exprTokens[] = $token;
             }
+            $orderBy = array_map(fn(array $item): string => $this->transformArgExpression($this->trimTokens($item)), $items);
         }
 
-        // If comma-separated args exist (e.g., GROUP_CONCAT(DISTINCT col ORDER BY col SEPARATOR sep))
-        // fall back to simple approach
-        if (!$foundSep && \count($args) >= 2) {
-            $sepStr = $this->findStringToken($args[\count($args) - 1]);
-            if ($sepStr !== null) {
-                $separator = $sepStr->token;
-            }
-        }
-
-        // extractFunctionArgs strips whitespace between tokens, so
-        // `DISTINCT name ORDER BY id` comes back as [DISTINCT, name, ORDER BY, id]
-        // and transformArgExpression would concatenate those to
-        // `DISTINCTnameORDER BYid`. Build the expression string directly by
-        // joining the token text with single spaces — the resulting fragment
-        // is then safe to hand to group_concat().
-        $expr = $exprTokens !== []
-            ? $this->joinTokensWithSpaces($exprTokens)
-            : $this->transformArgExpression($args[0]);
-        $rw->add(\sprintf('group_concat(%s, %s)', $expr, $separator));
-
-        return true;
-    }
-
-    /**
-     * FIND_IN_SET(needle, csv) →
-     *   CASE WHEN needle IS NULL OR csv IS NULL THEN NULL
-     *        WHEN needle = '' THEN 0
-     *        ELSE (instr(',' || csv || ',', ',' || needle || ',') > 0) *
-     *             ((length(substr(',' || csv, 1, instr(',' || csv || ',', ',' || needle || ',') - 1)) -
-     *               length(replace(substr(',' || csv, 1, instr(',' || csv || ',', ',' || needle || ',') - 1), ',', ''))) + 1)
-     *   END
-     *
-     * The expression looks like a mouthful but gives the 1-based position
-     * of needle in csv (0 if absent, NULL on NULL inputs) without
-     * requiring a SQLite extension. The trick: count commas in the prefix
-     * preceding the match, +1 gives the 1-based position.
-     */
-    private function transformFindInSet(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 2) {
-            return false;
-        }
-
-        $needle = $this->transformArgExpression($args[0]);
-        $haystack = $this->transformArgExpression($args[1]);
-
+        $values = array_map(fn(array $tokens): string => $this->transformArgExpression($this->trimTokens($tokens)), $args);
         $rw->add(\sprintf(
-            '(CASE WHEN %1$s IS NULL OR %2$s IS NULL THEN NULL '
-            . "WHEN %1\$s = '' THEN 0 "
-            . "WHEN instr(',' || %2\$s || ',', ',' || %1\$s || ',') = 0 THEN 0 "
-            . "ELSE (length(substr(',' || %2\$s, 1, instr(',' || %2\$s || ',', ',' || %1\$s || ',') - 1)) - "
-            . "length(replace(substr(',' || %2\$s, 1, instr(',' || %2\$s || ',', ',' || %1\$s || ',') - 1), ',', ''))) + 1 "
-            . 'END)',
-            $needle,
-            $haystack,
+            '_WPPACK_GROUP_CONCAT(%s, %s, %d%s)',
+            \count($values) > 1 ? '(' . implode(' || ', array_map(static fn(string $v): string => "($v)", $values)) . ')' : $values[0],
+            $separator !== [] ? $this->transformArgExpression($this->trimTokens($separator)) : "','",
+            $distinct ? 1 : 0,
+            $orderBy !== [] ? ' ORDER BY ' . implode(', ', $orderBy) : '',
         ));
 
         return true;
-    }
-
-    /**
-     * SUBSTRING_INDEX(str, delim, n) → positive-n rewrite only.
-     *
-     * SQLite lacks split_part, so we emulate the positive case via repeated
-     * instr() walks. Negative n (tail slice) has no reasonable SQLite
-     * rewrite without a recursive CTE; we refuse translation loudly for
-     * those inputs so the caller knows the limitation.
-     */
-    private function transformSubstringIndex(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 3) {
-            return false;
-        }
-
-        $str = $this->transformArgExpression($args[0]);
-        $delim = $this->transformArgExpression($args[1]);
-        $count = trim($this->transformArgExpression($args[2]));
-
-        if ($count === '' || !preg_match('/^-?\d+$/', $count)) {
-            return false;
-        }
-
-        $n = (int) $count;
-        if ($n < 0) {
-            throw new UnsupportedFeatureException(
-                $rw->getResult() . ' ... SUBSTRING_INDEX(..., ' . $count . ')',
-                'sqlite',
-                ['SUBSTRING_INDEX with negative count is not supported on SQLite'],
-            );
-        }
-
-        if ($n === 0) {
-            $rw->add("''");
-
-            return true;
-        }
-
-        // Walk forward: position of the n-th delim, then take prefix.
-        // Nested replace() finds the offset of the n-th occurrence by
-        // replacing preceding delimiters with a marker then searching.
-        // For n = 1 we can short-circuit with a simpler form.
-        if ($n === 1) {
-            $rw->add(\sprintf(
-                "(CASE WHEN instr(%1\$s, %2\$s) = 0 THEN %1\$s ELSE substr(%1\$s, 1, instr(%1\$s, %2\$s) - 1) END)",
-                $str,
-                $delim,
-            ));
-
-            return true;
-        }
-
-        // Generic positive-n: use recursive substr walk via a helper
-        // pattern. For n > 1 we emit a SELECT over a generated series,
-        // which is heavyweight; plugins rarely pass n > 1 here so for
-        // now fall through so the caller sees a recognisable error.
-        return false;
     }
 
     /**
@@ -2202,28 +2848,6 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         return true;
     }
 
-    /**
-     * WEEK(d [, mode]) → CAST(strftime('%W', d) AS INTEGER)
-     *
-     * SQLite's strftime('%W') returns the ISO 8601 week number (Monday start).
-     * MySQL's mode parameter (0-7) controls Sunday/Monday start and range,
-     * but SQLite has no equivalent. We always use ISO week (%W).
-     */
-    private function transformWeek(QueryRewriter $rw): bool
-    {
-        $args = $this->extractFunctionArgs($rw);
-        if ($args === null || \count($args) < 1) {
-            return false;
-        }
-
-        $expr = $this->transformArgExpression($args[0]);
-        // mode parameter is consumed but SQLite only supports ISO week (%W)
-
-        $rw->add(\sprintf("CAST(strftime('%%W', %s) AS INTEGER)", $expr));
-
-        return true;
-    }
-
     // ── LIMIT rewriting ──
 
     /**
@@ -2328,45 +2952,6 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         $rw->add('LIMIT ' . $firstNum);
     }
 
-    // ── DDL helpers ──
-
-    /**
-     * Apply DDL type transformations via regex (for ALTER TABLE ADD COLUMN).
-     */
-    private function transformDdlTypes(string $sql): string
-    {
-        $typeMap = [
-            '/\b(?:TINY|SMALL|MEDIUM|BIG)?INT(?:EGER)?\s*\(\s*\d+\s*\)\s*(?:UNSIGNED\s*)?/i' => 'INTEGER ',
-            '/\bINT\b\s*(?:UNSIGNED\s*)?/i' => 'INTEGER ',
-            '/\bBIGINT\b\s*(?:UNSIGNED\s*)?/i' => 'INTEGER ',
-            '/\bTINYINT\b\s*(?:UNSIGNED\s*)?/i' => 'INTEGER ',
-            '/\bSMALLINT\b\s*(?:UNSIGNED\s*)?/i' => 'INTEGER ',
-            '/\bMEDIUMINT\b\s*(?:UNSIGNED\s*)?/i' => 'INTEGER ',
-            '/\bVARCHAR\s*\(\s*\d+\s*\)/i' => 'TEXT',
-            '/\bCHAR\s*\(\s*\d+\s*\)/i' => 'TEXT',
-            '/\b(?:TINY|MEDIUM|LONG)?TEXT\b/i' => 'TEXT',
-            '/\bDATETIME\b/i' => 'TEXT',
-            '/\bTIMESTAMP\b/i' => 'TEXT',
-            '/\bJSON\b/i' => 'TEXT',
-            '/\bENUM\s*\([^)]+\)/i' => 'TEXT',
-            '/\bFLOAT\b(?:\s*\([^)]+\))?/i' => 'REAL',
-            '/\bDOUBLE\b(?:\s*\([^)]+\))?/i' => 'REAL',
-            '/\bDECIMAL\s*\([^)]+\)/i' => 'REAL',
-            '/\b(?:TINY|MEDIUM|LONG)?BLOB\b/i' => 'BLOB',
-            '/\bVARBINARY\s*\(\s*\d+\s*\)/i' => 'BLOB',
-            '/\bBINARY\s*\(\s*\d+\s*\)/i' => 'BLOB',
-        ];
-
-        foreach ($typeMap as $pattern => $replacement) {
-            $sql = (string) preg_replace($pattern, $replacement, $sql);
-        }
-
-        $sql = (string) preg_replace('/\bUNSIGNED\b/i', '', $sql);
-        $sql = (string) preg_replace('/\bAUTO_INCREMENT\b/i', 'AUTOINCREMENT', $sql);
-
-        return $sql;
-    }
-
     // ── Argument extraction helpers ──
 
     /**
@@ -2388,46 +2973,11 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         // Build a mini rewriter for the argument tokens
         $rw = new QueryRewriter($tokens, \count($tokens));
 
-        while ($rw->hasMore()) {
+        while ($rw->peek() !== null) {
             $this->translateExpression($rw);
         }
 
         return trim($rw->getResult());
-    }
-
-    /**
-     * Parse INTERVAL n unit from argument tokens.
-     *
-     * @param list<Token> $tokens
-     * @return array{string, string}|null [number, unit]
-     */
-    private function parseIntervalArg(array $tokens): ?array
-    {
-        $number = null;
-        $unit = null;
-
-        foreach ($tokens as $token) {
-            if ($this->isSemanticVoid($token)) {
-                continue;
-            }
-            if ($token->type === TokenType::Keyword && $token->keyword === 'INTERVAL') {
-                continue;
-            }
-            if ($token->type === TokenType::Number && $number === null) {
-                $number = $token->token;
-                continue;
-            }
-            if ($token->type === TokenType::Keyword && $number !== null) {
-                $unit = $token->token;
-                break;
-            }
-        }
-
-        if ($number === null || $unit === null) {
-            return null;
-        }
-
-        return [$number, $unit];
     }
 
     // ── Generic token rewrite ──
@@ -2460,203 +3010,18 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
 
     // ── Meta commands ──
 
-    /** @var array<string, string> */
-    private const SYSTEM_VARIABLE_DEFAULTS = [
-        'sql_mode' => '',
-        'character_set_client' => 'utf8mb4',
-        'character_set_connection' => 'utf8mb4',
-        'character_set_results' => 'utf8mb4',
-        'character_set_database' => 'utf8mb4',
-        'character_set_server' => 'utf8mb4',
-        'collation_connection' => 'utf8mb4_unicode_ci',
-        'collation_database' => 'utf8mb4_unicode_ci',
-        'collation_server' => 'utf8mb4_unicode_ci',
-        'max_allowed_packet' => '67108864',
-        'wait_timeout' => '28800',
-        'interactive_timeout' => '28800',
-        'net_read_timeout' => '30',
-        'net_write_timeout' => '60',
-    ];
-
-    /**
-     * Translate SELECT @@variable queries to return appropriate default values.
-     */
-    private function translateSystemVariable(string $sql): string
-    {
-        // Extract all @@variable references and build SELECT with defaults
-        if (preg_match_all('/@@(?:SESSION\.|GLOBAL\.)?(\w+)/i', $sql, $matches)) {
-            $columns = [];
-            foreach ($matches[1] as $i => $varName) {
-                $value = self::SYSTEM_VARIABLE_DEFAULTS[strtolower($varName)] ?? '';
-                $alias = $matches[0][$i];
-                $columns[] = \sprintf("'%s' AS `%s`", str_replace("'", "''", $value), $alias);
-            }
-
-            return 'SELECT ' . implode(', ', $columns);
-        }
-
-        return "SELECT '' AS `@@value`";
-    }
-
     /**
      * @return list<string>|null
      */
     private function translateMetaCommand(string $sql): ?array
     {
-        if (preg_match('/^\s*START\s+TRANSACTION\b/i', $sql)) {
+        if (preg_match('/^START\s+TRANSACTION\b/i', $sql)) {
             return ['BEGIN'];
         }
 
-        // MySQL system variables → dummy values
-        if (preg_match('/^\s*SELECT\s+@@/i', $sql)) {
-            return [$this->translateSystemVariable($sql)];
-        }
-
-        // information_schema queries → sqlite_master
-        if (preg_match('/\binformation_schema\.tables\b/i', $sql)) {
-            return ["SELECT name AS table_name, 'BASE TABLE' AS table_type, 'def' AS table_catalog FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\_%' ESCAPE '\\'"];
-        }
-
-        if (preg_match('/\binformation_schema\.columns\b/i', $sql) && preg_match('/table_name\s*=\s*[\'"](\w+)[\'"]/i', $sql, $m)) {
-            return [\sprintf('PRAGMA table_info("%s")', $m[1])];
-        }
-
-        if (preg_match('/^\s*SHOW\s+FULL\s+TABLES\s+LIKE\s+[\'"](.+?)[\'"]\s*$/i', $sql, $m)) {
-            return [\sprintf("SELECT name, 'BASE TABLE' AS Table_type FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%%' AND name NOT LIKE '\\_%%' ESCAPE '\\' AND name LIKE '%s'", str_replace("'", "''", $m[1]))];
-        }
-
-        if (preg_match('/^\s*SHOW\s+TABLES\s+LIKE\s+[\'"](.+?)[\'"]\s*$/i', $sql, $m)) {
-            return [\sprintf("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%%' AND name NOT LIKE '\\_%%' ESCAPE '\\' AND name LIKE '%s'", str_replace("'", "''", $m[1]))];
-        }
-
-        if (preg_match('/^\s*SHOW\s+FULL\s+TABLES\s*/i', $sql)) {
-            return ["SELECT name, 'BASE TABLE' AS Table_type FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\_%' ESCAPE '\\'"];
-        }
-
-        if (preg_match('/^\s*SHOW\s+TABLES\s*/i', $sql)) {
-            return ["SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\_%' ESCAPE '\\'"];
-        }
-
-        if (preg_match('/^\s*SHOW\s+(?:FULL\s+)?COLUMNS\s+FROM\s+[`"]?(\w+)[`"]?\s*/i', $sql, $m)) {
-            // dbDelta() and other WP upgrade helpers read $col->Field /
-            // $col->Type (the MySQL SHOW COLUMNS shape), so project
-            // pragma_table_info to the same column names.
-            $t = str_replace("'", "''", $m[1]);
-
-            return [\sprintf(
-                'SELECT name AS "Field", type AS "Type", '
-                . 'CASE WHEN "notnull" = 1 THEN \'NO\' ELSE \'YES\' END AS "Null", '
-                . 'CASE WHEN pk > 0 THEN \'PRI\' ELSE \'\' END AS "Key", '
-                . 'dflt_value AS "Default", \'\' AS "Extra" '
-                . 'FROM pragma_table_info(\'%s\')',
-                $t,
-            )];
-        }
-
-        if (preg_match('/^\s*SHOW\s+CREATE\s+TABLE\s+[`"]?(\w+)[`"]?\s*/i', $sql, $m)) {
-            $t = str_replace("'", "''", $m[1]);
-
-            // Build MySQL-compatible DDL from pragma_table_info + data type cache
-            return [\sprintf(
-                "SELECT '%s' AS \"Table\", 'CREATE TABLE `%s` (' || group_concat("
-                . "'`' || p.name || '` ' || "
-                . "COALESCE((SELECT c.mysql_type FROM _mysql_data_types_cache c WHERE c.\"table\" = '%s' AND c.column_or_index = p.name), p.type) || "
-                . "CASE WHEN p.\"notnull\" = 1 THEN ' NOT NULL' ELSE '' END || "
-                . "CASE WHEN p.dflt_value IS NOT NULL THEN ' DEFAULT ' || p.dflt_value ELSE '' END"
-                . ", ', ') || ')' AS \"Create Table\" "
-                . "FROM pragma_table_info('%s') p",
-                $t,
-                $t,
-                $t,
-                $t,
-            )];
-        }
-
-        if (preg_match('/^\s*SHOW\s+(?:INDEX|KEYS?)\s+FROM\s+[`"]?(\w+)[`"]?\s*/i', $sql, $m)) {
-            // dbDelta() reads Key_name/Column_name/Sub_part/Non_unique/
-            // Index_type from SHOW INDEX; cross-join index_list with
-            // index_info to expose one row per indexed column.
-            $t = str_replace("'", "''", $m[1]);
-
-            return [\sprintf(
-                'SELECT \'%s\' AS "Table", '
-                . 'CASE WHEN il."unique" = 1 THEN 0 ELSE 1 END AS "Non_unique", '
-                . 'il.name AS "Key_name", '
-                . 'ii.seqno + 1 AS "Seq_in_index", '
-                . 'ii.name AS "Column_name", '
-                . '\'A\' AS "Collation", 0 AS "Cardinality", '
-                . 'NULL AS "Sub_part", NULL AS "Packed", \'\' AS "Null", '
-                . '\'BTREE\' AS "Index_type", \'\' AS "Comment", \'\' AS "Index_comment", '
-                . '\'YES\' AS "Visible", NULL AS "Expression" '
-                . 'FROM pragma_index_list(\'%s\') il '
-                . 'JOIN pragma_index_info(il.name) ii '
-                . 'ORDER BY il.name, ii.seqno',
-                $t,
-                $t,
-            )];
-        }
-
-        if (preg_match('/^\s*SHOW\s+(?:GLOBAL\s+|SESSION\s+)?VARIABLES/i', $sql)) {
-            return ["SELECT '' AS Variable_name, '' AS Value WHERE 0"];
-        }
-
-        if (preg_match('/^\s*SHOW\s+COLLATION/i', $sql)) {
-            return ["SELECT 'utf8mb4_unicode_ci' AS Collation, 'utf8mb4' AS Charset WHERE 0"];
-        }
-
-        if (preg_match('/^\s*SHOW\s+DATABASES/i', $sql)) {
-            return ["SELECT 'main' AS `Database`"];
-        }
-
-        if (preg_match('/^\s*SHOW\s+TABLE\s+STATUS\s+LIKE\s+[\'"](.+?)[\'"]\s*$/i', $sql, $m)) {
-            return [\sprintf(
-                "SELECT name AS Name, 'InnoDB' AS Engine, 0 AS Version, 'Dynamic' AS Row_format, "
-                . "0 AS Rows, 0 AS Avg_row_length, 0 AS Data_length, 0 AS Max_data_length, "
-                . "0 AS Index_length, 0 AS Data_free, NULL AS Auto_increment, "
-                . "NULL AS Create_time, NULL AS Update_time, NULL AS Check_time, "
-                . "'utf8mb4_unicode_ci' AS Collation, NULL AS Checksum, '' AS Create_options, '' AS Comment "
-                . "FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%%%%' AND name NOT LIKE '\\_%%' ESCAPE '\\' AND name LIKE '%s'",
-                str_replace("'", "''", $m[1]),
-            )];
-        }
-
-        if (preg_match('/^\s*SHOW\s+TABLE\s+STATUS/i', $sql)) {
-            return ["SELECT name AS Name, 'InnoDB' AS Engine, 0 AS Version, 'Dynamic' AS Row_format, "
-                . "0 AS Rows, 0 AS Avg_row_length, 0 AS Data_length, 0 AS Max_data_length, "
-                . "0 AS Index_length, 0 AS Data_free, NULL AS Auto_increment, "
-                . "NULL AS Create_time, NULL AS Update_time, NULL AS Check_time, "
-                . "'utf8mb4_unicode_ci' AS Collation, NULL AS Checksum, '' AS Create_options, '' AS Comment "
-                . "FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\_%' ESCAPE '\\'"];
-        }
-
-        if (preg_match('/^\s*DESCRIBE\s+[`"]?(\w+)[`"]?\s*/i', $sql, $m)) {
-            // dbDelta() reads $col->Field / $col->Type from DESCRIBE output,
-            // so project pragma_table_info to the MySQL SHOW COLUMNS shape.
-            $t = str_replace("'", "''", $m[1]);
-
-            return [\sprintf(
-                'SELECT name AS "Field", type AS "Type", '
-                . 'CASE WHEN "notnull" = 1 THEN \'NO\' ELSE \'YES\' END AS "Null", '
-                . 'CASE WHEN pk > 0 THEN \'PRI\' ELSE \'\' END AS "Key", '
-                . 'dflt_value AS "Default", \'\' AS "Extra" '
-                . 'FROM pragma_table_info(\'%s\')',
-                $t,
-            )];
-        }
-
-        // SHOW GRANTS FOR → dummy
-        if (preg_match('/^\s*SHOW\s+GRANTS\b/i', $sql)) {
-            return ["SELECT 'GRANT ALL PRIVILEGES ON *.* TO ''root''@''localhost''' AS \"Grants for root@localhost\""];
-        }
-
-        // SHOW CREATE PROCEDURE → empty result
-        if (preg_match('/^\s*SHOW\s+CREATE\s+PROCEDURE\b/i', $sql)) {
-            return ["SELECT '' AS Procedure, '' AS Create_Procedure WHERE 0"];
-        }
-
         // CHECK TABLE / ANALYZE TABLE / REPAIR TABLE → dummy success
-        if (preg_match('/^\s*(CHECK|ANALYZE|REPAIR)\s+TABLE\s+[`"]?(\w+)[`"]?\s*/i', $sql, $m)) {
-            return [\sprintf("SELECT '%s' AS Table, '%s' AS Op, 'status' AS Msg_type, 'OK' AS Msg_text", $m[2], strtolower($m[1]))];
+        if (preg_match('/^(CHECK|ANALYZE|REPAIR)\s+TABLE\s+[`"]?(\w+)[`"]?\s*/i', $sql, $m)) {
+            return [\sprintf("SELECT '%s' AS \"Table\", '%s' AS \"Op\", 'status' AS \"Msg_type\", 'OK' AS \"Msg_text\"", $m[2], strtolower($m[1]))];
         }
 
         return null;
