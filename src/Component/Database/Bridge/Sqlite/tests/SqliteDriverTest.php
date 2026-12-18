@@ -152,6 +152,57 @@ final class SqliteDriverTest extends TestCase
     }
 
     #[Test]
+    public function aFailedStatementLeavesTheTransactionOpen(): void
+    {
+        $this->driver->beginTransaction();
+        $this->driver->executeStatement("INSERT INTO test (id, name) VALUES (1, 'a')");
+
+        try {
+            $this->driver->executeStatement("INSERT INTO test (id, name) VALUES (1, 'b')");
+            self::fail('The duplicate key was accepted.');
+        } catch (\WPPack\Component\Database\Exception\DriverException $e) {
+            self::assertStringNotContainsString('rolled back', $e->getMessage());
+        }
+
+        $this->driver->executeStatement("INSERT INTO test (id, name) VALUES (2, 'c')");
+        $this->driver->commit();
+
+        self::assertSame(2, (int) $this->driver->executeQuery('SELECT COUNT(*) FROM test')->fetchOne());
+    }
+
+    #[Test]
+    public function commitReportsATransactionThatSqliteRolledBack(): void
+    {
+        foreach (['sql' => false, 'api' => true] as $api) {
+            $api ? $this->driver->beginTransaction() : $this->driver->executeStatement('BEGIN');
+            $this->driver->executeStatement("INSERT INTO test (id, name) VALUES (1, 'a')");
+
+            try {
+                $this->driver->executeStatement("INSERT OR ROLLBACK INTO test (id, name) VALUES (1, 'b')");
+                self::fail('The duplicate key was accepted.');
+            } catch (\WPPack\Component\Database\Exception\DriverException $e) {
+                self::assertStringContainsString('SQLite rolled back the transaction', $e->getMessage());
+            }
+
+            try {
+                $api ? $this->driver->commit() : $this->driver->executeStatement('COMMIT');
+                self::fail('COMMIT succeeded.');
+            } catch (\WPPack\Component\Database\Exception\DriverException $e) {
+                self::assertStringContainsString('SQLite had rolled it back', $e->getMessage());
+            }
+
+            self::assertFalse($this->driver->inTransaction());
+            self::assertSame(0, (int) $this->driver->executeQuery('SELECT COUNT(*) FROM test')->fetchOne());
+        }
+
+        // A transaction can begin again.
+        $this->driver->beginTransaction();
+        $this->driver->executeStatement("INSERT INTO test (id, name) VALUES (1, 'a')");
+        $this->driver->commit();
+        self::assertSame(1, (int) $this->driver->executeQuery('SELECT COUNT(*) FROM test')->fetchOne());
+    }
+
+    #[Test]
     public function nativeConnection(): void
     {
         self::assertInstanceOf(\PDO::class, $this->driver->getNativeConnection());
@@ -227,5 +278,20 @@ final class SqliteDriverTest extends TestCase
 
         self::assertCount(1, $defs);
         self::assertSame('sqlite', $defs[0]->scheme);
+    }
+
+    #[Test]
+    public function aLeadingCommentCannotRunSeveralStatements(): void
+    {
+        $this->driver->executeStatement('CREATE TABLE t (id INTEGER)');
+
+        try {
+            $this->driver->executeStatement("/* _wppack_script */ SELECT 1;\nDROP TABLE t");
+        } catch (\Throwable) {
+            // PDO runs only the first statement, or refuses the text.
+        }
+
+        self::assertSame([['name' => 't']], $this->driver->executeQuery("SELECT name FROM sqlite_master WHERE name = 't'")->fetchAllAssociative());
+        self::assertStringStartsNotWith('/* _wppack_script */', SqliteDriver::scriptMarker());
     }
 }

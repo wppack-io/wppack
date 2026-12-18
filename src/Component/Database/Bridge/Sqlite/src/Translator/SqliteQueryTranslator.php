@@ -413,6 +413,41 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
     }
 
     /**
+     * Puts a name in place of each quoted text, identifier and comment, so
+     * that a pattern finds nothing within them.
+     *
+     * @param string $quotes the quotes to look for: of literals, of identifiers
+     *
+     * @return array{string, array<string, string>} the SQL, and what each name stands for
+     */
+    private static function mask(string $sql, string $quotes = "'\"`"): array
+    {
+        $prefix = '__wppack_q';
+        while (str_contains($sql, $prefix)) {
+            $prefix .= 'q';
+        }
+
+        $patterns = ['/\\*.*?\\*/', '--(?:\\s|$)[^\\n]*', '#[^\\n]*'];
+        foreach (str_split($quotes) as $quote) {
+            $patterns[] = $quote === '`' ? '`(?:[^`]|``)*`' : $quote . '(?:[^' . $quote . '\\\\]|' . $quote . $quote . '|\\\\.)*' . $quote;
+        }
+
+        $masks = [];
+        $masked = preg_replace_callback(
+            '~' . implode('|', $patterns) . '~s',
+            static function (array $m) use (&$masks, $prefix): string {
+                $name = $prefix . \count($masks) . '__';
+                $masks[$name] = $m[0];
+
+                return $name;
+            },
+            $sql,
+        );
+
+        return [(string) $masked, $masks];
+    }
+
+    /**
      * `x + INTERVAL n unit` → DATE_ADD(x, INTERVAL n unit)
      */
     private function rewriteIntervals(string $sql): string
@@ -420,6 +455,9 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         if (stripos($sql, 'INTERVAL') === false) {
             return $sql;
         }
+
+        // An operand or a value that is quoted is a name in its place.
+        [$sql, $masks] = self::mask($sql);
 
         $operand = "(?<operand>(?:[\\w$]+\\s*)?(?<p>\\((?:[^()']++|'(?:[^'\\\\]|''|\\\\.)*'|(?&p))*\\))|'(?:[^'\\\\]|''|\\\\.)*'|\\?|(?:`[^`]+`|[\\w$]+)(?:\\s*\\.\\s*(?:`[^`]+`|[\\w$]+))*)";
         $value = "(?<value>-?\\d+(?:\\.\\d+)?|\\?|'[^']*'|(?:`[^`]+`|[\\w$]+)(?:\\s*\\.\\s*(?:`[^`]+`|[\\w$]+))*|(?<q>\\((?:[^()]++|(?&q))*\\)))";
@@ -441,7 +479,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
             );
         } while ($sql !== $previous);
 
-        return $sql;
+        return strtr($sql, $masks);
     }
 
     /**
@@ -470,7 +508,8 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
             if (preg_match('/^(.+?)\s+(?:AS\s+)?(`[^`]+`|[\w$]+)$/is', $item, $m) === 1 && strcasecmp(trim($m[2], '`'), trim($group, '`')) === 0) {
                 $totals[] = 'NULL AS ' . $m[2];
             } else {
-                $totals[] = (string) preg_replace("/(?<![\\w$.`'])`?$name`?(?![\\w$`'(])/i", 'NULL', $item);
+                [$masked, $masks] = self::mask($item, "'\"");
+                $totals[] = strtr((string) preg_replace("/(?<![\\w$.`'])`?$name`?(?![\\w$`'(])/i", 'NULL', $masked), $masks);
             }
         }
 
@@ -594,11 +633,13 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         }
 
         return array_map(static function (string $statement) use ($views): string {
+            // In what SQLite reads, a text is in single quotes.
+            [$statement, $masks] = self::mask($statement, "'");
             foreach ($views as $name => $view) {
                 $statement = (string) preg_replace('/"?' . $name . '"?/', '(' . SqliteShowTranslator::informationSchema($view) . ')', $statement);
             }
 
-            return $statement;
+            return strtr($statement, $masks);
         }, $statements);
     }
 
@@ -1835,7 +1876,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         }
 
         $types = $this->columnNames = [];
-        preg_match_all('/\b(?:FROM|JOIN|UPDATE|INTO)\s+(?:`?[\w$]+`?\s*\.\s*)?`?([\w$]+)`?/i', $sql, $matches);
+        preg_match_all('/\b(?:FROM|JOIN|UPDATE|INTO)\s+(?:`?[\w$]+`?\s*\.\s*)?`?([\w$]+)`?/i', self::mask($sql, "'\"")[0], $matches);
         foreach (array_unique($matches[1]) as $name) {
             if ($this->inspector->table($name) === null) {
                 continue;
@@ -1896,6 +1937,10 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         $isTime = $type !== null && preg_match('/^(?:date|time|year)/i', $type) === 1;
         $kind = null;
 
+        if ($type !== null && preg_match('/^(?:date|timestamp)/i', $type) === 1 && $this->translateComparedDate($rw, $n)) {
+            return true;
+        }
+
         if ($operator->type === TokenType::Operator && \in_array($operator->token, ['=', '<', '>', '<=', '>=', '<>', '!=', '<=>'], true)) {
             $kind = match (true) {
                 $operand->type === TokenType::Number,
@@ -1948,6 +1993,97 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         $rw->add($kind === 'number' ? 'CAST(' . $name . ' AS NUMERIC)' : '_WPPACK_DATETIME(' . $name . ')');
 
         return true;
+    }
+
+    /**
+     * MySQL compares a column of dates or times with a number as a date or
+     * time that the number writes (20231231, 20231231235959, 231231, 0):
+     * the column and the number are compared as times. With a number that
+     * writes no date, as the number the column reads as: 20231231235959.
+     *
+     * @param int $n the position of the last part of the name of the column
+     */
+    private function translateComparedDate(QueryRewriter $rw, int $n): bool
+    {
+        $operator = $rw->peekNth($n + 1);
+        if ($operator === null) {
+            return false;
+        }
+
+        if ($operator->type === TokenType::Operator && \in_array($operator->token, ['=', '<', '>', '<=', '>=', '<>', '!=', '<=>'], true)) {
+            $numbers = [$n + 2];
+        } elseif ($operator->type === TokenType::Keyword && $operator->keyword === 'BETWEEN' && $rw->peekNth($n + 3)?->keyword === 'AND') {
+            $numbers = [$n + 2, $n + 4];
+        } else {
+            return false;
+        }
+
+        $moments = [];
+        foreach ($numbers as $position) {
+            $number = $rw->peekNth($position);
+            if ($number?->type !== TokenType::Number) {
+                return false;
+            }
+            $moments[] = self::numberAsDateTime($number->token);
+        }
+
+        // Nor is the number a part of an expression: 20231231 + 1.
+        $after = $rw->peekNth(end($numbers) + 1);
+        if ($after !== null && $after->type === TokenType::Operator && !\in_array($after->token, [')', ','], true)) {
+            return false;
+        }
+
+        $name = '';
+        for ($i = 0; $i < $n; ++$i) {
+            $part = $rw->skip();
+            $name .= match (true) {
+                $part === null => '',
+                $part->type === TokenType::Symbol, $part->type === TokenType::Keyword && $part->token !== '.' => $this->quoteId((string) $part->value),
+                default => $part->token,
+            };
+        }
+        if (\in_array(null, $moments, true)) {
+            $rw->add(\sprintf("CAST(REPLACE(REPLACE(REPLACE(%s, '-', ''), ' ', ''), ':', '') AS NUMERIC)", $name));
+
+            return true;
+        }
+        $rw->add('_WPPACK_DATETIME(' . $name . ')');
+
+        foreach ($moments as $moment) {
+            $rw->consume(); // the operator, or AND
+            $rw->skip();
+            $rw->add($this->quoteLiteral((string) $moment));
+        }
+
+        return true;
+    }
+
+    /**
+     * The date and time that MySQL reads in a number: YYYYMMDD, YYMMDD,
+     * either with hhmmss, or 0.
+     */
+    private static function numberAsDateTime(string $number): ?string
+    {
+        if (preg_match('/^0+$/', $number) === 1) {
+            return '0000-00-00 00:00:00';
+        }
+
+        if (preg_match('/^(?:\d{6}|\d{8}|\d{12}|\d{14})$/', $number) !== 1) {
+            return null;
+        }
+
+        $short = \strlen($number) === 6 || \strlen($number) === 12;
+        $year = (int) substr($number, 0, $short ? 2 : 4);
+        if ($short) {
+            $year += $year < 70 ? 2000 : 1900;
+        }
+        $rest = str_split(str_pad(substr($number, $short ? 2 : 4), 10, '0'), 2);
+        [$month, $day, $hour, $minute, $second] = array_map('intval', $rest);
+        if (!checkdate($month, $day, $year) || $hour > 23 || $minute > 59 || $second > 59) {
+            return null;
+        }
+
+        return \sprintf('%04d-%02d-%02d %02d:%02d:%02d', $year, $month, $day, $hour, $minute, $second);
     }
 
     private function consumeName(QueryRewriter $rw): void

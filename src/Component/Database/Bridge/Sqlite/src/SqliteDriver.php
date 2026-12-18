@@ -26,6 +26,17 @@ final class SqliteDriver extends AbstractDriver
     /** Rows of a statement whose first column is the ID that an INSERT generated. */
     public const INSERT_ID = '_wppack_insert_id';
 
+    /**
+     * Begins statements, separated by semicolons, that run as one, for what
+     * SQLite has no single statement for: within a savepoint, so that all or
+     * none of them take effect. The first prepares and takes the parameters;
+     * the rows that those after it change are counted together; the last
+     * cleans up, and runs whether the others succeed or not.
+     */
+    private static ?string $scriptMarker = null;
+
+    private const ROLLED_BACK = 'The transaction was not committed: SQLite had rolled it back after an error in it.';
+
     private ?\Pdo\Sqlite $pdo;
     private bool $inTx = false;
     private bool $ownsConnection;
@@ -33,7 +44,7 @@ final class SqliteDriver extends AbstractDriver
     /** Whether a transaction begun by SQL is open. */
     private bool $inSqlTransaction = false;
 
-    /** Whether a statement failed in the open transaction, which COMMIT then rolls back. */
+    /** Whether SQLite rolled back the open transaction after an error, which COMMIT then reports. */
     private bool $failedInTransaction = false;
 
     /** The ID of the last INSERT that reported it, see INSERT_ID. */
@@ -970,6 +981,12 @@ final class SqliteDriver extends AbstractDriver
     {
         $this->ensureConnected();
 
+        if (str_starts_with($sql, self::scriptMarker())) {
+            $this->runScript($sql, $params);
+
+            return new Result([]);
+        }
+
         try {
             $pdoStmt = $this->run($sql, $params);
 
@@ -989,7 +1006,11 @@ final class SqliteDriver extends AbstractDriver
         if ($this->failedInTransaction && preg_match('/^\s*(?:COMMIT|END)\b/i', $sql) === 1) {
             $this->endSqlTransaction('ROLLBACK');
 
-            throw new DriverException('The transaction was rolled back instead of committed, because an earlier statement in it had failed.');
+            throw new DriverException(self::ROLLED_BACK);
+        }
+
+        if (str_starts_with($sql, self::scriptMarker())) {
+            return $this->runScript($sql, $params);
         }
 
         try {
@@ -1012,6 +1033,89 @@ final class SqliteDriver extends AbstractDriver
         }
 
         return $pdoStmt->rowCount();
+    }
+
+    /**
+     * The comment that starts a multi-statement script built by the
+     * translator.
+     *
+     * It is random per process: a query's leading comment survives
+     * translation, so a fixed marker would let SQL from outside run as a
+     * script of several statements.
+     */
+    public static function scriptMarker(): string
+    {
+        return self::$scriptMarker ??= '/* _wppack_script_' . bin2hex(random_bytes(16)) . ' */';
+    }
+
+    /**
+     * Runs the statements of a script that the translator built.
+     *
+     * @param list<mixed> $params
+     *
+     * @return int the rows that the statements after the first changed
+     */
+    private function runScript(string $sql, array $params): int
+    {
+        $this->ensureConnected();
+        $statements = self::split(substr($sql, \strlen(self::scriptMarker())));
+        $cleanup = \count($statements) > 1 ? array_pop($statements) : null;
+        $changed = 0;
+
+        try {
+            $this->pdo->exec('SAVEPOINT _wppack_script');
+
+            try {
+                foreach ($statements as $i => $statement) {
+                    $pdoStmt = $this->run($statement, $i === 0 ? $params : []);
+                    $changed += $i === 0 ? 0 : $pdoStmt->rowCount();
+                }
+                $this->pdo->exec('RELEASE _wppack_script');
+            } catch (\PDOException $e) {
+                try {
+                    $this->pdo->exec('ROLLBACK TO _wppack_script');
+                    $this->pdo->exec('RELEASE _wppack_script');
+                } catch (\PDOException) {
+                    // SQLite has ended the transaction already.
+                }
+
+                throw $this->failure($e);
+            }
+        } catch (\PDOException $e) {
+            throw $this->failure($e);
+        } finally {
+            if ($cleanup !== null) {
+                try {
+                    $this->pdo->exec($cleanup);
+                } catch (\PDOException) {
+                    // What was to be cleaned up was rolled back.
+                }
+            }
+        }
+
+        return $changed;
+    }
+
+    /**
+     * The statements of a script, split at the semicolons outside literals,
+     * identifiers and comments.
+     *
+     * @return list<string>
+     */
+    private static function split(string $script): array
+    {
+        preg_match_all('~\'(?:[^\']|\'\')*\'|"(?:[^"]|"")*"|`[^`]*`|/\*.*?\*/|--[^\n]*|;~s', $script, $matches, \PREG_OFFSET_CAPTURE);
+        $statements = [];
+        $start = 0;
+        foreach ($matches[0] as [$match, $offset]) {
+            if ($match === ';') {
+                $statements[] = trim(substr($script, $start, $offset - $start));
+                $start = $offset + 1;
+            }
+        }
+        $statements[] = trim(substr($script, $start));
+
+        return array_values(array_filter($statements, static fn(string $statement): bool => $statement !== ''));
     }
 
     /**
@@ -1077,19 +1181,47 @@ final class SqliteDriver extends AbstractDriver
         );
     }
 
+    /**
+     * As on MySQL, a statement that fails in a transaction is undone, and the
+     * transaction goes on. Some errors make SQLite roll back the whole
+     * transaction, though (ON CONFLICT ROLLBACK, a full disk, no memory):
+     * then the error says so, and COMMIT fails.
+     */
     private function failure(\PDOException $e): DriverException
     {
-        if ($this->inSqlTransaction || $this->inTx) {
+        if (($this->inSqlTransaction || $this->inTx) && !$this->failedInTransaction && $this->transactionEnded()) {
             $this->failedInTransaction = true;
+
+            return new DriverException($e->getMessage() . ' SQLite rolled back the transaction, which COMMIT will report.', 0, $e);
         }
 
         return new DriverException($e->getMessage(), 0, $e);
     }
 
     /**
-     * Follows the transactions that SQL begins and ends: after an error in
-     * one, COMMIT rolls it back and fails, as on PostgreSQL, unless a
-     * savepoint before the error was rolled back to.
+     * Whether SQLite ended the transaction that is open for PDO or for SQL.
+     * PDO before PHP 8.4 does not ask SQLite: BEGIN succeeds only outside a
+     * transaction, and the one it begins keeps PDO and SQLite in step until
+     * COMMIT or ROLLBACK ends it.
+     */
+    private function transactionEnded(): bool
+    {
+        if ($this->pdo === null) {
+            return false;
+        }
+
+        try {
+            $this->pdo->exec('BEGIN');
+        } catch (\PDOException) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Follows the transactions that SQL begins and ends, and whether SQLite
+     * rolled back the open one, unless a savepoint was rolled back to since.
      */
     private function trackSqlTransaction(string $sql): void
     {
@@ -1201,7 +1333,7 @@ final class SqliteDriver extends AbstractDriver
             $this->inTx = false;
             $this->failedInTransaction = false;
 
-            throw new DriverException('The transaction was rolled back instead of committed, because an earlier statement in it had failed.');
+            throw new DriverException(self::ROLLED_BACK);
         }
 
         $this->pdo->commit();

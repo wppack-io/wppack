@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Database\Bridge\Sqlite\Tests;
 
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Database\Bridge\Sqlite\SqliteDriver;
 use WPPack\Component\Database\Tests\MySQLDialectTestTrait;
@@ -52,6 +53,27 @@ final class SqliteWpdbIntegrationTest extends TestCase
             ['at', 'datetime', 'NO', 'MUL', '0000-00-00 00:00:00', ''],
             ['price', 'decimal(10,2)', 'YES', '', null, ''],
         ];
+    }
+
+    /**
+     * SQLite, as MySQL, undoes the failed statement only.
+     */
+    protected function failedStatementAbortsTransaction(): bool
+    {
+        return false;
+    }
+
+    #[Test]
+    public function deleteFromTwoTablesReportsTheRowsDeletedFromBoth(): void
+    {
+        $this->withTables(self::PAIR, function (\wpdb $wpdb): void {
+            $this->fillPair($wpdb);
+            $this->execute($wpdb, 'INSERT INTO wpt_d_b (id) VALUES (3), (4), (5)');
+
+            // MySQL counts the rows of both tables.
+            self::assertSame(2, $this->execute($wpdb, 'DELETE a, b FROM wpt_d_a a JOIN wpt_d_b b ON a.id = b.id WHERE a.id = 2'));
+            self::assertSame(2, $wpdb->rows_affected);
+        });
     }
 
     protected function setUp(): void

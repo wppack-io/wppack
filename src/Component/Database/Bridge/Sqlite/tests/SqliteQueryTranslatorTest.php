@@ -15,6 +15,7 @@ namespace WPPack\Component\Database\Bridge\Sqlite\Tests;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\Database\Bridge\Sqlite\SqliteDriver;
 use WPPack\Component\Database\Bridge\Sqlite\Translator\SqliteQueryTranslator;
 
 final class SqliteQueryTranslatorTest extends TestCase
@@ -2422,12 +2423,99 @@ SQL;
         $this->runAll($driver, 'INSERT INTO b (id, a) VALUES (1, 1), (2, 1), (3, 2)');
 
         $statements = $driver->getQueryTranslator()->translate('DELETE a, b FROM a JOIN b ON b.a = a.id WHERE a.id = 1');
-        self::assertCount(4, $statements);
-        self::assertStringStartsWith('CREATE TEMP TABLE', $statements[0]);
+        self::assertCount(1, $statements);
+        self::assertStringStartsWith(SqliteDriver::scriptMarker() . ' CREATE TEMP TABLE', $statements[0]);
 
         $this->runAll($driver, 'DELETE a, b FROM a JOIN b ON b.a = a.id WHERE a.id = 1');
         self::assertSame([['id' => '2']], $this->runAll($driver, 'SELECT id FROM a'));
         self::assertSame([['id' => '3']], $this->runAll($driver, 'SELECT id FROM b'));
+    }
+
+    #[Test]
+    public function deleteFromTwoTablesCountsTheRowsOfBoth(): void
+    {
+        $driver = $this->connection('CREATE TABLE a (id int NOT NULL, v varchar(5), PRIMARY KEY (id))', 'CREATE TABLE b (id int NOT NULL, aid int, PRIMARY KEY (id))');
+        $this->runAll($driver, "INSERT INTO a (id, v) VALUES (1, 'x'), (2, 'y')");
+        $this->runAll($driver, 'INSERT INTO b (id, aid) VALUES (1, 1), (2, 2), (3, 2)');
+
+        [$sql] = $driver->getQueryTranslator()->translate('DELETE a, b FROM a JOIN b ON b.aid = a.id WHERE a.v = ?');
+        // Not the 3 rows of the INSERT before.
+        self::assertSame(2, $driver->executeStatement($sql, ['x']));
+        self::assertSame([], $driver->executeQuery("SELECT name FROM sqlite_temp_master WHERE type = 'table'")->fetchAllAssociative());
+    }
+
+    #[Test]
+    public function deleteFromTwoTablesDeletesAllOrNothing(): void
+    {
+        $driver = $this->connection('CREATE TABLE a (id int NOT NULL, PRIMARY KEY (id))', 'CREATE TABLE b (id int NOT NULL, aid int, PRIMARY KEY (id))');
+        $this->runAll($driver, 'INSERT INTO a (id) VALUES (1), (2)');
+        $this->runAll($driver, 'INSERT INTO b (id, aid) VALUES (1, 1), (2, 2)');
+        $driver->executeStatement("CREATE TRIGGER keep_b BEFORE DELETE ON b BEGIN SELECT RAISE(ABORT, 'kept'); END");
+
+        foreach ([false, true] as $inTransaction) {
+            if ($inTransaction) {
+                $driver->beginTransaction();
+            }
+
+            try {
+                $this->runAll($driver, 'DELETE a, b FROM a JOIN b ON b.aid = a.id WHERE a.id = 1');
+                self::fail('The trigger did not stop the DELETE.');
+            } catch (\WPPack\Component\Database\Exception\DriverException $e) {
+                self::assertStringContainsString('kept', $e->getMessage());
+            }
+
+            self::assertSame([['id' => '1'], ['id' => '2']], $this->runAll($driver, 'SELECT id FROM a ORDER BY id'));
+            self::assertSame([], $driver->executeQuery("SELECT name FROM sqlite_temp_master WHERE type = 'table'")->fetchAllAssociative());
+        }
+
+        // The transaction goes on.
+        $this->runAll($driver, 'INSERT INTO a (id) VALUES (3)');
+        $driver->commit();
+        self::assertSame([['n' => '3']], $this->runAll($driver, 'SELECT COUNT(*) AS n FROM a'));
+    }
+
+    #[Test]
+    public function intervalsWithinLiteralsAreText(): void
+    {
+        $driver = $this->connection('CREATE TABLE p (id int NOT NULL, post_content longtext, post_date datetime, PRIMARY KEY (id))');
+        $this->runAll($driver, "INSERT INTO p (id, post_content, post_date) VALUES (1, 'Call now + INTERVAL 1 DAY please', '2024-01-01 00:00:00')");
+
+        self::assertSame([['post_content' => 'Call now + INTERVAL 1 DAY please']], $this->runAll($driver, 'SELECT post_content FROM p'));
+        self::assertStringContainsString("<> 'x + INTERVAL 1 DAY'", $driver->getQueryTranslator()->translate("SELECT id FROM p WHERE post_content <> 'x + INTERVAL 1 DAY'")[0]);
+        self::assertStringContainsString("= \"it's + INTERVAL 1 DAY\"", (string) preg_replace('/\s+/', ' ', $driver->getQueryTranslator()->translate("SELECT id FROM p WHERE post_content = \"it's + INTERVAL 1 DAY\"")[0]));
+        // Outside a literal, an interval is still added, to a literal too.
+        self::assertSame([['d' => '2024-01-02 00:00:00', 'e' => '2024-01-03']], $this->runAll($driver, "SELECT `post_date` + INTERVAL 1 DAY AS d, '2024-01-02' + INTERVAL 1 DAY AS e FROM p"));
+    }
+
+    #[Test]
+    public function rewritesWithinTheTextOfTheStatementLeaveLiterals(): void
+    {
+        $driver = $this->connection('CREATE TABLE t (id int NOT NULL, type varchar(40), PRIMARY KEY (id))');
+        $this->runAll($driver, "INSERT INTO t (id, type) VALUES (1, 'a'), (2, 'b')");
+
+        self::assertSame(
+            [['type' => 'a', 'k' => 'by type', 'n' => '1'], ['type' => 'b', 'k' => 'by type', 'n' => '1'], ['type' => null, 'k' => 'by type', 'n' => '2']],
+            $this->runAll($driver, "SELECT type, 'by type' AS k, COUNT(*) AS n FROM t GROUP BY type WITH ROLLUP"),
+        );
+        self::assertSame(
+            [['ID' => '1', 'note' => 'from information_schema.tables']],
+            $this->runAll($driver, "SELECT t.id, 'from information_schema.tables' AS note FROM information_schema.tables x JOIN t ON t.id = 1 WHERE x.table_name = 't'"),
+        );
+    }
+
+    #[Test]
+    public function aDateIsComparedWithANumberAsADate(): void
+    {
+        $driver = $this->connection('CREATE TABLE p (id int NOT NULL, post_date datetime, d date, PRIMARY KEY (id))');
+        $this->runAll($driver, "INSERT INTO p (id, post_date, d) VALUES (1, '2023-06-01 10:00:00', '2023-06-01'), (2, '2024-01-15 00:00:00', '2024-01-15'), (3, '0000-00-00 00:00:00', '0000-00-00')");
+
+        self::assertStringContainsString("_WPPACK_DATETIME(post_date) > '2023-12-31 00:00:00'", $driver->getQueryTranslator()->translate('SELECT id FROM p WHERE post_date > 20231231')[0]);
+        self::assertSame([['id' => '2']], $this->runAll($driver, 'SELECT id FROM p WHERE post_date > 20231231'));
+        self::assertSame([['id' => '1']], $this->runAll($driver, 'SELECT id FROM p WHERE post_date BETWEEN 20230101 AND 20231231235959'));
+        self::assertSame([['id' => '2']], $this->runAll($driver, 'SELECT id FROM p WHERE d = 240115'));
+        self::assertSame([['id' => '1'], ['id' => '2']], $this->runAll($driver, 'SELECT id FROM p WHERE p.post_date > 0 ORDER BY id'));
+        // A number that writes no date: the time as a number, 20230601100000.
+        self::assertSame([['id' => '1'], ['id' => '2']], $this->runAll($driver, 'SELECT id FROM p WHERE post_date > 2023 ORDER BY id'));
     }
 
     #[Test]

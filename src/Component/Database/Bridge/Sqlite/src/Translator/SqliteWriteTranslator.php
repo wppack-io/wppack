@@ -15,6 +15,7 @@ namespace WPPack\Component\Database\Bridge\Sqlite\Translator;
 
 use PhpMyAdmin\SqlParser\Lexer;
 use PhpMyAdmin\SqlParser\TokenType;
+use WPPack\Component\Database\Bridge\Sqlite\SqliteDriver;
 use WPPack\Component\Database\Exception\UnsupportedFeatureException;
 use WPPack\Component\Database\Translator\StatementSplitter;
 
@@ -283,7 +284,9 @@ final class SqliteWriteTranslator
             )];
         }
 
-        // The rows are found once, before any of them is gone.
+        // The rows are found once, before any of them is gone. The driver
+        // runs the statements as one and counts the rows deleted from all
+        // the tables, as MySQL does.
         $temporary = '"_wppack_targets_' . bin2hex(random_bytes(4)) . '"';
         $statements = [\sprintf('CREATE TEMP TABLE %s AS SELECT %s%s', $temporary, implode(', ', $columns), $from)];
         foreach ($byTable as $positions) {
@@ -293,9 +296,9 @@ final class SqliteWriteTranslator
                 implode(' UNION ', array_map(static fn(int $i): string => \sprintf('SELECT "_r%d" FROM temp.%s', $i, $temporary), $positions)),
             );
         }
-        $statements[] = 'DROP TABLE temp.' . $temporary;
+        $statements[] = 'DROP TABLE IF EXISTS temp.' . $temporary;
 
-        return $statements;
+        return [SqliteDriver::scriptMarker() . ' ' . implode(";\n", $statements)];
     }
 
     // ── Helpers ──

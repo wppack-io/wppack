@@ -161,17 +161,34 @@ trait MySQLDialectTestTrait
         });
     }
 
+    /**
+     * Whether a statement that fails in a transaction aborts it, as on
+     * PostgreSQL, so that COMMIT saves nothing. MySQL undoes the statement
+     * only, and the transaction goes on.
+     */
+    protected function failedStatementAbortsTransaction(): bool
+    {
+        return true;
+    }
+
     #[Test]
-    public function aCommitThatSavedNothingFails(): void
+    public function aCommitAfterAFailedStatement(): void
     {
         $this->withTables(self::PAIR, function (\wpdb $wpdb): void {
             $this->execute($wpdb, 'START TRANSACTION');
             $this->execute($wpdb, 'INSERT INTO wpt_d_a (id) VALUES (1)');
             $suppressed = $wpdb->suppress_errors();
             self::assertFalse($wpdb->query('INSERT INTO wpt_d_a (id) VALUES (1)'));
-            self::assertFalse($wpdb->query('COMMIT'));
+            $committed = $wpdb->query('COMMIT');
             $wpdb->suppress_errors($suppressed);
-            self::assertSame('0', $wpdb->get_var('SELECT COUNT(*) FROM wpt_d_a'));
+
+            if ($this->failedStatementAbortsTransaction()) {
+                self::assertFalse($committed);
+                self::assertSame('0', $wpdb->get_var('SELECT COUNT(*) FROM wpt_d_a'));
+            } else {
+                self::assertNotFalse($committed, $wpdb->last_error);
+                self::assertSame('1', $wpdb->get_var('SELECT COUNT(*) FROM wpt_d_a'));
+            }
         });
     }
 
