@@ -268,6 +268,64 @@ final class StatementTranslationTest extends TestCase
     }
 
     #[Test]
+    public function idsOfWordPressTablesAreNotLookedUp(): void
+    {
+        $read = [];
+        $translator = new PostgreSQLQueryTranslator($this->textColumns($read));
+        $translator->translate('SELECT * FROM wp_posts WHERE ID = 5');
+        $translator->translate("SELECT ID FROM wp_posts WHERE ID = 5 AND EXTRACT(YEAR FROM NOW()) > 2000");
+        $translator->translate("SELECT ID FROM wp_2_posts WHERE post_parent = 3 AND post_title <> 'from x'");
+        $translator->translate('SELECT option_value FROM wp_options WHERE option_id = 2 FOR UPDATE');
+
+        self::assertSame([], $read);
+    }
+
+    #[Test]
+    public function aPluginTableNamedLikeOneOfWordPressIsLookedUp(): void
+    {
+        $read = [];
+        $sql = (new PostgreSQLQueryTranslator($this->textColumns($read)))
+            ->translate('SELECT media_id FROM wp_sbi_instagram_posts WHERE feed_id = 12')[0];
+
+        self::assertSame(['wp_sbi_instagram_posts'], $read);
+        self::assertStringNotContainsString('"feed_id" = 12', $sql);
+    }
+
+    #[Test]
+    public function theAuthorOfACommentIsComparedAsText(): void
+    {
+        $read = [];
+        $sql = (new PostgreSQLQueryTranslator($this->textColumns($read)))
+            ->translate('SELECT comment_ID FROM wp_comments WHERE comment_author = 0')[0];
+
+        self::assertSame(['wp_comments'], $read);
+        self::assertStringNotContainsString('"comment_author" = 0', $sql);
+    }
+
+    /**
+     * Tables whose columns are all text.
+     *
+     * @param list<string> $read the tables looked up
+     */
+    private function textColumns(array &$read): DriverInterface
+    {
+        $driver = $this->createStub(DriverInterface::class);
+        $driver->method('executeQuery')->willReturnCallback(static function (string $sql, array $params) use (&$read): Result {
+            if (!str_contains($sql, 'pg_attribute')) {
+                return new Result([]);
+            }
+
+            $read[] = (string) $params[0];
+
+            return new Result(array_map(static fn(string $name): array => [
+                'name' => $name, 'type' => 'character varying(1000)', 'default' => null, 'not_null' => 1, 'identity' => 0, 'generated' => 0,
+            ], ['feed_id', 'media_id', 'comment_ID', 'comment_author']));
+        });
+
+        return $driver;
+    }
+
+    #[Test]
     public function theDefinitionIsReadAgainAfterASchemaChange(): void
     {
         $reads = 0;

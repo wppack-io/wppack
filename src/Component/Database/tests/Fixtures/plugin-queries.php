@@ -28,6 +28,7 @@ return [
         'limits' => 'slot_id bigint unsigned NOT NULL AUTO_INCREMENT, slot varchar(50) NOT NULL, expires bigint unsigned NOT NULL, remaining smallint NOT NULL DEFAULT 0, PRIMARY KEY (slot_id), UNIQUE KEY slot (slot)',
         'commentnotes' => 'note_id bigint unsigned NOT NULL AUTO_INCREMENT, comment_id bigint unsigned NOT NULL, note varchar(40) NOT NULL DEFAULT \'\', PRIMARY KEY (note_id)',
         'plans' => 'plan_id bigint unsigned NOT NULL AUTO_INCREMENT, holder bigint unsigned NOT NULL, price varchar(16) NOT NULL DEFAULT \'\', starts datetime NOT NULL, note text NOT NULL, place int DEFAULT "2" NOT NULL, coupon varchar(20) DEFAULT NULL, code_id varchar(20) NOT NULL DEFAULT \'\', PRIMARY KEY (plan_id), KEY note (note(20))',
+        'feed_posts' => 'record_id bigint unsigned NOT NULL AUTO_INCREMENT, feed_id varchar(1000) NOT NULL DEFAULT \'\', media_id varchar(1000) NOT NULL DEFAULT \'\', PRIMARY KEY (record_id)',
         'queue' => 'job_id bigint unsigned NOT NULL AUTO_INCREMENT, state varchar(20) NOT NULL, claim_id bigint unsigned NOT NULL DEFAULT 0, due datetime DEFAULT NULL, tries int NOT NULL DEFAULT 0, PRIMARY KEY (job_id)',
     ],
     'rows' => [
@@ -42,6 +43,7 @@ return [
         'INSERT INTO wpt_d_hits (atTime, statusCode, userAgent) VALUES (1709280000.5, 404, \'curl\'), (1709283600, 200, \'Mozilla\'), (1709366400.25, 200, NULL)',
         'INSERT INTO wpt_d_commentnotes (comment_id, note) VALUES (1, \'sent\'), (4, \'sent\'), (77, \'orphan\')',
         'INSERT INTO wpt_d_plans (holder, price, starts, note, place, coupon, code_id) VALUES (1, \'12.50\', \'2024-03-01 00:30:00\', \'img/a.png\', 5, \'x\', \'1\'), (2, \'8\', \'2024-07-01 12:00:00\', \'img/b.png\', 3, \'x\', \'12\'), (2, \'\', \'2024-12-31 18:00:00\', \'img/c.png\', 4, NULL, \'new\')',
+        'INSERT INTO wpt_d_feed_posts (feed_id, media_id) VALUES (\'1\', \'a1\'), (\'12\', \'b2\'), (\'x\', \'c3\')',
         'INSERT INTO wpt_d_queue (state, due) VALUES (\'waiting\', \'2024-03-01 00:00:00\'), (\'waiting\', \'2024-03-02 00:00:00\'), (\'done\', NULL), (\'waiting\', \'2024-03-03 00:00:00\')',
     ],
     'column names by another case (bbPress, Ninja Forms, WooCommerce)' => [
@@ -607,6 +609,16 @@ return [
             'SELECT plan_id FROM wpt_d_plans WHERE code_id = 12',
             [],
             [['plan_id' => '2']],
+        ],
+        [
+            'SELECT media_id FROM wpt_d_feed_posts WHERE feed_id = 12',
+            [],
+            [['media_id' => 'b2']],
+        ],
+        [
+            'SELECT record_id FROM wpt_d_feed_posts WHERE feed_id IN (1, 12) ORDER BY record_id',
+            [],
+            [['record_id' => '1'], ['record_id' => '2']],
         ],
     ],
     'distinct pairs (Smash Balloon Instagram Feed)' => [

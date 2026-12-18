@@ -155,6 +155,8 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
     /** @var array<string, string>|null */
     private ?array $tables = null;
 
+    private const CORE_TABLE = '/^[a-z0-9]+_(?:\d+_)?(?:posts|users|terms|comments|links|options|blogs|site|signups|registration_log|blog_versions|(?:post|user|term|comment|site|blog)meta|term_taxonomy|term_relationships)$/i';
+
     /** Whether a WHERE or ON is being translated, where no alias of a column is known. */
     private bool $isFilter = false;
 
@@ -623,8 +625,17 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
 
         $id = '(`[^`]+`|[\w$]+)';
         $tables = [];
-        preg_match_all("/\b(?:FROM|JOIN|UPDATE|INTO)\s+(?:$id\s*\.\s*)?$id(?:\s+(?:AS\s+)?$id)?/i", $this->statement, $matches, \PREG_SET_ORDER);
-        foreach ($matches as $m) {
+        // Without strings, which may hold a word such as from.
+        $statement = (string) preg_replace("/'(?:[^'\\\\]|\\\\.|'')*'/s", "''", $this->statement);
+        preg_match_all("/\b(?:FROM|JOIN|UPDATE|INTO)\s+(?:$id\s*\.\s*)?$id(?:\s+(?:AS\s+)?$id)?/i", $statement, $matches, \PREG_SET_ORDER | \PREG_OFFSET_CAPTURE);
+        foreach ($matches as $match) {
+            // FROM in EXTRACT(), TRIM() or SUBSTRING(), and UPDATE in ON DUPLICATE KEY UPDATE or FOR UPDATE, are followed by no table.
+            $before = substr($statement, 0, $match[0][1]);
+            if (preg_match('/\b(?:EXTRACT|TRIM|SUBSTRING|SUBSTR|POSITION|OVERLAY)\s*\([^()]*$|\b(?:KEY|FOR)\s*$/i', $before)) {
+                continue;
+            }
+
+            $m = array_map(static fn(array $group): string => $group[0], $match);
             $table = trim($m[2], '`');
             $tables[$table] = $table;
             if (isset($m[3]) && !preg_match('/^(?:ON|USING|WHERE|LEFT|RIGHT|INNER|CROSS|JOIN|NATURAL|SET|GROUP|ORDER|HAVING|LIMIT|USE|FORCE|IGNORE|UNION|VALUES|SELECT|AS|STRAIGHT_JOIN)$/i', $m[3])) {
@@ -1564,13 +1575,22 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
      * An ID or a count in a table of WordPress is not worth a look at it. Other
      * tables may keep an ID as text.
      *
+     * A table of WordPress is taken to have a prefix of one word, as `wp_`, and
+     * the number of a site. A plugin's table such as `wp_sbi_instagram_posts`
+     * is no table of WordPress, and neither is one with a longer prefix: its
+     * columns are looked up, which costs a query but gives the right answer.
+     *
      * @param list<Token> $name
      */
     private function isCoerced(array $name): bool
     {
+        $column = trim($name[\count($name) - 1]->token, '`');
+
         return self::isMetaName($name)
-            || preg_match('/(?:^|_)(?:id|count|parent|order|author)`{0,1}$/i', $name[\count($name) - 1]->token) !== 1
-            || preg_grep('/(?:posts|users|terms|comments|links|blogs|site|(?:post|user|term|comment|site|blog)meta|term_taxonomy|term_relationships)$/', $this->tables(), \PREG_GREP_INVERT) !== [];
+            || preg_match('/(?:^|_)(?:id|count|parent|order|author)$/i', $column) !== 1
+            // The author of a comment is a name.
+            || strcasecmp($column, 'comment_author') === 0
+            || preg_grep(self::CORE_TABLE, $this->tables(), \PREG_GREP_INVERT) !== [];
     }
 
     /**
