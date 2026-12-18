@@ -18,7 +18,6 @@ use WPPack\Component\Messenger\Attribute\AsMessageHandler;
 use WPPack\Plugin\S3StoragePlugin\Attachment\AttachmentRegistrar;
 use WPPack\Plugin\S3StoragePlugin\Configuration\S3StorageConfiguration;
 use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanGuard;
-use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanVerdict;
 use WPPack\Plugin\S3StoragePlugin\Message\S3ObjectCreatedMessage;
 
 #[AsMessageHandler]
@@ -42,19 +41,17 @@ final readonly class S3ObjectCreatedHandler
             return;
         }
 
-        // With the malware scan on, the object is usually not scanned yet: the
-        // scan result event registers it (MalwareScanResultHandler).
+        // With the malware scan on, only promotion registers direct uploads
+        // (RegisterAttachmentController, MalwareScanResultHandler). A staged
+        // upload is not scanned yet when this event arrives, and the copy
+        // that promotion makes into the uploads path is registered by the
+        // promotion itself, with the uploader as author.
         if ($this->guard !== null && $this->guard->isEnabled()) {
-            $verdict = $this->guard->inspect($message->key);
+            $this->logger?->debug('Not registering "{key}" on ObjectCreated: the malware scan registers it once it is clean.', [
+                'key' => $message->key,
+            ]);
 
-            if ($verdict !== MalwareScanVerdict::Clean) {
-                $this->logger?->debug('Not registering "{key}" yet: malware scan verdict is {verdict}.', [
-                    'key' => $message->key,
-                    'verdict' => $verdict->value,
-                ]);
-
-                return;
-            }
+            return;
         }
 
         $this->registrar->register($message->key);

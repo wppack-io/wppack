@@ -12,6 +12,7 @@
     "wppack/hook": "^1.0",
     "wppack/http-foundation": "^1.0",
     "wppack/kernel": "^1.0",
+    "wppack/logger": "^1.0",
     "wppack/media": "^1.0",
     "wppack/messenger": "^1.0",
     "wppack/mime": "^1.0",

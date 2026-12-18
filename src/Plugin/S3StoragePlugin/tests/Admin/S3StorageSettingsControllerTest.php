@@ -37,7 +37,13 @@ final class S3StorageSettingsControllerTest extends TestCase
         putenv('STORAGE_DSN');
         putenv('WPPACK_STORAGE_UPLOADS_PATH');
         putenv('WPPACK_STORAGE_MALWARE_SCAN');
-        unset($_ENV['STORAGE_DSN'], $_ENV['WPPACK_STORAGE_UPLOADS_PATH'], $_ENV['WPPACK_STORAGE_MALWARE_SCAN']);
+        putenv('WPPACK_STORAGE_MALWARE_SCAN_STAGING_PREFIX');
+        unset(
+            $_ENV['STORAGE_DSN'],
+            $_ENV['WPPACK_STORAGE_UPLOADS_PATH'],
+            $_ENV['WPPACK_STORAGE_MALWARE_SCAN'],
+            $_ENV['WPPACK_STORAGE_MALWARE_SCAN_STAGING_PREFIX'],
+        );
     }
 
     /**
@@ -58,8 +64,15 @@ final class S3StorageSettingsControllerTest extends TestCase
         $data = $this->controller->getSettings()->data;
 
         self::assertIsArray($data);
-        self::assertSame(['enabled' => false, 'infectedAction' => 'quarantine', 'quarantinePrefix' => 'quarantine/'], $data['malwareScan']);
-        self::assertSame(['enabled' => false, 'infectedAction' => false, 'quarantinePrefix' => false], $data['malwareScanReadonlyFields']);
+        self::assertSame(
+            ['enabled' => false, 'infectedAction' => 'quarantine', 'quarantinePrefix' => 'quarantine/', 'stagingPrefix' => 'malware-scan-staging/'],
+            $data['malwareScan'],
+        );
+        self::assertSame(
+            ['enabled' => false, 'infectedAction' => false, 'quarantinePrefix' => false, 'stagingPrefix' => false],
+            $data['malwareScanReadonlyFields'],
+        );
+        self::assertNull($data['malwareScanError']);
     }
 
     #[Test]
@@ -68,12 +81,12 @@ final class S3StorageSettingsControllerTest extends TestCase
         $response = $this->save([
             'storages' => [],
             'uploadsPath' => 'wp-content/uploads',
-            'malwareScan' => ['enabled' => true, 'infectedAction' => 'delete', 'quarantinePrefix' => 'held'],
+            'malwareScan' => ['enabled' => true, 'infectedAction' => 'delete', 'quarantinePrefix' => 'held', 'stagingPrefix' => 'incoming'],
         ]);
 
         self::assertSame(200, $response->statusCode);
         self::assertSame(
-            ['enabled' => true, 'infectedAction' => 'delete', 'quarantinePrefix' => 'held/'],
+            ['enabled' => true, 'infectedAction' => 'delete', 'quarantinePrefix' => 'held/', 'stagingPrefix' => 'incoming/'],
             get_option(S3StorageConfiguration::OPTION_NAME)['malwareScan'],
         );
         self::assertIsArray($response->data);
@@ -99,6 +112,54 @@ final class S3StorageSettingsControllerTest extends TestCase
             'uploadsPath' => 'media',
             'malwareScan' => ['enabled' => false, 'quarantinePrefix' => 'media/quarantine'],
         ])->statusCode);
+    }
+
+    #[Test]
+    public function saveSettingsRejectsAStagingPrefixThatWouldServeUnscannedFiles(): void
+    {
+        self::assertSame(400, $this->save(['malwareScan' => ['stagingPrefix' => 'a b']])->statusCode);
+        self::assertSame(
+            ['error' => 'The staging prefix "media/staging/" must be outside the uploads path "media".'],
+            $this->save([
+                'uploadsPath' => 'media',
+                'malwareScan' => ['enabled' => true, 'stagingPrefix' => 'media/staging'],
+            ])->data,
+        );
+        self::assertSame(
+            ['error' => 'The staging prefix "quarantine/" must not overlap the quarantine prefix "quarantine/".'],
+            $this->save([
+                'uploadsPath' => 'media',
+                'malwareScan' => ['enabled' => true, 'stagingPrefix' => 'quarantine'],
+            ])->data,
+        );
+        self::assertFalse(get_option(S3StorageConfiguration::OPTION_NAME));
+
+        // Moving the uploads path over the staging prefix is caught too.
+        self::assertSame(400, $this->save([
+            'uploadsPath' => 'malware-scan-staging/uploads',
+            'malwareScan' => ['enabled' => true],
+        ])->statusCode);
+    }
+
+    #[Test]
+    public function stagingPrefixSetByEnvironmentIsReportedWithoutBlockingTheSave(): void
+    {
+        putenv('WPPACK_STORAGE_MALWARE_SCAN=1');
+        putenv('WPPACK_STORAGE_MALWARE_SCAN_STAGING_PREFIX=wp-content/uploads/staging');
+
+        $data = $this->controller->getSettings()->data;
+        self::assertIsArray($data);
+        self::assertTrue($data['malwareScanReadonlyFields']['stagingPrefix']);
+        self::assertSame('The staging prefix "wp-content/uploads/staging/" must be outside the uploads path "wp-content/uploads".', $data['malwareScanError']);
+
+        // The page cannot fix it, so the other settings can still be saved.
+        $response = $this->save(['uploadsPath' => 'wp-content/uploads', 'malwareScan' => ['infectedAction' => 'delete']]);
+        self::assertSame(200, $response->statusCode);
+        self::assertIsArray($response->data);
+        self::assertNotNull($response->data['malwareScanError']);
+
+        // But not to make it worse.
+        self::assertSame(400, $this->save(['uploadsPath' => '', 'malwareScan' => ['infectedAction' => 'delete']])->statusCode);
     }
 
     #[Test]

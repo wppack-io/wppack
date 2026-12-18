@@ -16,11 +16,15 @@ namespace WPPack\Plugin\S3StoragePlugin\Tests\PreSignedUrl;
 use AsyncAws\S3\S3Client;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Storage\Bridge\S3\S3StorageAdapter;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanConfiguration;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanGuard;
 use WPPack\Plugin\S3StoragePlugin\PreSignedUrl\PreSignedUrlController;
 use WPPack\Plugin\S3StoragePlugin\PreSignedUrl\PreSignedUrlGenerator;
 use WPPack\Plugin\S3StoragePlugin\PreSignedUrl\UploadPolicy;
+use WPPack\Plugin\S3StoragePlugin\Tests\MalwareScan\InMemoryMalwareScanObjectStore;
 
 final class PreSignedUrlControllerTest extends TestCase
 {
@@ -147,5 +151,34 @@ final class PreSignedUrlControllerTest extends TestCase
         $response = $controller->__invoke($request);
 
         self::assertSame(200, $response->statusCode);
+    }
+
+    #[Test]
+    public function refusesUploadsAndLogsWhenTheMalwareScanIsMisconfigured(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('error')->with(self::stringContains('must be outside the uploads path'));
+
+        $controller = new PreSignedUrlController(
+            new PreSignedUrlGenerator(
+                new S3StorageAdapter(
+                    new S3Client(['region' => 'us-east-1', 'accessKeyId' => 'AKIDEXAMPLE', 'accessKeySecret' => 'secret']),
+                    'test-bucket',
+                    'uploads',
+                ),
+                new MalwareScanGuard(
+                    new MalwareScanConfiguration(enabled: true, stagingPrefix: 'uploads/staging'),
+                    new InMemoryMalwareScanObjectStore(),
+                    'uploads',
+                ),
+            ),
+            new UploadPolicy(allowedMimeTypes: []),
+            $logger,
+        );
+
+        $response = $controller(new Request(content: '{"filename":"a.jpg","content_type":"image/jpeg","content_length":"10"}'));
+
+        self::assertSame(503, $response->statusCode);
+        self::assertArrayNotHasKey('fields', (array) $response->data);
     }
 }

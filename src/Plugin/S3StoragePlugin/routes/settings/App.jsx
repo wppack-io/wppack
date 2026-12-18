@@ -1,5 +1,6 @@
 import { useMemo } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
+import { Notice } from '@wordpress/ui';
 import { SettingsPage, section, useSettings } from '@wppack/settings';
 import { createStorageControl } from './storage-control';
 
@@ -43,11 +44,21 @@ const getFields = ( { definitions } ) => [
 		id: 'malwareScan.enabled',
 		label: __( 'Require Malware Scan', 'wppack-storage' ),
 		description: __(
-			'Publish a direct upload only after Amazon GuardDuty Malware Protection for S3 has scanned it clean. Protect the bucket with a malware protection plan that tags objects first.',
+			'Upload files under the staging prefix and move them into the uploads path only after Amazon GuardDuty Malware Protection for S3 has scanned them clean. Protect the staging prefix with a malware protection plan that tags objects first.',
 			'wppack-storage'
 		),
 		type: 'boolean',
 		Edit: 'toggle',
+	},
+	{
+		id: 'malwareScan.stagingPrefix',
+		label: __( 'Staging Prefix', 'wppack-storage' ),
+		description: __(
+			'Key prefix, from the bucket root, that files are uploaded under until they are scanned. It must be outside the uploads path and must not overlap the quarantine prefix.',
+			'wppack-storage'
+		),
+		type: 'text',
+		isDisabled: ( { item } ) => ! item.malwareScan?.enabled,
 	},
 	{
 		id: 'malwareScan.infectedAction',
@@ -97,6 +108,7 @@ const getForm = () => ( {
 			__( 'Malware Scan', 'wppack-storage' ),
 			[
 				'malwareScan.enabled',
+				'malwareScan.stagingPrefix',
 				'malwareScan.infectedAction',
 				'malwareScan.quarantinePrefix',
 			]
@@ -129,6 +141,20 @@ export default function App() {
 			fields={ fields }
 			form={ form }
 			locked={ locked }
-		/>
+		>
+			{ response?.malwareScanError && (
+				<Notice.Root intent="error">
+					<Notice.Title>
+						{ __(
+							'Direct uploads are refused: the malware scan settings would let unscanned files into the uploads path.',
+							'wppack-storage'
+						) }
+					</Notice.Title>
+					<Notice.Description>
+						{ response.malwareScanError }
+					</Notice.Description>
+				</Notice.Root>
+			) }
+		</SettingsPage>
 	);
 }

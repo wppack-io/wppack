@@ -13,12 +13,18 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\S3StoragePlugin\Tests\PreSignedUrl;
 
+use AsyncAws\S3\S3Client;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Storage\Adapter\StorageAdapterInterface;
+use WPPack\Component\Storage\Bridge\S3\S3StorageAdapter;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanConfiguration;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanConfigurationException;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanGuard;
 use WPPack\Plugin\S3StoragePlugin\PreSignedUrl\PreSignedUrlGenerator;
 use WPPack\Plugin\S3StoragePlugin\PreSignedUrl\PreSignedUrlResult;
+use WPPack\Plugin\S3StoragePlugin\Tests\MalwareScan\InMemoryMalwareScanObjectStore;
 
 #[CoversClass(PreSignedUrlGenerator::class)]
 #[CoversClass(PreSignedUrlResult::class)]
@@ -100,5 +106,67 @@ final class PreSignedUrlGeneratorTest extends TestCase
         $result = (new PreSignedUrlGenerator($storage))->generate('a.png', 'image/png', 100);
 
         self::assertSame(3600, $result->expiresIn);
+    }
+
+    private static function s3Storage(): S3StorageAdapter
+    {
+        return new S3StorageAdapter(
+            new S3Client(['region' => 'us-east-1', 'accessKeyId' => 'AKIDEXAMPLE', 'accessKeySecret' => 'secret']),
+            'test-bucket',
+            'wp-content/uploads',
+        );
+    }
+
+    private static function guard(MalwareScanConfiguration $config): MalwareScanGuard
+    {
+        return new MalwareScanGuard($config, new InMemoryMalwareScanObjectStore(), 'wp-content/uploads');
+    }
+
+    #[Test]
+    public function uploadIsStagedOutsideTheUploadsPathWhileTheScanIsOn(): void
+    {
+        $generator = new PreSignedUrlGenerator(self::s3Storage(), self::guard(new MalwareScanConfiguration(enabled: true)));
+
+        $result = $generator->generate('photo.png', 'image/png', 10);
+
+        self::assertSame('POST', $result->method);
+        self::assertMatchesRegularExpression('#^malware-scan-staging/wp-content/uploads/\d{4}/\d{2}/[0-9a-f]{16}-photo\.png$#', $result->key);
+        self::assertSame($result->key, $result->fields['key'], 'the policy pins the staged key');
+        self::assertStringContainsString('{"key":"' . $result->key . '"}', base64_decode($result->fields['Policy'], true) ?: '');
+    }
+
+    #[Test]
+    public function uploadGoesToTheUploadsPathWhileTheScanIsOff(): void
+    {
+        $generator = new PreSignedUrlGenerator(self::s3Storage(), self::guard(new MalwareScanConfiguration()));
+
+        $result = $generator->generate('photo.png', 'image/png', 10);
+
+        self::assertMatchesRegularExpression('#^\d{4}/\d{2}/[0-9a-f]{16}-photo\.png$#', $result->key);
+        self::assertSame('wp-content/uploads/' . $result->key, $result->fields['key']);
+    }
+
+    #[Test]
+    public function noFormIsIssuedWhenTheStagingPrefixIsInvalid(): void
+    {
+        $generator = new PreSignedUrlGenerator(
+            self::s3Storage(),
+            self::guard(new MalwareScanConfiguration(enabled: true, stagingPrefix: 'wp-content/uploads/staging')),
+        );
+
+        $this->expectException(MalwareScanConfigurationException::class);
+        $generator->generate('photo.png', 'image/png', 10);
+    }
+
+    #[Test]
+    public function noUrlIsIssuedForStoragesThatCannotPinTheKeyWhileTheScanIsOn(): void
+    {
+        $storage = $this->createMock(StorageAdapterInterface::class);
+        $storage->expects(self::never())->method('temporaryUploadUrl');
+
+        $generator = new PreSignedUrlGenerator($storage, self::guard(new MalwareScanConfiguration(enabled: true)));
+
+        $this->expectException(MalwareScanConfigurationException::class);
+        $generator->generate('photo.png', 'image/png', 10);
     }
 }

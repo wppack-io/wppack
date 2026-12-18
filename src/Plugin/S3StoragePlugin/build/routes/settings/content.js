@@ -50,26 +50,6 @@ var require_i18n = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	module.exports = window.wp.i18n;
 }));
 
-// \0wp-global:@wordpress/components
-var require_components = /* @__PURE__ */ __commonJSMin(((exports, module) => {
-	module.exports = window.wp.components;
-}));
-
-// ../../../node_modules/clsx/dist/clsx.mjs
-function r$1(e) {
-	var t, f, n = "";
-	if ("string" == typeof e || "number" == typeof e) n += e;
-	else if ("object" == typeof e) if (Array.isArray(e)) {
-		var o = e.length;
-		for (t = 0; t < o; t++) e[t] && (f = r$1(e[t])) && (n && (n += " "), n += f);
-	} else for (f in e) e[f] && (n && (n += " "), n += f);
-	return n;
-}
-function clsx() {
-	for (var e, t, f = 0, n = "", o = arguments.length; f < o; f++) (e = arguments[f]) && (t = r$1(e)) && (n && (n += " "), n += t);
-	return n;
-}
-
 // \0wp-global:react
 var require__wp_global_react = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	module.exports = window.React;
@@ -915,6 +895,21 @@ function useTimeout() {
 	const timeout = useRefWithInit(Timeout.create).current;
 	useOnMount(timeout.disposeEffect);
 	return timeout;
+}
+
+// ../../../node_modules/clsx/dist/clsx.mjs
+function r$1(e) {
+	var t, f, n = "";
+	if ("string" == typeof e || "number" == typeof e) n += e;
+	else if ("object" == typeof e) if (Array.isArray(e)) {
+		var o = e.length;
+		for (t = 0; t < o; t++) e[t] && (f = r$1(e[t])) && (n && (n += " "), n += f);
+	} else for (f in e) e[f] && (n && (n += " "), n += f);
+	return n;
+}
+function clsx() {
+	for (var e, t, f = 0, n = "", o = arguments.length; f < o; f++) (e = arguments[f]) && (t = r$1(e)) && (n && (n += " "), n += t);
+	return n;
 }
 
 // \0wp-global:@wordpress/warning
@@ -35480,6 +35475,11 @@ const ValidatedTextareaControl = (0, import_element.forwardRef)(function Unforwa
 	});
 });
 
+// \0wp-global:@wordpress/components
+var require_components = /* @__PURE__ */ __commonJSMin(((exports, module) => {
+	module.exports = window.wp.components;
+}));
+
 // \0wp-global:@wordpress/deprecated
 var require_deprecated = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	module.exports = window.wp.deprecated;
@@ -53544,9 +53544,16 @@ const getFields = ({ definitions }) => [
 	{
 		id: "malwareScan.enabled",
 		label: (0, import_i18n.__)("Require Malware Scan", "wppack-storage"),
-		description: (0, import_i18n.__)("Publish a direct upload only after Amazon GuardDuty Malware Protection for S3 has scanned it clean. Protect the bucket with a malware protection plan that tags objects first.", "wppack-storage"),
+		description: (0, import_i18n.__)("Upload files under the staging prefix and move them into the uploads path only after Amazon GuardDuty Malware Protection for S3 has scanned them clean. Protect the staging prefix with a malware protection plan that tags objects first.", "wppack-storage"),
 		type: "boolean",
 		Edit: "toggle"
+	},
+	{
+		id: "malwareScan.stagingPrefix",
+		label: (0, import_i18n.__)("Staging Prefix", "wppack-storage"),
+		description: (0, import_i18n.__)("Key prefix, from the bucket root, that files are uploaded under until they are scanned. It must be outside the uploads path and must not overlap the quarantine prefix.", "wppack-storage"),
+		type: "text",
+		isDisabled: ({ item }) => !item.malwareScan?.enabled
 	},
 	{
 		id: "malwareScan.infectedAction",
@@ -53574,6 +53581,7 @@ const getForm = () => ({ fields: [
 	section("uploads", (0, import_i18n.__)("Uploads", "wppack-storage"), ["uploadsPath"]),
 	section("malware-scan", (0, import_i18n.__)("Malware Scan", "wppack-storage"), [
 		"malwareScan.enabled",
+		"malwareScan.stagingPrefix",
 		"malwareScan.infectedAction",
 		"malwareScan.quarantinePrefix"
 	])
@@ -53593,7 +53601,11 @@ function App() {
 		settings,
 		fields,
 		form,
-		locked
+		locked,
+		children: response?.malwareScanError && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Root$4, {
+			intent: "error",
+			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Title, { children: (0, import_i18n.__)("Direct uploads are refused: the malware scan settings would let unscanned files into the uploads path.", "wppack-storage") }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Description$1, { children: response.malwareScanError })]
+		})
 	});
 }
 

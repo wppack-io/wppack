@@ -21,6 +21,7 @@ use WPPack\Component\DependencyInjection\ContainerBuilder;
 use WPPack\Component\DependencyInjection\Reference;
 use WPPack\Component\DependencyInjection\ServiceProviderInterface;
 use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Logger\DependencyInjection\LoggerServiceProvider;
 use WPPack\Component\Media\AttachmentManager;
 use WPPack\Component\Media\AttachmentManagerInterface;
 use WPPack\Component\Media\Storage\ImageEditor\StorageImageEditor;
@@ -94,6 +95,11 @@ final class S3StoragePluginServiceProvider implements ServiceProviderInterface
 
     public function register(ContainerBuilder $builder): void
     {
+        // Logger: malware-scan verdicts and refused uploads are logged
+        if (!$builder->hasDefinition(LoggerInterface::class)) {
+            (new LoggerServiceProvider())->register($builder);
+        }
+
         // Messenger (synchronous fallback if no dedicated Messenger plugin)
         if (!$builder->hasDefinition(MessageBusInterface::class)) {
             $builder->register(HandlerLocator::class);
@@ -190,13 +196,15 @@ final class S3StoragePluginServiceProvider implements ServiceProviderInterface
             ->addArgument(new Reference(StorageConfiguration::class))
             ->addArgument(new Reference(StorageAdapterInterface::class))
             ->addArgument(new Reference(PrivateAttachmentChecker::class))
+            ->addArgument(new Reference(LoggerInterface::class))
             ->addTag('hook.subscriber');
 
         // Pre-Signed URL services
         $builder->register(UploadPolicy::class);
 
         $builder->register(PreSignedUrlGenerator::class)
-            ->addArgument(new Reference(StorageAdapterInterface::class));
+            ->addArgument(new Reference(StorageAdapterInterface::class))
+            ->addArgument(new Reference(MalwareScanGuard::class));
 
         $builder->register(PreSignedUrlController::class)
             ->addArgument(new Reference(PreSignedUrlGenerator::class))
@@ -218,7 +226,8 @@ final class S3StoragePluginServiceProvider implements ServiceProviderInterface
             ->addArgument(new Reference(MessageBusInterface::class))
             ->addArgument(new Reference(S3StorageConfiguration::class))
             ->addArgument(new Reference(BlogSwitcherInterface::class))
-            ->addArgument(new Reference(AttachmentManagerInterface::class));
+            ->addArgument(new Reference(AttachmentManagerInterface::class))
+            ->addArgument(new Reference(LoggerInterface::class));
 
         // Malware scan (Amazon GuardDuty Malware Protection for S3)
         $builder->register(MalwareScanConfiguration::class)
@@ -235,13 +244,15 @@ final class S3StoragePluginServiceProvider implements ServiceProviderInterface
             ->setFactory([self::class, 'createMalwareScanGuard'])
             ->addArgument(new Reference(MalwareScanConfiguration::class))
             ->addArgument(new Reference(MalwareScanObjectStoreInterface::class))
-            ->addArgument(new Reference(S3StorageConfiguration::class));
+            ->addArgument(new Reference(S3StorageConfiguration::class))
+            ->addArgument(new Reference(LoggerInterface::class));
 
         $builder->register(RegisterAttachmentController::class)
             ->addArgument(new Reference(AttachmentRegistrar::class))
             ->addArgument(new Reference(StorageAdapterInterface::class))
             ->addArgument(new Reference(AttachmentManagerInterface::class))
             ->addArgument(new Reference(MalwareScanGuard::class))
+            ->addArgument(new Reference(LoggerInterface::class))
             ->addTag('rest.controller');
 
         // Asset Manager
@@ -272,12 +283,14 @@ final class S3StoragePluginServiceProvider implements ServiceProviderInterface
             ->addArgument(new Reference(AttachmentRegistrar::class))
             ->addArgument(new Reference(S3StorageConfiguration::class))
             ->addArgument(new Reference(MalwareScanGuard::class))
+            ->addArgument(new Reference(LoggerInterface::class))
             ->addTag('messenger.message_handler');
 
         $builder->register(MalwareScanResultHandler::class)
             ->addArgument(new Reference(AttachmentRegistrar::class))
             ->addArgument(new Reference(S3StorageConfiguration::class))
             ->addArgument(new Reference(MalwareScanGuard::class))
+            ->addArgument(new Reference(LoggerInterface::class))
             ->addTag('messenger.message_handler');
 
         $builder->register(S3ObjectRemovedHandler::class)
