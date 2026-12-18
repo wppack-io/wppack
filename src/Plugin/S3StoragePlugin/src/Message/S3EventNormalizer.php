@@ -20,14 +20,22 @@ final readonly class S3EventNormalizer
     public function __construct(
         private ?LoggerInterface $logger = null,
     ) {}
+
+    public const GUARDDUTY_SCAN_RESULT = 'GuardDuty Malware Protection Object Scan Result';
+
     /**
-     * Parse S3 Event Notification JSON into message objects.
+     * Parse an S3 Event Notification, or a GuardDuty Malware Protection scan
+     * result event from EventBridge, into message objects.
      *
      * @param array<string, mixed> $event
-     * @return list<S3ObjectCreatedMessage|S3ObjectRemovedMessage>
+     * @return list<S3ObjectCreatedMessage|S3ObjectRemovedMessage|MalwareScanResultMessage>
      */
     public function normalize(array $event): array
     {
+        if (($event['source'] ?? null) === 'aws.guardduty') {
+            return $this->normalizeScanResult($event);
+        }
+
         /** @var list<array<string, mixed>> $records */
         $records = $event['Records'] ?? [];
 
@@ -70,6 +78,31 @@ final readonly class S3EventNormalizer
         }
 
         return $messages;
+    }
+
+    /**
+     * @param array<string, mixed> $event
+     * @return list<MalwareScanResultMessage>
+     */
+    private function normalizeScanResult(array $event): array
+    {
+        $detail = \is_array($event['detail'] ?? null) ? $event['detail'] : [];
+        $object = \is_array($detail['s3ObjectDetails'] ?? null) ? $detail['s3ObjectDetails'] : [];
+        $result = \is_array($detail['scanResultDetails'] ?? null) ? $detail['scanResultDetails'] : [];
+
+        $bucket = \is_string($object['bucketName'] ?? null) ? $object['bucketName'] : '';
+        $key = \is_string($object['objectKey'] ?? null) ? $object['objectKey'] : '';
+        $status = \is_string($result['scanResultStatus'] ?? null) ? $result['scanResultStatus'] : '';
+
+        if (($event['detail-type'] ?? null) !== self::GUARDDUTY_SCAN_RESULT || $bucket === '' || $key === '') {
+            $this->logger?->debug('Skipping GuardDuty event that is not an S3 object scan result.', [
+                'detailType' => \is_string($event['detail-type'] ?? null) ? $event['detail-type'] : '',
+            ]);
+
+            return [];
+        }
+
+        return [new MalwareScanResultMessage(bucket: $bucket, key: $key, scanResultStatus: $status)];
     }
 
     /**

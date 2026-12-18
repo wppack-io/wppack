@@ -24,6 +24,11 @@ use WPPack\Component\Site\BlogSwitcher;
 use WPPack\Component\Storage\Adapter\StorageAdapterInterface;
 use WPPack\Plugin\S3StoragePlugin\Attachment\AttachmentRegistrar;
 use WPPack\Plugin\S3StoragePlugin\Attachment\RegisterAttachmentController;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\InfectedObjectAction;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanConfiguration;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanGuard;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanStatus;
+use WPPack\Plugin\S3StoragePlugin\Tests\MalwareScan\InMemoryMalwareScanObjectStore;
 
 #[CoversClass(RegisterAttachmentController::class)]
 final class RegisterAttachmentControllerTest extends TestCase
@@ -172,5 +177,74 @@ final class RegisterAttachmentControllerTest extends TestCase
         $response = $controller->__invoke($request);
 
         self::assertSame(201, $response->statusCode);
+    }
+
+    #[Test]
+    public function malwareScanGatesTheRegistration(): void
+    {
+        $adapter = $this->createMock(StorageAdapterInterface::class);
+        $adapter->method('fileExists')->willReturn(true);
+
+        $bus = $this->createMock(MessageBusInterface::class);
+        $bus->expects(self::once())->method('dispatch')
+            ->willReturn(\WPPack\Component\Messenger\Envelope::wrap(new \stdClass()));
+
+        $attachment = new AttachmentManager(new PostRepository());
+        $registrar = new AttachmentRegistrar(
+            bus: $bus,
+            prefix: 'uploads',
+            blogSwitcher: new BlogSwitcher(),
+            attachment: $attachment,
+        );
+        $store = new InMemoryMalwareScanObjectStore();
+        $guard = new MalwareScanGuard(new MalwareScanConfiguration(enabled: true), $store, 'uploads');
+        $controller = new RegisterAttachmentController($registrar, $adapter, $attachment, $guard);
+
+        $key = '2024/01/ctrl-scan-' . uniqid() . '.jpg';
+        $request = new Request(content: json_encode(['key' => $key], \JSON_THROW_ON_ERROR));
+
+        $store->put('uploads/' . $key);
+        $response = $controller($request);
+        self::assertSame(202, $response->statusCode);
+        self::assertSame(['status' => 'pending', 'key' => $key, 'retry_after' => RegisterAttachmentController::RETRY_AFTER], $response->data);
+        self::assertSame((string) RegisterAttachmentController::RETRY_AFTER, $response->headers['Retry-After'] ?? null);
+
+        $store->put('uploads/' . $key, MalwareScanStatus::Failed);
+        self::assertSame(422, $controller($request)->statusCode);
+
+        $store->put('uploads/' . $key, MalwareScanStatus::NoThreatsFound);
+        self::assertSame(201, $controller($request)->statusCode);
+    }
+
+    #[Test]
+    public function infectedUploadIsRejectedAndRemoved(): void
+    {
+        $adapter = $this->createMock(StorageAdapterInterface::class);
+        $adapter->method('fileExists')->willReturn(true);
+
+        $bus = $this->createMock(MessageBusInterface::class);
+        $bus->expects(self::never())->method('dispatch');
+
+        $attachment = new AttachmentManager(new PostRepository());
+        $registrar = new AttachmentRegistrar(
+            bus: $bus,
+            prefix: 'uploads',
+            blogSwitcher: new BlogSwitcher(),
+            attachment: $attachment,
+        );
+        $store = new InMemoryMalwareScanObjectStore();
+        $store->put('uploads/2024/01/infected.jpg', MalwareScanStatus::ThreatsFound);
+        $guard = new MalwareScanGuard(
+            new MalwareScanConfiguration(enabled: true, infectedAction: InfectedObjectAction::Delete),
+            $store,
+            'uploads',
+        );
+        $controller = new RegisterAttachmentController($registrar, $adapter, $attachment, $guard);
+
+        $response = $controller(new Request(content: '{"key":"2024/01/infected.jpg"}'));
+
+        self::assertSame(422, $response->statusCode);
+        self::assertSame('infected', $response->data['status'] ?? null);
+        self::assertSame([], $store->objects);
     }
 }

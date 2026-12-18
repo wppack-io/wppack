@@ -21,15 +21,21 @@ use WPPack\Component\Rest\Attribute\RestRoute;
 use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
 use WPPack\Component\Storage\Adapter\StorageAdapterInterface;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanGuard;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanVerdict;
 
 #[RestRoute(route: '/s3/register-attachment', methods: HttpMethod::POST, namespace: 'wppack/v1')]
 #[IsGranted('upload_files')]
 final class RegisterAttachmentController extends AbstractRestController
 {
+    /** Seconds the client waits before it asks again while a malware scan is pending. */
+    public const RETRY_AFTER = 2;
+
     public function __construct(
         private readonly AttachmentRegistrar $registrar,
         private readonly StorageAdapterInterface $adapter,
         private readonly AttachmentManagerInterface $attachment,
+        private readonly ?MalwareScanGuard $guard = null,
     ) {}
 
     public function __invoke(Request $request): JsonResponse
@@ -47,6 +53,31 @@ final class RegisterAttachmentController extends AbstractRestController
 
         if (!$this->adapter->fileExists($key)) {
             return $this->json(['error' => sprintf('File "%s" does not exist in storage.', $key)], 404);
+        }
+
+        if ($this->guard !== null) {
+            $response = match ($this->guard->inspect($key)) {
+                MalwareScanVerdict::Clean => null,
+                // Accepted: the client asks again until the scan is done.
+                MalwareScanVerdict::Pending => $this->json([
+                    'status' => MalwareScanVerdict::Pending->value,
+                    'key' => $key,
+                    'retry_after' => self::RETRY_AFTER,
+                ], 202, ['Retry-After' => (string) self::RETRY_AFTER]),
+                MalwareScanVerdict::Infected => $this->json([
+                    'status' => MalwareScanVerdict::Infected->value,
+                    'error' => 'The file was rejected by the malware scan.',
+                ], 422),
+                MalwareScanVerdict::Unscannable => $this->json([
+                    'status' => MalwareScanVerdict::Unscannable->value,
+                    'error' => 'The file could not be scanned for malware.',
+                ], 422),
+                MalwareScanVerdict::Missing => $this->json(['error' => sprintf('File "%s" does not exist in storage.', $key)], 404),
+            };
+
+            if ($response !== null) {
+                return $response;
+            }
         }
 
         $attachmentId = $this->registrar->register($key, $this->getUserId());

@@ -31,9 +31,9 @@ composer require wppack/s3-storage-plugin
 
 `s3-upload.js` automatically intercepts WordPress's media uploader (`wp.Uploader`) and replaces the default upload flow with S3 direct uploads:
 
-1. Fetches a pre-signed PUT URL from the REST API
+1. Fetches a signed POST form from the REST API; S3 checks its policy (exact key, Content-Type, size) on upload
 2. Uploads the file directly to S3 via XMLHttpRequest (with progress tracking)
-3. Registers the attachment synchronously via REST API
+3. Registers the attachment synchronously via REST API (retrying while a malware scan is pending)
 4. Updates the media modal with the new attachment
 
 No custom JavaScript is required — the script is automatically enqueued on admin pages where the media uploader is active.
@@ -57,14 +57,13 @@ const response = await fetch('/wp-json/wppack/v1/s3/presigned-url', {
     }),
 });
 
-const { url, key } = await response.json();
+const { url, key, method, fields } = await response.json();
 
-// 2. Upload directly to S3
-await fetch(url, {
-    method: 'PUT',
-    headers: { 'Content-Type': file.type },
-    body: file,
-});
+// 2. Upload directly to S3: every field, then the file as "file"
+const form = new FormData();
+Object.entries(fields).forEach(([name, value]) => form.append(name, value));
+form.append('file', file);
+await fetch(url, { method, body: form }); // method is "POST" for S3
 
 // 3. Register attachment synchronously
 const regResponse = await fetch('/wp-json/wppack/v1/s3/register-attachment', {
@@ -78,6 +77,10 @@ const regResponse = await fetch('/wp-json/wppack/v1/s3/register-attachment', {
 
 const attachment = await regResponse.json();
 ```
+
+### Malware Scan (Amazon GuardDuty Malware Protection for S3)
+
+Off by default. When enabled (Settings → Storage, or `WPPACK_STORAGE_MALWARE_SCAN=true`), a direct upload is registered as an attachment only once GuardDuty has tagged it `GuardDutyMalwareScanStatus=NO_THREATS_FOUND`. While the scan is pending the registration endpoint answers `202`; infected files are quarantined or deleted. See the [full documentation](../../docs/plugins/s3-storage-plugin.md) for the bucket policy and EventBridge setup.
 
 ### S3 Event Handling
 

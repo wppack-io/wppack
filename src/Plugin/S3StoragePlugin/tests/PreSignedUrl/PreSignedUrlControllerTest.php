@@ -30,7 +30,7 @@ final class PreSignedUrlControllerTest extends TestCase
     ): PreSignedUrlController {
         $generator ??= new PreSignedUrlGenerator(
             new S3StorageAdapter(
-                new S3Client(['region' => 'us-east-1']),
+                new S3Client(['region' => 'us-east-1', 'accessKeyId' => 'AKIDEXAMPLE', 'accessKeySecret' => 'secret']),
                 'test-bucket',
                 'uploads',
             ),
@@ -52,6 +52,15 @@ final class PreSignedUrlControllerTest extends TestCase
         $response = $controller->__invoke($request);
 
         self::assertSame(200, $response->statusCode);
+
+        $data = json_decode($response->content, true);
+        self::assertIsArray($data);
+        self::assertSame('POST', $data['method']);
+        self::assertSame('https://test-bucket.s3.us-east-1.amazonaws.com/', $data['url']);
+        self::assertSame('uploads/' . $data['key'], $data['fields']['key']);
+        self::assertSame('image/jpeg', $data['fields']['Content-Type']);
+        self::assertArrayHasKey('Policy', $data['fields']);
+        self::assertArrayHasKey('X-Amz-Signature', $data['fields']);
     }
 
     #[Test]

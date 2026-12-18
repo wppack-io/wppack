@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Plugin\S3StoragePlugin\PreSignedUrl;
 
 use WPPack\Component\Storage\Adapter\StorageAdapterInterface;
+use WPPack\Component\Storage\Bridge\S3\S3StorageAdapter;
 
 final readonly class PreSignedUrlGenerator
 {
@@ -30,6 +31,25 @@ final readonly class PreSignedUrlGenerator
         $path = $this->buildPath($filename);
 
         $expiration = new \DateTimeImmutable(sprintf('+%d seconds', $expiresIn));
+
+        // S3 checks a POST policy on upload: key, Content-Type and size. A
+        // pre-signed PUT URL signs only the host, so it is the fallback for
+        // other storages.
+        if ($this->storage instanceof S3StorageAdapter) {
+            $form = $this->storage->temporaryUploadForm($path, $expiration, [
+                'Content-Type' => $contentType,
+                'content-length-range' => [$contentLength, $contentLength],
+            ]);
+
+            return new PreSignedUrlResult(
+                url: $form->url,
+                key: $path,
+                expiresIn: $expiresIn,
+                method: 'POST',
+                fields: $form->fields,
+            );
+        }
+
         $url = $this->storage->temporaryUploadUrl($path, $expiration, [
             'Content-Type' => $contentType,
             'Content-Length' => $contentLength,

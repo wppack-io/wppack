@@ -57,8 +57,13 @@ use WPPack\Plugin\S3StoragePlugin\Attachment\AttachmentRegistrar;
 use WPPack\Plugin\S3StoragePlugin\Attachment\RegisterAttachmentController;
 use WPPack\Plugin\S3StoragePlugin\Configuration\S3StorageConfiguration;
 use WPPack\Plugin\S3StoragePlugin\Handler\GenerateThumbnailsHandler;
+use WPPack\Plugin\S3StoragePlugin\Handler\MalwareScanResultHandler;
 use WPPack\Plugin\S3StoragePlugin\Handler\S3ObjectCreatedHandler;
 use WPPack\Plugin\S3StoragePlugin\Handler\S3ObjectRemovedHandler;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanConfiguration;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanGuard;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanObjectStoreInterface;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\S3MalwareScanObjectStore;
 use WPPack\Plugin\S3StoragePlugin\Message\S3EventNormalizer;
 use WPPack\Plugin\S3StoragePlugin\PreSignedUrl\PreSignedUrlController;
 use WPPack\Plugin\S3StoragePlugin\PreSignedUrl\PreSignedUrlGenerator;
@@ -215,10 +220,28 @@ final class S3StoragePluginServiceProvider implements ServiceProviderInterface
             ->addArgument(new Reference(BlogSwitcherInterface::class))
             ->addArgument(new Reference(AttachmentManagerInterface::class));
 
+        // Malware scan (Amazon GuardDuty Malware Protection for S3)
+        $builder->register(MalwareScanConfiguration::class)
+            ->setFactory([MalwareScanConfiguration::class, 'fromEnvironmentOrOptions']);
+
+        $builder->register(S3MalwareScanObjectStore::class)
+            ->setFactory([self::class, 'createMalwareScanObjectStore'])
+            ->addArgument(new Reference(S3Client::class))
+            ->addArgument(new Reference(S3StorageConfiguration::class));
+
+        $builder->setAlias(MalwareScanObjectStoreInterface::class, S3MalwareScanObjectStore::class);
+
+        $builder->register(MalwareScanGuard::class)
+            ->setFactory([self::class, 'createMalwareScanGuard'])
+            ->addArgument(new Reference(MalwareScanConfiguration::class))
+            ->addArgument(new Reference(MalwareScanObjectStoreInterface::class))
+            ->addArgument(new Reference(S3StorageConfiguration::class));
+
         $builder->register(RegisterAttachmentController::class)
             ->addArgument(new Reference(AttachmentRegistrar::class))
             ->addArgument(new Reference(StorageAdapterInterface::class))
             ->addArgument(new Reference(AttachmentManagerInterface::class))
+            ->addArgument(new Reference(MalwareScanGuard::class))
             ->addTag('rest.controller');
 
         // Asset Manager
@@ -248,6 +271,13 @@ final class S3StoragePluginServiceProvider implements ServiceProviderInterface
         $builder->register(S3ObjectCreatedHandler::class)
             ->addArgument(new Reference(AttachmentRegistrar::class))
             ->addArgument(new Reference(S3StorageConfiguration::class))
+            ->addArgument(new Reference(MalwareScanGuard::class))
+            ->addTag('messenger.message_handler');
+
+        $builder->register(MalwareScanResultHandler::class)
+            ->addArgument(new Reference(AttachmentRegistrar::class))
+            ->addArgument(new Reference(S3StorageConfiguration::class))
+            ->addArgument(new Reference(MalwareScanGuard::class))
             ->addTag('messenger.message_handler');
 
         $builder->register(S3ObjectRemovedHandler::class)
@@ -313,6 +343,27 @@ final class S3StoragePluginServiceProvider implements ServiceProviderInterface
             prefix: $config->uploadsPath,
             blogSwitcher: $blogSwitcher,
             attachment: $attachment,
+            logger: $logger,
+        );
+    }
+
+    public static function createMalwareScanObjectStore(
+        S3Client $s3Client,
+        S3StorageConfiguration $config,
+    ): S3MalwareScanObjectStore {
+        return new S3MalwareScanObjectStore($s3Client, $config->bucket);
+    }
+
+    public static function createMalwareScanGuard(
+        MalwareScanConfiguration $malwareScan,
+        MalwareScanObjectStoreInterface $store,
+        S3StorageConfiguration $config,
+        ?LoggerInterface $logger = null,
+    ): MalwareScanGuard {
+        return new MalwareScanGuard(
+            config: $malwareScan,
+            store: $store,
+            prefix: $config->uploadsPath,
             logger: $logger,
         );
     }

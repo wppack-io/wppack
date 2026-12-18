@@ -53517,24 +53517,67 @@ function createStorageControl(definitions) {
 
 // routes/settings/App.jsx
 const TEXT_DOMAIN = "wppack-storage";
-const parse = ({ storages, uploadsPath }) => ({
+const parse = ({ storages, uploadsPath, malwareScan }) => ({
 	storages: storages.map((storage) => ({
 		...storage,
 		fields: { ...storage.fields }
 	})),
-	uploadsPath
+	uploadsPath,
+	malwareScan: { ...malwareScan }
 });
-const getFields = ({ definitions }) => [{
-	id: "storages",
-	label: (0, import_i18n.__)("Storages", "wppack-storage"),
-	Edit: createStorageControl(definitions)
-}, {
-	id: "uploadsPath",
-	label: (0, import_i18n.__)("Uploads Path", "wppack-storage"),
-	description: (0, import_i18n.__)("Path prefix for uploaded files (e.g. wp-content/uploads).", "wppack-storage"),
-	type: "text"
-}];
-const getForm = () => ({ fields: [section("storages-section", (0, import_i18n.__)("Storages", "wppack-storage"), ["storages"], { description: (0, import_i18n.__)("The primary storage is used for WordPress media uploads.", "wppack-storage") }), section("uploads", (0, import_i18n.__)("Uploads", "wppack-storage"), ["uploadsPath"])] });
+const getLocked = ({ uploadsPathReadonly, malwareScanReadonlyFields }) => ({
+	...uploadsPathReadonly && { uploadsPath: "constant" },
+	...Object.fromEntries(Object.entries(malwareScanReadonlyFields ?? {}).filter(([, isReadonly]) => isReadonly).map(([name]) => [`malwareScan.${name}`, "constant"]))
+});
+const getFields = ({ definitions }) => [
+	{
+		id: "storages",
+		label: (0, import_i18n.__)("Storages", "wppack-storage"),
+		Edit: createStorageControl(definitions)
+	},
+	{
+		id: "uploadsPath",
+		label: (0, import_i18n.__)("Uploads Path", "wppack-storage"),
+		description: (0, import_i18n.__)("Path prefix for uploaded files (e.g. wp-content/uploads).", "wppack-storage"),
+		type: "text"
+	},
+	{
+		id: "malwareScan.enabled",
+		label: (0, import_i18n.__)("Require Malware Scan", "wppack-storage"),
+		description: (0, import_i18n.__)("Publish a direct upload only after Amazon GuardDuty Malware Protection for S3 has scanned it clean. Protect the bucket with a malware protection plan that tags objects first.", "wppack-storage"),
+		type: "boolean",
+		Edit: "toggle"
+	},
+	{
+		id: "malwareScan.infectedAction",
+		label: (0, import_i18n.__)("Infected Files", "wppack-storage"),
+		type: "text",
+		elements: [{
+			value: "quarantine",
+			label: (0, import_i18n.__)("Move to quarantine", "wppack-storage")
+		}, {
+			value: "delete",
+			label: (0, import_i18n.__)("Delete", "wppack-storage")
+		}],
+		isDisabled: ({ item }) => !item.malwareScan?.enabled
+	},
+	{
+		id: "malwareScan.quarantinePrefix",
+		label: (0, import_i18n.__)("Quarantine Prefix", "wppack-storage"),
+		description: (0, import_i18n.__)("Key prefix, from the bucket root and outside the uploads path, that infected files are moved under.", "wppack-storage"),
+		type: "text",
+		isDisabled: ({ item }) => !item.malwareScan?.enabled || item.malwareScan?.infectedAction === "delete"
+	}
+];
+const getForm = () => ({ fields: [
+	section("storages-section", (0, import_i18n.__)("Storages", "wppack-storage"), ["storages"], { description: (0, import_i18n.__)("The primary storage is used for WordPress media uploads.", "wppack-storage") }),
+	section("uploads", (0, import_i18n.__)("Uploads", "wppack-storage"), ["uploadsPath"]),
+	section("malware-scan", (0, import_i18n.__)("Malware Scan", "wppack-storage"), [
+		"malwareScan.enabled",
+		"malwareScan.infectedAction",
+		"malwareScan.quarantinePrefix"
+	])
+] });
 function App() {
 	const settings = useSettings({
 		path: "/wppack/v1/storage/settings",
@@ -53544,7 +53587,7 @@ function App() {
 	const { response } = settings;
 	const fields = (0, import_element.useMemo)(() => response ? getFields(response) : [], [response]);
 	const form = (0, import_element.useMemo)(getForm, []);
-	const locked = (0, import_element.useMemo)(() => response?.uploadsPathReadonly ? { uploadsPath: "constant" } : {}, [response]);
+	const locked = (0, import_element.useMemo)(() => response ? getLocked(response) : {}, [response]);
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SettingsPage, {
 		title: (0, import_i18n.__)("Storage Settings", "wppack-storage"),
 		settings,

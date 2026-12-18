@@ -28,6 +28,8 @@ use WPPack\Component\Storage\Bridge\Azure\AzureStorageAdapterFactory;
 use WPPack\Component\Storage\Bridge\Gcs\GcsStorageAdapterFactory;
 use WPPack\Component\Storage\Bridge\S3\S3StorageAdapterFactory;
 use WPPack\Plugin\S3StoragePlugin\Configuration\S3StorageConfiguration;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\InfectedObjectAction;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanConfiguration;
 
 #[RestRoute(namespace: 'wppack/v1/storage')]
 #[IsGranted('manage_options')]
@@ -99,6 +101,8 @@ final class S3StorageSettingsController extends AbstractRestController
             'uploadsPath' => $constantUploadsPath ?? $uploadsPath,
             'uploadsPathReadonly' => $constantUploadsPath !== null,
             'source' => $source,
+            'malwareScan' => MalwareScanConfiguration::fromEnvironmentOrOptions()->toArray(),
+            'malwareScanReadonlyFields' => MalwareScanConfiguration::readonlyFields(),
             'definitions' => array_map($this->serializeDefinition(...), $this->getDefinitions()),
         ];
     }
@@ -303,11 +307,64 @@ final class S3StorageSettingsController extends AbstractRestController
 
         $saved['storages'] = $storages;
         $saved['primary'] = $primary !== '' ? $primary : (string) array_key_first($storages);
-        if ($this->getConstantUploadsPath() === null) {
-            $saved['uploadsPath'] = \is_string($input['uploadsPath'] ?? null) ? $input['uploadsPath'] : 'wp-content/uploads';
+        $uploadsPath = $this->getConstantUploadsPath();
+        if ($uploadsPath === null) {
+            $uploadsPath = \is_string($input['uploadsPath'] ?? null) ? $input['uploadsPath'] : 'wp-content/uploads';
+            $saved['uploadsPath'] = $uploadsPath;
         }
 
+        $saved[MalwareScanConfiguration::OPTION_KEY] = $this->buildMalwareScanOptions(
+            \is_array($input['malwareScan'] ?? null) ? $input['malwareScan'] : [],
+            \is_array($saved[MalwareScanConfiguration::OPTION_KEY] ?? null) ? $saved[MalwareScanConfiguration::OPTION_KEY] : [],
+            $uploadsPath,
+        );
+
         update_option(S3StorageConfiguration::OPTION_NAME, $saved);
+    }
+
+    /**
+     * The malware scan settings to save; those set by a constant keep their
+     * saved value.
+     *
+     * @param array<mixed> $input
+     * @param array<mixed> $current
+     *
+     * @return array{enabled: bool, infectedAction: string, quarantinePrefix: string}
+     *
+     * @throws \InvalidArgumentException if a value is invalid
+     */
+    private function buildMalwareScanOptions(array $input, array $current, string $uploadsPath): array
+    {
+        $readonly = MalwareScanConfiguration::readonlyFields();
+        $value = static fn(string $name): mixed => $readonly[$name] ? ($current[$name] ?? null) : ($input[$name] ?? $current[$name] ?? null);
+
+        $action = $value('infectedAction') ?? InfectedObjectAction::Quarantine->value;
+        if (!\is_string($action) || InfectedObjectAction::tryFrom($action) === null) {
+            throw new \InvalidArgumentException('Invalid action for infected files.');
+        }
+
+        $prefix = $value('quarantinePrefix') ?? MalwareScanConfiguration::DEFAULT_QUARANTINE_PREFIX;
+        if (!\is_string($prefix) || preg_match('#^[A-Za-z0-9!_.*\'()/-]*$#', $prefix) !== 1) {
+            throw new \InvalidArgumentException('Invalid quarantine prefix.');
+        }
+
+        $config = new MalwareScanConfiguration(
+            enabled: (bool) $value('enabled'),
+            infectedAction: InfectedObjectAction::from($action),
+            quarantinePrefix: $prefix,
+        );
+
+        // Under the uploads path, quarantined files would still be served.
+        $uploadsPath = trim($uploadsPath, '/') . '/';
+        if (
+            $config->enabled
+            && $config->infectedAction === InfectedObjectAction::Quarantine
+            && ($uploadsPath === '/' || str_starts_with($config->quarantinePrefix, $uploadsPath))
+        ) {
+            throw new \InvalidArgumentException('The quarantine prefix must be outside the uploads path.');
+        }
+
+        return $config->toArray();
     }
 
     /**

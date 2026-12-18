@@ -145,3 +145,35 @@ msgstr ""
 
 msgid "Storage"
 msgstr ""
+
+#: routes/settings/App.jsx
+msgid "Require Malware Scan"
+msgstr ""
+
+#: routes/settings/App.jsx
+msgid "Publish a direct upload only after Amazon GuardDuty Malware Protection for S3 has scanned it clean. Protect the bucket with a malware protection plan that tags objects first."
+msgstr ""
+
+#: routes/settings/App.jsx
+msgid "Infected Files"
+msgstr ""
+
+#: routes/settings/App.jsx
+msgid "Move to quarantine"
+msgstr ""
+
+#: routes/settings/App.jsx
+msgid "Delete"
+msgstr ""
+
+#: routes/settings/App.jsx
+msgid "Quarantine Prefix"
+msgstr ""
+
+#: routes/settings/App.jsx
+msgid "Key prefix, from the bucket root and outside the uploads path, that infected files are moved under."
+msgstr ""
+
+#: routes/settings/App.jsx
+msgid "Malware Scan"
+msgstr ""

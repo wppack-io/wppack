@@ -70,6 +70,8 @@ final class PreSignedUrlController extends AbstractRestController
             'url' => $result->url,
             'key' => $result->key,
             'expires_in' => $result->expiresIn,
+            'method' => $result->method,
+            'fields' => (object) $result->fields,
         ]);
     }
 }

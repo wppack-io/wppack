@@ -36,7 +36,86 @@ final class S3StorageSettingsControllerTest extends TestCase
 
         putenv('STORAGE_DSN');
         putenv('WPPACK_STORAGE_UPLOADS_PATH');
-        unset($_ENV['STORAGE_DSN'], $_ENV['WPPACK_STORAGE_UPLOADS_PATH']);
+        putenv('WPPACK_STORAGE_MALWARE_SCAN');
+        unset($_ENV['STORAGE_DSN'], $_ENV['WPPACK_STORAGE_UPLOADS_PATH'], $_ENV['WPPACK_STORAGE_MALWARE_SCAN']);
+    }
+
+    /**
+     * @param array<string, mixed> $body
+     */
+    private function save(array $body): \WPPack\Component\HttpFoundation\JsonResponse
+    {
+        $request = new \WP_REST_Request('POST');
+        $request->set_header('Content-Type', 'application/json');
+        $request->set_body((string) json_encode($body));
+
+        return $this->controller->saveSettings($request);
+    }
+
+    #[Test]
+    public function malwareScanIsOffByDefault(): void
+    {
+        $data = $this->controller->getSettings()->data;
+
+        self::assertIsArray($data);
+        self::assertSame(['enabled' => false, 'infectedAction' => 'quarantine', 'quarantinePrefix' => 'quarantine/'], $data['malwareScan']);
+        self::assertSame(['enabled' => false, 'infectedAction' => false, 'quarantinePrefix' => false], $data['malwareScanReadonlyFields']);
+    }
+
+    #[Test]
+    public function saveSettingsPersistsMalwareScan(): void
+    {
+        $response = $this->save([
+            'storages' => [],
+            'uploadsPath' => 'wp-content/uploads',
+            'malwareScan' => ['enabled' => true, 'infectedAction' => 'delete', 'quarantinePrefix' => 'held'],
+        ]);
+
+        self::assertSame(200, $response->statusCode);
+        self::assertSame(
+            ['enabled' => true, 'infectedAction' => 'delete', 'quarantinePrefix' => 'held/'],
+            get_option(S3StorageConfiguration::OPTION_NAME)['malwareScan'],
+        );
+        self::assertIsArray($response->data);
+        self::assertTrue($response->data['malwareScan']['enabled']);
+    }
+
+    #[Test]
+    public function saveSettingsRejectsInvalidMalwareScanSettings(): void
+    {
+        self::assertSame(400, $this->save(['malwareScan' => ['infectedAction' => 'ignore']])->statusCode);
+        self::assertSame(400, $this->save(['malwareScan' => ['quarantinePrefix' => 'a b']])->statusCode);
+        self::assertSame(
+            ['error' => 'The quarantine prefix must be outside the uploads path.'],
+            $this->save([
+                'uploadsPath' => 'media',
+                'malwareScan' => ['enabled' => true, 'quarantinePrefix' => 'media/quarantine'],
+            ])->data,
+        );
+        self::assertFalse(get_option(S3StorageConfiguration::OPTION_NAME));
+
+        // Off, the prefix is not checked.
+        self::assertSame(200, $this->save([
+            'uploadsPath' => 'media',
+            'malwareScan' => ['enabled' => false, 'quarantinePrefix' => 'media/quarantine'],
+        ])->statusCode);
+    }
+
+    #[Test]
+    public function saveSettingsKeepsMalwareScanSetByEnvironment(): void
+    {
+        update_option(S3StorageConfiguration::OPTION_NAME, ['malwareScan' => ['enabled' => false]]);
+        putenv('WPPACK_STORAGE_MALWARE_SCAN=1');
+
+        $response = $this->save(['malwareScan' => ['enabled' => false, 'infectedAction' => 'delete']]);
+
+        self::assertSame(200, $response->statusCode);
+        $saved = get_option(S3StorageConfiguration::OPTION_NAME)['malwareScan'];
+        self::assertFalse($saved['enabled'], 'the saved value is left as it was');
+        self::assertSame('delete', $saved['infectedAction']);
+        self::assertIsArray($response->data);
+        self::assertTrue($response->data['malwareScan']['enabled'], 'the environment applies');
+        self::assertTrue($response->data['malwareScanReadonlyFields']['enabled']);
     }
 
     #[Test]

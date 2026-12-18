@@ -126,3 +126,27 @@ msgstr "保存"
 
 msgid "Storage"
 msgstr "ストレージ"
+
+msgid "Require Malware Scan"
+msgstr "マルウェアスキャンを必須にする"
+
+msgid "Publish a direct upload only after Amazon GuardDuty Malware Protection for S3 has scanned it clean. Protect the bucket with a malware protection plan that tags objects first."
+msgstr "ブラウザ直接アップロードのファイルを、Amazon GuardDuty Malware Protection for S3 のスキャンで脅威が見つからなかった後にだけ公開します。先にオブジェクトへタグを付けるマルウェア保護プランでバケットを保護してください。"
+
+msgid "Infected Files"
+msgstr "感染ファイル"
+
+msgid "Move to quarantine"
+msgstr "隔離先へ移動"
+
+msgid "Delete"
+msgstr "削除"
+
+msgid "Quarantine Prefix"
+msgstr "隔離先プレフィックス"
+
+msgid "Key prefix, from the bucket root and outside the uploads path, that infected files are moved under."
+msgstr "感染ファイルの移動先となるキーのプレフィックス。バケットのルートからのパスで、アップロードパスの外を指定します。"
+
+msgid "Malware Scan"
+msgstr "マルウェアスキャン"

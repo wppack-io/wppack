@@ -15,6 +15,7 @@ namespace WPPack\Plugin\S3StoragePlugin\Tests\Message;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Plugin\S3StoragePlugin\Message\MalwareScanResultMessage;
 use WPPack\Plugin\S3StoragePlugin\Message\S3EventNormalizer;
 use WPPack\Plugin\S3StoragePlugin\Message\S3ObjectCreatedMessage;
 use WPPack\Plugin\S3StoragePlugin\Message\S3ObjectRemovedMessage;
@@ -395,5 +396,62 @@ final class S3EventNormalizerTest extends TestCase
         $messages = $this->normalizer->normalize($event);
 
         self::assertSame([], $messages);
+    }
+
+    #[Test]
+    public function normalizeGuardDutyScanResultEvent(): void
+    {
+        // Shape of the EventBridge event GuardDuty Malware Protection for S3 sends.
+        $event = [
+            'version' => '0',
+            'id' => '72c7d362-737a-6dce-fc78-9e27a0171419',
+            'detail-type' => 'GuardDuty Malware Protection Object Scan Result',
+            'source' => 'aws.guardduty',
+            'account' => '111122223333',
+            'region' => 'us-east-1',
+            'resources' => ['arn:aws:guardduty:us-east-1:111122223333:malware-protection-plan/b4c7f464ab3a4EXAMPLE'],
+            'detail' => [
+                'schemaVersion' => '1.0',
+                'scanStatus' => 'COMPLETED',
+                'resourceType' => 'S3_OBJECT',
+                's3ObjectDetails' => [
+                    'bucketName' => 'my-bucket',
+                    'objectKey' => 'wp-content/uploads/2026/12/abc-my photo.jpg',
+                    'eTag' => 'ASIAI44QH8DHBEXAMPLE',
+                    'versionId' => 'd41d8cd98f00b204e9800998eEXAMPLE',
+                    's3Throttled' => false,
+                ],
+                'scanResultDetails' => [
+                    'scanResultStatus' => 'THREATS_FOUND',
+                    'threats' => [['name' => 'EICAR-Test-File (not a virus)']],
+                ],
+            ],
+        ];
+
+        $messages = $this->normalizer->normalize($event);
+
+        self::assertEquals([
+            new MalwareScanResultMessage(
+                bucket: 'my-bucket',
+                key: 'wp-content/uploads/2026/12/abc-my photo.jpg',
+                scanResultStatus: 'THREATS_FOUND',
+            ),
+        ], $messages);
+    }
+
+    #[Test]
+    public function skipsOtherGuardDutyEvents(): void
+    {
+        self::assertSame([], $this->normalizer->normalize([
+            'source' => 'aws.guardduty',
+            'detail-type' => 'GuardDuty Finding',
+            'detail' => ['type' => 'Recon:EC2/PortProbeUnprotectedPort'],
+        ]));
+
+        self::assertSame([], $this->normalizer->normalize([
+            'source' => 'aws.guardduty',
+            'detail-type' => 'GuardDuty Malware Protection Object Scan Result',
+            'detail' => ['s3ObjectDetails' => ['bucketName' => 'my-bucket']],
+        ]));
     }
 }

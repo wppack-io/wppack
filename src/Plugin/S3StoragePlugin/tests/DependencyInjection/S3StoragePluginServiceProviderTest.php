@@ -43,8 +43,12 @@ use WPPack\Plugin\S3StoragePlugin\Attachment\RegisterAttachmentController;
 use WPPack\Plugin\S3StoragePlugin\Configuration\S3StorageConfiguration;
 use WPPack\Plugin\S3StoragePlugin\DependencyInjection\S3StoragePluginServiceProvider;
 use WPPack\Plugin\S3StoragePlugin\Handler\GenerateThumbnailsHandler;
+use WPPack\Plugin\S3StoragePlugin\Handler\MalwareScanResultHandler;
 use WPPack\Plugin\S3StoragePlugin\Handler\S3ObjectCreatedHandler;
 use WPPack\Plugin\S3StoragePlugin\Handler\S3ObjectRemovedHandler;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanConfiguration;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanGuard;
+use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanObjectStoreInterface;
 use WPPack\Plugin\S3StoragePlugin\Message\S3EventNormalizer;
 use WPPack\Plugin\S3StoragePlugin\PreSignedUrl\PreSignedUrlController;
 use WPPack\Plugin\S3StoragePlugin\PreSignedUrl\PreSignedUrlGenerator;
@@ -309,11 +313,42 @@ final class S3StoragePluginServiceProviderTest extends TestCase
         self::assertTrue($definition->hasTag('messenger.message_handler'));
 
         $arguments = $definition->getArguments();
-        self::assertCount(2, $arguments);
+        self::assertCount(3, $arguments);
         self::assertInstanceOf(Reference::class, $arguments[0]);
         self::assertSame(AttachmentRegistrar::class, (string) $arguments[0]);
         self::assertInstanceOf(Reference::class, $arguments[1]);
         self::assertSame(S3StorageConfiguration::class, (string) $arguments[1]);
+        self::assertInstanceOf(Reference::class, $arguments[2]);
+        self::assertSame(MalwareScanGuard::class, (string) $arguments[2]);
+    }
+
+    #[Test]
+    public function registersMalwareScanServices(): void
+    {
+        $this->provider->register($this->builder);
+
+        self::assertSame(
+            [MalwareScanConfiguration::class, 'fromEnvironmentOrOptions'],
+            $this->builder->findDefinition(MalwareScanConfiguration::class)->getFactory(),
+        );
+        self::assertSame('createMalwareScanGuard', $this->builder->findDefinition(MalwareScanGuard::class)->getFactory()[1] ?? null);
+        self::assertTrue($this->builder->findDefinition(MalwareScanResultHandler::class)->hasTag('messenger.message_handler'));
+
+        $arguments = $this->builder->findDefinition(RegisterAttachmentController::class)->getArguments();
+        self::assertSame(MalwareScanGuard::class, (string) $arguments[3]);
+    }
+
+    #[Test]
+    public function createMalwareScanGuardUsesTheUploadsPath(): void
+    {
+        $guard = S3StoragePluginServiceProvider::createMalwareScanGuard(
+            new MalwareScanConfiguration(enabled: true),
+            $this->createStub(MalwareScanObjectStoreInterface::class),
+            new S3StorageConfiguration(dsn: 's3://b', bucket: 'b', region: 'us-east-1', uploadsPath: 'wp-content/uploads'),
+        );
+
+        self::assertTrue($guard->isEnabled());
+        self::assertSame('wp-content/uploads/2026/12/a.jpg', $guard->toObjectKey('2026/12/a.jpg'));
     }
 
     #[Test]

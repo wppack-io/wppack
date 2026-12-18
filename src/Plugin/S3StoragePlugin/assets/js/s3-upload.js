@@ -2,7 +2,7 @@
  * WPPack S3 Direct Upload Interceptor
  *
  * Replaces WordPress default media uploads with S3 direct uploads
- * via pre-signed URLs.
+ * via pre-signed POST forms (or PUT URLs).
  */
 (function () {
     'use strict';
@@ -77,6 +77,7 @@
     function putToS3(up, file, nativeFile, presigned) {
         return new Promise(function (resolve, reject) {
             var xhr = new XMLHttpRequest();
+            var isPost = presigned.method === 'POST';
 
             xhr.upload.addEventListener('progress', function (e) {
                 if (e.lengthComputable) {
@@ -105,13 +106,55 @@
                 reject(new Error('S3 upload was aborted.'));
             });
 
+            if (isPost) {
+                // S3 checks the signed policy: key, Content-Type and size.
+                // The file must be the last field.
+                var form = new FormData();
+                Object.keys(presigned.fields || {}).forEach(function (name) {
+                    form.append(name, presigned.fields[name]);
+                });
+                form.append('file', nativeFile);
+
+                xhr.open('POST', presigned.url, true);
+                xhr.send(form);
+                return;
+            }
+
             xhr.open('PUT', presigned.url, true);
             xhr.setRequestHeader('Content-Type', nativeFile.type || 'application/octet-stream');
             xhr.send(nativeFile);
         });
     }
 
-    function registerAttachment(key) {
+    var SCAN_TIMEOUT = 5 * 60 * 1000;
+
+    /**
+     * Registers the attachment. While the malware scan has not finished, the
+     * server answers 202 and the request is repeated.
+     */
+    function registerAttachment(key, startedAt) {
+        startedAt = startedAt || Date.now();
+
+        return requestRegistration(key).then(function (result) {
+            if (result.status !== 202) {
+                return result.data;
+            }
+
+            if (Date.now() - startedAt > SCAN_TIMEOUT) {
+                throw new Error('The malware scan did not finish in time. The file is published once it is scanned.');
+            }
+
+            var delay = (result.data.retry_after || 2) * 1000;
+
+            return new Promise(function (resolve) {
+                setTimeout(resolve, delay);
+            }).then(function () {
+                return registerAttachment(key, startedAt);
+            });
+        });
+    }
+
+    function requestRegistration(key) {
         return fetch(config.registerUrl, {
             method: 'POST',
             headers: {
@@ -124,7 +167,7 @@
                 if (!res.ok) {
                     throw new Error(data.error || 'Failed to register attachment.');
                 }
-                return data;
+                return { status: res.status, data: data };
             });
         });
     }
