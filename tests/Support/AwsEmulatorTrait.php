@@ -98,6 +98,36 @@ trait AwsEmulatorTrait
         )->getContent();
     }
 
+    /**
+     * Sends a browser-style upload: multipart/form-data with the fields, then
+     * the file as "file", as S3 POST Object expects.
+     *
+     * @param array<string, string> $fields
+     */
+    private static function awsPostForm(string $url, array $fields, string $contents, string $filename = 'file'): \Symfony\Contracts\HttpClient\ResponseInterface
+    {
+        $boundary = '----wppack' . bin2hex(random_bytes(8));
+        $body = '';
+
+        foreach ($fields as $name => $value) {
+            $body .= sprintf("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n", $boundary, $name, $value);
+        }
+
+        $body .= sprintf(
+            "--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"%s\"\r\nContent-Type: %s\r\n\r\n%s\r\n--%s--\r\n",
+            $boundary,
+            $filename,
+            $fields['Content-Type'] ?? 'application/octet-stream',
+            $contents,
+            $boundary,
+        );
+
+        return HttpClient::create(['cafile' => (string) getenv('WPPACK_TEST_AWS_CA')])->request('POST', $url, [
+            'headers' => ['content-type' => 'multipart/form-data; boundary=' . $boundary],
+            'body' => $body,
+        ]);
+    }
+
     private static function uniqueName(string $prefix): string
     {
         return $prefix . '-' . bin2hex(random_bytes(4));

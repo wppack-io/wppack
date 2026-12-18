@@ -13,6 +13,10 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Storage\Bridge\S3\Tests;
 
+use AsyncAws\Core\Configuration;
+use AsyncAws\Core\Credentials\CredentialProvider;
+use AsyncAws\Core\Credentials\Credentials;
+use AsyncAws\Core\Credentials\NullProvider;
 use AsyncAws\Core\Stream\ResultStream;
 use AsyncAws\Core\Test\ResultMockFactory;
 use AsyncAws\S3\Exception\NoSuchKeyException;
@@ -29,10 +33,14 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Contracts\HttpClient\ResponseInterface;
+use WPPack\Component\Storage\Bridge\S3\S3PresignedPost;
 use WPPack\Component\Storage\Bridge\S3\S3StorageAdapter;
+use WPPack\Component\Storage\Exception\InvalidArgumentException;
 use WPPack\Component\Storage\Exception\ObjectNotFoundException;
+use WPPack\Component\Storage\Exception\StorageException;
 
 #[CoversClass(S3StorageAdapter::class)]
+#[CoversClass(S3PresignedPost::class)]
 final class S3StorageAdapterTest extends TestCase
 {
     #[Test]
@@ -733,5 +741,86 @@ final class S3StorageAdapterTest extends TestCase
             ->willReturn('');
 
         return new NoSuchKeyException($response);
+    }
+
+    #[Test]
+    public function temporaryUploadFormSignsAPolicyOfTheConditions(): void
+    {
+        $client = new S3Client(['region' => 'ap-northeast-1', 'accessKeyId' => 'AKIDEXAMPLE', 'accessKeySecret' => 'secret']);
+        $adapter = new S3StorageAdapter($client, 'my-bucket', 'wp-content/uploads');
+        $expiration = new \DateTimeImmutable('2030-01-02T03:04:05+09:00');
+
+        $form = $adapter->temporaryUploadForm('2026/12/a b.png', $expiration, [
+            'Content-Type' => 'image/png',
+            'content-length-range' => [10, 20],
+        ]);
+
+        self::assertSame('https://my-bucket.s3.ap-northeast-1.amazonaws.com/', $form->url);
+        self::assertSame('wp-content/uploads/2026/12/a b.png', $form->fields['key']);
+        self::assertSame('image/png', $form->fields['Content-Type']);
+        self::assertSame('AWS4-HMAC-SHA256', $form->fields['x-amz-algorithm']);
+        $date = substr($form->fields['x-amz-date'], 0, 8);
+        self::assertMatchesRegularExpression('/^\d{8}T\d{6}Z$/', $form->fields['x-amz-date']);
+        self::assertSame('AKIDEXAMPLE/' . $date . '/ap-northeast-1/s3/aws4_request', $form->fields['x-amz-credential']);
+        self::assertArrayNotHasKey('x-amz-security-token', $form->fields);
+
+        $policy = json_decode(base64_decode($form->fields['Policy'], true) ?: '', true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame([
+            'expiration' => '2030-01-01T18:04:05Z',
+            'conditions' => [
+                ['bucket' => 'my-bucket'],
+                ['key' => 'wp-content/uploads/2026/12/a b.png'],
+                ['x-amz-algorithm' => 'AWS4-HMAC-SHA256'],
+                ['x-amz-credential' => $form->fields['x-amz-credential']],
+                ['x-amz-date' => $form->fields['x-amz-date']],
+                ['Content-Type' => 'image/png'],
+                ['content-length-range', 10, 20],
+            ],
+        ], $policy);
+
+        // SigV4: HMAC chain of "AWS4" + secret, date, region, service, terminator.
+        $key = 'AWS4secret';
+        foreach ([$date, 'ap-northeast-1', 's3', 'aws4_request'] as $part) {
+            $key = hash_hmac('sha256', $part, $key, true);
+        }
+        self::assertSame(hash_hmac('sha256', $form->fields['Policy'], $key), $form->fields['X-Amz-Signature']);
+    }
+
+    #[Test]
+    public function temporaryUploadFormCarriesTheSessionToken(): void
+    {
+        $credentials = new class implements CredentialProvider {
+            public function getCredentials(Configuration $configuration): Credentials
+            {
+                return new Credentials('ASIAEXAMPLE', 'secret', 'session-token');
+            }
+        };
+        $client = new S3Client(['region' => 'us-east-1', 'endpoint' => 'https://127.0.0.1:9000'], $credentials);
+        $adapter = new S3StorageAdapter($client, 'my-bucket', credentialProvider: $credentials);
+
+        $form = $adapter->temporaryUploadForm('a.txt', new \DateTimeImmutable('+1 hour'));
+
+        self::assertSame('https://127.0.0.1:9000/my-bucket', $form->url, 'an IP endpoint is path-style');
+        self::assertSame('session-token', $form->fields['x-amz-security-token']);
+        self::assertStringContainsString('"x-amz-security-token":"session-token"', base64_decode($form->fields['Policy'], true) ?: '');
+        self::assertArrayNotHasKey('Content-Type', $form->fields);
+    }
+
+    #[Test]
+    public function temporaryUploadFormNeedsCredentials(): void
+    {
+        $adapter = new S3StorageAdapter(new S3Client(['region' => 'us-east-1'], new NullProvider()), 'my-bucket', credentialProvider: new NullProvider());
+
+        $this->expectException(StorageException::class);
+        $adapter->temporaryUploadForm('a.txt', new \DateTimeImmutable('+1 hour'));
+    }
+
+    #[Test]
+    public function temporaryUploadFormRejectsAnInvalidSizeRange(): void
+    {
+        $adapter = new S3StorageAdapter(new S3Client(['region' => 'us-east-1', 'accessKeyId' => 'a', 'accessKeySecret' => 'b']), 'my-bucket');
+
+        $this->expectException(InvalidArgumentException::class);
+        $adapter->temporaryUploadForm('a.txt', new \DateTimeImmutable('+1 hour'), ['content-length-range' => [20, 10]]);
     }
 }

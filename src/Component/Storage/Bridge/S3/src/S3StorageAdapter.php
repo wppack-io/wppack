@@ -13,11 +13,14 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Storage\Bridge\S3;
 
+use AsyncAws\Core\Credentials\ChainProvider;
+use AsyncAws\Core\Credentials\CredentialProvider;
 use AsyncAws\S3\Exception\NoSuchKeyException;
 use AsyncAws\S3\Input\CopyObjectRequest;
 use AsyncAws\S3\Input\DeleteObjectRequest;
 use AsyncAws\S3\Input\DeleteObjectsRequest;
 use AsyncAws\S3\Input\GetObjectRequest;
+use AsyncAws\S3\Input\HeadBucketRequest;
 use AsyncAws\S3\Input\HeadObjectRequest;
 use AsyncAws\S3\Input\ListObjectsV2Request;
 use AsyncAws\S3\Input\PutObjectAclRequest;
@@ -27,18 +30,100 @@ use AsyncAws\S3\ValueObject\AwsObject;
 use AsyncAws\S3\ValueObject\Delete;
 use AsyncAws\S3\ValueObject\ObjectIdentifier;
 use WPPack\Component\Storage\Adapter\AbstractStorageAdapter;
+use WPPack\Component\Storage\Exception\InvalidArgumentException;
 use WPPack\Component\Storage\Exception\ObjectNotFoundException;
+use WPPack\Component\Storage\Exception\StorageException;
 use WPPack\Component\Storage\ObjectMetadata;
 use WPPack\Component\Storage\Visibility;
 
 final class S3StorageAdapter extends AbstractStorageAdapter
 {
+    private ?CredentialProvider $defaultCredentialProvider = null;
+
+    /**
+     * @param CredentialProvider|null $credentialProvider signs upload forms;
+     *                                                    defaults to the chain the S3Client uses (configuration,
+     *                                                    environment, profile, container / instance role)
+     */
     public function __construct(
         private readonly S3Client $s3Client,
         private readonly string $bucket,
         private readonly string $prefix = '',
         private readonly ?string $publicUrl = null,
+        private readonly ?CredentialProvider $credentialProvider = null,
     ) {}
+
+    /**
+     * Creates a browser upload form whose policy S3 checks on upload: the
+     * exact key, and optionally the Content-Type and a size range.
+     *
+     * A pre-signed PUT URL signs only the host, so S3 does not check the
+     * Content-Type or the size of what is sent to it; a POST policy does.
+     *
+     * @param array{Content-Type?: string, content-length-range?: array{int, int}} $conditions
+     *
+     * @throws InvalidArgumentException if the size range is invalid
+     * @throws StorageException         if no credentials are available to sign the policy
+     */
+    public function temporaryUploadForm(string $path, \DateTimeInterface $expiration, array $conditions = []): S3PresignedPost
+    {
+        $configuration = $this->s3Client->getConfiguration();
+        $credentials = ($this->credentialProvider ?? $this->getDefaultCredentialProvider())->getCredentials($configuration);
+
+        if ($credentials === null) {
+            throw new StorageException('Cannot sign an S3 upload form without AWS credentials.');
+        }
+
+        $region = $configuration->get('region') ?? 'us-east-1';
+        $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        $date = $now->format('Ymd');
+        $fields = [
+            'key' => $this->prefixPath($path),
+            'x-amz-algorithm' => 'AWS4-HMAC-SHA256',
+            'x-amz-credential' => sprintf('%s/%s/%s/s3/aws4_request', $credentials->getAccessKeyId(), $date, $region),
+            'x-amz-date' => $now->format('Ymd\\THis\\Z'),
+        ];
+
+        if (($sessionToken = $credentials->getSessionToken()) !== null) {
+            $fields['x-amz-security-token'] = $sessionToken;
+        }
+
+        if (isset($conditions['Content-Type'])) {
+            $fields['Content-Type'] = $conditions['Content-Type'];
+        }
+
+        $policyConditions = [['bucket' => $this->bucket]];
+        foreach ($fields as $name => $value) {
+            $policyConditions[] = [$name => $value];
+        }
+
+        if (isset($conditions['content-length-range'])) {
+            [$min, $max] = $conditions['content-length-range'];
+
+            if ($min < 0 || $max < $min) {
+                throw new InvalidArgumentException(sprintf('Invalid content-length-range [%d, %d].', $min, $max));
+            }
+
+            $policyConditions[] = ['content-length-range', $min, $max];
+        }
+
+        $policy = base64_encode(json_encode([
+            'expiration' => \DateTimeImmutable::createFromInterface($expiration)
+                ->setTimezone(new \DateTimeZone('UTC'))
+                ->format('Y-m-d\\TH:i:s\\Z'),
+            'conditions' => $policyConditions,
+        ], \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_SLASHES));
+
+        $signingKey = hash_hmac('sha256', $date, 'AWS4' . $credentials->getSecretKey(), true);
+        $signingKey = hash_hmac('sha256', $region, $signingKey, true);
+        $signingKey = hash_hmac('sha256', 's3', $signingKey, true);
+        $signingKey = hash_hmac('sha256', 'aws4_request', $signingKey, true);
+
+        $fields['Policy'] = $policy;
+        $fields['X-Amz-Signature'] = hash_hmac('sha256', $policy, $signingKey);
+
+        return new S3PresignedPost($this->bucketUrl(), $fields);
+    }
 
     public function getName(): string
     {
@@ -406,6 +491,22 @@ final class S3StorageAdapter extends AbstractStorageAdapter
                 );
             }
         }
+    }
+
+    /**
+     * The URL of the bucket, as the client resolves it: virtual-hosted or
+     * path-style, custom endpoint, region.
+     */
+    private function bucketUrl(): string
+    {
+        $url = $this->s3Client->presign(new HeadBucketRequest(['Bucket' => $this->bucket]));
+
+        return explode('?', $url, 2)[0];
+    }
+
+    private function getDefaultCredentialProvider(): CredentialProvider
+    {
+        return $this->defaultCredentialProvider ??= ChainProvider::createDefaultChain();
     }
 
     private function prefixPath(string $path): string

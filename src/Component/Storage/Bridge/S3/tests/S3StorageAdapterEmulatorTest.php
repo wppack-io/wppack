@@ -174,6 +174,62 @@ final class S3StorageAdapterEmulatorTest extends TestCase
     }
 
     #[Test]
+    public function uploadFormIsAcceptedWithinItsPolicy(): void
+    {
+        $form = $this->adapter->temporaryUploadForm('f/photo 1.png', new \DateTimeImmutable('+5 minutes'), [
+            'Content-Type' => 'image/png',
+            'content-length-range' => [1, 10],
+        ]);
+
+        $response = self::awsPostForm($form->url, $form->fields, '0123456789');
+        self::assertSame(204, $response->getStatusCode(), $response->getContent(false));
+
+        self::assertSame('0123456789', $this->adapter->read('f/photo 1.png'));
+        self::assertSame('image/png', $this->adapter->metadata('f/photo 1.png')->mimeType);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>, string, int, string}>
+     */
+    public static function policyViolations(): iterable
+    {
+        yield 'too large' => [[], '01234567890', 400, 'EntityTooLarge'];
+        yield 'other content type' => [['Content-Type' => 'text/html'], '0123', 403, 'Content-Type'];
+        yield 'other key' => [['key' => 'uploads/f/other.png'], '0123', 403, '$key'];
+        yield 'outside the prefix' => [['key' => 'elsewhere/photo.png'], '0123', 403, '$key'];
+    }
+
+    /**
+     * @param array<string, string> $override
+     */
+    #[Test]
+    #[DataProvider('policyViolations')]
+    public function uploadFormRejectsWhatItsPolicyDoesNotAllow(array $override, string $contents, int $status, string $reason): void
+    {
+        $form = $this->adapter->temporaryUploadForm('f/photo.png', new \DateTimeImmutable('+5 minutes'), [
+            'Content-Type' => 'image/png',
+            'content-length-range' => [1, 10],
+        ]);
+
+        $response = self::awsPostForm($form->url, array_replace($form->fields, $override), $contents);
+
+        self::assertSame($status, $response->getStatusCode());
+        self::assertStringContainsString($reason, $response->getContent(false));
+        self::assertSame([], $this->paths('', true), 'nothing was stored');
+    }
+
+    #[Test]
+    public function expiredUploadFormIsRejected(): void
+    {
+        $form = $this->adapter->temporaryUploadForm('f/photo.png', new \DateTimeImmutable('-1 minute'));
+
+        $response = self::awsPostForm($form->url, $form->fields, 'x');
+
+        self::assertSame(403, $response->getStatusCode());
+        self::assertStringContainsString('expired', $response->getContent(false));
+    }
+
+    #[Test]
     public function visibilityNeedsABucketWithAcls(): void
     {
         $bucket = self::uniqueName('wppack-acl');

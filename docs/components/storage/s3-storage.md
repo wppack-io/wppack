@@ -87,6 +87,7 @@ $adapter = new S3StorageAdapter(
 | `$bucket` | `string` | バケット名 |
 | `$prefix` | `string` | パスプレフィックス（デフォルト: `''`） |
 | `$publicUrl` | `?string` | 公開ベース URL（デフォルト: `null`） |
+| `$credentialProvider` | `?CredentialProvider` | アップロードフォームの署名に使う認証情報（デフォルト: S3Client と同じデフォルトチェーン） |
 
 ## URL 生成
 
@@ -125,7 +126,32 @@ $url = $adapter->temporaryUploadUrl('uploads/photo.jpg', new \DateTimeImmutable(
 // => 'https://my-bucket.s3.amazonaws.com/uploads/uploads/photo.jpg?X-Amz-Signature=...'
 ```
 
-`$options` に `Content-Type` や `Content-Length` を指定すると、アップロード時にその値が強制されます。
+async-aws のプリサイン URL が署名するのは `host` ヘッダーだけです。`$options` の `Content-Type` と `Content-Length` は URL に含まれず、S3 はアップロードされる内容の Content-Type やサイズを検証しません。それらを S3 に検証させるには、次のアップロードフォームを使います。
+
+### 署名付きアップロードフォーム（POST ポリシー）
+
+`temporaryUploadForm()` は S3 の POST Object 用に、SigV4 で署名したポリシー付きのフォームを生成します（`S3StorageAdapter` 固有のメソッド）。S3 はアップロード時にポリシーの条件を検証し、条件に合わないアップロードを拒否します。
+
+```php
+$form = $adapter->temporaryUploadForm('2026/12/photo.jpg', new \DateTimeImmutable('+1 hour'), [
+    'Content-Type' => 'image/jpeg',
+    'content-length-range' => [1, 10 * 1024 * 1024],
+]);
+
+$form->url;    // => 'https://my-bucket.s3.ap-northeast-1.amazonaws.com/'
+$form->fields; // => ['key' => 'uploads/2026/12/photo.jpg', 'Content-Type' => 'image/jpeg', 'x-amz-credential' => ..., 'Policy' => ..., 'X-Amz-Signature' => ...]
+```
+
+クライアントは `$form->fields` のすべてのフィールドと、最後にファイル本体（フィールド名 `file`）を `multipart/form-data` で `$form->url` へ POST します。
+
+| 条件 | 違反時の S3 の応答 |
+|------|------------------|
+| キー（完全一致） | 403 `AccessDenied` |
+| `Content-Type`（完全一致、指定時） | 403 `AccessDenied` |
+| `content-length-range`（指定時） | 400 `EntityTooLarge` / `EntityTooSmall` |
+| 有効期限 | 403 `AccessDenied`（Policy expired） |
+
+URL はクライアントの設定（カスタムエンドポイント、パススタイル、リージョン）から決まります。一時的な認証情報（IAM ロール）の場合は `x-amz-security-token` もフィールドとポリシーに含まれます。認証情報が得られない場合は `StorageException` を投げます。
 
 ## パスプレフィックス
 
@@ -184,6 +210,7 @@ $adapter = Storage::fromDsn('s3://my-bucket?endpoint=https://<account-id>.r2.clo
 | `publicUrl()` | URL 構築（API 呼び出しなし） |
 | `temporaryUrl()` | プリサイン URL 生成（GET） |
 | `temporaryUploadUrl()` | プリサイン URL 生成（PUT） |
+| `temporaryUploadForm()` | POST ポリシーの生成と署名（S3 API の呼び出しなし） |
 | `listContents()` | `ListObjectsV2`（ページネーション対応） |
 
 ## 内部メソッドマッピング
