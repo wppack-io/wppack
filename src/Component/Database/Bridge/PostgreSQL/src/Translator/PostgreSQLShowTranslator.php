@@ -232,8 +232,8 @@ final class PostgreSQLShowTranslator
         $sql = rtrim(trim($sql), "; \t\r\n");
         $id = self::IDENTIFIER;
 
-        if (preg_match('/^SELECT\s+@@/i', $sql)) {
-            return [$this->systemVariables($sql)];
+        if (preg_match('/^SELECT\s+@@/i', $sql) && ($variables = $this->systemVariables($sql)) !== null) {
+            return [$variables];
         }
 
         if (preg_match("/^(?:DESCRIBE|DESC|EXPLAIN)\s+(?:$id\s*\.\s*)?($id)(?:\s+(.+))?$/i", $sql, $m)
@@ -410,15 +410,19 @@ final class PostgreSQLShowTranslator
         );
     }
 
-    private function systemVariables(string $sql): string
+    /**
+     * A plain list of system variables, or null for other queries with them,
+     * which the query translator takes.
+     */
+    private function systemVariables(string $sql): ?string
     {
         $columns = [];
         foreach (StatementSplitter::list((string) preg_replace('/^SELECT\s+/i', '', $sql)) as $item) {
             if (!preg_match('/^(@@(?:(?:SESSION|GLOBAL)\s*\.\s*)?(\w+))(?:\s+(?:AS\s+)?[`"\']?(\w+)[`"\']?)?(?:\s+LIMIT\s+\d+)?$/i', $item, $m)) {
-                throw new UnsupportedFeatureException($sql, 'pgsql', ['Only plain lists of system variables can be selected.']);
+                return null;
             }
 
-            $columns[] = \sprintf('%s AS "%s"', $this->literal(self::VARIABLES[strtolower($m[2])] ?? ''), ($m[3] ?? '') !== '' ? $m[3] : $m[1]);
+            $columns[] = \sprintf('%s AS "%s"', self::variable($m[2]) ?? "''", ($m[3] ?? '') !== '' ? $m[3] : $m[1]);
         }
 
         return 'SELECT ' . implode(', ', $columns);
@@ -431,9 +435,15 @@ final class PostgreSQLShowTranslator
      */
     public static function variable(string $name): ?string
     {
-        $value = self::VARIABLES[strtolower($name)] ?? null;
+        $name = strtolower($name);
+        $value = self::VARIABLES[$name] ?? null;
 
-        return $value === null ? null : "'" . str_replace("'", "''", $value) . "'";
+        return match (true) {
+            $name === 'hostname' => "COALESCE(HOST(INET_SERVER_ADDR()), 'localhost')",
+            $name === 'port' => 'COALESCE(INET_SERVER_PORT(), 5432)',
+            $value === null => null,
+            default => "'" . str_replace("'", "''", $value) . "'",
+        };
     }
 
     private function unquote(string $identifier): string

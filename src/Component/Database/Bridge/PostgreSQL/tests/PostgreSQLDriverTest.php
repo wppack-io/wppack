@@ -175,6 +175,19 @@ final class PostgreSQLDriverTest extends TestCase
     }
 
     #[Test]
+    public function anIdThatIsGeneratedReplacesOneThatWasSetByAPreparedQuery(): void
+    {
+        $set = $this->driver->prepare(\sprintf("SELECT SET_CONFIG('%s', ?, false) AS v", PostgreSQLDriver::INSERT_ID_SETTING));
+        $set->executeQuery(['42']);
+        $set->close();
+
+        $this->driver->executeStatement('INSERT INTO wppack_test_table (name) VALUES (?) RETURNING id AS "' . PostgreSQLDriver::INSERT_ID_COLUMN . '"', ['Gus']);
+
+        $setting = $this->driver->executeQuery(\sprintf("SELECT CURRENT_SETTING('%s', true) AS v", PostgreSQLDriver::INSERT_ID_SETTING))->fetchOne();
+        self::assertSame('', $setting);
+    }
+
+    #[Test]
     public function preparedStatementsBehaveLikeDirectOnes(): void
     {
         $this->driver->executeStatement('CREATE TEMPORARY TABLE dated (id SERIAL, at TIMESTAMP)');

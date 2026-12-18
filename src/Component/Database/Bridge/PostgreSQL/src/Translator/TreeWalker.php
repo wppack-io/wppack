@@ -23,7 +23,7 @@ namespace WPPack\Component\Database\Bridge\PostgreSQL\Translator;
  * MySQL adds the ID of each row it finds to the list as it reads the rows, and
  * so finds only descendants read after their parent; the recursive query finds
  * them all. The column of the variable, `@pv := 5`, is kept; when the start
- * is bound, it is named `@pv := ?`.
+ * is bound, it is named `@pv`.
  */
 final class TreeWalker
 {
@@ -48,7 +48,8 @@ final class TreeWalker
 
         // The start is bound once, where it was: the table and the columns
         // come before it, and are written twice or after it.
-        if (str_contains($m['table'], '?') || str_contains($m['columns'], '?')) {
+        // ... AND LENGTH(...) OR b: the OR would take in the walk.
+        if (str_contains($m['table'], '?') || str_contains($m['columns'], '?') || preg_match('/^\s*OR\b/i', $m['rest'])) {
             return $sql;
         }
 
@@ -71,7 +72,8 @@ final class TreeWalker
             $parent,
             $id,
             $m['columns'],
-            $m['init'],
+            // A placeholder in a name would be counted as one.
+            $m['start'] === '?' ? '@' . $m['var'] : $m['init'],
             $m['start'],
             $rest,
         );

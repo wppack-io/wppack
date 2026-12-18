@@ -188,9 +188,19 @@ final class SelectNormalizer
         // after them.
         if (isset($clauses['GROUP BY']) && preg_match('/^(.+?)\s+WITH\s+ROLLUP$/is', $clauses['GROUP BY'], $rollup)) {
             $clauses['GROUP BY'] = 'ROLLUP (' . $rollup[1] . ')';
-            $list = StatementSplitter::list($rollup[1]);
-            if (!isset($clauses['ORDER BY']) && array_filter($list, ctype_digit(...)) === []) {
-                $clauses['ORDER BY'] = implode(', ', array_map(static fn(string $group): string => \sprintf('GROUPING(%1$s), %1$s IS NOT NULL, %1$s', $group), $list));
+            // PostgreSQL takes an alias or a position only on its own, so the
+            // groups are written out, which must not repeat a placeholder.
+            $list = array_map(function (string $group) use ($items, $aliases, $tables): string {
+                $name = strtolower(trim($group, '`\'"'));
+
+                return match (true) {
+                    ctype_digit($group) => $items[(int) $group - 1][0] ?? $group,
+                    isset($aliases[$name]) && !$this->isColumnOf($name, $tables) => $aliases[$name],
+                    default => $group,
+                };
+            }, StatementSplitter::list($rollup[1]));
+            if (!isset($clauses['ORDER BY']) && !str_contains(implode(' ', $list), '?')) {
+                $clauses['ORDER BY'] = implode(', ', array_map(static fn(string $group): string => \sprintf('GROUPING(%1$s), (%1$s) IS NOT NULL, %1$s', $group), $list));
                 $clauses = array_merge(...array_map(static fn(string $name): array => isset($clauses[$name]) ? [$name => $clauses[$name]] : [], self::REWRITABLE));
             }
         }

@@ -560,7 +560,12 @@ class PostgreSQLDriver extends AbstractDriver
             return $pgResult;
         };
 
-        $executeQuery = fn(array $params): Result => $this->createResult($execute($params));
+        $executeQuery = function (array $params) use ($execute, $sql): Result {
+            $result = $this->createResult($execute($params));
+            $this->noteInsertIdSetting($sql);
+
+            return $result;
+        };
         $executeStatement = fn(array $params): int => $this->completeStatement($sql, $execute($params));
 
         $close = function () use ($conn, $stmtName): void {

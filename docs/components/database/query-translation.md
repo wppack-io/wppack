@@ -517,10 +517,11 @@ INSERT INTO wp_options (option_name, option_value) VALUES (...)
 - `UPDATE` の件数は、PostgreSQL では値が変わらなかった行も数える。`REPLACE` と `ON DUPLICATE KEY UPDATE` で書き換えた行は、MySQL の 2 ではなく 1 と数える
 - ユーザー変数（`@a := 1`）は、行番号を数える使い方と木をたどる使い方だけを変換する
 - 行番号は `ORDER BY` の順に振る。MySQL は読んだ順に番号を振るので、インデックスを使わずに並べ替えると番号が違う
-- 木をたどる変数で、MySQL は親より先に読んだ子孫を見つけないが、変換したクエリはすべて見つける。開始の値をバインドすると、変数の列名は `@pv := ?` になる。テーブルの側にプレースホルダがあると変換しない
+- 木をたどる変数で、MySQL は親より先に読んだ子孫を見つけないが、変換したクエリはすべて見つける。開始の値をバインドすると、変数の列名は `@pv` になる。テーブルの側にプレースホルダがあると変換しない
 - `TIMEDIFF()` は変換しない
 - `CRC32()` の値は MySQL と違う
 - `JSON_VALID()` は PostgreSQL 16 以降の `PG_INPUT_IS_VALID()` を使う。`LAST_INSERT_ID(expr)` はセッションの設定を使う。どちらも Aurora DSQL 本体では確認していない
+- `LAST_INSERT_ID(expr)` の値は、トランザクションをロールバックすると消える。MySQL では残る
 - JSON でない値への `JSON_SET()` は、MySQL では値を変えず、PostgreSQL ではエラーになる
 - `GET_LOCK()` は待ち時間を無視し、1 回だけ試す
 - バインドした数値（`%d`）と文字列カラムの比較は、文字列としての比較になる

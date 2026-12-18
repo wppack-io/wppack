@@ -1247,8 +1247,8 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         $isText = $this->functions->hasMixedResults($results);
         // THEN LEFT(a, 20) ELSE (LENGTH(a) > 0): MySQL returns text.
         if (!$isText && array_filter($results, fn(array $result): bool => $result !== [] && $this->isCondition($result)) !== []) {
-            $isText = array_filter($results, fn(array $result): bool => $result !== [] && !$this->isCondition($result)
-                && !(\count($result) === 1 && ($result[0]->type === TokenType::Number || strcasecmp($result[0]->token, 'NULL') === 0))) !== [];
+            // THEN 10 ELSE (a = b) and THEN menu_order ELSE ... are numbers.
+            $isText = array_filter($results, fn(array $result): bool => $result !== [] && !$this->isCondition($result) && $this->passesText([$result])) !== [];
         }
 
         while (($token = $rw->take()) !== null) {
@@ -1557,8 +1557,6 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             $name = (string) $rw->peekNth(3)?->token;
         }
         $value = match (strtolower($name)) {
-            'hostname' => "COALESCE(HOST(INET_SERVER_ADDR()), 'localhost')",
-            'port' => 'COALESCE(INET_SERVER_PORT(), 5432)',
             'time_zone', 'system_time_zone' => null,
             default => PostgreSQLShowTranslator::variable($name),
         };
@@ -1627,7 +1625,16 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
 
         $operator = (string) $rw->peekNth($offset)?->token;
         $this->takeName($rw, $end);
-        $rw->add(\sprintf("(CASE WHEN %1\$s ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN %1\$s ELSE '0000-00-00' END) %2\$s TO_CHAR(%3\$s, '%4\$s')", $this->nameSql($name), $operator, $this->functions->translate($function, []) ?? 'LOCALTIMESTAMP', $format));
+        // 2024-05-01 10:00:00, 2024-05-01T10:00 and 20240501 (ACF) are times
+        // to MySQL; other text is the zero date.
+        $rw->add(\sprintf(
+            "(CASE WHEN %1\$s ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' THEN OVERLAY(%1\$s PLACING ' ' FROM 11 FOR 1) WHEN %1\$s ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN %1\$s"
+            . " WHEN %1\$s ~ '^[0-9]{8}$' THEN SUBSTR(%1\$s, 1, 4) || '-' || SUBSTR(%1\$s, 5, 2) || '-' || SUBSTR(%1\$s, 7, 2) ELSE '0000-00-00' END) %2\$s TO_CHAR(%3\$s, '%4\$s')",
+            $this->nameSql($name),
+            $operator,
+            $this->functions->translate($function, []) ?? 'LOCALTIMESTAMP',
+            $format,
+        ));
 
         return true;
     }

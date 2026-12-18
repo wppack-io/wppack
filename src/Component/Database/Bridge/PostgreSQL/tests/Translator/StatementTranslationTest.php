@@ -70,7 +70,7 @@ final class StatementTranslationTest extends TestCase
         ];
         yield 'the same from a bound start, in the order of the placeholders' => [
             "SELECT * FROM (SELECT * FROM `nodes` WHERE 1) `n`,(SELECT @list := ?) AS `start` WHERE FIND_IN_SET(`n`.`up`, @list) AND LENGTH(@list := CONCAT(@list, ',', `n`.`node_id`)) AND n.kind = ?",
-            ['WITH RECURSIVE _seed AS (SELECT (?::text || \'\') AS _start), _tree AS (SELECT "n".* FROM (SELECT * FROM "nodes" WHERE TRUE) "n" WHERE COALESCE(ARRAY_POSITION(STRING_TO_ARRAY(((SELECT _start FROM _seed)), \',\'), "n"."up"::text), 0) > 0 UNION SELECT "n".* FROM (SELECT * FROM "nodes" WHERE TRUE) "n" JOIN _tree ON "n"."up" = _tree."node_id") SELECT * FROM (SELECT _tree.*, (SELECT _start FROM _seed) AS "@list := ?" FROM _tree) AS "n" WHERE TRUE AND n.kind = ? ORDER BY "n"."node_id"'],
+            ['WITH RECURSIVE _seed AS (SELECT (?::text || \'\') AS _start), _tree AS (SELECT "n".* FROM (SELECT * FROM "nodes" WHERE TRUE) "n" WHERE COALESCE(ARRAY_POSITION(STRING_TO_ARRAY(((SELECT _start FROM _seed)), \',\'), "n"."up"::text), 0) > 0 UNION SELECT "n".* FROM (SELECT * FROM "nodes" WHERE TRUE) "n" JOIN _tree ON "n"."up" = _tree."node_id") SELECT * FROM (SELECT _tree.*, (SELECT _start FROM _seed) AS "@list" FROM _tree) AS "n" WHERE TRUE AND n.kind = ? ORDER BY "n"."node_id"'],
         ];
         yield 'not with a placeholder in the table, which would be read twice' => [
             "SELECT * FROM (SELECT * FROM nodes WHERE kind = ?) n, (SELECT @list := 7) AS s WHERE FIND_IN_SET(n.up, @list) AND LENGTH(@list := CONCAT(@list, ',', n.node_id))",
@@ -87,6 +87,42 @@ final class StatementTranslationTest extends TestCase
         yield 'a subquery that selects something else' => [
             'SELECT COALESCE((SELECT l.uid FROM umeta l LIMIT 1), u.joined) AS x FROM users u',
             ['SELECT COALESCE((SELECT l.uid FROM umeta l  LIMIT 1), u.joined) AS x FROM users u'],
+        ];
+        yield 'a number and a condition are numbers' => [
+            'SELECT SUM(CASE WHEN a = 1 THEN 10 ELSE b = 2 END) AS s FROM t',
+            ['SELECT SUM(CASE WHEN a = 1 THEN 10 ELSE (b = 2)::int END) AS s FROM t'],
+        ];
+        yield 'a column and a condition are numbers' => [
+            'SELECT CASE WHEN a = 1 THEN n ELSE b = 2 END AS s FROM t',
+            ['SELECT CASE WHEN a = 1 THEN n ELSE (b = 2)::int END AS s FROM t'],
+        ];
+        yield 'ROLLUP of an alias orders by its expression' => [
+            'SELECT YEAR(d) AS y, COUNT(*) AS n FROM t GROUP BY y WITH ROLLUP',
+            ['SELECT EXTRACT(YEAR FROM d) AS y, COUNT(*) AS n FROM t GROUP BY ROLLUP (y) ORDER BY GROUPING(EXTRACT(YEAR FROM d)), (EXTRACT(YEAR FROM d)) IS NOT NULL, EXTRACT(YEAR FROM d)'],
+        ];
+        yield 'ROLLUP of a position orders by its expression' => [
+            'SELECT a, COUNT(*) AS n FROM t GROUP BY 1 WITH ROLLUP',
+            ['SELECT a, COUNT(*) AS n FROM t GROUP BY ROLLUP (1) ORDER BY GROUPING(a), (a) IS NOT NULL, a'],
+        ];
+        yield 'ROLLUP of a placeholder is not ordered, not to repeat it' => [
+            'SELECT a, COUNT(*) AS n FROM t WHERE b = ? GROUP BY IF(a = ?, \'x\', \'y\') WITH ROLLUP',
+            ['SELECT (ARRAY_AGG(a))[1] AS a, COUNT(*) AS n FROM t WHERE b = ? GROUP BY ROLLUP (CASE WHEN a = ? THEN \'x\' ELSE \'y\' END)'],
+        ];
+        yield 'the host and the port in a list of variables' => [
+            'SELECT @@hostname, @@port AS p',
+            ['SELECT COALESCE(HOST(INET_SERVER_ADDR()), \'localhost\') AS "@@hostname", COALESCE(INET_SERVER_PORT(), 5432) AS "p"'],
+        ];
+        yield 'a variable within an expression' => [
+            'SELECT @@hostname IS NOT NULL AS h',
+            ['SELECT COALESCE(HOST(INET_SERVER_ADDR()), \'localhost\') IS NOT NULL AS h'],
+        ];
+        yield 'a walk followed by OR is left alone' => [
+            'SELECT * FROM nodes n, (SELECT @list := 7) AS s WHERE FIND_IN_SET(n.up, @list) AND LENGTH(@list := CONCAT(@list, \',\', n.node_id)) OR n.up = 0',
+            ['SELECT * FROM nodes n, (SELECT @list := 7) AS s WHERE (COALESCE(ARRAY_POSITION(STRING_TO_ARRAY(@list, \',\'), n.up::text), 0))::text ~ \'^(true|[ ]*[-+]{0,1}[0.]*[1-9])\' AND (OCTET_LENGTH((@list := (@list::text || \',\' || n.node_id::text))::text))::text ~ \'^(true|[ ]*[-+]{0,1}[0.]*[1-9])\' OR n.up = 0'],
+        ];
+        yield 'meta values compared with the time, in the forms MySQL reads' => [
+            'SELECT post_id FROM postmeta WHERE meta_value < NOW()',
+            ['SELECT post_id FROM postmeta WHERE (CASE WHEN meta_value ~ \'^[0-9]{4}-[0-9]{2}-[0-9]{2}T\' THEN OVERLAY(meta_value PLACING \' \' FROM 11 FOR 1) WHEN meta_value ~ \'^[0-9]{4}-[0-9]{2}-[0-9]{2}\' THEN meta_value WHEN meta_value ~ \'^[0-9]{8}$\' THEN SUBSTR(meta_value, 1, 4) || \'-\' || SUBSTR(meta_value, 5, 2) || \'-\' || SUBSTR(meta_value, 7, 2) ELSE \'0000-00-00\' END) < TO_CHAR(DATE_TRUNC(\'second\', LOCALTIMESTAMP), \'YYYY-MM-DD HH24:MI:SS\')'],
         ];
         yield 'joins without a condition' => [
             'SELECT a FROM t JOIN u JOIN v ON v.id = t.id, w',
