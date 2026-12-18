@@ -42,6 +42,26 @@ final class AdminAssetSubscriberTest extends TestCase
     }
 
     #[Test]
+    public function mediaFramesStayOnTheUploaderThatDirectUploadTakesOver(): void
+    {
+        wp_register_script('media-frame-upload', 'https://example.test/media-frame-upload.js');
+        wp_enqueue_script('media-frame-upload');
+
+        $restRegistry = new \WPPack\Component\Rest\RestRegistry($this->createMock(\WPPack\Component\HttpFoundation\Request::class));
+        $subscriber = new AdminAssetSubscriber(
+            pluginUrl: 'https://example.test/wp-content/plugins/wppack-s3-storage/',
+            policy: new UploadPolicy(allowedMimeTypes: []),
+            asset: new AssetManager(),
+            nonce: new NonceManager(),
+            restUrl: new RestUrlGenerator($restRegistry),
+        );
+
+        $subscriber->keepMediaFramesOnDirectUpload();
+
+        self::assertFalse(wp_script_is('media-frame-upload', 'enqueued'));
+    }
+
+    #[Test]
     public function enqueueScriptsSkipsWhenMediaScriptsNotLoaded(): void
     {
         $policy = new UploadPolicy(allowedMimeTypes: []);

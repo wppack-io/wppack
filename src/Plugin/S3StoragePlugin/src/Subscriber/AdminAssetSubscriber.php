@@ -29,6 +29,24 @@ final readonly class AdminAssetSubscriber
         private RestUrlGenerator $restUrl,
     ) {}
 
+    /**
+     * Keeps media frame uploads on wp.Uploader, where the direct upload
+     * takes them over.
+     *
+     * Since WordPress 7.2, media-frame-upload.js routes the uploads of the
+     * Media Library grid and the media modal through the client-side
+     * pipeline (REST /wp/v2/media, /sideload, /finalize) in isolated
+     * Chromium browsers. That pipeline sends the file through PHP, bypassing
+     * the direct upload and its policy. wp_enqueue_media() enqueues the
+     * script just before this action fires. The block editor's own
+     * client-side processing is left alone.
+     */
+    #[AsEventListener(event: 'wp_enqueue_media')]
+    public function keepMediaFramesOnDirectUpload(): void
+    {
+        $this->asset->dequeueScript('media-frame-upload');
+    }
+
     #[AsEventListener(event: 'admin_enqueue_scripts')]
     public function enqueueScripts(): void
     {

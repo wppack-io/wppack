@@ -412,6 +412,8 @@ final class S3EventNormalizer
 
 管理画面で `s3-upload.js` をエンキューし、フロントエンドに必要な設定を注入する。`media-upload` または `media-views` スクリプトが読み込まれている場合のみエンキューされる。
 
+WordPress 7.2 以降、HTTPS（または localhost）でクロスオリジン分離された Chromium 系ブラウザでは、`media-frame-upload.js` がメディアライブラリのグリッドとメディアモーダルのアップロードを横取りし、クライアントサイドのメディア処理パイプライン（REST `/wp/v2/media` → `/sideload` → `/finalize`）に流す。このパイプラインはファイルを PHP 経由で送るため、ブラウザ直接アップロードとその POST ポリシーを通らない。`keepMediaFramesOnDirectUpload()` は `wp_enqueue_media` アクション（`wp_enqueue_media()` が `media-frame-upload` をエンキューした直後に発火する）でこのスクリプトをデキューし、メディアフレームのアップロードを `wp.Uploader` に戻す。ブロックエディター自身のクライアントサイド処理と「新規メディアファイルを追加」画面には手を入れない（これらは従来どおりサーバー経由で S3 に保存される）。
+
 ```php
 namespace WPPack\Plugin\S3StoragePlugin\Subscriber;
 
@@ -425,6 +427,9 @@ final readonly class AdminAssetSubscriber
         private NonceManager $nonce,
         private RestUrlGenerator $restUrl,
     ) {}
+
+    #[AsEventListener(event: 'wp_enqueue_media')]
+    public function keepMediaFramesOnDirectUpload(): void;
 
     #[AdminEnqueueScriptsAction]
     public function enqueueScripts(): void;
@@ -451,9 +456,9 @@ var wppS3Upload = {
 
 | 関数 | 役割 |
 |------|------|
-| `getPresignedUrl(nativeFile)` | Pre-signed PUT URL を fetch で取得 |
-| `putToS3(up, file, nativeFile, presigned)` | XMLHttpRequest で S3 に PUT（プログレストラッキング付き） |
-| `registerAttachment(key)` | REST API で attachment を同期登録 |
+| `getPresignedUrl(nativeFile)` | アップロード先（S3 では POST フォームの URL と fields）を fetch で取得 |
+| `putToS3(up, file, nativeFile, presigned)` | XMLHttpRequest で S3 に送信（S3 は FormData の POST、それ以外は PUT。プログレストラッキング付き） |
+| `registerAttachment(key, startedAt)` | REST API で attachment を同期登録（スキャン中の 202 は最長 5 分まで再試行） |
 | `completeUpload(up, file, attachment)` | plupload の `FileUploaded` イベント発火・次ファイル処理 |
 | `triggerError(up, file, message)` | plupload の `Error` イベント発火 |
 | `startNextFile(up)` | キュー内の次ファイル処理または `UploadComplete` 発火 |
