@@ -787,6 +787,22 @@ final class S3StorageAdapterTest extends TestCase
     }
 
     #[Test]
+    public function withPrefixIssuesFormsForKeysOutsideThePrefix(): void
+    {
+        $client = new S3Client(['region' => 'us-east-1', 'accessKeyId' => 'AKIDEXAMPLE', 'accessKeySecret' => 'secret']);
+        $adapter = new S3StorageAdapter($client, 'my-bucket', 'wp-content/uploads', 'https://cdn.example.com');
+
+        $staging = $adapter->withPrefix('staging/wp-content/uploads');
+        $form = $staging->temporaryUploadForm('2026/12/a.png', new \DateTimeImmutable('+1 hour'));
+
+        self::assertNotSame($adapter, $staging);
+        self::assertSame('staging/wp-content/uploads/2026/12/a.png', $form->fields['key']);
+        self::assertSame('https://cdn.example.com/staging/wp-content/uploads/2026/12/a.png', $staging->publicUrl('2026/12/a.png'));
+        self::assertSame('https://cdn.example.com/wp-content/uploads/2026/12/a.png', $adapter->publicUrl('2026/12/a.png'), 'the original is unchanged');
+        self::assertSame('a.png', $adapter->withPrefix('')->temporaryUploadForm('a.png', new \DateTimeImmutable('+1 hour'))->fields['key']);
+    }
+
+    #[Test]
     public function temporaryUploadFormCarriesTheSessionToken(): void
     {
         $credentials = new class implements CredentialProvider {

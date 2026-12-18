@@ -54,6 +54,16 @@ final class S3StorageAdapter extends AbstractStorageAdapter
     ) {}
 
     /**
+     * This adapter, on the same bucket and client, with paths relative to
+     * another key prefix; e.g. to issue an upload form for a key outside the
+     * prefix of this adapter.
+     */
+    public function withPrefix(string $prefix): self
+    {
+        return new self($this->s3Client, $this->bucket, $prefix, $this->publicUrl, $this->credentialProvider);
+    }
+
+    /**
      * Creates a browser upload form whose policy S3 checks on upload: the
      * exact key, and optionally the Content-Type and a size range.
      *
