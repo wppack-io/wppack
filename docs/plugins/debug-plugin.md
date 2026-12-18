@@ -100,7 +100,9 @@ define('WPPACK_DEBUG_ENABLED', false);
 
 以下の条件ではプラグインがロードされません:
 
-- `WP_DEBUG` が `false` または未定義
+- `WP_DEBUG` が `false`
+
+WordPress 7.2 以降、`wp-config.php` で `WP_DEBUG` を定義しない場合、環境タイプが `local` / `development`（または開発モードが有効）なら WordPress 本体が `WP_DEBUG` を `true` に定義します。そのため、これらの環境ではプラグインを有効化するだけでデバッグ機能が動きます（IP・ロールのホワイトリストは引き続き適用されます）。止めたい場合は `define('WP_DEBUG', false);` を明示してください。
 - `wp_get_environment_type()` が `'production'` を返す
 - リクエスト元 IP がホワイトリスト外
 - 現在のユーザーが許可されたロールを持っていない
