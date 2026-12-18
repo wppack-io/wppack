@@ -18,6 +18,7 @@ use PhpMyAdmin\SqlParser\Token;
 use PhpMyAdmin\SqlParser\TokenType;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
 use WPPack\Component\Database\Exception\UnsupportedFeatureException;
+use WPPack\Component\Database\Translator\StatementSplitter;
 
 /**
  * Translates INSERT, REPLACE, UPDATE and DELETE as MySQL has them.

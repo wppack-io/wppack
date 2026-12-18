@@ -11,7 +11,7 @@
 
 declare(strict_types=1);
 
-namespace WPPack\Component\Database\Bridge\PostgreSQL\Translator;
+namespace WPPack\Component\Database\Translator;
 
 /**
  * Rewrites a user variable that collects the descendants of a row to a

@@ -16,6 +16,7 @@ namespace WPPack\Component\Database\Bridge\PostgreSQL\Translator;
 use PhpMyAdmin\SqlParser\Lexer;
 use PhpMyAdmin\SqlParser\TokenType;
 use WPPack\Component\Database\Exception\UnsupportedFeatureException;
+use WPPack\Component\Database\Translator\StatementSplitter;
 
 /**
  * Translates SHOW and DESCRIBE to queries with the column names and the MySQL

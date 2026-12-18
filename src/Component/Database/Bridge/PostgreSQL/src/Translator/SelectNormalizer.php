@@ -16,6 +16,7 @@ namespace WPPack\Component\Database\Bridge\PostgreSQL\Translator;
 use PhpMyAdmin\SqlParser\Lexer;
 use PhpMyAdmin\SqlParser\Token;
 use PhpMyAdmin\SqlParser\TokenType;
+use WPPack\Component\Database\Translator\StatementSplitter;
 
 /**
  * Rewrites what MySQL allows in a SELECT and PostgreSQL does not. The result

@@ -11,7 +11,7 @@
 
 declare(strict_types=1);
 
-namespace WPPack\Component\Database\Bridge\PostgreSQL\Translator;
+namespace WPPack\Component\Database\Translator;
 
 use PhpMyAdmin\SqlParser\Lexer;
 use PhpMyAdmin\SqlParser\TokenType;

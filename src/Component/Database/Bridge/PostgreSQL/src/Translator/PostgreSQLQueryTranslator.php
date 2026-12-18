@@ -27,6 +27,9 @@ use WPPack\Component\Database\Sql\MySQLStringLiteral;
 use WPPack\Component\Database\Sql\QueryRewriter;
 use WPPack\Component\Database\Translator\QueryTranslatorHelpersTrait;
 use WPPack\Component\Database\Translator\QueryTranslatorInterface;
+use WPPack\Component\Database\Translator\RowCounter;
+use WPPack\Component\Database\Translator\StatementSplitter;
+use WPPack\Component\Database\Translator\TreeWalker;
 
 /**
  * Translates MySQL SQL to PostgreSQL SQL using AST-guided token rewriting.
