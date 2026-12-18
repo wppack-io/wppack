@@ -205,7 +205,7 @@ SQLite Database Integration プラグインおよび PG4WP (PostgreSQL for WordP
 | `GREATEST(a, b)` | 比較 | `MAX(a, b)` | `GREATEST(a, b)`（どれかが `NULL` なら `NULL`） |
 | `LEAST(a, b)` | 比較 | `MIN(a, b)` | `LEAST(a, b)`（どれかが `NULL` なら `NULL`） |
 | `GROUP_CONCAT(col SEP s)` | 集約 | `group_concat(col, s)` | `STRING_AGG(col::text, s)` |
-| `LAST_INSERT_ID()` | システム | `last_insert_rowid()` | `lastval()` |
+| `LAST_INSERT_ID()` | システム | `last_insert_rowid()` | `LAST_INSERT_ID(expr)` が設定した値、なければ `lastval()` |
 | `VERSION()` | システム | `'10.0.0-wppack'` | `version()` |
 | `DATABASE()` | システム | `'main'` | `CURRENT_DATABASE()` |
 | `FOUND_ROWS()` | システム | WPPackWpdb でインターセプト | 同左 |
@@ -410,7 +410,7 @@ MySQL の条件は数値であり、数値はそのまま条件になる。Postg
 
 #### プラグインの SQL に合わせた変換
 
-利用者の多いプラグイン 103 種類の SQL を調べ、MySQL で動いて PostgreSQL で動かなかったものに対応した。同じ形の SQL を `src/Component/Database/tests/Fixtures/plugin-queries.php` に置き、MySQL 8.4 の結果と比べている。
+利用者の多いプラグイン 239 種類の SQL を調べ、MySQL で動いて PostgreSQL で動かなかったものに対応した。同じ形の SQL を `src/Component/Database/tests/Fixtures/plugin-queries.php` に置き、MySQL 8.4 の結果と比べている。
 
 | MySQL | PostgreSQL | 使っているプラグインの例 |
 |-------|------------|------------------------|
@@ -434,6 +434,27 @@ MySQL の条件は数値であり、数値はそのまま条件になる。Postg
 | `JSON_SET(...)`、`COALESCE(JSON_EXTRACT(...), 0)` | `JSONB_SET(...)`、数値として読む | Forminator |
 | `INSERT(s, pos, len, t)`、`SET a = (@i := @i + 1) ORDER BY b` | `OVERLAY(...)`、`ROW_NUMBER()` | Photo Gallery |
 | `IS_USED_LOCK(name)` | `pg_locks` を読む | MainWP、Duplicator |
+| サブクエリの中の `HAVING total > 0`（`total` は別名）、`GROUP BY` されないカラム | 外側の `SELECT` と同じように書き換える | WP ERP、Facebook for WooCommerce、Download Monitor |
+| `GROUP BY` した行の相関サブクエリが、グループにしていない外側のカラムを読む | `ANY_VALUE(...)` で包む | Dokan、WP ERP |
+| `GROUP BY form_id`（テーブルのカラムでもあり、別名でもある） | テーブルのカラムとしてグループにする。MySQL と PostgreSQL の解釈に合わせる | Formidable Forms |
+| `meta_value + 0.00`、`a.meta_value - b.meta_value`、`COALESCE(NULLIF(meta_value, ''), 0) + 0` | 先頭の数値を読んで計算 | WP-PostRatings、LifterLMS、WP Travel Engine |
+| `meta_value < NOW()`、`meta_value >= UNIX_TIMESTAMP(NOW() - INTERVAL 1 DAY)` | 日時の書式の文字列として比べる（日時でない値はゼロ日付）、または先頭の数値で比べる | Event Tickets、Defender |
+| `JSON_VALID()`、`JSON_CONTAINS()`、`JSON_OBJECTAGG()` | `PG_INPUT_IS_VALID(..., 'jsonb')`、`@>`、`JSONB_OBJECT_AGG()` | Advanced Database Cleaner、FiboSearch、CartFlows |
+| `MAX(p.ID IS NOT NULL)`、`CASE ... ELSE (LENGTH(a) > 0) END` | 条件を 0 / 1 の数にする。文字列の結果と並ぶときは文字列にする | WP Recipe Maker、FooGallery |
+| `GROUP BY type WITH ROLLUP` | `GROUP BY ROLLUP (type)`。`ORDER BY` がなければ、合計の行を MySQL と同じ位置に並べる | Defender |
+| `order.order_id`、`SELECT start, end`、`DISTINCT` と `ORDER BY year` | 引用符で囲む。`DISTINCT` の並び替えに別名を使える | Dokan、WP ERP、Statify |
+| `FROM a AS m, b AS posts` の `posts.id` | カンマで並べたテーブルの別名も解決する | Product Feed PRO |
+| プラグインのテーブルの `id`（カラムは `ID`） | `"ID"` | Download Monitor |
+| `CHAR(n)` カラムの値 | 読むときに末尾の空白を除く（MySQL と同じ） | LifterLMS |
+| `flag = ''`（`flag` は数値） | `flag = 0` | wpDataTables |
+| `COALESCE(NULLIF(uid, 0), ip)`（数値と文字列のカラム） | どちらも文字列にする | Download Manager |
+| `SUBSTRING_INDEX(...) IN (SELECT ID ...)` | 先頭の数値を読んで比べる | WP Travel Engine |
+| `meta_value AS order_id` を選ぶサブクエリの `order_id = orders.ID`、`expiry_date <= 1` | 型の分からないカラムを先頭の数値で読む | LifterLMS、Cart Abandonment Recovery |
+| `COUNT(*) + 1`、`(a = b)`、`1.5`、`NULL`（別名なし） | 書かれたとおりの列名を付ける | Breeze、myCRED |
+| `SHOW GLOBAL STATUS`、`@@hostname`、`@@port`、`information_schema.COLLATION_CHARACTER_SET_APPLICABILITY` | 実行中のスレッドは 1 と答える。サーバーのアドレスとポート。`utf8mb4` の照合順序 | Contextual Related Posts、WP Staging、WP Activity Log、Real Cookie Banner |
+| `UPDATE t SET n = LAST_INSERT_ID(n + 1)` のあと `SELECT LAST_INSERT_ID()` | 値をセッションの設定 `wppack.last_insert_id` に持つ。あとの `INSERT` が ID を作れば、そちらを返す | Slimstat、Forminator |
+| `REPLACE(type, 'a', 1)` | 数値を文字列にして置き換える | Quiz and Survey Master |
+| `CRC32(s)` | `MD5` から作る 32 ビットの数。同じ文字列なら同じ値だが、MySQL の `CRC32` とは値が違う | Advanced Database Cleaner |
 
 #### PostgreSQL DDL のゼロ日付変換
 
@@ -491,8 +512,12 @@ INSERT INTO wp_options (option_name, option_value) VALUES (...)
 - カラムの型に合わない値を、MySQL は変換して保存し、PostgreSQL はエラーにする
 - `UPDATE t SET a = a + 1, b = a` の `b` は、MySQL では更新後の `a`、PostgreSQL では更新前の `a` になる
 - `UPDATE` の件数は、PostgreSQL では値が変わらなかった行も数える。`REPLACE` と `ON DUPLICATE KEY UPDATE` で書き換えた行は、MySQL の 2 ではなく 1 と数える
-- ユーザー変数（`@a := 1`）は、行番号を数える使い方だけを変換する
-- `WITH ROLLUP`、`TIMEDIFF()`、引数のある `LAST_INSERT_ID(expr)`（Forminator の連番）は変換しない
+- ユーザー変数（`@a := 1`）は、行番号を数える使い方だけを変換する。サブクエリの中で数える使い方（SEOPress のサイトマップ）と、木をたどる使い方（wpDiscuz）は変換しない
+- `TIMEDIFF()` は変換しない
+- `CRC32()` の値は MySQL と違う
+- `JSON_VALID()` は PostgreSQL 16 以降の `PG_INPUT_IS_VALID()` を使う。`LAST_INSERT_ID(expr)` はセッションの設定を使う。どちらも Aurora DSQL 本体では確認していない
+- 文字列を返すサブクエリと日時のカラムを `COALESCE()` で選ぶ式（LifterLMS）は変換しない
+- JSON でない値への `JSON_SET()` は、MySQL では値を変えず、PostgreSQL ではエラーになる
 - `GET_LOCK()` は待ち時間を無視し、1 回だけ試す
 - バインドした数値（`%d`）と文字列カラムの比較は、文字列としての比較になる
 - 複数のテーブルを同時に更新する `UPDATE` と、`ON` と `SET` の両方にプレースホルダがあって順序を保てない `UPDATE` は `UnsupportedFeatureException` になる
