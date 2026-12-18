@@ -226,7 +226,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         }
 
         $labels = self::labels($trimmed);
-        $sql = RowCounter::rewrite($sql);
+        $sql = RowCounter::rewrite(TreeWalker::rewrite($sql));
         $trimmed = StatementSplitter::completeJoins($trimmed);
         $statements = $this->write->translate($trimmed);
         if ($statements !== null) {
@@ -825,7 +825,9 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         // identifiers are left untouched — PG's fold happens to match
         // the stored name on both sides.
         if ($token->type === TokenType::None) {
-            if (!$isCall && preg_match('/[A-Z]/', $token->token) === 1) {
+            // WITH RECURSIVE: the parser does not know the word.
+            $isRecursive = strcasecmp($token->token, 'RECURSIVE') === 0 && $rw->previous()?->keyword === 'WITH';
+            if (!$isCall && !$isRecursive && preg_match('/[A-Z]/', $token->token) === 1) {
                 $rw->skip();
                 $rw->add($this->quoteId($token->token));
             } else {

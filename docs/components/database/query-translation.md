@@ -417,7 +417,9 @@ MySQL の条件は数値であり、数値はそのまま条件になる。Postg
 | `p.id`（カラムは `ID`） | `p."ID"`。結果のカラム名は書かれたとおり | bbPress、Ninja Forms、WooCommerce |
 | `meta_key = "_key"` | `meta_key = '_key'` | Elementor、Yoast SEO、WPForms |
 | `information_schema.TABLES` / `COLUMNS` / `STATISTICS` / `KEY_COLUMN_USAGE` / `TABLE_CONSTRAINTS` / `REFERENTIAL_CONSTRAINTS` / `VIEWS` / `ENGINES` / `USER_PRIVILEGES` | MySQL と同じカラムを持つサブクエリ。`TABLE_SCHEMA` はデータベース名 | All in One SEO、Wordfence、LiteSpeed Cache |
-| `(SELECT @n := 0)` と `@n := @n + 1` | `ROW_NUMBER() OVER (...)` | Yoast SEO、All in One SEO、Rank Math のサイトマップ |
+| `(SELECT @n := 0)` と `@n := @n + 1` | `ROW_NUMBER() OVER (...)`。ほかの列のあとやサブクエリの中でもよい。番号は `ORDER BY` の順に振る | Yoast SEO、All in One SEO、Rank Math、SEOPress のサイトマップ |
+| `(SELECT @pv := 5)` と `FIND_IN_SET(c.parent, @pv) AND LENGTH(@pv := CONCAT(@pv, ',', c.id))` | `WITH RECURSIVE` で子孫を集める | wpDiscuz |
+| `WITH RECURSIVE` | そのまま | |
 | `a INNER JOIN b WHERE ...` | `a INNER JOIN b ON 1=1 WHERE ...` | WooCommerce |
 | `SELECT COUNT(a) ... FOR UPDATE` | 行をロックするサブクエリの件数 | WooCommerce のクーポン |
 | `GET_LOCK(SHA1(name), n)` | `PG_TRY_ADVISORY_LOCK(HASHTEXT(name))` | The Events Calendar |
@@ -449,6 +451,7 @@ MySQL の条件は数値であり、数値はそのまま条件になる。Postg
 | `flag = ''`（`flag` は数値） | `flag = 0` | wpDataTables |
 | `COALESCE(NULLIF(uid, 0), ip)`（数値と文字列のカラム） | どちらも文字列にする | Download Manager |
 | `SUBSTRING_INDEX(...) IN (SELECT ID ...)` | 先頭の数値を読んで比べる | WP Travel Engine |
+| `COALESCE((SELECT m.meta_value ...), u.user_registered)` | どちらも文字列にする | LifterLMS |
 | `meta_value AS order_id` を選ぶサブクエリの `order_id = orders.ID`、`expiry_date <= 1` | 型の分からないカラムを先頭の数値で読む | LifterLMS、Cart Abandonment Recovery |
 | `COUNT(*) + 1`、`(a = b)`、`1.5`、`NULL`（別名なし） | 書かれたとおりの列名を付ける | Breeze、myCRED |
 | `SHOW GLOBAL STATUS`、`@@hostname`、`@@port`、`information_schema.COLLATION_CHARACTER_SET_APPLICABILITY` | 実行中のスレッドは 1 と答える。サーバーのアドレスとポート。`utf8mb4` の照合順序 | Contextual Related Posts、WP Staging、WP Activity Log、Real Cookie Banner |
@@ -512,11 +515,12 @@ INSERT INTO wp_options (option_name, option_value) VALUES (...)
 - カラムの型に合わない値を、MySQL は変換して保存し、PostgreSQL はエラーにする
 - `UPDATE t SET a = a + 1, b = a` の `b` は、MySQL では更新後の `a`、PostgreSQL では更新前の `a` になる
 - `UPDATE` の件数は、PostgreSQL では値が変わらなかった行も数える。`REPLACE` と `ON DUPLICATE KEY UPDATE` で書き換えた行は、MySQL の 2 ではなく 1 と数える
-- ユーザー変数（`@a := 1`）は、行番号を数える使い方だけを変換する。サブクエリの中で数える使い方（SEOPress のサイトマップ）と、木をたどる使い方（wpDiscuz）は変換しない
+- ユーザー変数（`@a := 1`）は、行番号を数える使い方と木をたどる使い方だけを変換する
+- 行番号は `ORDER BY` の順に振る。MySQL は読んだ順に番号を振るので、インデックスを使わずに並べ替えると番号が違う
+- 木をたどる変数で、MySQL は親より先に読んだ子孫を見つけないが、変換したクエリはすべて見つける。開始の値をバインドすると、変数の列名は `@pv := ?` になる。テーブルの側にプレースホルダがあると変換しない
 - `TIMEDIFF()` は変換しない
 - `CRC32()` の値は MySQL と違う
 - `JSON_VALID()` は PostgreSQL 16 以降の `PG_INPUT_IS_VALID()` を使う。`LAST_INSERT_ID(expr)` はセッションの設定を使う。どちらも Aurora DSQL 本体では確認していない
-- 文字列を返すサブクエリと日時のカラムを `COALESCE()` で選ぶ式（LifterLMS）は変換しない
 - JSON でない値への `JSON_SET()` は、MySQL では値を変えず、PostgreSQL ではエラーになる
 - `GET_LOCK()` は待ち時間を無視し、1 回だけ試す
 - バインドした数値（`%d`）と文字列カラムの比較は、文字列としての比較になる

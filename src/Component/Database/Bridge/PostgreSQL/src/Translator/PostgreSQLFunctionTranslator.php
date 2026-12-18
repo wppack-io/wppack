@@ -921,9 +921,40 @@ final class PostgreSQLFunctionTranslator
      */
     public function hasMixedResults(array $results): bool
     {
-        $count = \count(array_filter($results, $this->isText(...)));
+        $count = \count(array_filter($results, fn(array $result): bool => $this->isText($result) || $this->selectsText($result)));
 
         return $count > 0 && $count < \count($results);
+    }
+
+    /**
+     * Whether the tokens are a subquery that selects a text column:
+     * `(SELECT m.meta_value FROM ... LIMIT 1)`.
+     *
+     * @param list<Token> $tokens
+     */
+    private function selectsText(array $tokens): bool
+    {
+        $tokens = $this->trimTokens($tokens);
+        if (($tokens[0]->token ?? '') !== '(' || ($tokens[\count($tokens) - 1]->token ?? '') !== ')') {
+            return false;
+        }
+
+        $inner = $this->trimTokens(\array_slice($tokens, 1, -1));
+        if (self::keyword($inner[0] ?? null) !== 'SELECT') {
+            return false;
+        }
+
+        $selected = [];
+        foreach (\array_slice($inner, 1) as $token) {
+            if (self::keyword($token) === 'FROM') {
+                return self::isName($selected) && $this->expressions->isTextColumn($selected);
+            }
+            if (!$this->isSemanticVoid($token)) {
+                $selected[] = $token;
+            }
+        }
+
+        return false;
     }
 
     /**

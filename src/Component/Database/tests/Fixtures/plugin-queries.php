@@ -1020,4 +1020,25 @@ return [
             [['option_value' => '6']],
         ],
     ],
+    'a variable that counts rows after another column (SEOPress)' => [
+        [
+            'SELECT ID FROM (SELECT p.ID, @pos := @pos + 1 AS pos FROM wpt_d_posts p LEFT JOIN wpt_d_postmeta m ON m.post_id = p.ID AND m.meta_key = \'_image\' CROSS JOIN (SELECT @pos := 0) AS seed WHERE p.post_status = %s AND (m.meta_value IS NULL OR m.meta_value <> \'\') ORDER BY p.ID DESC) AS ranked WHERE (pos - 1) %% %d = 0',
+            ['publish', 2],
+            [['ID' => '5'], ['ID' => '1']],
+        ],
+    ],
+    'a variable that collects the descendants of a row (wpDiscuz)' => [
+        [
+            'SELECT `kids`.`ID`, `kids`.`post_title` FROM (SELECT ID, post_title, post_parent FROM wpt_d_posts WHERE post_type <> \'revision\') `kids`, (SELECT @under := %d) AS `seed` WHERE FIND_IN_SET(`kids`.`post_parent`, @under) AND LENGTH(@under := CONCAT(@under, \',\', `kids`.`ID`)) ORDER BY `kids`.`ID`',
+            [1],
+            [['ID' => '3', 'post_title' => 'Blue mug'], ['ID' => '4', 'post_title' => 'Picture']],
+        ],
+    ],
+    'a subquery that selects text, or a date (LifterLMS)' => [
+        [
+            'SELECT p.ID, COALESCE((SELECT m.meta_value FROM wpt_d_postmeta m WHERE m.post_id = p.ID AND m.meta_key = \'_starts\' ORDER BY m.meta_id DESC LIMIT 1), p.post_date) AS since FROM wpt_d_posts p WHERE COALESCE((SELECT m.meta_value FROM wpt_d_postmeta m WHERE m.post_id = p.ID AND m.meta_key = \'_starts\' ORDER BY m.meta_id DESC LIMIT 1), p.post_date) < %s ORDER BY p.ID',
+            ['2024-03-02 12:00:00'],
+            [['ID' => '1', 'since' => '2024-03-01 09:00:00'], ['ID' => '3', 'since' => '2024-03-02 11:00:00']],
+        ],
+    ],
 ];

@@ -20,7 +20,9 @@ namespace WPPack\Component\Database\Bridge\PostgreSQL\Translator;
  *     SELECT @n := @n + 1 AS number, t.* FROM (SELECT @n := 0) AS init, t ORDER BY a
  *
  * This is how the sitemaps of the large SEO plugins find the first row of each
- * page. No other use of user variables is supported.
+ * page. The counter may be any column of the SELECT that it numbers, also in a
+ * subquery. A variable that walks a tree is rewritten by TreeWalker; no other
+ * use of user variables is supported.
  */
 final class RowCounter
 {
@@ -49,7 +51,7 @@ final class RowCounter
             return $before . '0' . $after;
         }
 
-        if (preg_match('/\bSELECT\s+$/i', $before)) {
+        if (preg_match('/\bSELECT\s+$/i', $before) || self::isSelected($before)) {
             $clauses = StatementSplitter::clauses(self::level($after), self::CLAUSES);
 
             return isset($clauses['GROUP BY']) || str_contains($clauses['ORDER BY'] ?? '', '?')
@@ -81,6 +83,40 @@ final class RowCounter
     private static function number(?string $order): string
     {
         return 'ROW_NUMBER() OVER (' . ($order !== null ? 'ORDER BY ' . $order : '') . ')';
+    }
+
+    /**
+     * Whether a query ends inside the columns of a SELECT, after a comma:
+     * `SELECT a, ` or `... (SELECT p.a, `.
+     */
+    private static function isSelected(string $before): bool
+    {
+        if (!preg_match('/,\s*$/', $before)) {
+            return false;
+        }
+
+        // The innermost parenthesis that is still open starts the query the
+        // counter is in.
+        $open = [];
+        $length = \strlen($before);
+        for ($i = 0; $i < $length; ++$i) {
+            $char = $before[$i];
+            if ($char === "'") {
+                while (++$i < $length && $before[$i] !== "'") {
+                    $i += $before[$i] === '\\' ? 1 : 0;
+                }
+            } elseif ($char === '(') {
+                $open[] = $i;
+            } elseif ($char === ')') {
+                array_pop($open);
+            }
+        }
+
+        $query = substr($before, $open === [] ? 0 : $open[\count($open) - 1] + 1);
+        $query = (string) preg_replace("/'(?:[^'\\\\]++|\\\\.)*+'/s", "''", $query);
+        $query = (string) preg_replace('/\((?:[^()]++|(?R))*\)/', '()', $query);
+
+        return preg_match('/^\s*SELECT\b/i', $query) === 1 && preg_match('/\b(?:FROM|WHERE|GROUP|HAVING|ORDER|LIMIT|UNION)\b/i', $query) === 0;
     }
 
     /**

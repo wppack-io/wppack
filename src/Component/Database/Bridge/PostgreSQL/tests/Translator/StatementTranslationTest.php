@@ -52,6 +52,42 @@ final class StatementTranslationTest extends TestCase
             "SELECT * FROM (SELECT @n:=@n+1 AS r, b FROM (SELECT @n:=0) x, t WHERE d = 'a)' ORDER BY b) y",
             ["SELECT * FROM (SELECT ROW_NUMBER() OVER (ORDER BY b) AS r, b FROM  t WHERE d = 'a)' ORDER BY b) y"],
         ];
+        yield 'variable that counts rows after another column, in a subquery' => [
+            "SELECT d FROM (SELECT d, @k := @k + 1 AS k FROM t CROSS JOIN (SELECT @k := 0) AS z WHERE e = 'x, (' ORDER BY d DESC) AS y WHERE (k - 1) % 3 = 0",
+            ["SELECT d FROM (SELECT d, ROW_NUMBER() OVER (ORDER BY d DESC) AS k FROM t  WHERE e = 'x, (' ORDER BY d DESC) AS y WHERE (k - 1) % 3 = 0"],
+        ];
+        yield 'variable that counts rows within a function is left alone' => [
+            'SELECT CONCAT(d, @k := @k + 1) FROM (SELECT @k := 0) z, t',
+            ['SELECT (d::text || (@k := @k + 1)::text) AS "CONCAT(d, @k := @k + 1)" FROM (SELECT @k := 0) z, t'],
+        ];
+        yield 'variable that collects the descendants of a row' => [
+            "SELECT * FROM (SELECT * FROM `nodes` WHERE 1) `n`,(SELECT @list := 7) AS `start` WHERE FIND_IN_SET(`n`.`up`, @list) AND LENGTH(@list := CONCAT(@list, ',', `n`.`node_id`))",
+            ['WITH RECURSIVE _seed AS (SELECT (7::text || \'\') AS _start), _tree AS (SELECT "n".* FROM (SELECT * FROM "nodes" WHERE TRUE) "n" WHERE COALESCE(ARRAY_POSITION(STRING_TO_ARRAY(((SELECT _start FROM _seed)), \',\'), "n"."up"::text), 0) > 0 UNION SELECT "n".* FROM (SELECT * FROM "nodes" WHERE TRUE) "n" JOIN _tree ON "n"."up" = _tree."node_id") SELECT * FROM (SELECT _tree.*, (SELECT _start FROM _seed) AS "@list := 7" FROM _tree) AS "n" WHERE TRUE ORDER BY "n"."node_id"'],
+        ];
+        yield 'the same from a list, with more conditions' => [
+            "SELECT n.node_id FROM nodes AS n, (SELECT @list := '3,4') AS s WHERE FIND_IN_SET(n.up, @list) AND LENGTH(@list := CONCAT(@list, ',', n.node_id)) AND n.kind = 'a' LIMIT 5",
+            ['WITH RECURSIVE _seed AS (SELECT (\'3,4\' || \'\') AS _start), _tree AS (SELECT n.* FROM nodes n WHERE COALESCE(ARRAY_POSITION(STRING_TO_ARRAY(((SELECT _start FROM _seed)), \',\'), n.up::text), 0) > 0 UNION SELECT n.* FROM nodes n JOIN _tree ON n.up = _tree.node_id) SELECT n.node_id FROM (SELECT _tree.*, (SELECT _start FROM _seed) AS "@list := \'3,4\'" FROM _tree) AS n WHERE TRUE AND n.kind = \'a\'  LIMIT 5'],
+        ];
+        yield 'the same from a bound start, in the order of the placeholders' => [
+            "SELECT * FROM (SELECT * FROM `nodes` WHERE 1) `n`,(SELECT @list := ?) AS `start` WHERE FIND_IN_SET(`n`.`up`, @list) AND LENGTH(@list := CONCAT(@list, ',', `n`.`node_id`)) AND n.kind = ?",
+            ['WITH RECURSIVE _seed AS (SELECT (?::text || \'\') AS _start), _tree AS (SELECT "n".* FROM (SELECT * FROM "nodes" WHERE TRUE) "n" WHERE COALESCE(ARRAY_POSITION(STRING_TO_ARRAY(((SELECT _start FROM _seed)), \',\'), "n"."up"::text), 0) > 0 UNION SELECT "n".* FROM (SELECT * FROM "nodes" WHERE TRUE) "n" JOIN _tree ON "n"."up" = _tree."node_id") SELECT * FROM (SELECT _tree.*, (SELECT _start FROM _seed) AS "@list := ?" FROM _tree) AS "n" WHERE TRUE AND n.kind = ? ORDER BY "n"."node_id"'],
+        ];
+        yield 'not with a placeholder in the table, which would be read twice' => [
+            "SELECT * FROM (SELECT * FROM nodes WHERE kind = ?) n, (SELECT @list := 7) AS s WHERE FIND_IN_SET(n.up, @list) AND LENGTH(@list := CONCAT(@list, ',', n.node_id))",
+            ['SELECT * FROM (SELECT * FROM nodes WHERE kind = ?) n, (SELECT @list := 7) AS s WHERE (COALESCE(ARRAY_POSITION(STRING_TO_ARRAY(@list, \',\'), n.up::text), 0))::text ~ \'^(true|[ ]*[-+]{0,1}[0.]*[1-9])\' AND (OCTET_LENGTH((@list := (@list::text || \',\' || n.node_id::text))::text))::text ~ \'^(true|[ ]*[-+]{0,1}[0.]*[1-9])\''],
+        ];
+        yield 'WITH RECURSIVE' => [
+            'WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT n FROM r',
+            ['WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT n FROM r'],
+        ];
+        yield 'a subquery that selects text and another value' => [
+            'SELECT u.id FROM users u WHERE COALESCE((SELECT l.meta_value FROM umeta l WHERE l.uid = u.id LIMIT 1), u.joined) < ?',
+            ['SELECT u.id FROM users u WHERE COALESCE(((SELECT l.meta_value FROM umeta l WHERE l.uid = u.id  LIMIT 1))::text, u.joined::text) < ?'],
+        ];
+        yield 'a subquery that selects something else' => [
+            'SELECT COALESCE((SELECT l.uid FROM umeta l LIMIT 1), u.joined) AS x FROM users u',
+            ['SELECT COALESCE((SELECT l.uid FROM umeta l  LIMIT 1), u.joined) AS x FROM users u'],
+        ];
         yield 'joins without a condition' => [
             'SELECT a FROM t JOIN u JOIN v ON v.id = t.id, w',
             ['SELECT a FROM t JOIN u ON 1=1 JOIN v ON v.id = t.id , w'],
