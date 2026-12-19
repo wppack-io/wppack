@@ -99,7 +99,8 @@ $newId = $repository->insert([
     'user_email' => 'new@example.com',
 ]);
 $repository->update(['ID' => $newId, 'display_name' => 'New Name']);
-$repository->delete($newId, reassignTo: 1);
+$repository->delete($newId, reassignTo: 1);   // マルチサイトでは現在のサイトから外すだけ
+$repository->deleteFromNetwork($newId);         // マルチサイトではネットワークからも削除
 
 // メタデータ操作
 $repository->addMeta($userId, 'custom_key', 'value');

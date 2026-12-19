@@ -163,8 +163,12 @@ readonly class ScimUserRepository
         });
     }
 
+    /**
+     * The identity provider deleted the user: on a multisite the account goes
+     * from the network, not only from the current site.
+     */
     public function delete(int $userId): void
     {
-        $this->userRepository->delete($userId);
+        $this->userRepository->deleteFromNetwork($userId);
     }
 }

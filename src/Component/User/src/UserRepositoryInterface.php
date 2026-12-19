@@ -46,7 +46,17 @@ interface UserRepositoryInterface
      */
     public function update(array $data): int;
 
+    /**
+     * Removes the user from the current site. On a multisite the network
+     * keeps the account: use deleteFromNetwork() to remove it.
+     */
     public function delete(int $userId, ?int $reassignTo = null): bool;
+
+    /**
+     * Removes the account: from every site and the network on a multisite,
+     * as delete() on a single site.
+     */
+    public function deleteFromNetwork(int $userId): bool;
 
     public function getMeta(int $userId, string $key = '', bool $single = false): mixed;
 

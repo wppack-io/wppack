@@ -214,6 +214,27 @@ final class UserRepositoryTest extends TestCase
         $result = $this->repository->delete($userId);
 
         self::assertTrue($result);
+        if (is_multisite()) {
+            // The network keeps the account; the site no longer has the user.
+            self::assertFalse(is_user_member_of_blog($userId));
+            $this->repository->deleteFromNetwork($userId);
+        } else {
+            self::assertFalse(get_userdata($userId));
+        }
+    }
+
+    #[Test]
+    public function deleteFromNetworkRemovesTheAccount(): void
+    {
+        $userId = wp_insert_user([
+            'user_login' => 'test_netdelete_' . uniqid(),
+            'user_pass' => 'password123',
+            'user_email' => 'netdelete_' . uniqid() . '@example.com',
+        ]);
+        self::assertIsInt($userId);
+
+        self::assertTrue($this->repository->deleteFromNetwork($userId));
+        clean_user_cache($userId);
         self::assertFalse(get_userdata($userId));
     }
 

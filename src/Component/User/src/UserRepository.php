@@ -83,6 +83,18 @@ final readonly class UserRepository implements UserRepositoryInterface
         return wp_delete_user($userId, $reassignTo);
     }
 
+    public function deleteFromNetwork(int $userId): bool
+    {
+        if (!is_multisite()) {
+            return $this->delete($userId);
+        }
+
+        require_once \ABSPATH . 'wp-admin/includes/user.php';
+        require_once \ABSPATH . 'wp-admin/includes/ms.php';
+
+        return wpmu_delete_user($userId);
+    }
+
     public function getMeta(int $userId, string $key = '', bool $single = false): mixed
     {
         return get_user_meta($userId, $key, $single);
