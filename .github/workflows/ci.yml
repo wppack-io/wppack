@@ -90,7 +90,7 @@ jobs:
               for wp in $stable $prerelease; do
                 jq -nc --arg p "$php" --arg d "$db" --arg w "$wp" \
                   --argjson pre "$([[ "$wp" == "$prerelease" ]] && echo true || echo false)" \
-                  '{"php":$p,"db-engine":$d,"wp":$w,"prerelease":$pre}'
+                  '{"php":$p,"db-engine":$d,"wp":$w,"prerelease":$pre,"multisite":false}'
               done
             done
           done | jq -sc .)
@@ -100,11 +100,15 @@ jobs:
             include=$(echo "$full" | jq -c --arg s "$stable" \
               '[.[] | select(.wp == $s or (.php == "8.2" and ."db-engine" == "wpdb"))]')
           fi
+          # One multisite row: the settings of the plugins are the network's
+          # there, and switch_to_blog() and the user deletes behave otherwise.
+          include=$(echo "$include" | jq -c --arg s "$stable" \
+            '. + [{"php":"8.2","db-engine":"wpdb","wp":$s,"prerelease":false,"multisite":true}]')
           echo "include=$include" >> "$GITHUB_OUTPUT"
 
   tests:
     needs: matrix
-    name: Tests (PHP ${{ matrix.php }}, WP ${{ matrix.wp }}, DB ${{ matrix.db-engine }})
+    name: Tests (PHP ${{ matrix.php }}, WP ${{ matrix.wp }}, DB ${{ matrix.db-engine }}${{ matrix.multisite && ', multisite' || '' }})
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.db-engine != 'wpdb' }}
     permissions:
@@ -242,12 +246,14 @@ jobs:
         env:
           DATABASE_DSN: ${{ steps.dsn.outputs.value }}
           WPPACK_TEST_DB_PORT: '3306'
+          # wp-phpunit installs and runs WordPress as a multisite on '1'.
+          WP_MULTISITE: ${{ matrix.multisite && '1' || '0' }}
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v7.1.1
         with:
           files: coverage.xml
-          flags: php${{ matrix.php }}-wp${{ matrix.wp }}-${{ matrix.db-engine }}
+          flags: php${{ matrix.php }}-wp${{ matrix.wp }}-${{ matrix.db-engine }}${{ matrix.multisite && '-multisite' || '' }}
           use_oidc: true
 
       - name: Upload test results to Codecov
@@ -255,6 +261,6 @@ jobs:
         uses: codecov/codecov-action@v7.1.1
         with:
           files: junit.xml
-          flags: php${{ matrix.php }}-wp${{ matrix.wp }}-${{ matrix.db-engine }}
+          flags: php${{ matrix.php }}-wp${{ matrix.wp }}-${{ matrix.db-engine }}${{ matrix.multisite && '-multisite' || '' }}
           report_type: test_results
           use_oidc: true

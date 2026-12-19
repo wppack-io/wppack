@@ -292,9 +292,25 @@ vendor/bin/phpunit
 DATABASE_DSN='sqlite:///tmp/wppack-test.db' vendor/bin/phpunit
 DATABASE_DSN='mysql://root:password@127.0.0.1:3307/wppack_test' vendor/bin/phpunit
 DATABASE_DSN='pgsql://wppack:wppack@127.0.0.1:5433/wppack_test' vendor/bin/phpunit
+
+# Install and run WordPress as a multisite
+WP_MULTISITE=1 vendor/bin/phpunit
 ```
 
 Tests for each component live in `src/Component/{Name}/tests/`.
+
+A test must pass on a single site and on a multisite; CI runs both. Where
+the two differ, assert what each does with `is_multisite()`, and skip a
+test that only one can run (`markTestSkipped()`). On a multisite:
+
+- `get_option()` is the current site's: settings kept for the network are
+  read and written with `get_site_option()` / `update_site_option()`.
+- `wp_delete_user()` only removes the user from the site; the account and
+  its email stay. Delete test users with
+  `UserRepository::deleteFromNetwork()`, or a later test cannot reuse the
+  email.
+- `switch_to_blog()` does not check that the site exists. Create the site
+  a test switches to with `wp_insert_site()`, and delete it afterwards.
 
 ### Mocking WordPress Functions
 

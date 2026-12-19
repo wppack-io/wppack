@@ -101,7 +101,8 @@ test MySQL instance uses a tmpfs volume and is reset on container restart
    and [§ Testing](coding-standards.md#testing) for the full matrix.
 4. **Push your branch** and open a PR targeting `1.x`.
 5. **CI must pass.** The 16-job matrix (PHP 8.2 / 8.3 / 8.4 / 8.5 × mysql /
-   sqlite / postgresql / wpdb) runs on every push. Red CI is a blocker.
+   sqlite / postgresql / wpdb), plus one multisite job, runs on every push.
+   Red CI is a blocker.
 6. **Expect review turnaround in days, not hours.** This is a single-
    maintainer project; please be patient.
 7. **Squash-merge by default.** Exceptions only when the atomic-commit

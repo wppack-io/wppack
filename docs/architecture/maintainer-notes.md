@@ -11,8 +11,9 @@ CLAUDE.md のセッション運用ルールと分離した、コンポーネン�
 - 個別パッケージリポジトリは splitsh-lite で publish
 - ディレクトリ構成の詳細: [architecture/monorepo.md](./monorepo.md)
 - CI/CD: GitHub Actions
-  - **push / PR (auto, 16 jobs)**: WP 7.2 × PHP {8.2-8.5} × DB
-    {wpdb,sqlite,mysql,postgresql}。`ci.yml` の `prerelease` に次の WP
+  - **push / PR (auto, 17 jobs)**: WP 7.2 × PHP {8.2-8.5} × DB
+    {wpdb,sqlite,mysql,postgresql} に、マルチサイトの 1 job (PHP 8.2 ×
+    wpdb、`WP_MULTISITE=1`) を加える。`ci.yml` の `prerelease` に次の WP
     を設定している間は、その smoke combo (PHP 8.2 × wpdb) が 1 つ加わる。
   - **workflow_dispatch (manual)**: full PHP × DB × WP matrix。
     Actions UI または `gh workflow run ci.yml` から実行。
