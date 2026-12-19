@@ -24,6 +24,9 @@ use WPPack\Component\User\UserRepositoryInterface;
  *
  * Linking after logging in is how an existing user connects a SAML account
  * that a login does not link by itself (see linkExistingUsers).
+ *
+ * On an SSO-only site whose logins never link existing users, the link is
+ * the user's only way in: unlinking it is refused.
  */
 final class SamlAccountLinks
 {
@@ -34,6 +37,7 @@ final class SamlAccountLinks
         private readonly SamlEntryPoint $entryPoint,
         private readonly UserRepositoryInterface $userRepository,
         private readonly Request $request,
+        private readonly bool $linkIsTheOnlyLogin = false,
     ) {}
 
     public function register(): void
@@ -49,14 +53,16 @@ final class SamlAccountLinks
         $linked = $this->linkedNameId($user) !== null;
         $action = $linked ? self::UNLINK_ACTION : self::LINK_ACTION;
         $url = wp_nonce_url(add_query_arg('action', $action, admin_url('admin-post.php')), $action);
+        $control = $linked && $this->linkIsTheOnlyLogin
+            ? \sprintf('<p class="description">%s</p>', esc_html__('You log in with this account, so it cannot be unlinked.', 'wppack-saml-login'))
+            : \sprintf(' <a class="button" href="%s">%s</a>', esc_url($url), $linked ? esc_html__('Unlink', 'wppack-saml-login') : esc_html__('Link', 'wppack-saml-login'));
 
         printf(
-            '<h2>%s</h2><table class="form-table" role="presentation"><tbody><tr><th scope="row">%s</th><td>%s <a class="button" href="%s">%s</a></td></tr></tbody></table>',
+            '<h2>%s</h2><table class="form-table" role="presentation"><tbody><tr><th scope="row">%s</th><td>%s%s</td></tr></tbody></table>',
             esc_html__('Single Sign-On', 'wppack-saml-login'),
             esc_html__('SAML account', 'wppack-saml-login'),
             $linked ? esc_html__('Linked', 'wppack-saml-login') : esc_html__('Not linked', 'wppack-saml-login'),
-            esc_url($url),
-            $linked ? esc_html__('Unlink', 'wppack-saml-login') : esc_html__('Link', 'wppack-saml-login'),
+            $control,
         );
     }
 
@@ -92,6 +98,10 @@ final class SamlAccountLinks
 
         if ($user->ID === 0) {
             wp_die(esc_html__('You need to log in to unlink an account.', 'wppack-saml-login'), '', ['response' => 403]);
+        }
+
+        if ($this->linkIsTheOnlyLogin) {
+            wp_die(esc_html__('You log in with this account, so it cannot be unlinked.', 'wppack-saml-login'), '', ['response' => 403]);
         }
 
         $this->userRepository->deleteMeta($user->ID, SamlUserResolver::NAMEID_META_KEY);

@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Security\Authentication\ExistingUserLinking;
 use WPPack\Component\Security\Bridge\OAuth\OAuthAuthorizeController;
 use WPPack\Component\User\UserRepository;
 use WPPack\Plugin\OAuthLoginPlugin\Configuration\OAuthLoginConfiguration;
@@ -46,14 +47,14 @@ final class OAuthAccountLinksTest extends TestCase
         is_multisite() ? wpmu_delete_user($this->userId) : wp_delete_user($this->userId);
     }
 
-    private function links(Request $request): OAuthAccountLinks
+    private function links(Request $request, bool $ssoOnly = false): OAuthAccountLinks
     {
         $google = new ProviderConfiguration(name: 'google', type: 'google', clientId: 'id', clientSecret: 'secret', label: 'Google');
-        $github = new ProviderConfiguration(name: 'github', type: 'github', clientId: 'id', clientSecret: 'secret', label: 'GitHub');
+        $github = new ProviderConfiguration(name: 'github', type: 'github', clientId: 'id', clientSecret: 'secret', label: 'GitHub', linkExistingUsers: ExistingUserLinking::Never);
 
         return new OAuthAccountLinks(
             [$google, $github],
-            new OAuthLoginConfiguration(providers: ['google' => $google, 'github' => $github]),
+            new OAuthLoginConfiguration(providers: ['google' => $google, 'github' => $github], ssoOnly: $ssoOnly),
             new UserRepository(),
             $request,
         );
@@ -77,6 +78,35 @@ final class OAuthAccountLinksTest extends TestCase
         self::assertStringContainsString($link, $html, 'Google is not linked, so it offers a link');
         self::assertStringContainsString('action=wppack_oauth_unlink&#038;provider=github', $html, 'GitHub is linked, so it offers an unlink');
         self::assertStringNotContainsString('provider=google', $html);
+    }
+
+    #[Test]
+    public function onAnSsoOnlySiteTheOnlyWayToLogInIsNotOfferedForUnlinking(): void
+    {
+        update_user_meta($this->userId, '_wppack_oauth_sub_github', 'gh-123');
+
+        ob_start();
+        $this->links(Request::create(admin_url('profile.php')), ssoOnly: true)->render(get_userdata($this->userId));
+        $html = (string) ob_get_clean();
+
+        // GitHub logins never link existing users, and nothing else is linked
+        self::assertStringContainsString('cannot be unlinked', $html);
+        self::assertStringNotContainsString('provider=github', $html);
+    }
+
+    #[Test]
+    public function anotherLinkedAccountKeepsTheWayIn(): void
+    {
+        update_user_meta($this->userId, '_wppack_oauth_sub_github', 'gh-123');
+        update_user_meta($this->userId, '_wppack_oauth_sub_google', 'g-123');
+
+        ob_start();
+        $this->links(Request::create(admin_url('profile.php')), ssoOnly: true)->render(get_userdata($this->userId));
+        $html = (string) ob_get_clean();
+
+        self::assertStringContainsString('provider=github', $html);
+        self::assertStringContainsString('provider=google', $html);
+        self::assertStringNotContainsString('cannot be unlinked', $html);
     }
 
     #[Test]

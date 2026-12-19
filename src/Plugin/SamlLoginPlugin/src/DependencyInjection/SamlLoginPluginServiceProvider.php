@@ -27,6 +27,7 @@ use WPPack\Component\Routing\RouteRegistry;
 use WPPack\Component\Sanitizer\Sanitizer;
 use WPPack\Component\Security\Authentication\AuthenticationManager;
 use WPPack\Component\Security\Authentication\AuthenticationManagerInterface;
+use WPPack\Component\Security\Authentication\ExistingUserLinking;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\SAML\Configuration\IdpSettings;
 use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
@@ -201,9 +202,11 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
         // Login Form (mixed mode)
         // Linked SAML account on the user's profile
         $builder->register(SamlAccountLinks::class)
+            ->setFactory([self::class, 'createAccountLinks'])
             ->addArgument(new Reference(SamlEntryPoint::class))
             ->addArgument(new Reference(UserRepositoryInterface::class))
-            ->addArgument(new Reference(Request::class));
+            ->addArgument(new Reference(Request::class))
+            ->addArgument(new Reference(SamlLoginConfiguration::class));
 
         $builder->register(SamlLoginForm::class)
             ->addArgument(new Reference(SamlEntryPoint::class))
@@ -299,6 +302,20 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
             crossSiteRedirector: $crossSiteRedirector,
             messageStore: $messageStore,
             entryPoint: $entryPoint,
+        );
+    }
+
+    public static function createAccountLinks(
+        SamlEntryPoint $entryPoint,
+        UserRepositoryInterface $userRepository,
+        Request $request,
+        SamlLoginConfiguration $config,
+    ): SamlAccountLinks {
+        return new SamlAccountLinks(
+            $entryPoint,
+            $userRepository,
+            $request,
+            linkIsTheOnlyLogin: $config->ssoOnly && $config->linkExistingUsers === ExistingUserLinking::Never,
         );
     }
 }

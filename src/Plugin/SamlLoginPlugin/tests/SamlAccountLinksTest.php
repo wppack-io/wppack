@@ -48,19 +48,20 @@ final class SamlAccountLinksTest extends TestCase
         is_multisite() ? wpmu_delete_user($this->userId) : wp_delete_user($this->userId);
     }
 
-    private function links(Request $request): SamlAccountLinks
+    private function links(Request $request, bool $linkIsTheOnlyLogin = false): SamlAccountLinks
     {
         return new SamlAccountLinks(
             new SamlEntryPoint($this->createMock(SamlAuthFactory::class), new AuthenticationSession(), $request, new SamlMessageStore()),
             new UserRepository(),
             $request,
+            $linkIsTheOnlyLogin,
         );
     }
 
-    private function render(): string
+    private function render(bool $linkIsTheOnlyLogin = false): string
     {
         ob_start();
-        $this->links(Request::create(admin_url('profile.php')))->render(get_userdata($this->userId));
+        $this->links(Request::create(admin_url('profile.php')), $linkIsTheOnlyLogin)->render(get_userdata($this->userId));
 
         return (string) ob_get_clean();
     }
@@ -84,6 +85,18 @@ final class SamlAccountLinksTest extends TestCase
 
         self::assertStringContainsString('action=' . SamlAccountLinks::UNLINK_ACTION . '&#038;_wpnonce=' . wp_create_nonce(SamlAccountLinks::UNLINK_ACTION), $html);
         self::assertStringNotContainsString('linked-nameid', $html, 'the NameID is not shown');
+    }
+
+    #[Test]
+    public function theOnlyWayToLogInIsNotOfferedForUnlinking(): void
+    {
+        update_user_meta($this->userId, SamlUserResolver::NAMEID_META_KEY, 'linked-nameid');
+
+        $html = $this->render(linkIsTheOnlyLogin: true);
+
+        self::assertStringContainsString('Linked', $html);
+        self::assertStringContainsString('cannot be unlinked', $html);
+        self::assertStringNotContainsString(SamlAccountLinks::UNLINK_ACTION, $html);
     }
 
     #[Test]

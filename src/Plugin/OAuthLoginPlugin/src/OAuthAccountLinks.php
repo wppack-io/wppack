@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Plugin\OAuthLoginPlugin;
 
 use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Security\Authentication\ExistingUserLinking;
 use WPPack\Component\Security\Bridge\OAuth\OAuthAuthorizeController;
 use WPPack\Component\Security\Bridge\OAuth\UserResolution\OAuthUserResolver;
 use WPPack\Component\User\UserRepositoryInterface;
@@ -26,6 +27,10 @@ use WPPack\Plugin\OAuthLoginPlugin\Configuration\ProviderConfiguration;
  *
  * Linking after logging in is how an existing user connects an account that
  * a login does not link by itself (see the provider's link_existing_users).
+ *
+ * On an SSO-only site, the user's last linked account of a provider whose
+ * logins never link existing users is their only way in: unlinking it is
+ * refused.
  */
 final class OAuthAccountLinks
 {
@@ -60,7 +65,10 @@ final class OAuthAccountLinks
         foreach ($this->providers as $provider) {
             $linked = $this->linkedSubject($user, $provider) !== null;
 
-            if ($linked) {
+            if ($linked && $this->isOnlyLogin($user, $provider)) {
+                $status = esc_html__('Linked', 'wppack-oauth-login');
+                $button = \sprintf('<p class="description">%s</p>', esc_html__('You log in with this account, so it cannot be unlinked.', 'wppack-oauth-login'));
+            } elseif ($linked) {
                 $url = wp_nonce_url(
                     add_query_arg(['action' => self::UNLINK_ACTION, 'provider' => $provider->name], admin_url('admin-post.php')),
                     self::unlinkNonceAction($provider->name),
@@ -108,6 +116,10 @@ final class OAuthAccountLinks
 
         check_admin_referer(self::unlinkNonceAction($provider->name));
 
+        if ($this->isOnlyLogin($user, $provider)) {
+            wp_die(esc_html__('You log in with this account, so it cannot be unlinked.', 'wppack-oauth-login'), '', ['response' => 403]);
+        }
+
         $this->userRepository->deleteMeta($user->ID, OAuthUserResolver::subjectMetaKey($provider->name));
 
         wp_safe_redirect(add_query_arg('oauth_unlinked', '1', admin_url('profile.php')));
@@ -129,6 +141,26 @@ final class OAuthAccountLinks
         }
 
         printf('<div class="notice notice-%s is-dismissible"><p>%s</p></div>', esc_attr($notice[0]), esc_html($notice[1]));
+    }
+
+    /**
+     * Whether the user could not log in again without this account: the
+     * site is SSO-only, a login of this provider would not link them again,
+     * and no other provider is linked.
+     */
+    private function isOnlyLogin(\WP_User $user, ProviderConfiguration $provider): bool
+    {
+        if (!$this->config->ssoOnly || $provider->linkExistingUsers !== ExistingUserLinking::Never) {
+            return false;
+        }
+
+        foreach ($this->providers as $other) {
+            if ($other->name !== $provider->name && $this->linkedSubject($user, $other) !== null) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function linkedSubject(\WP_User $user, ProviderConfiguration $provider): ?string
