@@ -53507,6 +53507,27 @@ function createProvidersControl({ siteUrl, definitions, icons, styles }) {
 				Edit: "toggle"
 			},
 			{
+				id: "link_existing_users",
+				label: (0, import_i18n.__)("Link Existing Users by Email", "wppack-oauth-login"),
+				description: (0, import_i18n.__)("When a login matches a WordPress user by email who has not linked this provider. Users can always link an account from their profile.", "wppack-oauth-login"),
+				type: "text",
+				elements: [
+					{
+						value: "verified_email",
+						label: (0, import_i18n.__)("Only when the provider verified the email", "wppack-oauth-login")
+					},
+					{
+						value: "email",
+						label: (0, import_i18n.__)("Always (the provider controls the addresses)", "wppack-oauth-login")
+					},
+					{
+						value: "never",
+						label: (0, import_i18n.__)("Never (link from the profile)", "wppack-oauth-login")
+					}
+				],
+				getValue: ({ item }) => item.link_existing_users || "verified_email"
+			},
+			{
 				id: "label",
 				label: (0, import_i18n.__)("Label", "wppack-oauth-login"),
 				type: "text"
@@ -53607,7 +53628,8 @@ function createProvidersControl({ siteUrl, definitions, icons, styles }) {
 			client_secret: "",
 			label: "",
 			scopes: "",
-			auto_provision: false
+			auto_provision: false,
+			link_existing_users: "verified_email"
 		}),
 		useItemForm: useProviderForm,
 		isReadonly: ({ readonly }) => Boolean(readonly)

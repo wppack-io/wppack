@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\OAuthLoginPlugin\Configuration;
 
+use WPPack\Component\Security\Authentication\ExistingUserLinking;
+
 final readonly class OAuthLoginConfiguration
 {
     /**
@@ -113,6 +115,7 @@ final readonly class OAuthLoginConfiguration
                 scopes: isset($p['scopes']) && \is_array($p['scopes']) ? array_values(array_map('strval', $p['scopes'])) : null,
                 autoProvision: (bool) ($p['auto_provision'] ?? $globalAutoProvision),
                 buttonStyle: isset($p['button_style']) ? (string) $p['button_style'] : null,
+                linkExistingUsers: ExistingUserLinking::tryFrom((string) ($p['link_existing_users'] ?? '')) ?? ExistingUserLinking::VerifiedEmail,
             );
         }
 
@@ -163,6 +166,7 @@ final readonly class OAuthLoginConfiguration
                 scopes: isset($p['scopes']) && \is_array($p['scopes']) ? array_values(array_map('strval', $p['scopes'])) : null,
                 autoProvision: (bool) ($p['auto_provision'] ?? $globalAutoProvision),
                 buttonStyle: isset($p['button_style']) ? (string) $p['button_style'] : null,
+                linkExistingUsers: ExistingUserLinking::tryFrom((string) ($p['link_existing_users'] ?? '')) ?? ExistingUserLinking::VerifiedEmail,
             );
         }
 

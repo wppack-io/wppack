@@ -18,6 +18,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Sanitizer\Sanitizer;
+use WPPack\Component\Security\Authentication\ExistingUserLinking;
 use WPPack\Component\Security\Bridge\OAuth\UserResolution\OAuthUserResolver;
 use WPPack\Component\Security\Exception\AuthenticationException;
 use WPPack\Component\User\UserRepository;
@@ -90,6 +91,92 @@ final class OAuthUserResolverTest extends TestCase
         }
 
         self::assertSame('', get_user_meta($userId, '_wppack_oauth_sub_google', true));
+    }
+
+    private static function existingUser(string $prefix): int
+    {
+        $userId = wp_insert_user([
+            'user_login' => $prefix . uniqid(),
+            'user_email' => $prefix . uniqid() . '@example.com',
+            'user_pass' => wp_generate_password(),
+        ]);
+        self::assertIsInt($userId);
+
+        return $userId;
+    }
+
+    /**
+     * @return iterable<string, array{ExistingUserLinking, bool, bool}>
+     */
+    public static function linkingPolicyProvider(): iterable
+    {
+        yield 'never, verified' => [ExistingUserLinking::Never, true, false];
+        yield 'verified_email, verified' => [ExistingUserLinking::VerifiedEmail, true, true];
+        yield 'verified_email, unverified' => [ExistingUserLinking::VerifiedEmail, false, false];
+        yield 'email, unverified' => [ExistingUserLinking::Email, false, true];
+    }
+
+    #[Test]
+    #[DataProvider('linkingPolicyProvider')]
+    public function theLinkingSettingDecidesWhetherAnEmailMatchLinks(ExistingUserLinking $linking, bool $verified, bool $links): void
+    {
+        $userId = self::existingUser('oauth_policy_');
+        $email = get_userdata($userId)->user_email;
+        $subject = 'policy-sub-' . uniqid();
+        $resolver = new OAuthUserResolver('google', new UserRepository(), new Sanitizer(), existingUserLinking: $linking);
+
+        try {
+            $user = $resolver->resolveUser($subject, ['email' => $email, 'email_verified' => $verified]);
+            self::assertTrue($links, 'linked although the setting does not allow it');
+            self::assertSame($userId, $user->ID);
+        } catch (AuthenticationException) {
+            self::assertFalse($links, 'not linked although the setting allows it');
+            self::assertSame('', get_user_meta($userId, '_wppack_oauth_sub_google', true));
+        }
+    }
+
+    #[Test]
+    public function aLoggedInUserLinksTheirAccount(): void
+    {
+        $userId = self::existingUser('oauth_link_');
+        $subject = 'link-sub-' . uniqid();
+        $resolver = new OAuthUserResolver('google', new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Never);
+
+        $user = $resolver->linkUser(get_userdata($userId), $subject, ['email' => 'someone-else@example.com']);
+
+        self::assertSame($userId, $user->ID);
+        self::assertSame($subject, get_user_meta($userId, OAuthUserResolver::subjectMetaKey('google'), true));
+        self::assertSame($userId, $resolver->resolveUser($subject, [])->ID, 'the next login finds the user');
+    }
+
+    #[Test]
+    public function anAccountLinkedToAnotherUserCannotBeLinked(): void
+    {
+        $owner = self::existingUser('oauth_owner_');
+        $other = self::existingUser('oauth_other_');
+        $subject = 'owned-sub-' . uniqid();
+        update_user_meta($owner, '_wppack_oauth_sub_google', $subject);
+
+        $this->expectException(AuthenticationException::class);
+        $this->expectExceptionMessage('linked to another user');
+
+        (new OAuthUserResolver('google', new UserRepository(), new Sanitizer()))->linkUser(get_userdata($other), $subject, []);
+    }
+
+    #[Test]
+    public function aUserLinkedToAnotherAccountMustUnlinkItFirst(): void
+    {
+        $userId = self::existingUser('oauth_relink_');
+        update_user_meta($userId, '_wppack_oauth_sub_google', 'first-sub');
+
+        try {
+            (new OAuthUserResolver('google', new UserRepository(), new Sanitizer()))->linkUser(get_userdata($userId), 'second-sub-' . uniqid(), []);
+            self::fail('Linking replaced the linked account.');
+        } catch (AuthenticationException $e) {
+            self::assertStringContainsString('unlink it first', $e->getMessage());
+        }
+
+        self::assertSame('first-sub', get_user_meta($userId, '_wppack_oauth_sub_google', true));
     }
 
     #[Test]

@@ -191,6 +191,7 @@ final class OAuthLoginSettingsController extends AbstractRestController
             'discovery_url' => $provider->discoveryUrl,
             'scopes' => $provider->scopes !== null ? implode(' ', $provider->scopes) : '',
             'auto_provision' => $provider->autoProvision,
+            'link_existing_users' => $provider->linkExistingUsers->value,
             'button_style' => $provider->buttonStyle,
         ];
 

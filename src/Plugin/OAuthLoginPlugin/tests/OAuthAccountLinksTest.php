@@ -1,0 +1,101 @@
+<?php
+
+/*
+ * This file is part of the WPPack package.
+ *
+ * (c) Tsuyoshi Tsurushima
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+declare(strict_types=1);
+
+namespace WPPack\Plugin\OAuthLoginPlugin\Tests;
+
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Security\Bridge\OAuth\OAuthAuthorizeController;
+use WPPack\Component\User\UserRepository;
+use WPPack\Plugin\OAuthLoginPlugin\Configuration\OAuthLoginConfiguration;
+use WPPack\Plugin\OAuthLoginPlugin\Configuration\ProviderConfiguration;
+use WPPack\Plugin\OAuthLoginPlugin\OAuthAccountLinks;
+
+#[CoversClass(OAuthAccountLinks::class)]
+final class OAuthAccountLinksTest extends TestCase
+{
+    private int $userId = 0;
+
+    protected function setUp(): void
+    {
+        $userId = wp_insert_user([
+            'user_login' => 'oauth_links_' . uniqid(),
+            'user_email' => 'oauth_links_' . uniqid() . '@example.com',
+            'user_pass' => wp_generate_password(),
+        ]);
+        self::assertIsInt($userId);
+        $this->userId = $userId;
+        wp_set_current_user($userId);
+    }
+
+    protected function tearDown(): void
+    {
+        wp_set_current_user(0);
+        is_multisite() ? wpmu_delete_user($this->userId) : wp_delete_user($this->userId);
+    }
+
+    private function links(Request $request): OAuthAccountLinks
+    {
+        $google = new ProviderConfiguration(name: 'google', type: 'google', clientId: 'id', clientSecret: 'secret', label: 'Google');
+        $github = new ProviderConfiguration(name: 'github', type: 'github', clientId: 'id', clientSecret: 'secret', label: 'GitHub');
+
+        return new OAuthAccountLinks(
+            [$google, $github],
+            new OAuthLoginConfiguration(providers: ['google' => $google, 'github' => $github]),
+            new UserRepository(),
+            $request,
+        );
+    }
+
+    #[Test]
+    public function theProfileOffersALinkOrAnUnlinkPerProvider(): void
+    {
+        update_user_meta($this->userId, '_wppack_oauth_sub_github', 'gh-123');
+
+        ob_start();
+        $this->links(Request::create(admin_url('profile.php')))->render(get_userdata($this->userId));
+        $html = (string) ob_get_clean();
+
+        self::assertStringContainsString('Linked Accounts', $html);
+        $link = esc_url(add_query_arg([
+            'link' => '1',
+            'return_to' => admin_url('profile.php'),
+            '_wpnonce' => wp_create_nonce(OAuthAuthorizeController::LINK_NONCE_ACTION),
+        ], home_url('/oauth/google/authorize')));
+        self::assertStringContainsString($link, $html, 'Google is not linked, so it offers a link');
+        self::assertStringContainsString('action=wppack_oauth_unlink&#038;provider=github', $html, 'GitHub is linked, so it offers an unlink');
+        self::assertStringNotContainsString('provider=google', $html);
+    }
+
+    #[Test]
+    public function theResultOfALinkIsShown(): void
+    {
+        ob_start();
+        $this->links(Request::create(admin_url('profile.php?oauth_link_error=1')))->renderNotice();
+        $html = (string) ob_get_clean();
+
+        self::assertStringContainsString('notice-error', $html);
+        self::assertStringContainsString('could not be linked', $html);
+    }
+
+    #[Test]
+    public function noNoticeWithoutAResult(): void
+    {
+        ob_start();
+        $this->links(Request::create(admin_url('profile.php')))->renderNotice();
+
+        self::assertSame('', ob_get_clean());
+    }
+}

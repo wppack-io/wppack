@@ -38,6 +38,7 @@ final class OAuthStateStore
             'return_to' => $storedState->getReturnTo(),
             'created_at' => $storedState->getCreatedAt(),
             'browser_binding' => $storedState->getBrowserBinding(),
+            'link_user_id' => $storedState->getLinkUserId(),
         ], self::DEFAULT_TTL);
     }
 
@@ -60,6 +61,7 @@ final class OAuthStateStore
             returnTo: isset($data['return_to']) ? (string) $data['return_to'] : null,
             createdAt: (int) ($data['created_at'] ?? 0),
             browserBinding: isset($data['browser_binding']) ? (string) $data['browser_binding'] : null,
+            linkUserId: isset($data['link_user_id']) ? (int) $data['link_user_id'] : null,
         );
 
         if ($storedState->isExpired(self::DEFAULT_TTL)) {

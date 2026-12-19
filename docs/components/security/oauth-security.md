@@ -534,7 +534,21 @@ $userResolver = new OAuthUserResolver(
 
 初回ログイン時、OAuth サブジェクト ID がユーザーメタ（`_wppack_oauth_sub_{providerName}`）に保存されます。プロバイダー名ごとに異なるメタキーを使用するため、複数の IdP を安全に併用できます。
 
-メールアドレスで見つかった既存ユーザーにサブジェクト ID を結び付けるのは、`email_verified` クレームが `true`（Cognito の文字列 `"true"` を含む）のときだけです。IdP のプロフィールに任意のメールアドレスを書ける利用者が、そのアドレスを持つ WordPress ユーザー（管理者を含む）としてログインできないようにするためです。`email_verified` を返さないプロバイダー（GitHub など）では、既存ユーザーとの紐付けは行いません。Discord はメールアドレスの `verified` を `email_verified` として渡します。別のサブジェクト ID が保存済みのユーザーは紐付けません。
+ログイン時に、メールアドレスで見つかった既存ユーザーへサブジェクト ID を結び付けるかは、`OAuthUserResolver` の `existingUserLinking`（`ExistingUserLinking`）で決めます。
+
+| 値 | 動作 |
+|---|---|
+| `ExistingUserLinking::VerifiedEmail`（既定） | `email_verified` クレームが `true`（Cognito の文字列 `"true"` を含む）のときだけ結び付ける |
+| `ExistingUserLinking::Email` | メールアドレスが一致すれば結び付ける。IdP 側でメールアドレスを確認しているときだけ使う |
+| `ExistingUserLinking::Never` | 結び付けない。既存ユーザーはログイン後に紐付ける |
+
+既定値が確認済みのメールアドレスだけを使うのは、IdP のプロフィールに任意のメールアドレスを書ける利用者が、そのアドレスを持つ WordPress ユーザー（管理者を含む）としてログインできないようにするためです。`email_verified` を返さないプロバイダー（GitHub など）は、既定値では既存ユーザーと結び付きません。Discord はメールアドレスの `verified` を `email_verified` として渡します。別のサブジェクト ID が保存済みのユーザーには結び付けません。
+
+### ログイン後の紐付け
+
+ログイン中のユーザーは、自分の WordPress アカウントに OAuth アカウントを紐付けられます。認可エンドポイントを `?link=1&_wpnonce=…` で開くと、`OAuthAuthorizeController` はログイン中であることと nonce（アクション `OAuthAuthorizeController::LINK_NONCE_ACTION`）を確認し、ユーザー ID を state と一緒に保存します。どちらかが欠けると 403 を返します。戻り先の既定値は `profile.php` です。
+
+コールバックでは、`OAuthAuthenticator` が state のユーザーに対して `OAuthUserResolverInterface::linkUser()` を呼びます。`OAuthUserResolver::linkUser()` は、サブジェクト ID がほかのユーザーに紐付いているとき、またはそのユーザーに別のサブジェクト ID が保存済みのとき（先に解除が必要）に認証エラーにします。成功すると戻り先に `oauth_linked=1` を、失敗すると `oauth_link_error=1` を付けてリダイレクトします。紐付けの解除はメタ `OAuthUserResolver::subjectMetaKey($providerName)` を削除するだけです。
 
 サブジェクト ID がログイン名と一致する既存ユーザーも紐付けません。サブジェクト ID は、そのアカウントの持ち主を示すものではないためです。
 
@@ -545,7 +559,7 @@ $userResolver = new OAuthUserResolver(
 `autoProvision: true` で、認証成功時にユーザーが存在しない場合に自動作成:
 
 1. サブジェクト ID でメタ検索
-2. `email` クレーム（`sanitize_email()` 済み）でメールアドレス検索。見つかったユーザーは `email_verified` が `true` のときだけ紐付け、そうでなければ認証エラー
+2. `email` クレーム（`sanitize_email()` 済み）でメールアドレス検索。見つかったユーザーは `existingUserLinking` が許すときだけ紐付け、そうでなければ認証エラー
 3. サブジェクト ID（`sanitize_user()` 済み）と同じログイン名のユーザーがいれば認証エラー
 4. いずれも見つからない場合、`wp_insert_user()` で新規作成
 

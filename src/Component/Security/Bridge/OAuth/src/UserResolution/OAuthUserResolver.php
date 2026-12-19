@@ -15,6 +15,7 @@ namespace WPPack\Component\Security\Bridge\OAuth\UserResolution;
 
 use Psr\EventDispatcher\EventDispatcherInterface;
 use WPPack\Component\Sanitizer\Sanitizer;
+use WPPack\Component\Security\Authentication\ExistingUserLinking;
 use WPPack\Component\Security\Bridge\OAuth\Event\OAuthUserProvisionedEvent;
 use WPPack\Component\Security\Bridge\OAuth\Event\OAuthUserProvisionFailedEvent;
 use WPPack\Component\Security\Bridge\OAuth\Event\OAuthUserUpdatedEvent;
@@ -39,7 +40,40 @@ final class OAuthUserResolver implements OAuthUserResolverInterface
         private readonly ?string $lastNameClaim = 'family_name',
         private readonly ?string $displayNameClaim = 'name',
         private readonly ?EventDispatcherInterface $dispatcher = null,
+        private readonly ExistingUserLinking $existingUserLinking = ExistingUserLinking::VerifiedEmail,
     ) {}
+
+    /**
+     * The user meta key holding a user's subject for a provider.
+     */
+    public static function subjectMetaKey(string $providerName): string
+    {
+        return self::SUBJECT_META_KEY_PREFIX . $providerName;
+    }
+
+    public function linkUser(\WP_User $user, string $subject, array $claims): \WP_User
+    {
+        $sanitizedSubject = $this->sanitizer->user($subject, true);
+
+        if ($sanitizedSubject === '') {
+            throw new AuthenticationException('Invalid OAuth subject identifier.');
+        }
+
+        $owner = $this->findBySubject($sanitizedSubject);
+        if ($owner !== null && $owner->ID !== $user->ID) {
+            throw new AuthenticationException('This OAuth account is linked to another user.');
+        }
+
+        $storedSubject = $this->userRepository->getMeta($user->ID, $this->getSubjectMetaKey(), true);
+        if (\is_string($storedSubject) && $storedSubject !== '' && $storedSubject !== $sanitizedSubject) {
+            throw new AuthenticationException('The user is linked to another account of this provider; unlink it first.');
+        }
+
+        $this->bindSubject($user, $sanitizedSubject);
+        $this->syncUserAttributes($user, $claims);
+
+        return $user;
+    }
 
     public function resolveUser(string $subject, array $claims): \WP_User
     {
@@ -58,9 +92,10 @@ final class OAuthUserResolver implements OAuthUserResolverInterface
             return $user;
         }
 
-        // 2. An existing user with this email: link only when the provider
-        // has verified the email, else anyone who can put an address in
-        // their IdP profile could sign in as its WordPress owner.
+        // 2. An existing user with this email: linked as the existing user
+        // linking setting says (by default only a verified email), else
+        // anyone who can put an address in their IdP profile could sign in
+        // as its WordPress owner.
         $email = $this->getClaimValue($claims, $this->emailClaim);
 
         if ($email !== null) {
@@ -133,8 +168,10 @@ final class OAuthUserResolver implements OAuthUserResolverInterface
             throw new AuthenticationException('OAuth subject mismatch for existing user.');
         }
 
-        if (!self::isEmailVerified($claims['email_verified'] ?? null)) {
-            throw new AuthenticationException('A WordPress user with this email exists, and the provider has not verified the email.');
+        if (!$this->existingUserLinking->allows(self::isEmailVerified($claims['email_verified'] ?? null))) {
+            throw new AuthenticationException($this->existingUserLinking === ExistingUserLinking::Never
+                ? 'A WordPress user with this email exists; link the account after logging in.'
+                : 'A WordPress user with this email exists, and the provider has not verified the email.');
         }
 
         $this->bindSubject($user, $subject);

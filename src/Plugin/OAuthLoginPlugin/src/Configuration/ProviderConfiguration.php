@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\OAuthLoginPlugin\Configuration;
 
+use WPPack\Component\Security\Authentication\ExistingUserLinking;
+
 /**
  * Value object holding one provider's settings.
  */
@@ -35,5 +37,6 @@ final readonly class ProviderConfiguration
         public ?array $scopes = null,
         public bool $autoProvision = false,
         public ?string $buttonStyle = null,
+        public ExistingUserLinking $linkExistingUsers = ExistingUserLinking::VerifiedEmail,
     ) {}
 }

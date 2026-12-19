@@ -25,6 +25,11 @@ use WPPack\Component\HttpFoundation\Response;
  */
 final class OAuthAuthorizeController
 {
+    /**
+     * The nonce action of a request to link an identity (?link=1).
+     */
+    public const LINK_NONCE_ACTION = 'wppack_oauth_link';
+
     public function __construct(
         private readonly OAuthEntryPoint $entryPoint,
         private readonly Request $request,
@@ -34,9 +39,19 @@ final class OAuthAuthorizeController
     {
         $returnTo = $this->request->query->getString('return_to');
         $returnTo = $returnTo !== '' ? wp_validate_redirect($returnTo, admin_url()) : null;
+        $link = $this->request->query->has('link');
+
+        // Linking needs the logged-in user's consent: a nonce, else any page
+        // could link the visitor's account to the IdP account their browser
+        // is signed in to
+        if ($link && (!is_user_logged_in() || wp_verify_nonce($this->request->query->getString('_wpnonce'), self::LINK_NONCE_ACTION) === false)) {
+            return new Response('The link could not be verified. Go back and try again.', 403);
+        }
 
         try {
-            $url = $this->entryPoint->getLoginUrl($returnTo);
+            $url = $link
+                ? $this->entryPoint->getLinkUrl(wp_get_current_user(), $returnTo)
+                : $this->entryPoint->getLoginUrl($returnTo);
         } catch (\RuntimeException) {
             // The provider could not be reached or is misconfigured (OIDC
             // discovery): show the login page's error, not a fatal error

@@ -694,6 +694,57 @@ final class OAuthAuthenticatorTest extends TestCase
     }
 
     #[Test]
+    public function aLinkBindsTheAccountToTheUserWhoStartedIt(): void
+    {
+        $linker = new \WP_User();
+        $linker->ID = 7;
+        $linker->roles = ['subscriber'];
+        $returnTo = admin_url('profile.php');
+        $this->stateStore->store('state-link', StoredState::create('test-nonce', null, $returnTo, self::binding(), linkUserId: 1));
+        $this->userInfoFlow();
+        $this->userResolver->expects(self::once())->method('linkUser')
+            ->with(self::callback(static fn(\WP_User $u): bool => $u->ID === 1), '12345')
+            ->willReturnArgument(0);
+        $authenticator = $this->createAuthenticator(httpClient: new HttpClient());
+        $request = self::callbackRequest('state-link');
+
+        try {
+            $passport = $authenticator->authenticate($request);
+            $user = $passport->getUser();
+            $response = $authenticator->onAuthenticationSuccess($request, new PostAuthenticationToken($user, ['subscriber']));
+        } finally {
+            remove_all_filters('pre_http_request');
+        }
+
+        self::assertSame(1, $user->ID);
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertSame(add_query_arg('oauth_linked', '1', $returnTo), $response->url);
+    }
+
+    #[Test]
+    public function aFailedLinkReturnsToWhereItStarted(): void
+    {
+        $returnTo = admin_url('profile.php');
+        $this->stateStore->store('state-link-fail', StoredState::create('test-nonce', null, $returnTo, self::binding(), linkUserId: 1));
+        $this->userInfoFlow();
+        $this->userResolver->method('linkUser')->willThrowException(new AuthenticationException('linked to another user'));
+        $authenticator = $this->createAuthenticator(httpClient: new HttpClient());
+        $request = self::callbackRequest('state-link-fail');
+
+        try {
+            $authenticator->authenticate($request)->getUser();
+            self::fail('The link should fail.');
+        } catch (AuthenticationException $e) {
+            $response = $authenticator->onAuthenticationFailure($request, $e);
+        } finally {
+            remove_all_filters('pre_http_request');
+        }
+
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertSame(add_query_arg('oauth_link_error', '1', $returnTo), $response->url);
+    }
+
+    #[Test]
     public function authenticateOidcFlowWithIdToken(): void
     {
         $stateKey = 'test-state-oidc';

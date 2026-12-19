@@ -58,6 +58,7 @@ use WPPack\Plugin\OAuthLoginPlugin\Admin\OAuthLoginSettingsController;
 use WPPack\Plugin\OAuthLoginPlugin\Admin\OAuthLoginSettingsPage;
 use WPPack\Plugin\OAuthLoginPlugin\Configuration\OAuthLoginConfiguration;
 use WPPack\Plugin\OAuthLoginPlugin\Configuration\ProviderConfiguration;
+use WPPack\Plugin\OAuthLoginPlugin\OAuthAccountLinks;
 use WPPack\Plugin\OAuthLoginPlugin\OAuthLoginForm;
 
 final class OAuthLoginPluginServiceProvider implements ServiceProviderInterface
@@ -182,6 +183,13 @@ final class OAuthLoginPluginServiceProvider implements ServiceProviderInterface
 
         $builder->register(OAuthVerifyController::class)
             ->addArgument(new Reference(AuthenticationManagerInterface::class));
+
+        // Linked accounts on the user's profile
+        $builder->register(OAuthAccountLinks::class)
+            ->setFactory([self::class, 'createAccountLinks'])
+            ->addArgument(new Reference(OAuthLoginConfiguration::class))
+            ->addArgument(new Reference(UserRepositoryInterface::class))
+            ->addArgument(new Reference(Request::class));
 
         // Login Form
         $builder->register(OAuthLoginForm::class)
@@ -370,6 +378,7 @@ final class OAuthLoginPluginServiceProvider implements ServiceProviderInterface
             sanitizer: $sanitizer,
             autoProvision: $providerConfig->autoProvision,
             dispatcher: $dispatcher,
+            existingUserLinking: $providerConfig->linkExistingUsers,
         );
     }
 
@@ -430,6 +439,22 @@ final class OAuthLoginPluginServiceProvider implements ServiceProviderInterface
             crossSiteRedirector: $crossSiteRedirector,
             httpClient: $httpClient,
             verifyPath: $config->getVerifyPath($providerConfig->name),
+        );
+    }
+
+    public static function createAccountLinks(
+        OAuthLoginConfiguration $config,
+        UserRepositoryInterface $userRepository,
+        Request $request,
+    ): OAuthAccountLinks {
+        return new OAuthAccountLinks(
+            providers: array_values(array_filter(
+                $config->providers,
+                static fn(ProviderConfiguration $p) => self::isProviderConfigComplete($p),
+            )),
+            config: $config,
+            userRepository: $userRepository,
+            request: $request,
         );
     }
 

@@ -223,6 +223,7 @@ define('OAUTH_PROVIDERS', [
 | `discovery_url` | `null` | OIDC Discovery URL（`oidc` タイプで必須） |
 | `scopes` | タイプ依存 | OAuth スコープ。デフォルト: OIDC は `['openid', 'email', 'profile']`、GitHub は `['user:email']` |
 | `auto_provision` | グローバル値 | プロバイダー別の JIT プロビジョニング設定 |
+| `link_existing_users` | `verified_email` | ログインで既存ユーザーに結び付ける条件（`verified_email` / `email` / `never`） |
 | `default_role` | グローバル値 | プロバイダー別のデフォルトロール |
 | `role_claim` | `null` | ロールマッピングに使用するトークンクレーム名 |
 | `role_mapping` | `null` | クレーム値から WordPress ロールへのマッピング |
@@ -282,7 +283,30 @@ ID トークン / UserInfo から以下のユーザー情報が同期されま�
 
 ### 既存ユーザーとの紐付け
 
-既存の WordPress ユーザーにログインさせるのは、そのユーザーに同じプロバイダーのサブジェクト ID が保存済みのときか、プロバイダーが `email_verified: true` でメールアドレスを返し、そのアドレスのユーザーにまだサブジェクト ID がないときだけです。未検証のメールアドレスや、ログイン名の一致では紐付けません。`email_verified` を返さない GitHub などでは、既存ユーザーは OAuth でログインできません。
+ログインで既存の WordPress ユーザーに結び付けるかは、プロバイダーごとの `link_existing_users` で決めます。設定画面では各プロバイダーの「既存ユーザーとの紐付け」で選びます。
+
+| 値 | 動作 |
+|---|---|
+| `verified_email`（既定） | プロバイダーが `email_verified: true` でメールアドレスを返し、そのアドレスのユーザーにまだサブジェクト ID がないときだけ結び付ける |
+| `email` | メールアドレスが一致すれば結び付ける。IdP 側でメールアドレスを確認しているときだけ使う |
+| `never` | ログインでは結び付けない。ユーザーがログイン後にプロフィールで紐付ける |
+
+ログイン名の一致では結び付けません。`email_verified` を返さない GitHub などは、`verified_email` では既存ユーザーと結び付かないので、ログイン後の紐付けを使います。
+
+```php
+define('OAUTH_PROVIDERS', [
+    'github' => [
+        'type'                => 'github',
+        'client_id'           => '...',
+        'client_secret'       => '...',
+        'link_existing_users' => 'never',
+    ],
+]);
+```
+
+### ログイン後の紐付け
+
+ログイン中のユーザーは、プロフィール画面（`profile.php`）の「Linked Accounts」で、プロバイダーごとに OAuth アカウントを紐付け・解除できます。「Link」は nonce 付きで認可エンドポイントへ進み、IdP での認証後に、ログイン中のユーザーへサブジェクト ID を保存します。そのアカウントがほかのユーザーに紐付いている場合や、同じプロバイダーの別アカウントが紐付いている場合は、プロフィールにエラーを表示します。「Unlink」は保存したサブジェクト ID を削除します。
 
 ### ロールマッピング
 

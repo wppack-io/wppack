@@ -48,6 +48,12 @@ final class OAuthAuthenticator implements AuthenticatorInterface
      */
     private ?string $returnTo = null;
 
+    /**
+     * Whether the request being handled links an identity to a logged-in
+     * user (rather than logging in).
+     */
+    private bool $linking = false;
+
     public function __construct(
         private readonly ProviderInterface $provider,
         private readonly OAuthConfiguration $configuration,
@@ -88,6 +94,7 @@ final class OAuthAuthenticator implements AuthenticatorInterface
     public function authenticate(Request $request): Passport
     {
         $this->returnTo = null;
+        $this->linking = false;
 
         // Pattern 2: Cross-site token verification
         if ($request->isMethod('POST') && $request->post->has('_wppack_oauth_token')) {
@@ -150,12 +157,21 @@ final class OAuthAuthenticator implements AuthenticatorInterface
             $redirect = $fallback;
         }
 
+        if ($this->linking) {
+            $redirect = add_query_arg('oauth_linked', '1', $redirect);
+        }
+
         return new RedirectResponse($redirect);
     }
 
     public function onAuthenticationFailure(Request $request, AuthenticationException $exception): Response
     {
         do_action('wppack_oauth_authentication_failed', $exception);
+
+        // A failed link goes back to where it started (the profile)
+        if ($this->linking && $this->returnTo !== null && $this->isSameOrigin($this->returnTo)) {
+            return new RedirectResponse(add_query_arg('oauth_link_error', '1', wp_validate_redirect($this->returnTo, admin_url())));
+        }
 
         return new RedirectResponse(add_query_arg('oauth_error', '1', wp_login_url()));
     }
@@ -182,6 +198,15 @@ final class OAuthAuthenticator implements AuthenticatorInterface
 
         if (!$crossSite && !$this->browserBinding->matches($request, $storedState->getBrowserBinding())) {
             throw new AuthenticationException('OAuth authentication failed.');
+        }
+
+        // A link started by a logged-in user (see OAuthEntryPoint::getLinkUrl())
+        $linkUser = null;
+        if ($storedState->getLinkUserId() !== null) {
+            $linkUser = $this->userRepository->find($storedState->getLinkUserId())
+                ?? throw new AuthenticationException('OAuth authentication failed.');
+            $this->linking = true;
+            $this->returnTo = $returnTo;
         }
 
         // Exchange code for tokens
@@ -251,9 +276,15 @@ final class OAuthAuthenticator implements AuthenticatorInterface
         // Provider-specific claim validation (e.g., Google hosted domain)
         $this->provider->validateClaims($claims);
 
+        $userResolver = $this->userResolver;
+        $resolve = static fn(string $identifier): \WP_User => $linkUser !== null
+            ? $userResolver->linkUser($linkUser, $identifier, $claims)
+            : $userResolver->resolveUser($identifier, $claims);
+
         if ($crossSite) {
-            $user = $this->userResolver->resolveUser($subject, $claims);
-            $this->crossSiteRedirector->redirect($returnTo, $user->ID, $returnTo, (string) $storedState->getBrowserBinding());
+            $user = $resolve($subject);
+            $target = $linkUser !== null ? add_query_arg('oauth_linked', '1', $returnTo) : $returnTo;
+            $this->crossSiteRedirector->redirect($returnTo, $user->ID, $target, (string) $storedState->getBrowserBinding());
         }
 
         $this->returnTo = $returnTo;
@@ -263,13 +294,8 @@ final class OAuthAuthenticator implements AuthenticatorInterface
 
         do_action('wppack_oauth_authenticated', $subject, $claims);
 
-        $userResolver = $this->userResolver;
-
         return new SelfValidatingPassport(
-            new UserBadge(
-                $subject,
-                static fn(string $identifier): \WP_User => $userResolver->resolveUser($identifier, $claims),
-            ),
+            new UserBadge($subject, $resolve),
             [new OAuthTokenBadge($subject, $claims, $tokenSet)],
         );
     }

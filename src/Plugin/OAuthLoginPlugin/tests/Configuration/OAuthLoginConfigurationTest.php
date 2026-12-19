@@ -18,6 +18,7 @@ use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\Security\Authentication\ExistingUserLinking;
 use WPPack\Plugin\OAuthLoginPlugin\Configuration\OAuthLoginConfiguration;
 use WPPack\Plugin\OAuthLoginPlugin\Configuration\ProviderConfiguration;
 
@@ -146,6 +147,7 @@ final class OAuthLoginConfigurationTest extends TestCase
         self::assertSame('gid', $config->providers['google']->clientId);
         self::assertSame('Google SSO', $config->providers['google']->label);
         self::assertSame('example.com', $config->providers['google']->hostedDomain);
+        self::assertSame(ExistingUserLinking::VerifiedEmail, $config->providers['google']->linkExistingUsers);
         self::assertFalse($config->ssoOnly);
         self::assertFalse($config->autoProvision);
         self::assertSame('/oauth/{provider}/authorize', $config->authorizePath);
@@ -305,6 +307,26 @@ final class OAuthLoginConfigurationTest extends TestCase
         self::assertTrue($config->ssoOnly);
 
         delete_site_option(OAuthLoginConfiguration::OPTION_NAME);
+    }
+
+    #[Test]
+    public function eachProviderSetsHowLoginsLinkExistingUsers(): void
+    {
+        $provider = ['type' => 'google', 'client_id' => 'id', 'client_secret' => 'secret', 'label' => 'Google'];
+        update_site_option(OAuthLoginConfiguration::OPTION_NAME, [
+            'providers' => [
+                'never' => $provider + ['link_existing_users' => 'never'],
+                'email' => $provider + ['link_existing_users' => 'email'],
+                'unknown' => $provider + ['link_existing_users' => 'always'],
+            ],
+        ]);
+
+        $config = OAuthLoginConfiguration::fromEnvironmentOrOptions();
+
+        delete_site_option(OAuthLoginConfiguration::OPTION_NAME);
+        self::assertSame(ExistingUserLinking::Never, $config->providers['never']->linkExistingUsers);
+        self::assertSame(ExistingUserLinking::Email, $config->providers['email']->linkExistingUsers);
+        self::assertSame(ExistingUserLinking::VerifiedEmail, $config->providers['unknown']->linkExistingUsers, 'an unknown value falls back to the safe default');
     }
 
     #[Test]

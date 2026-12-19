@@ -135,6 +135,13 @@ class OAuthLoginPlugin extends AbstractPlugin
 
         // Always register login form for SSO buttons (needed for interim-login modal)
         $loginForm->register(ssoOnly: $config->ssoOnly);
+
+        // Link or unlink accounts from the user's profile
+        if ($container->has(OAuthAccountLinks::class)) {
+            /** @var OAuthAccountLinks $accountLinks */
+            $accountLinks = $container->get(OAuthAccountLinks::class);
+            $accountLinks->register();
+        }
     }
 
     public function onActivate(): void

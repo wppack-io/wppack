@@ -105,7 +105,23 @@ final class OAuthEntryPoint
      */
     public function getLoginUrl(?string $returnTo = null): string
     {
-        $returnTo = ($returnTo !== null ? self::onThisHost($returnTo) : null) ?? admin_url();
+        return $this->authorizationUrl($returnTo ?? admin_url(), null);
+    }
+
+    /**
+     * The IdP authorization URL for linking an identity to a logged-in user.
+     * The caller must have checked that the user asked for it (a nonce):
+     * otherwise a page could link the visitor's account to whatever IdP
+     * account their browser is signed in to.
+     */
+    public function getLinkUrl(\WP_User $user, ?string $returnTo = null): string
+    {
+        return $this->authorizationUrl($returnTo ?? admin_url('profile.php'), $user->ID);
+    }
+
+    private function authorizationUrl(string $returnTo, ?int $linkUserId): string
+    {
+        $returnTo = self::onThisHost($returnTo) ?? admin_url();
 
         $state = bin2hex(random_bytes(32));
         $nonce = bin2hex(random_bytes(32));
@@ -119,7 +135,7 @@ final class OAuthEntryPoint
             $codeChallenge = $pkce['code_challenge'];
         }
 
-        $storedState = StoredState::create($nonce, $codeVerifier, $returnTo, $this->browserBinding->bind($this->request));
+        $storedState = StoredState::create($nonce, $codeVerifier, $returnTo, $this->browserBinding->bind($this->request), $linkUserId);
         $this->stateStore->store($state, $storedState);
 
         return $this->provider->getAuthorizationUrl($state, $nonce, $codeChallenge);

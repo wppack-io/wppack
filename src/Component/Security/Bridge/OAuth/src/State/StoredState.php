@@ -21,7 +21,17 @@ final readonly class StoredState
         private ?string $returnTo = null,
         private int $createdAt = 0,
         private ?string $browserBinding = null,
+        private ?int $linkUserId = null,
     ) {}
+
+    /**
+     * The logged-in user who started this request to link the identity to
+     * their account; null for a login.
+     */
+    public function getLinkUserId(): ?int
+    {
+        return $this->linkUserId;
+    }
 
     public function getNonce(): string
     {
@@ -61,6 +71,7 @@ final readonly class StoredState
         ?string $codeVerifier = null,
         ?string $returnTo = null,
         ?string $browserBinding = null,
+        ?int $linkUserId = null,
     ): self {
         return new self(
             nonce: $nonce,
@@ -68,6 +79,7 @@ final readonly class StoredState
             returnTo: $returnTo,
             createdAt: time(),
             browserBinding: $browserBinding,
+            linkUserId: $linkUserId,
         );
     }
 }
