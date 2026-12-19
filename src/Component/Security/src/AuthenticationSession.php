@@ -22,12 +22,13 @@ final class AuthenticationSession
     }
 
     /**
-     * Callbacks of the authenticate filter that checkLogin() leaves out: a
-     * list of callables, given the user. For plugins that check the login
+     * Callbacks that a login outside wp_signon() leaves out: a list of
+     * callables, given the hook ('authenticate' for checkLogin(), 'wp_login'
+     * for completeLogin()) and the user. For plugins that check the login
      * form itself (a CAPTCHA, a form token) and so refuse every login that
      * has no form, such as SSO or a passkey.
      */
-    public const SKIPPED_CALLBACKS_FILTER = 'wppack_security_check_login_skipped_callbacks';
+    public const SKIPPED_CALLBACKS_FILTER = 'wppack_security_login_skipped_callbacks';
 
     /**
      * Whether WordPress lets the user log in: the checks wp_signon() runs
@@ -40,7 +41,8 @@ final class AuthenticationSession
      */
     public function checkLogin(\WP_User $user): ?\WP_Error
     {
-        $result = $this->withoutSkippedCallbacks(
+        $result = self::withoutSkippedCallbacks(
+            'authenticate',
             $user,
             static fn(): mixed => apply_filters('authenticate', $user, $user->user_login, ''),
         );
@@ -55,24 +57,28 @@ final class AuthenticationSession
     }
 
     /**
-     * Runs $check with the skipped callbacks off the authenticate filter,
-     * on a copy of it: the filter is as it was afterwards, priorities and
-     * accepted arguments included.
+     * Runs $run with the skipped callbacks off the hook, on a copy of it:
+     * the hook is as it was afterwards, priorities and accepted arguments
+     * included.
      *
-     * @param \Closure(): mixed $check
+     * @template T
+     *
+     * @param \Closure(): T $run
+     *
+     * @return T
      */
-    private function withoutSkippedCallbacks(\WP_User $user, \Closure $check): mixed
+    private static function withoutSkippedCallbacks(string $hookName, \WP_User $user, \Closure $run): mixed
     {
         global $wp_filter;
 
-        $skipped = apply_filters(self::SKIPPED_CALLBACKS_FILTER, [], $user);
-        $hook = $wp_filter['authenticate'] ?? null;
+        $skipped = apply_filters(self::SKIPPED_CALLBACKS_FILTER, [], $hookName, $user);
+        $hook = $wp_filter[$hookName] ?? null;
 
         if (!\is_array($skipped) || $skipped === [] || !$hook instanceof \WP_Hook) {
-            return $check();
+            return $run();
         }
 
-        $wp_filter['authenticate'] = clone $hook;
+        $wp_filter[$hookName] = clone $hook;
 
         try {
             foreach ($skipped as $callback) {
@@ -80,16 +86,16 @@ final class AuthenticationSession
                     continue;
                 }
 
-                $priority = has_filter('authenticate', $callback);
+                $priority = has_filter($hookName, $callback);
 
                 if (\is_int($priority)) {
-                    remove_filter('authenticate', $callback, $priority);
+                    remove_filter($hookName, $callback, $priority);
                 }
             }
 
-            return $check();
+            return $run();
         } finally {
-            $wp_filter['authenticate'] = $hook;
+            $wp_filter[$hookName] = $hook;
         }
     }
 
@@ -101,7 +107,9 @@ final class AuthenticationSession
     {
         $this->login($user->ID, $remember, $secure);
 
-        do_action('wp_login', $user->user_login, $user);
+        self::withoutSkippedCallbacks('wp_login', $user, static function () use ($user): void {
+            do_action('wp_login', $user->user_login, $user);
+        });
     }
 
     public function logout(): void

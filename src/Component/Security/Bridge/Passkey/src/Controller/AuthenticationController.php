@@ -43,6 +43,14 @@ use WPPack\Component\Site\BlogContextInterface;
 #[Permission(public: true)]
 final class AuthenticationController extends AbstractRestController
 {
+    /**
+     * The second factor of the Two Factor plugin (wordpress.org/plugins/two-factor).
+     */
+    private const SECOND_FACTOR_CALLBACKS = [
+        ['Two_Factor_Core', 'filter_authenticate'],
+        ['Two_Factor_Core', 'wp_login'],
+    ];
+
     public function __construct(
         private readonly CeremonyManager $ceremony,
         private readonly CredentialRepositoryInterface $repository,
@@ -144,13 +152,27 @@ final class AuthenticationController extends AbstractRestController
                 return $this->json(['error' => 'User not found.'], 400);
             }
 
-            // The checks wp_signon() runs: a spam or otherwise blocked user does not log in
-            $error = $this->authenticationSession->checkLogin($user);
-            if ($error !== null) {
-                return $this->json(['error' => 'Passkey authentication failed.'], 403);
+            // A passkey the user verified (PIN, biometrics) is two factors
+            // already: the Two Factor plugin's would refuse the REST login, or
+            // print its form into the JSON. Without user verification it
+            // still applies, and refuses the login.
+            $skipSecondFactor = static fn(array $callbacks): array => [...$callbacks, ...self::SECOND_FACTOR_CALLBACKS];
+            $userVerified = $response->authenticatorData->isUserVerified();
+            if ($userVerified) {
+                add_filter(AuthenticationSession::SKIPPED_CALLBACKS_FILTER, $skipSecondFactor);
             }
 
-            $this->authenticationSession->completeLogin($user, secure: is_ssl());
+            try {
+                // The checks wp_signon() runs: a spam or otherwise blocked user does not log in
+                $error = $this->authenticationSession->checkLogin($user);
+                if ($error !== null) {
+                    return $this->json(['error' => 'Passkey authentication failed.'], 403);
+                }
+
+                $this->authenticationSession->completeLogin($user, secure: is_ssl());
+            } finally {
+                remove_filter(AuthenticationSession::SKIPPED_CALLBACKS_FILTER, $skipSecondFactor);
+            }
 
             return $this->json([
                 'success' => true,

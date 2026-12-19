@@ -161,16 +161,20 @@ WordPress 標準の `wp-login.php` を使う場合（`FormLoginAuthenticator`）
 - トークン作成後、`AuthenticationSession::checkLogin()` で `authenticate` フィルターを適用します。マルチサイトのスパム判定（`wp_authenticate_spam_check`）や、ユーザーをロック・ブロックするプラグインが拒否した場合は認証失敗です
 - セッション確立は `AuthenticationSession::completeLogin()` で行い、Cookie 設定後に `wp_login` アクションを発火します（監査ログ、二要素認証プラグインなど）
 
-CAPTCHA やログインフォームのトークンを確かめるプラグインは、フォームの値が無いログインを拒否するので、SSO やパスキーのログインがすべて失敗します。そのコールバックは `wppack_security_check_login_skipped_callbacks` フィルター（`AuthenticationSession::SKIPPED_CALLBACKS_FILTER`）で、このチェックから外せます。外すのはチェックの間だけで、`wp-login.php` のログインではそのまま動きます。パスキーのログインも同じチェックを通ります。
+CAPTCHA やログインフォームのトークンを確かめるプラグインは、フォームの値が無いログインを拒否するので、SSO やパスキーのログインがすべて失敗します。そのコールバックは `wppack_security_login_skipped_callbacks` フィルター（`AuthenticationSession::SKIPPED_CALLBACKS_FILTER`）で外せます。フィルターはフック名（`authenticate` は `checkLogin()`、`wp_login` は `completeLogin()`）とユーザーを受け取ります。外すのはそのフックを実行する間だけで、`wp-login.php` のログインではそのまま動きます。パスキーのログインも同じチェックを通ります。
 
 ```php
-add_filter('wppack_security_check_login_skipped_callbacks', function (array $callbacks, WP_User $user): array {
+add_filter('wppack_security_login_skipped_callbacks', function (array $callbacks, string $hook, WP_User $user): array {
     // 例: CAPTCHA プラグインの authenticate コールバック
-    $callbacks[] = [My_Captcha_Plugin::instance(), 'verify_login'];
+    if ($hook === 'authenticate') {
+        $callbacks[] = [My_Captcha_Plugin::instance(), 'verify_login'];
+    }
 
     return $callbacks;
-}, 10, 2);
+}, 10, 3);
 ```
+
+Two Factor プラグインの二要素認証は、SSO のログインでは `wp_login` で求められます。パスキーのログインでは、ユーザー検証（PIN や生体認証）を経たパスキーはそれ自体が二要素なので、Two Factor のコールバックを外します。ユーザー検証を経ていないパスキーでは Two Factor が REST のログインを拒否するため、二要素認証を使うユーザーがパスキーでログインするには `userVerification` を `required` にしてください。
 
 `authenticate` フィルターの中（`wp_signon()` 経由）で動く場合は、これらを `wp_signon()` 自身が行うため重複して実行しません。
 
@@ -357,7 +361,7 @@ interface VoterInterface
 
 - いずれかの Voter が `ACCESS_DENIED` → 即時拒否
 - いずれかの Voter が `ACCESS_GRANTED` → 許可
-- 全 Voter が `ACCESS_ABSTAIN` → 拒否（`allowIfAllAbstain` で変更可能）
+- 全 Voter が `ACCESS_ABSTAIN` → 拒否（`allowIfAllAbstain` で変更可能。`true` にすると、どの Voter も判断しない属性はログインしていない訪問者にも許可されます）
 
 独自の属性（`'VIEW_REPORTS'` など）はカスタム Voter が許可できます。`CapabilityVoter` はその属性を棄権するためです。ユーザーが持たない WordPress のケイパビリティは `CapabilityVoter` が拒否するので、ほかの Voter が許可しても拒否されます。
 

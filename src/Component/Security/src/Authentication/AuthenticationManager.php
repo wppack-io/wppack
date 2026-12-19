@@ -180,8 +180,7 @@ final class AuthenticationManager implements AuthenticationManagerInterface
      * failed login, not a fatal error: it becomes an AuthenticationException,
      * with the error as its previous exception. A LogicException or an
      * \Error is a bug and is not caught.
-     */
-    /**
+     *
      * @return array{Passport, TokenInterface}
      */
     private function authenticateWith(AuthenticatorInterface $authenticator): array
