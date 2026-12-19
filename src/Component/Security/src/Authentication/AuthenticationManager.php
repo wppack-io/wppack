@@ -64,11 +64,7 @@ final class AuthenticationManager implements AuthenticationManagerInterface
             }
 
             try {
-                $passport = $authenticator->authenticate($this->request);
-                $this->dispatcher->dispatch(new CheckPassportEvent($authenticator, $passport));
-                $passport->ensureAllBadgesResolved();
-
-                $token = $authenticator->createToken($passport);
+                $token = $this->authenticateWith($authenticator);
                 $this->ensureWordPressAllowsLogin($token);
                 $this->token = $token;
 
@@ -115,11 +111,7 @@ final class AuthenticationManager implements AuthenticationManagerInterface
             }
 
             try {
-                $passport = $authenticator->authenticate($this->request);
-                $this->dispatcher->dispatch(new CheckPassportEvent($authenticator, $passport));
-                $passport->ensureAllBadgesResolved();
-
-                $token = $authenticator->createToken($passport);
+                $token = $this->authenticateWith($authenticator);
                 $this->token = $token;
 
                 $this->dispatcher->dispatch(new AuthenticationSuccessEvent($token));
@@ -170,6 +162,28 @@ final class AuthenticationManager implements AuthenticationManagerInterface
 
         // Not kept: the current user can change during the request
         return new PostAuthenticationToken($user, array_values($user->roles));
+    }
+
+    /**
+     * The passport and token of an authenticator. A runtime error on the
+     * way (a user that cannot be saved, an IdP that cannot be reached) is a
+     * failed login, not a fatal error: it becomes an AuthenticationException,
+     * with the error as its previous exception. A LogicException or an
+     * \Error is a bug and is not caught.
+     */
+    private function authenticateWith(AuthenticatorInterface $authenticator): TokenInterface
+    {
+        try {
+            $passport = $authenticator->authenticate($this->request);
+            $this->dispatcher->dispatch(new CheckPassportEvent($authenticator, $passport));
+            $passport->ensureAllBadgesResolved();
+
+            return $authenticator->createToken($passport);
+        } catch (AuthenticationException $e) {
+            throw $e;
+        } catch (\RuntimeException $e) {
+            throw new AuthenticationException(\sprintf('Authentication failed: %s', $e->getMessage()), previous: $e);
+        }
     }
 
     /**

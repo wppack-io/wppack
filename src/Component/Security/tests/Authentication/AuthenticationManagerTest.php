@@ -188,6 +188,65 @@ final class AuthenticationManagerTest extends TestCase
     }
 
     #[Test]
+    public function aRuntimeErrorWhileLoadingTheUserIsAFailedLogin(): void
+    {
+        // E.g. an SSO resolver that cannot save the user: a failed login, not a fatal error
+        $cause = new \RuntimeException('The user could not be saved.');
+        $this->manager->addAuthenticator($this->createAuthenticatorWhoseUserThrows($cause));
+
+        $result = $this->manager->handleAuthentication(null, '', '');
+
+        self::assertInstanceOf(\WP_Error::class, $result);
+        $failure = array_values(array_filter($this->dispatcher->events, static fn(object $e): bool => $e instanceof AuthenticationFailureEvent));
+        self::assertCount(1, $failure);
+        self::assertSame($cause, $failure[0]->getException()->getPrevious());
+    }
+
+    #[Test]
+    public function aLogicErrorIsABugAndIsNotHidden(): void
+    {
+        $this->manager->addAuthenticator($this->createAuthenticatorWhoseUserThrows(new \LogicException('A bug.')));
+
+        $this->expectException(\LogicException::class);
+
+        $this->manager->handleAuthentication(null, '', '');
+    }
+
+    private function createAuthenticatorWhoseUserThrows(\Throwable $error): AuthenticatorInterface
+    {
+        return new class ($error) implements AuthenticatorInterface {
+            public function __construct(private readonly \Throwable $error) {}
+
+            public function supports(Request $request): bool
+            {
+                return true;
+            }
+
+            public function authenticate(Request $request): Passport
+            {
+                $error = $this->error;
+
+                return new SelfValidatingPassport(new UserBadge('someone', static fn(): \WP_User => throw $error));
+            }
+
+            public function createToken(Passport $passport): TokenInterface
+            {
+                return new PostAuthenticationToken($passport->getUser(), []);
+            }
+
+            public function onAuthenticationSuccess(Request $request, TokenInterface $token): ?Response
+            {
+                return null;
+            }
+
+            public function onAuthenticationFailure(Request $request, AuthenticationException $exception): ?Response
+            {
+                return null;
+            }
+        };
+    }
+
+    #[Test]
     public function handleStatelessAuthenticationReturnsUserIdOnSuccess(): void
     {
         $user = new \WP_User();
