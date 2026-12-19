@@ -15,6 +15,7 @@ namespace WPPack\Component\Security\Bridge\OAuth\Provider;
 
 use WPPack\Component\Security\Bridge\OAuth\Configuration\OAuthConfiguration;
 use WPPack\Component\Security\Bridge\OAuth\Token\DiscoveryDocument;
+use WPPack\Component\Security\Bridge\OAuth\Token\OidcDiscovery;
 
 final class GenericOidcProvider implements ProviderInterface
 {
@@ -23,6 +24,7 @@ final class GenericOidcProvider implements ProviderInterface
     public function __construct(
         private readonly OAuthConfiguration $configuration,
         ?DiscoveryDocument $discoveryDocument = null,
+        private readonly ?OidcDiscovery $discovery = null,
     ) {
         $this->discoveryDocument = $discoveryDocument;
     }
@@ -58,7 +60,7 @@ final class GenericOidcProvider implements ProviderInterface
             $params['code_challenge_method'] = $codeChallengeMethod;
         }
 
-        $authorizationEndpoint = $this->discoveryDocument?->getAuthorizationEndpoint()
+        $authorizationEndpoint = $this->document()?->getAuthorizationEndpoint()
             ?? $this->configuration->getAuthorizationEndpoint();
 
         if ($authorizationEndpoint === null) {
@@ -70,7 +72,7 @@ final class GenericOidcProvider implements ProviderInterface
 
     public function getTokenEndpoint(): string
     {
-        $endpoint = $this->discoveryDocument?->getTokenEndpoint()
+        $endpoint = $this->document()?->getTokenEndpoint()
             ?? $this->configuration->getTokenEndpoint();
 
         if ($endpoint === null) {
@@ -82,25 +84,25 @@ final class GenericOidcProvider implements ProviderInterface
 
     public function getUserInfoEndpoint(): ?string
     {
-        return $this->discoveryDocument?->getUserinfoEndpoint()
+        return $this->document()?->getUserinfoEndpoint()
             ?? $this->configuration->getUserinfoEndpoint();
     }
 
     public function getJwksUri(): ?string
     {
-        return $this->discoveryDocument?->getJwksUri()
+        return $this->document()?->getJwksUri()
             ?? $this->configuration->getJwksUri();
     }
 
     public function getIssuer(): ?string
     {
-        return $this->discoveryDocument?->getIssuer()
+        return $this->document()?->getIssuer()
             ?? $this->configuration->getIssuer();
     }
 
     public function getEndSessionEndpoint(): ?string
     {
-        return $this->discoveryDocument?->getEndSessionEndpoint()
+        return $this->document()?->getEndSessionEndpoint()
             ?? $this->configuration->getEndSessionEndpoint();
     }
 
@@ -115,6 +117,26 @@ final class GenericOidcProvider implements ProviderInterface
     }
 
     public function validateClaims(array $claims): void {}
+
+    /**
+     * The discovery document: the one given, or the configuration's
+     * discovery URL fetched (and cached by OidcDiscovery) when an endpoint is
+     * first needed, so building the provider makes no request.
+     *
+     * @throws \RuntimeException when the discovery request fails
+     */
+    private function document(): ?DiscoveryDocument
+    {
+        if ($this->discoveryDocument === null && $this->discovery !== null) {
+            $discoveryUrl = $this->configuration->getDiscoveryUrl();
+
+            if ($discoveryUrl !== null && $discoveryUrl !== '') {
+                $this->discoveryDocument = $this->discovery->discover($discoveryUrl);
+            }
+        }
+
+        return $this->discoveryDocument;
+    }
 
     public function setDiscoveryDocument(DiscoveryDocument $discoveryDocument): void
     {

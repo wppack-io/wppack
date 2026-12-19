@@ -98,6 +98,8 @@ $provider = new EntraIdProvider(
 
 - OIDC 対応、RP-Initiated Logout 対応
 - テナント ID からエンドポイントを自動構築
+- `common` / `organizations` では、ID トークンの issuer はサインインしたユーザーのテナントになります。issuer を `https://login.microsoftonline.com/{tenantid}/v2.0` とし、`IdTokenValidator` がトークンの `tid` クレーム（GUID）を `{tenantid}` に入れて照合します。`consumers` の issuer は Microsoft の個人アカウント用テナント（`9188040d-6c67-4c5b-b112-36a304b66dad`）です
+- Microsoft の JWKS の鍵には `alg` がないため、`IdTokenValidator` は `alg` のない鍵を RS256 として扱います
 - `prompt=select_account` をデフォルトで追加
 
 ### GitHubProvider
@@ -194,10 +196,13 @@ $provider = new OktaProvider(
 任意の OIDC 準拠 IdP に対応:
 
 ```php
-$provider = new GenericOidcProvider(configuration: $configuration);
+$provider = new GenericOidcProvider(
+    configuration: $configuration,                       // discoveryUrl を指定
+    discovery: new OidcDiscovery($httpClient, $transientManager),
+);
 ```
 
-OIDC Discovery（`.well-known/openid-configuration`）によるエンドポイント自動取得に対応。`OAuthConfiguration` の `discoveryUrl` でディスカバリー URL を指定します。
+OIDC Discovery（`.well-known/openid-configuration`）によるエンドポイント自動取得に対応。`OAuthConfiguration` の `discoveryUrl` でディスカバリー URL を指定し、`OidcDiscovery` を渡すと、エンドポイントが最初に必要になったとき（認可 URL の生成時など）にディスカバリードキュメントを取得します（24 時間キャッシュ）。プロバイダーの生成時にはリクエストしません。取得に失敗した場合、ログイン開始時は `wp-login.php?oauth_error=1` に、コールバック時は認証失敗になります。`OAuthConfiguration` でエンドポイントを個別に指定することもできます。
 
 ### YahooProvider
 
@@ -253,6 +258,7 @@ $provider = new MicrosoftProvider(configuration: $configuration);
 ```
 
 - OIDC 対応、テナント `consumers` 固定
+- ID トークンの issuer は Microsoft の個人アカウント用テナント `https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0` です（`consumers` ではありません）
 - Entra ID と同じ Microsoft identity platform を使用（組織アカウントは `EntraIdProvider` を使用）
 
 ### ProviderDefinition / ProviderRegistry
@@ -651,10 +657,10 @@ OIDC Discovery ドキュメントと JWKS キーセットを取得・キャッ�
 use WPPack\Component\Security\Bridge\OAuth\Token\OidcDiscovery;
 use WPPack\Component\Security\Bridge\OAuth\Token\JwksProvider;
 
-$discovery = new OidcDiscovery($httpClient);
+$discovery = new OidcDiscovery($httpClient, $transientManager);
 $document = $discovery->discover('https://accounts.google.com/.well-known/openid-configuration');
 
-$jwksProvider = new JwksProvider($httpClient);
+$jwksProvider = new JwksProvider($httpClient, $transientManager);
 $keys = $jwksProvider->getKeys($document->getJwksUri());
 ```
 

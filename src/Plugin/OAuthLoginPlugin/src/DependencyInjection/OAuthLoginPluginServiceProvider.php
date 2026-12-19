@@ -42,6 +42,7 @@ use WPPack\Component\Security\Bridge\OAuth\Provider\ProviderRegistry;
 use WPPack\Component\Security\Bridge\OAuth\State\OAuthStateStore;
 use WPPack\Component\Security\Bridge\OAuth\Token\IdTokenValidator;
 use WPPack\Component\Security\Bridge\OAuth\Token\JwksProvider;
+use WPPack\Component\Security\Bridge\OAuth\Token\OidcDiscovery;
 use WPPack\Component\Security\Bridge\OAuth\Token\TokenExchanger;
 use WPPack\Component\Security\Bridge\OAuth\UserResolution\OAuthUserResolver;
 use WPPack\Component\Security\Bridge\OAuth\UserResolution\OAuthUserResolverInterface;
@@ -157,6 +158,10 @@ final class OAuthLoginPluginServiceProvider implements ServiceProviderInterface
             ->addArgument(new Reference(HttpClient::class))
             ->addArgument(new Reference(TransientManager::class));
 
+        $builder->register(OidcDiscovery::class)
+            ->addArgument(new Reference(HttpClient::class))
+            ->addArgument(new Reference(TransientManager::class));
+
         // Per-provider services (skip providers missing required fields)
         foreach ($config->providers as $providerConfig) {
             if (!self::isProviderConfigComplete($providerConfig)) {
@@ -206,7 +211,8 @@ final class OAuthLoginPluginServiceProvider implements ServiceProviderInterface
         $builder->register($providerId, ProviderInterface::class)
             ->setFactory([self::class, 'createProvider'])
             ->addArgument($providerConfig)
-            ->addArgument(new Reference($configId));
+            ->addArgument(new Reference($configId))
+            ->addArgument(new Reference(OidcDiscovery::class));
 
         // User Resolver
         $resolverId = OAuthUserResolverInterface::class . '.' . $name;
@@ -280,6 +286,7 @@ final class OAuthLoginPluginServiceProvider implements ServiceProviderInterface
     public static function createProvider(
         ProviderConfiguration $providerConfig,
         OAuthConfiguration $oauthConfig,
+        ?OidcDiscovery $discovery = null,
     ): ProviderInterface {
         $class = ProviderRegistry::providerClass($providerConfig->type);
         if ($class === null) {
@@ -299,6 +306,11 @@ final class OAuthLoginPluginServiceProvider implements ServiceProviderInterface
             'entra-id' => new $class(
                 configuration: $oauthConfig,
                 tenantId: self::requireField($providerConfig, 'tenantId', 'tenant_id'),
+            ),
+            // Its endpoints come from the discovery URL, fetched when first needed
+            'oidc' => new $class(
+                configuration: $oauthConfig,
+                discovery: $discovery,
             ),
             'okta', 'auth0', 'onelogin', 'keycloak', 'cognito' => new $class(
                 configuration: $oauthConfig,

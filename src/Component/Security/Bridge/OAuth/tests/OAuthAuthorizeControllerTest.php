@@ -112,4 +112,16 @@ final class OAuthAuthorizeControllerTest extends TestCase
         // should not refuse the external host.
         self::assertSame('https://idp.example.com/authorize', $response->url);
     }
+
+    #[Test]
+    public function aProviderThatCannotBeReachedShowsTheLoginError(): void
+    {
+        $provider = $this->createMock(ProviderInterface::class);
+        $provider->method('getAuthorizationUrl')->willThrowException(new \RuntimeException('OIDC discovery failed.'));
+
+        $response = ($this->controller(Request::create('https://example.com/oauth/oidc/authorize'), $provider))();
+
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertSame(add_query_arg('oauth_error', '1', wp_login_url()), $response->url);
+    }
 }

@@ -35,7 +35,13 @@ final class OAuthAuthorizeController
         $returnTo = $this->request->query->getString('return_to');
         $returnTo = $returnTo !== '' ? wp_validate_redirect($returnTo, admin_url()) : null;
 
-        $url = $this->entryPoint->getLoginUrl($returnTo);
+        try {
+            $url = $this->entryPoint->getLoginUrl($returnTo);
+        } catch (\RuntimeException) {
+            // The provider could not be reached or is misconfigured (OIDC
+            // discovery): show the login page's error, not a fatal error
+            return new RedirectResponse(add_query_arg('oauth_error', '1', wp_login_url()));
+        }
 
         return new RedirectResponse($url, safe: false);
     }

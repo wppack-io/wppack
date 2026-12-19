@@ -16,6 +16,7 @@ namespace WPPack\Component\Security\Bridge\OAuth\Tests\Token;
 use Firebase\JWT\JWT;
 use Firebase\JWT\Key;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Security\Bridge\OAuth\Token\IdTokenValidator;
@@ -99,6 +100,62 @@ final class IdTokenValidatorTest extends TestCase
         self::assertSame($this->clientId, $claims['aud']);
         self::assertSame('user-123', $claims['sub']);
         self::assertSame($this->nonce, $claims['nonce']);
+    }
+
+    #[Test]
+    public function aKeyWithoutAlgIsAnRs256Key(): void
+    {
+        // Microsoft's JWKS keys carry no "alg"
+        $jwks = $this->jwks;
+        unset($jwks[0]['alg']);
+
+        $claims = $this->validator->validate($this->createIdToken(), $this->nonce, $this->clientId, $this->issuer, $jwks);
+
+        self::assertSame('user-123', $claims['sub']);
+    }
+
+    #[Test]
+    public function aMultiTenantIssuerTakesTheTokensTenant(): void
+    {
+        $tenant = '72f988bf-86f1-41af-91ab-2d7cd011db47';
+        $template = 'https://login.microsoftonline.com/{tenantid}/v2.0';
+        $token = $this->createIdToken(['iss' => 'https://login.microsoftonline.com/' . $tenant . '/v2.0', 'tid' => $tenant]);
+
+        $claims = $this->validator->validate($token, $this->nonce, $this->clientId, $template, $this->jwks);
+
+        self::assertSame($tenant, $claims['tid']);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function wrongTenantProvider(): iterable
+    {
+        $tenant = '72f988bf-86f1-41af-91ab-2d7cd011db47';
+        $iss = 'https://login.microsoftonline.com/' . $tenant . '/v2.0';
+
+        yield 'no tid' => [['iss' => $iss]];
+        yield 'another tid' => [['iss' => $iss, 'tid' => '00000000-0000-0000-0000-000000000001']];
+        yield 'a tid that is not a GUID' => [['iss' => 'https://login.microsoftonline.com/x/v2.0', 'tid' => 'x']];
+    }
+
+    /**
+     * @param array<string, mixed> $claims
+     */
+    #[Test]
+    #[DataProvider('wrongTenantProvider')]
+    public function aMultiTenantIssuerMustMatchTheTokensTenant(array $claims): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('issuer validation failed');
+
+        $this->validator->validate(
+            $this->createIdToken($claims),
+            $this->nonce,
+            $this->clientId,
+            'https://login.microsoftonline.com/{tenantid}/v2.0',
+            $this->jwks,
+        );
     }
 
     #[Test]

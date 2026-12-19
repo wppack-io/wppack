@@ -28,6 +28,12 @@ final class MicrosoftProvider implements ProviderInterface
     private const BASE_URL = 'https://login.microsoftonline.com';
     private const TENANT = 'consumers';
 
+    /**
+     * Microsoft's tenant of personal accounts: the issuer of their ID tokens
+     * is this tenant, not "consumers".
+     */
+    public const CONSUMER_TENANT_ID = '9188040d-6c67-4c5b-b112-36a304b66dad';
+
     private ?DiscoveryDocument $discoveryDocument = null;
 
     public function __construct(
@@ -104,7 +110,7 @@ final class MicrosoftProvider implements ProviderInterface
     {
         return $this->discoveryDocument?->getIssuer()
             ?? $this->configuration->getIssuer()
-            ?? \sprintf('%s/%s/v2.0', self::BASE_URL, self::TENANT);
+            ?? \sprintf('%s/%s/v2.0', self::BASE_URL, self::CONSUMER_TENANT_ID);
     }
 
     public function getEndSessionEndpoint(): string

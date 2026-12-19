@@ -21,6 +21,14 @@ final class IdTokenValidator
     private const IAT_LEEWAY_SECONDS = 300; // 5 minutes
 
     /**
+     * The algorithm of a key that names none: Microsoft's keys carry no
+     * "alg", and php-jwt refuses such keys without a default.
+     */
+    private const DEFAULT_KEY_ALGORITHM = 'RS256';
+
+    private const TENANT_PLACEHOLDER = '{tenantid}';
+
+    /**
      * Validate and decode an ID token.
      *
      * @param array<int, array<string, mixed>> $jwks The JWKS keys array from JwksProvider
@@ -36,7 +44,7 @@ final class IdTokenValidator
         array $jwks,
     ): array {
         try {
-            $keySet = JWK::parseKeySet(['keys' => $jwks]);
+            $keySet = JWK::parseKeySet(['keys' => $jwks], self::DEFAULT_KEY_ALGORITHM);
             $decoded = JWT::decode($idToken, $keySet);
         } catch (\Exception $e) {
             throw new \RuntimeException('ID token validation failed.', 0, $e);
@@ -60,6 +68,18 @@ final class IdTokenValidator
      */
     private function validateIssuer(array $claims, string $issuer): void
     {
+        // A multi-tenant issuer (Microsoft's common / organizations):
+        // the token's tenant goes in the placeholder
+        if (str_contains($issuer, self::TENANT_PLACEHOLDER)) {
+            $tenantId = $claims['tid'] ?? null;
+
+            if (!\is_string($tenantId) || preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $tenantId) !== 1) {
+                throw new \RuntimeException('ID token issuer validation failed.');
+            }
+
+            $issuer = str_replace(self::TENANT_PLACEHOLDER, $tenantId, $issuer);
+        }
+
         if (!isset($claims['iss']) || $claims['iss'] !== $issuer) {
             throw new \RuntimeException('ID token issuer validation failed.');
         }

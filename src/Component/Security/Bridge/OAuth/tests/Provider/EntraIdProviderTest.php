@@ -99,13 +99,26 @@ final class EntraIdProviderTest extends TestCase
     }
 
     #[Test]
+    public function theIssuerNamesTheTenantThatSignsTheTokens(): void
+    {
+        $tenant = '72f988bf-86f1-41af-91ab-2d7cd011db47';
+
+        self::assertSame('https://login.microsoftonline.com/' . $tenant . '/v2.0', (new EntraIdProvider($this->configuration, $tenant))->getIssuer());
+        self::assertSame('https://login.microsoftonline.com/{tenantid}/v2.0', (new EntraIdProvider($this->configuration, 'organizations'))->getIssuer());
+        self::assertSame(
+            'https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0',
+            (new EntraIdProvider($this->configuration, 'consumers'))->getIssuer(),
+        );
+    }
+
+    #[Test]
     public function endpointsFallBackToTenantSpecificAzureUrls(): void
     {
         $provider = new EntraIdProvider($this->configuration, 'common');
 
         self::assertSame('https://login.microsoftonline.com/common/oauth2/v2.0/token', $provider->getTokenEndpoint());
         self::assertSame('https://login.microsoftonline.com/common/discovery/v2.0/keys', $provider->getJwksUri());
-        self::assertSame('https://login.microsoftonline.com/common/v2.0', $provider->getIssuer());
+        self::assertSame('https://login.microsoftonline.com/{tenantid}/v2.0', $provider->getIssuer());
         self::assertSame('https://login.microsoftonline.com/common/oauth2/v2.0/logout', $provider->getEndSessionEndpoint());
         // Entra ID does not expose a standard userinfo endpoint
         self::assertNull($provider->getUserInfoEndpoint());

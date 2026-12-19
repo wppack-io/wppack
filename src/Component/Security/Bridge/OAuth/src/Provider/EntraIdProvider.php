@@ -98,11 +98,22 @@ final class EntraIdProvider implements ProviderInterface
             ?? \sprintf('%s/%s/discovery/v2.0/keys', self::BASE_URL, $this->tenantId);
     }
 
+    /**
+     * The issuer of this tenant's ID tokens. Tokens name the tenant that
+     * signed the user in, never "common" or "organizations": for those the
+     * issuer is a template, and the validator puts the token's "tid" in
+     * {tenantid} (as Microsoft's discovery document does). Personal
+     * accounts ("consumers") come from Microsoft's consumer tenant.
+     */
     public function getIssuer(): string
     {
         return $this->discoveryDocument?->getIssuer()
             ?? $this->configuration->getIssuer()
-            ?? \sprintf('%s/%s/v2.0', self::BASE_URL, $this->tenantId);
+            ?? \sprintf('%s/%s/v2.0', self::BASE_URL, match (strtolower($this->tenantId)) {
+                'common', 'organizations' => '{tenantid}',
+                'consumers' => MicrosoftProvider::CONSUMER_TENANT_ID,
+                default => $this->tenantId,
+            });
     }
 
     public function getEndSessionEndpoint(): string

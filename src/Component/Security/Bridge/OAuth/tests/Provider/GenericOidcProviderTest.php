@@ -16,9 +16,12 @@ namespace WPPack\Component\Security\Bridge\OAuth\Tests\Provider;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\HttpClient\HttpClient;
 use WPPack\Component\Security\Bridge\OAuth\Configuration\OAuthConfiguration;
 use WPPack\Component\Security\Bridge\OAuth\Provider\GenericOidcProvider;
 use WPPack\Component\Security\Bridge\OAuth\Token\DiscoveryDocument;
+use WPPack\Component\Security\Bridge\OAuth\Token\OidcDiscovery;
+use WPPack\Component\Transient\TransientManager;
 
 #[CoversClass(GenericOidcProvider::class)]
 final class GenericOidcProviderTest extends TestCase
@@ -39,6 +42,49 @@ final class GenericOidcProviderTest extends TestCase
             issuer: 'https://idp.example.com',
             endSessionEndpoint: 'https://idp.example.com/logout',
         );
+    }
+
+    #[Test]
+    public function endpointsComeFromTheDiscoveryUrlWhenFirstNeeded(): void
+    {
+        $discoveryUrl = 'https://oidc.example.com/.well-known/openid-configuration';
+        $requests = 0;
+        $answer = static function ($response, $args, $url) use (&$requests, $discoveryUrl) {
+            if ($url !== $discoveryUrl) {
+                return $response;
+            }
+            ++$requests;
+
+            return [
+                'response' => ['code' => 200, 'message' => 'OK'],
+                'headers' => ['content-type' => 'application/json'],
+                'body' => (string) json_encode([
+                    'issuer' => 'https://oidc.example.com',
+                    'authorization_endpoint' => 'https://oidc.example.com/auth',
+                    'token_endpoint' => 'https://oidc.example.com/token',
+                    'jwks_uri' => 'https://oidc.example.com/keys',
+                ]),
+            ];
+        };
+        add_filter('pre_http_request', $answer, 10, 3);
+        delete_transient('_wppack_oidc_discovery_' . md5($discoveryUrl));
+
+        try {
+            $provider = new GenericOidcProvider(
+                new OAuthConfiguration(clientId: 'c', clientSecret: 's', redirectUri: 'https://example.com/cb', discoveryUrl: $discoveryUrl),
+                discovery: new OidcDiscovery(new HttpClient(), new TransientManager()),
+            );
+            self::assertSame(0, $requests, 'building the provider makes no request');
+
+            self::assertStringStartsWith('https://oidc.example.com/auth?', $provider->getAuthorizationUrl('s', 'n'));
+            self::assertSame('https://oidc.example.com/token', $provider->getTokenEndpoint());
+            self::assertSame('https://oidc.example.com/keys', $provider->getJwksUri());
+            self::assertSame('https://oidc.example.com', $provider->getIssuer());
+            self::assertSame(1, $requests);
+        } finally {
+            remove_filter('pre_http_request', $answer, 10);
+            delete_transient('_wppack_oidc_discovery_' . md5($discoveryUrl));
+        }
     }
 
     #[Test]
