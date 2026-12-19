@@ -124,6 +124,22 @@ final class OAuthAccountLinksTest extends TestCase
     }
 
     #[Test]
+    public function anAppleLinkNeedsHttps(): void
+    {
+        $apple = new ProviderConfiguration(name: 'apple', type: 'apple', clientId: 'id', clientSecret: 'secret', label: 'Apple');
+        $links = new OAuthAccountLinks([$apple], new OAuthLoginConfiguration(providers: ['apple' => $apple]), new UserRepository(), Request::create(admin_url('profile.php')));
+        unset($_SERVER['HTTPS']);
+
+        ob_start();
+        $links->render(get_userdata($this->userId));
+        $html = (string) ob_get_clean();
+
+        // Apple posts its callback from its own origin: no Lax cookie
+        self::assertStringContainsString('needs an HTTPS site', $html);
+        self::assertStringNotContainsString('/oauth/apple/authorize', $html);
+    }
+
+    #[Test]
     public function theResultOfALinkIsShown(): void
     {
         ob_start();

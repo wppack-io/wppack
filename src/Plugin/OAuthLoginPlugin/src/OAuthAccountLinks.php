@@ -75,6 +75,9 @@ final class OAuthAccountLinks
                 );
                 $status = esc_html__('Linked', 'wppack-oauth-login');
                 $button = \sprintf('<a class="button" href="%s">%s</a>', esc_url($url), esc_html__('Unlink', 'wppack-oauth-login'));
+            } elseif (!is_ssl() && $this->returnsCrossSite($provider)) {
+                $status = esc_html__('Not linked', 'wppack-oauth-login');
+                $button = \sprintf('<p class="description">%s</p>', esc_html__('Linking this account needs an HTTPS site.', 'wppack-oauth-login'));
             } else {
                 $url = add_query_arg([
                     'link' => '1',
@@ -162,6 +165,21 @@ final class OAuthAccountLinks
         }
 
         return true;
+    }
+
+    /**
+     * Whether the provider's login comes back with a POST from another
+     * origin (Apple's form_post, the main site of a multisite), which brings
+     * the binding cookie only on an HTTPS site.
+     */
+    private function returnsCrossSite(ProviderConfiguration $provider): bool
+    {
+        if ($provider->type === 'apple') {
+            return true;
+        }
+
+        return is_multisite()
+            && parse_url(get_home_url(get_main_site_id()), \PHP_URL_HOST) !== parse_url(home_url(), \PHP_URL_HOST);
     }
 
     private function linkedSubject(\WP_User $user, ProviderConfiguration $provider): ?string
