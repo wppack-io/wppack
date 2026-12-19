@@ -8,6 +8,9 @@
     "wordpress/core-implementation": "^7.2",
     "wppack/escaper": "^1.0"
   },
+  "suggest": {
+    "wppack/dependency-injection": "Required for the dependency injection integration"
+  },
   "autoload": {
     "psr-4": {
       "WPPack\\Component\\Templating\\": "src/"

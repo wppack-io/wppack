@@ -11,6 +11,9 @@
     "wppack/sanitizer": "^1.0",
     "wppack/templating": "^1.0"
   },
+  "suggest": {
+    "wppack/dependency-injection": "Required for the dependency injection integration"
+  },
   "autoload": {
     "psr-4": {
       "WPPack\\Component\\Templating\\Bridge\\Twig\\": "src/"

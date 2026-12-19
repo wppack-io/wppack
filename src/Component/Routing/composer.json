@@ -11,6 +11,7 @@
     "wppack/role": "^1.0"
   },
   "suggest": {
+    "wppack/option": "Required to flush the rewrite rules when the routes change",
     "wppack/security": "Required for #[CurrentUser] injection and Security integration in controllers",
     "wppack/templating": "Required for render() and renderView() template rendering in controllers"
   },

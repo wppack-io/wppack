@@ -8,6 +8,9 @@
     "psr/event-dispatcher": "^1.0",
     "wordpress/core-implementation": "^7.2"
   },
+  "suggest": {
+    "wppack/dependency-injection": "Required for the dependency injection integration"
+  },
   "autoload": {
     "psr-4": {
       "WPPack\\Component\\EventDispatcher\\": "src/"

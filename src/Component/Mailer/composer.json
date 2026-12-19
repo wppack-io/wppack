@@ -12,6 +12,7 @@
   "suggest": {
     "wppack/amazon-mailer": "Amazon SES transport (ses:// DSN, API or SMTP)",
     "wppack/azure-mailer": "Azure Communication Services transport (azure:// DSN)",
+    "wppack/dependency-injection": "Required for the dependency injection integration",
     "wppack/sendgrid-mailer": "SendGrid transport (sendgrid:// DSN)"
   },
   "autoload": {

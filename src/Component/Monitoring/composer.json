@@ -11,9 +11,14 @@
     "wppack/site": "^1.0"
   },
   "suggest": {
-    "wppack/transient": "Required for metric caching",
+    "wppack/admin": "Required for dashboard admin page",
+    "wppack/cloudflare-monitoring": "Cloudflare metrics",
+    "wppack/cloudwatch-monitoring": "AWS CloudWatch metrics",
+    "wppack/dependency-injection": "Required for the dependency injection integration",
+    "wppack/http-foundation": "Required for REST API endpoints",
     "wppack/rest": "Required for REST API endpoints",
-    "wppack/admin": "Required for dashboard admin page"
+    "wppack/role": "Required for REST API endpoints",
+    "wppack/transient": "Required for metric caching"
   },
   "autoload": {
     "psr-4": {

@@ -9,15 +9,16 @@
     "wppack/stopwatch": "^1.0",
     "wppack/templating": "^1.0"
   },
+  "suggest": {
+    "psr/log": "For logging within Debug error handlers (ExceptionHandler, WpDieHandler)",
+    "wppack/cache": "For cache operation monitoring",
+    "wppack/database": "For database query profiling",
+    "wppack/dependency-injection": "Required for the dependency injection integration",
+    "wppack/logger": "For automatic Logger component integration with Debug toolbar"
+  },
   "require-dev": {
     "wppack/dependency-injection": "^1.0",
     "wppack/http-foundation": "^1.0"
-  },
-  "suggest": {
-    "wppack/database": "For database query profiling",
-    "wppack/cache": "For cache operation monitoring",
-    "wppack/logger": "For automatic Logger component integration with Debug toolbar",
-    "psr/log": "For logging within Debug error handlers (ExceptionHandler, WpDieHandler)"
   },
   "autoload": {
     "files": [

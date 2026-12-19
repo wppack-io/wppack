@@ -6,16 +6,18 @@
   "require": {
     "php": "^8.2",
     "wordpress/core-implementation": "^7.2",
+    "wppack/admin": "^1.0",
     "wppack/http-foundation": "^1.0",
+    "wppack/option": "^1.0",
     "wppack/role": "^1.0"
-  },
-  "require-dev": {
-    "wppack/escaper": "^1.0"
   },
   "suggest": {
     "wppack/escaper": "For delegating output escaping to the Escaper component",
     "wppack/security": "Required for #[CurrentUser] injection in __invoke()",
     "wppack/templating": "For template rendering via render()"
+  },
+  "require-dev": {
+    "wppack/escaper": "^1.0"
   },
   "autoload": {
     "psr-4": {
