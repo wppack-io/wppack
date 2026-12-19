@@ -325,7 +325,7 @@ final class SamlLoginConfigurationTest extends TestCase
     #[Test]
     public function fromEnvironmentOrOptionsReadsFromWpOptions(): void
     {
-        update_option('wppack_saml_login', [
+        update_site_option('wppack_saml_login', [
             'idpEntityId' => 'https://idp.example.com',
             'idpSsoUrl' => 'https://idp.example.com/sso',
             'idpX509Cert' => 'MIICertFromOption',
@@ -339,7 +339,7 @@ final class SamlLoginConfigurationTest extends TestCase
         self::assertSame('MIICertFromOption', $config->idpX509Cert);
         self::assertTrue($config->autoProvision);
 
-        delete_option('wppack_saml_login');
+        delete_site_option('wppack_saml_login');
     }
 
     #[Test]
@@ -362,7 +362,7 @@ final class SamlLoginConfigurationTest extends TestCase
     #[Test]
     public function fromEnvironmentOrOptionsReadsNullableStringsFromOptions(): void
     {
-        update_option('wppack_saml_login', [
+        update_site_option('wppack_saml_login', [
             'idpEntityId' => 'https://idp.test',
             'idpSsoUrl' => 'https://idp.test/sso',
             'idpX509Cert' => 'cert',
@@ -375,13 +375,13 @@ final class SamlLoginConfigurationTest extends TestCase
         self::assertSame('https://idp.test/slo', $config->idpSloUrl);
         self::assertSame('AA:BB:CC', $config->idpCertFingerprint);
 
-        delete_option('wppack_saml_login');
+        delete_site_option('wppack_saml_login');
     }
 
     #[Test]
     public function fromEnvironmentOrOptionsReadsAllBoolsFromOptions(): void
     {
-        update_option('wppack_saml_login', [
+        update_site_option('wppack_saml_login', [
             'idpEntityId' => 'https://idp.test',
             'idpSsoUrl' => 'https://idp.test/sso',
             'idpX509Cert' => 'cert',
@@ -402,13 +402,13 @@ final class SamlLoginConfigurationTest extends TestCase
         self::assertTrue($config->autoProvision);
         self::assertTrue($config->ssoOnly);
 
-        delete_option('wppack_saml_login');
+        delete_site_option('wppack_saml_login');
     }
 
     #[Test]
     public function fromEnvironmentOrOptionsReadsPathsFromOptions(): void
     {
-        update_option('wppack_saml_login', [
+        update_site_option('wppack_saml_login', [
             'idpEntityId' => 'https://idp.test',
             'idpSsoUrl' => 'https://idp.test/sso',
             'idpX509Cert' => 'cert',
@@ -423,13 +423,13 @@ final class SamlLoginConfigurationTest extends TestCase
         self::assertSame('/custom/acs', $config->acsPath);
         self::assertSame('/custom/slo', $config->sloPath);
 
-        delete_option('wppack_saml_login');
+        delete_site_option('wppack_saml_login');
     }
 
     #[Test]
     public function fromEnvironmentOrOptionsNameIdFormatMapping(): void
     {
-        update_option('wppack_saml_login', [
+        update_site_option('wppack_saml_login', [
             'idpEntityId' => 'https://idp.test',
             'idpSsoUrl' => 'https://idp.test/sso',
             'idpX509Cert' => 'cert',
@@ -440,7 +440,7 @@ final class SamlLoginConfigurationTest extends TestCase
 
         self::assertSame('urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress', $config->spNameIdFormat);
 
-        delete_option('wppack_saml_login');
+        delete_site_option('wppack_saml_login');
     }
 
     #[Test]

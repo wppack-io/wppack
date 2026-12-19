@@ -140,11 +140,12 @@ final class OAuthLoginPluginTest extends TestCase
         $plugin = new OAuthLoginPlugin(__FILE__);
         $plugin->boot($container);
 
-        self::assertNotFalse(has_action('admin_menu'));
+        self::assertNotFalse(has_action(is_multisite() ? 'network_admin_menu' : 'admin_menu'));
         self::assertNotFalse(has_action('rest_api_init'));
 
         set_current_screen('front');
         remove_all_actions('admin_menu');
+        remove_all_actions('network_admin_menu');
         remove_all_actions('admin_enqueue_scripts');
         remove_all_actions('rest_api_init');
     }
@@ -179,6 +180,8 @@ final class OAuthLoginPluginTest extends TestCase
         self::assertNull($reflection->getValue($plugin));
 
         remove_all_actions('admin_menu');
+
+        remove_all_actions('network_admin_menu');
         remove_all_actions('admin_enqueue_scripts');
         remove_all_actions('rest_api_init');
     }
@@ -234,6 +237,8 @@ final class OAuthLoginPluginTest extends TestCase
         self::assertNotFalse(has_action('login_footer'));
 
         remove_all_actions('admin_menu');
+
+        remove_all_actions('network_admin_menu');
         remove_all_actions('admin_enqueue_scripts');
         remove_all_actions('rest_api_init');
         remove_all_actions('login_footer');
@@ -290,6 +295,8 @@ final class OAuthLoginPluginTest extends TestCase
         self::assertNotNull($reflection->getValue($plugin));
 
         remove_all_actions('admin_menu');
+
+        remove_all_actions('network_admin_menu');
         remove_all_actions('admin_enqueue_scripts');
         remove_all_actions('rest_api_init');
         remove_all_filters('determine_current_user');
@@ -373,6 +380,8 @@ final class OAuthLoginPluginTest extends TestCase
         self::assertTrue($router->has('oauth_google_verify'));
 
         remove_all_actions('admin_menu');
+
+        remove_all_actions('network_admin_menu');
         remove_all_actions('admin_enqueue_scripts');
         remove_all_actions('rest_api_init');
         remove_all_actions('login_footer');
@@ -443,6 +452,8 @@ final class OAuthLoginPluginTest extends TestCase
         self::assertNotFalse(has_filter('login_url'));
 
         remove_all_actions('admin_menu');
+
+        remove_all_actions('network_admin_menu');
         remove_all_actions('admin_enqueue_scripts');
         remove_all_actions('rest_api_init');
         remove_all_actions('login_footer');

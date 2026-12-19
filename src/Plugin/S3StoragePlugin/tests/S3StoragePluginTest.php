@@ -142,11 +142,12 @@ final class S3StoragePluginTest extends TestCase
 
         $this->plugin->boot($container);
 
-        self::assertNotFalse(has_action('admin_menu'));
+        self::assertNotFalse(has_action(is_multisite() ? 'network_admin_menu' : 'admin_menu'));
         self::assertNotFalse(has_action('rest_api_init'));
 
         set_current_screen('front');
         remove_all_actions('admin_menu');
+        remove_all_actions('network_admin_menu');
         remove_all_actions('admin_enqueue_scripts');
         remove_all_actions('rest_api_init');
     }

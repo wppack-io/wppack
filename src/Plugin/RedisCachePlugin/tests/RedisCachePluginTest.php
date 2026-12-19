@@ -163,12 +163,13 @@ final class RedisCachePluginTest extends TestCase
         $plugin->boot($container);
 
         // Verify admin_menu action was registered
-        self::assertNotFalse(has_action('admin_menu'));
+        self::assertNotFalse(has_action(is_multisite() ? 'network_admin_menu' : 'admin_menu'));
         // Verify rest_api_init was registered
         self::assertNotFalse(has_action('rest_api_init'));
 
         set_current_screen('front');
         remove_all_actions('admin_menu');
+        remove_all_actions('network_admin_menu');
         remove_all_actions('admin_enqueue_scripts');
         remove_all_actions('rest_api_init');
     }

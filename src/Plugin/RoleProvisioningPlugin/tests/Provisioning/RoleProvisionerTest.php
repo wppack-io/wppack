@@ -33,7 +33,14 @@ final class RoleProvisionerTest extends TestCase
     protected function tearDown(): void
     {
         foreach ($this->createdUsers as $id) {
-            wp_delete_user($id);
+            // On a multisite wp_delete_user() only removes the user from the
+            // site; the network keeps the account and its email.
+            if (is_multisite()) {
+                require_once ABSPATH . 'wp-admin/includes/ms.php';
+                wpmu_delete_user($id);
+            } else {
+                wp_delete_user($id);
+            }
         }
         $this->createdUsers = [];
         remove_all_actions('user_register');
@@ -43,12 +50,15 @@ final class RoleProvisionerTest extends TestCase
     private function user(array $overrides = []): \WP_User
     {
         $unique = uniqid();
-        $id = (int) wp_insert_user(array_merge([
+        $id = wp_insert_user(array_merge([
             'user_login' => 'rp_' . $unique,
             'user_email' => 'rp_' . $unique . '@example.com',
             'user_pass' => wp_generate_password(),
             'role' => 'subscriber',
         ], $overrides));
+        if ($id instanceof \WP_Error) {
+            self::fail($id->get_error_message());
+        }
         $this->createdUsers[] = $id;
 
         return new \WP_User($id);

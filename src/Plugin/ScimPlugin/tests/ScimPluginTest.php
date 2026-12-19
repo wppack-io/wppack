@@ -173,7 +173,7 @@ final class ScimPluginTest extends TestCase
     #[Test]
     public function registerAlwaysRegistersAdminServices(): void
     {
-        delete_option(ScimConfiguration::OPTION_NAME);
+        delete_site_option(ScimConfiguration::OPTION_NAME);
 
         $builder = new ContainerBuilder();
         $plugin = new ScimPlugin(__FILE__);
@@ -201,8 +201,8 @@ final class ScimPluginTest extends TestCase
     #[Test]
     public function registerWiresScimServicesWhenTokenIsConfigured(): void
     {
-        delete_option(ScimConfiguration::OPTION_NAME);
-        update_option(ScimConfiguration::OPTION_NAME, ['bearerToken' => 'test-token-12345678']);
+        delete_site_option(ScimConfiguration::OPTION_NAME);
+        update_site_option(ScimConfiguration::OPTION_NAME, ['bearerToken' => 'test-token-12345678']);
 
         try {
             $builder = new ContainerBuilder();
@@ -215,7 +215,7 @@ final class ScimPluginTest extends TestCase
             self::assertTrue($builder->hasParameter('scim.default_role'));
             self::assertTrue($builder->hasParameter('scim.base_url'));
         } finally {
-            delete_option(ScimConfiguration::OPTION_NAME);
+            delete_site_option(ScimConfiguration::OPTION_NAME);
         }
     }
 

@@ -28,13 +28,13 @@ final class PasskeyLoginSettingsControllerTest extends TestCase
 
     protected function setUp(): void
     {
-        delete_option(PasskeyLoginConfiguration::OPTION_NAME);
+        delete_site_option(PasskeyLoginConfiguration::OPTION_NAME);
         $this->controller = new PasskeyLoginSettingsController();
     }
 
     protected function tearDown(): void
     {
-        delete_option(PasskeyLoginConfiguration::OPTION_NAME);
+        delete_site_option(PasskeyLoginConfiguration::OPTION_NAME);
     }
 
     /**
@@ -77,7 +77,7 @@ final class PasskeyLoginSettingsControllerTest extends TestCase
     #[Test]
     public function savedOptionIsReportedAsSource(): void
     {
-        update_option(PasskeyLoginConfiguration::OPTION_NAME, ['rpName' => 'Custom Name']);
+        update_site_option(PasskeyLoginConfiguration::OPTION_NAME, ['rpName' => 'Custom Name']);
 
         $body = $this->decode($this->controller->getSettings());
 
@@ -93,7 +93,7 @@ final class PasskeyLoginSettingsControllerTest extends TestCase
             'buttonDisplay' => 'icon-only',
         ]));
 
-        $saved = get_option(PasskeyLoginConfiguration::OPTION_NAME);
+        $saved = get_site_option(PasskeyLoginConfiguration::OPTION_NAME);
         self::assertSame('icon-only', $saved['buttonDisplay']);
     }
 
@@ -104,7 +104,7 @@ final class PasskeyLoginSettingsControllerTest extends TestCase
             'buttonDisplay' => 'exotic-bogus-style',
         ]));
 
-        $saved = get_option(PasskeyLoginConfiguration::OPTION_NAME, []);
+        $saved = get_site_option(PasskeyLoginConfiguration::OPTION_NAME, []);
         self::assertArrayNotHasKey('buttonDisplay', $saved);
     }
 
@@ -112,15 +112,15 @@ final class PasskeyLoginSettingsControllerTest extends TestCase
     public function saveSettingsAcceptsValidTimeoutAndRejectsOutOfRange(): void
     {
         $this->controller->saveSettings($this->request(['timeout' => 30000]));
-        $saved = get_option(PasskeyLoginConfiguration::OPTION_NAME);
+        $saved = get_site_option(PasskeyLoginConfiguration::OPTION_NAME);
         self::assertSame(30000, $saved['timeout']);
 
         $this->controller->saveSettings($this->request(['timeout' => 100]));
-        $saved = get_option(PasskeyLoginConfiguration::OPTION_NAME);
+        $saved = get_site_option(PasskeyLoginConfiguration::OPTION_NAME);
         self::assertSame(30000, $saved['timeout'], 'out-of-range timeout ignored');
 
         $this->controller->saveSettings($this->request(['timeout' => 999999]));
-        $saved = get_option(PasskeyLoginConfiguration::OPTION_NAME);
+        $saved = get_site_option(PasskeyLoginConfiguration::OPTION_NAME);
         self::assertSame(30000, $saved['timeout']);
     }
 
@@ -130,21 +130,21 @@ final class PasskeyLoginSettingsControllerTest extends TestCase
         $this->controller->saveSettings($this->request([
             'algorithms' => [-7, -257, -8],
         ]));
-        $saved = get_option(PasskeyLoginConfiguration::OPTION_NAME);
+        $saved = get_site_option(PasskeyLoginConfiguration::OPTION_NAME);
         self::assertSame([-7, -257, -8], $saved['algorithms']);
 
         // Invalid COSE id dropped entirely (no partial save)
         $this->controller->saveSettings($this->request([
             'algorithms' => [-7, 9999],
         ]));
-        $saved = get_option(PasskeyLoginConfiguration::OPTION_NAME);
+        $saved = get_site_option(PasskeyLoginConfiguration::OPTION_NAME);
         self::assertSame([-7, -257, -8], $saved['algorithms']);
 
         // Empty list rejected
         $this->controller->saveSettings($this->request([
             'algorithms' => [],
         ]));
-        $saved = get_option(PasskeyLoginConfiguration::OPTION_NAME);
+        $saved = get_site_option(PasskeyLoginConfiguration::OPTION_NAME);
         self::assertSame([-7, -257, -8], $saved['algorithms']);
     }
 
@@ -155,7 +155,7 @@ final class PasskeyLoginSettingsControllerTest extends TestCase
             'requireUserVerification' => 'magical',
         ]));
 
-        $saved = get_option(PasskeyLoginConfiguration::OPTION_NAME, []);
+        $saved = get_site_option(PasskeyLoginConfiguration::OPTION_NAME, []);
         self::assertArrayNotHasKey('requireUserVerification', $saved);
     }
 
@@ -163,13 +163,13 @@ final class PasskeyLoginSettingsControllerTest extends TestCase
     public function saveSettingsValidatesMaxCredentialsRange(): void
     {
         $this->controller->saveSettings($this->request(['maxCredentialsPerUser' => 5]));
-        self::assertSame(5, get_option(PasskeyLoginConfiguration::OPTION_NAME)['maxCredentialsPerUser']);
+        self::assertSame(5, get_site_option(PasskeyLoginConfiguration::OPTION_NAME)['maxCredentialsPerUser']);
 
         $this->controller->saveSettings($this->request(['maxCredentialsPerUser' => 100]));
-        self::assertSame(5, get_option(PasskeyLoginConfiguration::OPTION_NAME)['maxCredentialsPerUser']);
+        self::assertSame(5, get_site_option(PasskeyLoginConfiguration::OPTION_NAME)['maxCredentialsPerUser']);
 
         $this->controller->saveSettings($this->request(['maxCredentialsPerUser' => 0]));
-        self::assertSame(5, get_option(PasskeyLoginConfiguration::OPTION_NAME)['maxCredentialsPerUser']);
+        self::assertSame(5, get_site_option(PasskeyLoginConfiguration::OPTION_NAME)['maxCredentialsPerUser']);
     }
 
     #[Test]

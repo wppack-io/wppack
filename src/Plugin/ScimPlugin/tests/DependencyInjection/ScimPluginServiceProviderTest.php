@@ -72,7 +72,7 @@ final class ScimPluginServiceProviderTest extends TestCase
             self::markTestSkipped('SCIM_BEARER_TOKEN is already defined.');
         }
 
-        update_option(ScimConfiguration::OPTION_NAME, ['bearerToken' => 'saved-token']);
+        update_site_option(ScimConfiguration::OPTION_NAME, ['bearerToken' => 'saved-token']);
 
         try {
             $this->provider->register($this->builder);
@@ -82,7 +82,7 @@ final class ScimPluginServiceProviderTest extends TestCase
 
             self::assertSame('saved-token', $factory()->bearerToken);
         } finally {
-            delete_option(ScimConfiguration::OPTION_NAME);
+            delete_site_option(ScimConfiguration::OPTION_NAME);
         }
     }
 

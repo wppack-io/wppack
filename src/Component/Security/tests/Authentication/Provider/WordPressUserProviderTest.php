@@ -34,7 +34,7 @@ final class WordPressUserProviderTest extends TestCase
     protected function tearDown(): void
     {
         foreach ($this->createdUserIds as $userId) {
-            wp_delete_user($userId);
+            (new UserRepository())->deleteFromNetwork($userId);
         }
 
         $this->createdUserIds = [];

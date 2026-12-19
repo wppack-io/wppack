@@ -23,12 +23,12 @@ final class RoleProvisioningConfigurationTest extends TestCase
 {
     protected function setUp(): void
     {
-        delete_option(RoleProvisioningConfiguration::OPTION_NAME);
+        delete_site_option(RoleProvisioningConfiguration::OPTION_NAME);
     }
 
     protected function tearDown(): void
     {
-        delete_option(RoleProvisioningConfiguration::OPTION_NAME);
+        delete_site_option(RoleProvisioningConfiguration::OPTION_NAME);
     }
 
     #[Test]
@@ -55,7 +55,7 @@ final class RoleProvisioningConfigurationTest extends TestCase
     #[Test]
     public function fromOptionHonoursSavedFields(): void
     {
-        update_option(RoleProvisioningConfiguration::OPTION_NAME, [
+        update_site_option(RoleProvisioningConfiguration::OPTION_NAME, [
             'enabled' => false,
             'addUserToBlog' => true,
             'syncOnLogin' => true,
@@ -73,7 +73,7 @@ final class RoleProvisioningConfigurationTest extends TestCase
     #[Test]
     public function fromOptionFiltersNonStringProtectedRoles(): void
     {
-        update_option(RoleProvisioningConfiguration::OPTION_NAME, [
+        update_site_option(RoleProvisioningConfiguration::OPTION_NAME, [
             'protectedRoles' => ['administrator', 123, null, 'editor'],
         ]);
 
@@ -85,7 +85,7 @@ final class RoleProvisioningConfigurationTest extends TestCase
     #[Test]
     public function fromOptionNormalisesRules(): void
     {
-        update_option(RoleProvisioningConfiguration::OPTION_NAME, [
+        update_site_option(RoleProvisioningConfiguration::OPTION_NAME, [
             'rules' => [
                 [
                     'conditions' => [
@@ -113,7 +113,7 @@ final class RoleProvisioningConfigurationTest extends TestCase
     #[Test]
     public function fromOptionUsesEqualsAsDefaultOperator(): void
     {
-        update_option(RoleProvisioningConfiguration::OPTION_NAME, [
+        update_site_option(RoleProvisioningConfiguration::OPTION_NAME, [
             'rules' => [
                 [
                     'conditions' => [['field' => 'user.email', 'value' => '@a.com']],
@@ -131,7 +131,7 @@ final class RoleProvisioningConfigurationTest extends TestCase
     #[Test]
     public function fromOptionDiscardsNonArrayRuleEntries(): void
     {
-        update_option(RoleProvisioningConfiguration::OPTION_NAME, [
+        update_site_option(RoleProvisioningConfiguration::OPTION_NAME, [
             'rules' => [
                 'not an array',
                 ['conditions' => [], 'role' => 'editor'],
@@ -146,7 +146,7 @@ final class RoleProvisioningConfigurationTest extends TestCase
     #[Test]
     public function fromOptionHandlesNonArrayOptionValue(): void
     {
-        update_option(RoleProvisioningConfiguration::OPTION_NAME, 'garbage');
+        update_site_option(RoleProvisioningConfiguration::OPTION_NAME, 'garbage');
 
         $config = RoleProvisioningConfiguration::fromOption();
 

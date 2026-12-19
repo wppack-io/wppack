@@ -30,13 +30,13 @@ final class ScimSettingsControllerTest extends TestCase
 
     protected function setUp(): void
     {
-        delete_option(ScimConfiguration::OPTION_NAME);
+        delete_site_option(ScimConfiguration::OPTION_NAME);
         $this->controller = new ScimSettingsController(new RoleProvider());
     }
 
     protected function tearDown(): void
     {
-        delete_option(ScimConfiguration::OPTION_NAME);
+        delete_site_option(ScimConfiguration::OPTION_NAME);
     }
 
     #[Test]
@@ -81,7 +81,7 @@ final class ScimSettingsControllerTest extends TestCase
     #[Test]
     public function getSettingsReturnsSavedValues(): void
     {
-        update_option(ScimConfiguration::OPTION_NAME, [
+        update_site_option(ScimConfiguration::OPTION_NAME, [
             'bearerToken' => 'my-token',
             'autoProvision' => false,
             'maxResults' => 50,
@@ -114,7 +114,7 @@ final class ScimSettingsControllerTest extends TestCase
 
         self::assertSame(200, $response->statusCode);
 
-        $saved = get_option(ScimConfiguration::OPTION_NAME);
+        $saved = get_site_option(ScimConfiguration::OPTION_NAME);
         self::assertSame('new-token', $saved['bearerToken']);
         self::assertTrue($saved['autoProvision']);
         self::assertSame(200, $saved['maxResults']);
@@ -123,7 +123,7 @@ final class ScimSettingsControllerTest extends TestCase
     #[Test]
     public function saveSettingsSkipsMaskedBearerToken(): void
     {
-        update_option(ScimConfiguration::OPTION_NAME, ['bearerToken' => 'original-token']);
+        update_site_option(ScimConfiguration::OPTION_NAME, ['bearerToken' => 'original-token']);
 
         $request = new \WP_REST_Request('POST');
         $request->set_header('Content-Type', 'application/json');
@@ -133,7 +133,7 @@ final class ScimSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(ScimConfiguration::OPTION_NAME);
+        $saved = get_site_option(ScimConfiguration::OPTION_NAME);
         self::assertSame('original-token', $saved['bearerToken']);
     }
 
@@ -148,7 +148,7 @@ final class ScimSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(ScimConfiguration::OPTION_NAME);
+        $saved = get_site_option(ScimConfiguration::OPTION_NAME);
         self::assertArrayNotHasKey('defaultRole', $saved);
     }
 
@@ -163,7 +163,7 @@ final class ScimSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(ScimConfiguration::OPTION_NAME);
+        $saved = get_site_option(ScimConfiguration::OPTION_NAME);
         self::assertSame(1000, $saved['maxResults']);
     }
 
@@ -178,7 +178,7 @@ final class ScimSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(ScimConfiguration::OPTION_NAME);
+        $saved = get_site_option(ScimConfiguration::OPTION_NAME);
         self::assertSame(1, $saved['maxResults']);
     }
 
@@ -213,7 +213,7 @@ final class ScimSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(ScimConfiguration::OPTION_NAME);
+        $saved = get_site_option(ScimConfiguration::OPTION_NAME);
         self::assertSame('subscriber', $saved['defaultRole']);
     }
 

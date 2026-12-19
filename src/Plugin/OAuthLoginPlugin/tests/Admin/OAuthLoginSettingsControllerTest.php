@@ -31,7 +31,7 @@ final class OAuthLoginSettingsControllerTest extends TestCase
 
     protected function setUp(): void
     {
-        delete_option(OAuthLoginConfiguration::OPTION_NAME);
+        delete_site_option(OAuthLoginConfiguration::OPTION_NAME);
 
         $config = new OAuthLoginConfiguration(providers: []);
         $this->controller = new OAuthLoginSettingsController(
@@ -42,7 +42,7 @@ final class OAuthLoginSettingsControllerTest extends TestCase
 
     protected function tearDown(): void
     {
-        delete_option(OAuthLoginConfiguration::OPTION_NAME);
+        delete_site_option(OAuthLoginConfiguration::OPTION_NAME);
     }
 
     #[Test]
@@ -96,7 +96,7 @@ final class OAuthLoginSettingsControllerTest extends TestCase
     #[Test]
     public function getSettingsReturnsGlobalFieldsWithOptionSource(): void
     {
-        update_option(OAuthLoginConfiguration::OPTION_NAME, ['ssoOnly' => true]);
+        update_site_option(OAuthLoginConfiguration::OPTION_NAME, ['ssoOnly' => true]);
 
         $config = OAuthLoginConfiguration::fromEnvironmentOrOptions();
         $controller = new OAuthLoginSettingsController(
@@ -159,14 +159,14 @@ final class OAuthLoginSettingsControllerTest extends TestCase
 
         self::assertSame(200, $response->statusCode);
 
-        $saved = get_option(OAuthLoginConfiguration::OPTION_NAME);
+        $saved = get_site_option(OAuthLoginConfiguration::OPTION_NAME);
         self::assertSame('new-id', $saved['providers']['google']['client_id']);
     }
 
     #[Test]
     public function saveSettingsPreservesMaskedSecrets(): void
     {
-        update_option(OAuthLoginConfiguration::OPTION_NAME, [
+        update_site_option(OAuthLoginConfiguration::OPTION_NAME, [
             'providers' => [
                 'google' => [
                     'type' => 'google',
@@ -198,14 +198,14 @@ final class OAuthLoginSettingsControllerTest extends TestCase
 
         $controller->saveSettings($request);
 
-        $saved = get_option(OAuthLoginConfiguration::OPTION_NAME);
+        $saved = get_site_option(OAuthLoginConfiguration::OPTION_NAME);
         self::assertSame('original-secret', $saved['providers']['google']['client_secret']);
     }
 
     #[Test]
     public function saveSettingsDeletesProviders(): void
     {
-        update_option(OAuthLoginConfiguration::OPTION_NAME, [
+        update_site_option(OAuthLoginConfiguration::OPTION_NAME, [
             'providers' => [
                 'google' => ['type' => 'google', 'client_id' => 'gid', 'client_secret' => 'gs', 'label' => 'Google'],
                 'github' => ['type' => 'github', 'client_id' => 'hid', 'client_secret' => 'hs', 'label' => 'GitHub'],
@@ -226,7 +226,7 @@ final class OAuthLoginSettingsControllerTest extends TestCase
 
         $controller->saveSettings($request);
 
-        $saved = get_option(OAuthLoginConfiguration::OPTION_NAME);
+        $saved = get_site_option(OAuthLoginConfiguration::OPTION_NAME);
         self::assertArrayHasKey('google', $saved['providers']);
         self::assertArrayNotHasKey('github', $saved['providers']);
     }
@@ -234,7 +234,7 @@ final class OAuthLoginSettingsControllerTest extends TestCase
     #[Test]
     public function saveSettingsReordersProviders(): void
     {
-        update_option(OAuthLoginConfiguration::OPTION_NAME, [
+        update_site_option(OAuthLoginConfiguration::OPTION_NAME, [
             'providers' => [
                 'google' => ['type' => 'google', 'client_id' => 'gid', 'client_secret' => 'gs', 'label' => 'Google'],
                 'github' => ['type' => 'github', 'client_id' => 'hid', 'client_secret' => 'hs', 'label' => 'GitHub'],
@@ -255,7 +255,7 @@ final class OAuthLoginSettingsControllerTest extends TestCase
 
         $controller->saveSettings($request);
 
-        $saved = get_option(OAuthLoginConfiguration::OPTION_NAME);
+        $saved = get_site_option(OAuthLoginConfiguration::OPTION_NAME);
         $keys = array_keys($saved['providers']);
         self::assertSame(['github', 'google'], $keys);
     }
@@ -263,7 +263,7 @@ final class OAuthLoginSettingsControllerTest extends TestCase
     #[Test]
     public function saveSettingsReorderAppendsProvidersNotInOrderList(): void
     {
-        update_option(OAuthLoginConfiguration::OPTION_NAME, [
+        update_site_option(OAuthLoginConfiguration::OPTION_NAME, [
             'providers' => [
                 'google' => ['type' => 'google', 'client_id' => 'gid', 'client_secret' => 'gs', 'label' => 'Google'],
                 'github' => ['type' => 'github', 'client_id' => 'hid', 'client_secret' => 'hs', 'label' => 'GitHub'],
@@ -285,7 +285,7 @@ final class OAuthLoginSettingsControllerTest extends TestCase
 
         $controller->saveSettings($request);
 
-        $saved = get_option(OAuthLoginConfiguration::OPTION_NAME);
+        $saved = get_site_option(OAuthLoginConfiguration::OPTION_NAME);
         $keys = array_keys($saved['providers']);
         // github first (from order), then google and apple appended
         self::assertSame('github', $keys[0]);
@@ -303,7 +303,7 @@ final class OAuthLoginSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(OAuthLoginConfiguration::OPTION_NAME);
+        $saved = get_site_option(OAuthLoginConfiguration::OPTION_NAME);
         self::assertArrayNotHasKey('authorizePath', $saved);
     }
 
@@ -322,7 +322,7 @@ final class OAuthLoginSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(OAuthLoginConfiguration::OPTION_NAME);
+        $saved = get_site_option(OAuthLoginConfiguration::OPTION_NAME);
         self::assertTrue($saved['ssoOnly']);
         self::assertFalse($saved['autoProvision']);
         self::assertSame('icon-only', $saved['buttonDisplay']);
@@ -339,7 +339,7 @@ final class OAuthLoginSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(OAuthLoginConfiguration::OPTION_NAME);
+        $saved = get_site_option(OAuthLoginConfiguration::OPTION_NAME);
         self::assertSame('', $saved['authorizePath']);
     }
 
@@ -362,7 +362,7 @@ final class OAuthLoginSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(OAuthLoginConfiguration::OPTION_NAME);
+        $saved = get_site_option(OAuthLoginConfiguration::OPTION_NAME);
         self::assertSame(
             'https://idp.example.com/.well-known/openid-configuration',
             $saved['providers']['oidc']['discovery_url'],
@@ -386,7 +386,7 @@ final class OAuthLoginSettingsControllerTest extends TestCase
     #[Test]
     public function getSettingsReturnsProviderSourceOption(): void
     {
-        update_option(OAuthLoginConfiguration::OPTION_NAME, [
+        update_site_option(OAuthLoginConfiguration::OPTION_NAME, [
             'providers' => [
                 'google' => [
                     'type' => 'google',
@@ -416,7 +416,7 @@ final class OAuthLoginSettingsControllerTest extends TestCase
     public function saveSettingsRemovesMaskedSecretWhenNoSavedValue(): void
     {
         // No pre-existing providers
-        delete_option(OAuthLoginConfiguration::OPTION_NAME);
+        delete_site_option(OAuthLoginConfiguration::OPTION_NAME);
 
         $request = new \WP_REST_Request('POST');
         $request->set_header('Content-Type', 'application/json');
@@ -433,7 +433,7 @@ final class OAuthLoginSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(OAuthLoginConfiguration::OPTION_NAME);
+        $saved = get_site_option(OAuthLoginConfiguration::OPTION_NAME);
         // Masked secret with no saved value → field should be unset
         self::assertArrayNotHasKey('client_secret', $saved['providers']['newprov']);
     }

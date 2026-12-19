@@ -1136,12 +1136,17 @@ final class WPPackWpdbTest extends TestCase
         );
 
         $wpdb->set_prefix('wpt_');
-        self::assertSame('wpt_', $wpdb->prefix);
+        self::assertSame('wpt_', $wpdb->base_prefix);
+        if (!is_multisite()) {
+            // On a multisite the prefix waits for a blog id.
+            self::assertSame('wpt_', $wpdb->prefix);
+        }
 
         $old = $wpdb->set_blog_id(5);
 
         self::assertIsInt($old);
         self::assertSame(5, $wpdb->blogid);
+        self::assertSame(is_multisite() ? 'wpt_5_' : 'wpt_', $wpdb->prefix);
 
         // Switching back preserves the previous blog id.
         $wpdb->set_blog_id($old);

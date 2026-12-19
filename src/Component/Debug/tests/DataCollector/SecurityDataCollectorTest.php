@@ -79,7 +79,7 @@ final class SecurityDataCollectorTest extends TestCase
             self::assertSame(0, $data['nonce_verify_failures']);
         } finally {
             wp_set_current_user(0);
-            wp_delete_user($userId);
+            self::deleteUser($userId);
         }
     }
 
@@ -108,7 +108,7 @@ final class SecurityDataCollectorTest extends TestCase
         } finally {
             $_SERVER = $originalServer;
             wp_set_current_user(0);
-            wp_delete_user($userId);
+            self::deleteUser($userId);
         }
     }
 
@@ -137,7 +137,7 @@ final class SecurityDataCollectorTest extends TestCase
         } finally {
             $_SERVER = $originalServer;
             wp_set_current_user(0);
-            wp_delete_user($userId);
+            self::deleteUser($userId);
         }
     }
 
@@ -215,7 +215,7 @@ final class SecurityDataCollectorTest extends TestCase
             self::assertIsBool($data['is_super_admin']);
         } finally {
             wp_set_current_user(0);
-            wp_delete_user($userId);
+            self::deleteUser($userId);
         }
     }
 
@@ -230,5 +230,23 @@ final class SecurityDataCollectorTest extends TestCase
         $this->collector->reset();
 
         self::assertEmpty($this->collector->getData());
+    }
+
+    /**
+     * On a multisite wp_delete_user() only removes the user from the site:
+     * the account and its email would stay for the tests that run later.
+     */
+    private static function deleteUser(int $userId): void
+    {
+        require_once ABSPATH . 'wp-admin/includes/user.php';
+
+        if (is_multisite()) {
+            require_once ABSPATH . 'wp-admin/includes/ms.php';
+            wpmu_delete_user($userId);
+
+            return;
+        }
+
+        wp_delete_user($userId);
     }
 }

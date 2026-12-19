@@ -37,6 +37,12 @@ trait WpdbIntegrationTestTrait
     protected function createWordPressTables(): void
     {
         $wpdb = $this->getTestWpdb();
+        // On a multisite set_prefix() names the tables of a site only once
+        // there is a blog id, which wp-settings.php sets after the db.php
+        // drop-in has built $wpdb.
+        if (is_multisite() && empty($wpdb->blogid)) {
+            $wpdb->set_blog_id(1);
+        }
         $p = $wpdb->prefix;
 
         $wpdb->query("CREATE TABLE IF NOT EXISTS {$p}options (

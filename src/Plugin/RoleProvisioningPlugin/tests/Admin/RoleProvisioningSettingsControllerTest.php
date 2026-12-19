@@ -29,13 +29,13 @@ final class RoleProvisioningSettingsControllerTest extends TestCase
 
     protected function setUp(): void
     {
-        delete_option(RoleProvisioningConfiguration::OPTION_NAME);
+        delete_site_option(RoleProvisioningConfiguration::OPTION_NAME);
         $this->controller = new RoleProvisioningSettingsController(new RoleProvider());
     }
 
     protected function tearDown(): void
     {
-        delete_option(RoleProvisioningConfiguration::OPTION_NAME);
+        delete_site_option(RoleProvisioningConfiguration::OPTION_NAME);
     }
 
     private function request(array $body = []): \WP_REST_Request
@@ -77,7 +77,7 @@ final class RoleProvisioningSettingsControllerTest extends TestCase
     #[Test]
     public function getSettingsMarksSavedFieldsWithOptionSource(): void
     {
-        update_option(RoleProvisioningConfiguration::OPTION_NAME, [
+        update_site_option(RoleProvisioningConfiguration::OPTION_NAME, [
             'enabled' => false,
             'rules' => [],
         ]);
@@ -101,7 +101,7 @@ final class RoleProvisioningSettingsControllerTest extends TestCase
 
         self::assertSame(200, $response->statusCode);
 
-        $saved = get_option(RoleProvisioningConfiguration::OPTION_NAME);
+        $saved = get_site_option(RoleProvisioningConfiguration::OPTION_NAME);
         self::assertFalse($saved['enabled']);
         self::assertTrue($saved['addUserToBlog']);
         self::assertTrue($saved['syncOnLogin']);
@@ -123,7 +123,7 @@ final class RoleProvisioningSettingsControllerTest extends TestCase
             ],
         ]));
 
-        $saved = get_option(RoleProvisioningConfiguration::OPTION_NAME);
+        $saved = get_site_option(RoleProvisioningConfiguration::OPTION_NAME);
         self::assertCount(1, $saved['rules']);
         self::assertCount(1, $saved['rules'][0]['conditions'], 'invalid conditions filtered');
         self::assertSame('@wppack.dev', $saved['rules'][0]['conditions'][0]['value']);
@@ -138,7 +138,7 @@ final class RoleProvisioningSettingsControllerTest extends TestCase
             ],
         ]));
 
-        $saved = get_option(RoleProvisioningConfiguration::OPTION_NAME);
+        $saved = get_site_option(RoleProvisioningConfiguration::OPTION_NAME);
         self::assertSame([], $saved['rules']);
     }
 
@@ -151,7 +151,7 @@ final class RoleProvisioningSettingsControllerTest extends TestCase
             ],
         ]));
 
-        $saved = get_option(RoleProvisioningConfiguration::OPTION_NAME);
+        $saved = get_site_option(RoleProvisioningConfiguration::OPTION_NAME);
         self::assertSame([], $saved['rules']);
     }
 
@@ -168,7 +168,7 @@ final class RoleProvisioningSettingsControllerTest extends TestCase
             ],
         ]));
 
-        $saved = get_option(RoleProvisioningConfiguration::OPTION_NAME);
+        $saved = get_site_option(RoleProvisioningConfiguration::OPTION_NAME);
         self::assertSame([1, 2, 7], $saved['rules'][0]['blogIds']);
     }
 

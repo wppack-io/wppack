@@ -217,7 +217,7 @@ final class ScimConfigurationTest extends TestCase
     #[Test]
     public function fromEnvironmentOrOptionsReadsBearerTokenFromWpOptions(): void
     {
-        update_option(ScimConfiguration::OPTION_NAME, ['bearerToken' => 'test-token']);
+        update_site_option(ScimConfiguration::OPTION_NAME, ['bearerToken' => 'test-token']);
 
         $config = ScimConfiguration::fromEnvironmentOrOptions();
 
@@ -229,23 +229,23 @@ final class ScimConfigurationTest extends TestCase
             self::assertSame('test-token', $config->bearerToken);
         }
 
-        delete_option(ScimConfiguration::OPTION_NAME);
+        delete_site_option(ScimConfiguration::OPTION_NAME);
     }
 
     #[Test]
     public function hasTokenReturnsTrueWithWpOptions(): void
     {
-        update_option(ScimConfiguration::OPTION_NAME, ['bearerToken' => 'test-token']);
+        update_site_option(ScimConfiguration::OPTION_NAME, ['bearerToken' => 'test-token']);
 
         self::assertTrue(ScimConfiguration::hasToken());
 
-        delete_option(ScimConfiguration::OPTION_NAME);
+        delete_site_option(ScimConfiguration::OPTION_NAME);
     }
 
     #[Test]
     public function hasTokenReturnsFalseWithNoConfiguration(): void
     {
-        delete_option(ScimConfiguration::OPTION_NAME);
+        delete_site_option(ScimConfiguration::OPTION_NAME);
 
         // If SCIM_BEARER_TOKEN constant is defined, hasToken() always returns true
         if (\defined('SCIM_BEARER_TOKEN')) {
@@ -279,7 +279,7 @@ final class ScimConfigurationTest extends TestCase
     #[Test]
     public function fromEnvironmentOrOptionsReadsAllFieldsFromOptions(): void
     {
-        update_option(ScimConfiguration::OPTION_NAME, [
+        update_site_option(ScimConfiguration::OPTION_NAME, [
             'bearerToken' => 'opt-token',
             'autoProvision' => false,
             'defaultRole' => 'editor',
@@ -297,7 +297,7 @@ final class ScimConfigurationTest extends TestCase
         self::assertTrue($config->allowUserDeletion);
         self::assertSame(200, $config->maxResults);
 
-        delete_option(ScimConfiguration::OPTION_NAME);
+        delete_site_option(ScimConfiguration::OPTION_NAME);
     }
 
     #[Test]
@@ -310,7 +310,7 @@ final class ScimConfigurationTest extends TestCase
         putenv('SCIM_MAX_RESULTS=300');
 
         // Need a token from some source
-        update_option(ScimConfiguration::OPTION_NAME, ['bearerToken' => 'opt-token']);
+        update_site_option(ScimConfiguration::OPTION_NAME, ['bearerToken' => 'opt-token']);
 
         $config = ScimConfiguration::fromEnvironmentOrOptions();
 
@@ -321,7 +321,7 @@ final class ScimConfigurationTest extends TestCase
         self::assertTrue($config->allowUserDeletion);
         self::assertSame(300, $config->maxResults);
 
-        delete_option(ScimConfiguration::OPTION_NAME);
+        delete_site_option(ScimConfiguration::OPTION_NAME);
     }
 
     #[Test]
@@ -331,7 +331,7 @@ final class ScimConfigurationTest extends TestCase
             self::markTestSkipped('SCIM_BEARER_TOKEN is already defined from another test.');
         }
 
-        delete_option(ScimConfiguration::OPTION_NAME);
+        delete_site_option(ScimConfiguration::OPTION_NAME);
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('SCIM_BEARER_TOKEN is not configured.');
@@ -342,7 +342,7 @@ final class ScimConfigurationTest extends TestCase
     #[Test]
     public function fromEnvironmentOrOptionsMaxResultsClampsFromOptions(): void
     {
-        update_option(ScimConfiguration::OPTION_NAME, [
+        update_site_option(ScimConfiguration::OPTION_NAME, [
             'bearerToken' => 'token',
             'maxResults' => 5000,
         ]);
@@ -351,7 +351,7 @@ final class ScimConfigurationTest extends TestCase
 
         self::assertSame(1000, $config->maxResults);
 
-        delete_option(ScimConfiguration::OPTION_NAME);
+        delete_site_option(ScimConfiguration::OPTION_NAME);
     }
 
     #[Test]
@@ -363,7 +363,7 @@ final class ScimConfigurationTest extends TestCase
             return;
         }
 
-        delete_option(ScimConfiguration::OPTION_NAME);
+        delete_site_option(ScimConfiguration::OPTION_NAME);
         putenv('SCIM_BEARER_TOKEN=env-token');
 
         self::assertTrue(ScimConfiguration::hasToken());

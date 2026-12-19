@@ -26,7 +26,7 @@ final class PasskeyLoginConfigurationTest extends TestCase
 
     protected function setUp(): void
     {
-        delete_option(PasskeyLoginConfiguration::OPTION_NAME);
+        delete_site_option(PasskeyLoginConfiguration::OPTION_NAME);
 
         foreach (PasskeyLoginConfiguration::ENV_MAP as $envName) {
             if (isset($_ENV[$envName])) {
@@ -39,7 +39,7 @@ final class PasskeyLoginConfigurationTest extends TestCase
 
     protected function tearDown(): void
     {
-        delete_option(PasskeyLoginConfiguration::OPTION_NAME);
+        delete_site_option(PasskeyLoginConfiguration::OPTION_NAME);
         foreach ($this->envBackup as $name => $value) {
             $_ENV[$name] = $value;
             putenv("$name=$value");
@@ -77,7 +77,7 @@ final class PasskeyLoginConfigurationTest extends TestCase
     #[Test]
     public function fromEnvironmentOrOptionsReadsWpOption(): void
     {
-        update_option(PasskeyLoginConfiguration::OPTION_NAME, [
+        update_site_option(PasskeyLoginConfiguration::OPTION_NAME, [
             'rpName' => 'WPPack Test',
             'rpId' => 'example.test',
             'timeout' => 30000,
@@ -116,7 +116,7 @@ final class PasskeyLoginConfigurationTest extends TestCase
     public function wpOptionOverridesEnvironment(): void
     {
         $_ENV['PASSKEY_RP_NAME'] = 'From ENV';
-        update_option(PasskeyLoginConfiguration::OPTION_NAME, ['rpName' => 'From Options']);
+        update_site_option(PasskeyLoginConfiguration::OPTION_NAME, ['rpName' => 'From Options']);
 
         $config = PasskeyLoginConfiguration::fromEnvironmentOrOptions();
 
@@ -129,7 +129,7 @@ final class PasskeyLoginConfigurationTest extends TestCase
     public function emptyOptionStringFallsBackToEnv(): void
     {
         $_ENV['PASSKEY_RP_NAME'] = 'From ENV';
-        update_option(PasskeyLoginConfiguration::OPTION_NAME, ['rpName' => '']);
+        update_site_option(PasskeyLoginConfiguration::OPTION_NAME, ['rpName' => '']);
 
         $config = PasskeyLoginConfiguration::fromEnvironmentOrOptions();
 

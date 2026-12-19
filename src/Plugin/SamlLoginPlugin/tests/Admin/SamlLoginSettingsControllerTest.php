@@ -34,7 +34,7 @@ final class SamlLoginSettingsControllerTest extends TestCase
 
     protected function setUp(): void
     {
-        delete_option('wppack_saml_login');
+        delete_site_option('wppack_saml_login');
 
         $config = new SamlLoginConfiguration(
             idpEntityId: '',
@@ -49,7 +49,7 @@ final class SamlLoginSettingsControllerTest extends TestCase
 
     protected function tearDown(): void
     {
-        delete_option('wppack_saml_login');
+        delete_site_option('wppack_saml_login');
     }
 
     #[Test]
@@ -88,7 +88,7 @@ final class SamlLoginSettingsControllerTest extends TestCase
     #[Test]
     public function getSettingsReturnsSavedFieldSource(): void
     {
-        update_option('wppack_saml_login', ['idpEntityId' => 'https://idp.example.com']);
+        update_site_option('wppack_saml_login', ['idpEntityId' => 'https://idp.example.com']);
 
         $config = SamlLoginConfiguration::fromEnvironmentOrOptions();
         $controller = new SamlLoginSettingsController(
@@ -108,7 +108,7 @@ final class SamlLoginSettingsControllerTest extends TestCase
     #[Test]
     public function getSettingsMasksSensitiveFields(): void
     {
-        update_option('wppack_saml_login', ['idpX509Cert' => 'MIIC...cert-data']);
+        update_site_option('wppack_saml_login', ['idpX509Cert' => 'MIIC...cert-data']);
 
         $config = SamlLoginConfiguration::fromEnvironmentOrOptions();
         $controller = new SamlLoginSettingsController(
@@ -147,7 +147,7 @@ final class SamlLoginSettingsControllerTest extends TestCase
 
         self::assertSame(200, $response->statusCode);
 
-        $saved = get_option('wppack_saml_login');
+        $saved = get_site_option('wppack_saml_login');
         self::assertSame('https://idp.example.com', $saved['idpEntityId']);
         self::assertSame('https://idp.example.com/sso', $saved['idpSsoUrl']);
     }
@@ -155,7 +155,7 @@ final class SamlLoginSettingsControllerTest extends TestCase
     #[Test]
     public function saveSettingsSkipsMaskedSensitiveFields(): void
     {
-        update_option('wppack_saml_login', ['idpX509Cert' => 'original-cert']);
+        update_site_option('wppack_saml_login', ['idpX509Cert' => 'original-cert']);
 
         $config = SamlLoginConfiguration::fromEnvironmentOrOptions();
         $controller = new SamlLoginSettingsController(
@@ -171,7 +171,7 @@ final class SamlLoginSettingsControllerTest extends TestCase
 
         $controller->saveSettings($request);
 
-        $saved = get_option('wppack_saml_login');
+        $saved = get_site_option('wppack_saml_login');
         self::assertSame('original-cert', $saved['idpX509Cert']);
     }
 
@@ -186,7 +186,7 @@ final class SamlLoginSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option('wppack_saml_login');
+        $saved = get_site_option('wppack_saml_login');
         self::assertArrayNotHasKey('metadataPath', $saved);
     }
 
@@ -201,7 +201,7 @@ final class SamlLoginSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option('wppack_saml_login');
+        $saved = get_site_option('wppack_saml_login');
         self::assertSame('/custom/metadata', $saved['metadataPath']);
     }
 
@@ -216,7 +216,7 @@ final class SamlLoginSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option('wppack_saml_login');
+        $saved = get_site_option('wppack_saml_login');
         self::assertSame('', $saved['metadataPath']);
     }
 
@@ -233,7 +233,7 @@ final class SamlLoginSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option('wppack_saml_login');
+        $saved = get_site_option('wppack_saml_login');
         self::assertTrue($saved['autoProvision']);
         self::assertTrue($saved['ssoOnly']);
         self::assertFalse($saved['wantAssertionsSigned']);

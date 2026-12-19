@@ -73,6 +73,10 @@ final class RoleVoterTest extends TestCase
     #[Test]
     public function superAdminGrantedForAdminOnSingleSite(): void
     {
+        if (is_multisite()) {
+            self::markTestSkipped('On a multisite an administrator is not a super admin.');
+        }
+
         $userId = wp_insert_user([
             'user_login' => 'test_admin_' . uniqid(),
             'user_pass' => wp_generate_password(),
@@ -84,6 +88,49 @@ final class RoleVoterTest extends TestCase
 
         // On single-site, administrators have delete_users capability, so is_super_admin() returns true
         self::assertSame(VoterInterface::ACCESS_GRANTED, $this->voter->vote($token, 'ROLE_SUPER_ADMIN'));
+    }
+
+    #[Test]
+    public function superAdminDeniedForSiteAdminOnMultisite(): void
+    {
+        if (!is_multisite()) {
+            self::markTestSkipped('Needs a multisite: run with WP_MULTISITE=1.');
+        }
+
+        $userId = wp_insert_user([
+            'user_login' => 'test_siteadmin_' . uniqid(),
+            'user_pass' => wp_generate_password(),
+            'role' => 'administrator',
+        ]);
+        self::assertIsInt($userId);
+
+        $token = $this->createTokenWithUser(new \WP_User($userId));
+
+        self::assertSame(VoterInterface::ACCESS_DENIED, $this->voter->vote($token, 'ROLE_SUPER_ADMIN'));
+    }
+
+    #[Test]
+    public function superAdminGrantedForNetworkSuperAdminOnMultisite(): void
+    {
+        if (!is_multisite()) {
+            self::markTestSkipped('Needs a multisite: run with WP_MULTISITE=1.');
+        }
+
+        $userId = wp_insert_user([
+            'user_login' => 'test_superadmin_' . uniqid(),
+            'user_pass' => wp_generate_password(),
+            'role' => 'subscriber',
+        ]);
+        self::assertIsInt($userId);
+        grant_super_admin($userId);
+
+        try {
+            $token = $this->createTokenWithUser(new \WP_User($userId));
+
+            self::assertSame(VoterInterface::ACCESS_GRANTED, $this->voter->vote($token, 'ROLE_SUPER_ADMIN'));
+        } finally {
+            revoke_super_admin($userId);
+        }
     }
 
     #[Test]

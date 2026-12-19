@@ -253,7 +253,7 @@ final class OAuthLoginConfigurationTest extends TestCase
         \define('OAUTH_VERIFY_PATH', '/custom/{provider}/check');
         \define('OAUTH_BUTTON_DISPLAY', 'icon-only');
 
-        update_option(OAuthLoginConfiguration::OPTION_NAME, [
+        update_site_option(OAuthLoginConfiguration::OPTION_NAME, [
             'providers' => [
                 'google' => [
                     'type' => 'google',
@@ -275,14 +275,14 @@ final class OAuthLoginConfigurationTest extends TestCase
             self::assertSame('/custom/{provider}/check', $config->verifyPath);
             self::assertSame('icon-only', $config->buttonDisplay);
         } finally {
-            delete_option(OAuthLoginConfiguration::OPTION_NAME);
+            delete_site_option(OAuthLoginConfiguration::OPTION_NAME);
         }
     }
 
     #[Test]
     public function fromEnvironmentOrOptionsReadsFromWpOptions(): void
     {
-        update_option(OAuthLoginConfiguration::OPTION_NAME, [
+        update_site_option(OAuthLoginConfiguration::OPTION_NAME, [
             'providers' => [
                 'google' => [
                     'type' => 'google',
@@ -304,13 +304,13 @@ final class OAuthLoginConfigurationTest extends TestCase
         self::assertSame('Google', $config->providers['google']->label);
         self::assertTrue($config->ssoOnly);
 
-        delete_option(OAuthLoginConfiguration::OPTION_NAME);
+        delete_site_option(OAuthLoginConfiguration::OPTION_NAME);
     }
 
     #[Test]
     public function fromEnvironmentOrOptionsSkipsInvalidProviderNames(): void
     {
-        update_option(OAuthLoginConfiguration::OPTION_NAME, [
+        update_site_option(OAuthLoginConfiguration::OPTION_NAME, [
             'providers' => [
                 'valid-name' => [
                     'type' => 'google',
@@ -333,7 +333,7 @@ final class OAuthLoginConfigurationTest extends TestCase
         self::assertArrayHasKey('valid-name', $config->providers);
         self::assertArrayNotHasKey('invalid name', $config->providers);
 
-        delete_option(OAuthLoginConfiguration::OPTION_NAME);
+        delete_site_option(OAuthLoginConfiguration::OPTION_NAME);
     }
 
     #[Test]
@@ -385,7 +385,7 @@ final class OAuthLoginConfigurationTest extends TestCase
     #[Test]
     public function fromEnvironmentOrOptionsSkipsMissingRequiredFields(): void
     {
-        update_option(OAuthLoginConfiguration::OPTION_NAME, [
+        update_site_option(OAuthLoginConfiguration::OPTION_NAME, [
             'providers' => [
                 'incomplete' => [
                     'type' => 'google',
@@ -398,13 +398,13 @@ final class OAuthLoginConfigurationTest extends TestCase
 
         self::assertEmpty($config->providers);
 
-        delete_option(OAuthLoginConfiguration::OPTION_NAME);
+        delete_site_option(OAuthLoginConfiguration::OPTION_NAME);
     }
 
     #[Test]
     public function fromEnvironmentOrOptionsReadsAllProviderOptionalFields(): void
     {
-        update_option(OAuthLoginConfiguration::OPTION_NAME, [
+        update_site_option(OAuthLoginConfiguration::OPTION_NAME, [
             'providers' => [
                 'oidc' => [
                     'type' => 'oidc',
@@ -438,13 +438,13 @@ final class OAuthLoginConfigurationTest extends TestCase
         self::assertTrue($config->autoProvision);
         self::assertSame('icon-only', $config->buttonDisplay);
 
-        delete_option(OAuthLoginConfiguration::OPTION_NAME);
+        delete_site_option(OAuthLoginConfiguration::OPTION_NAME);
     }
 
     #[Test]
     public function fromEnvironmentOrOptionsReadsGlobalSettingsFromOptions(): void
     {
-        update_option(OAuthLoginConfiguration::OPTION_NAME, [
+        update_site_option(OAuthLoginConfiguration::OPTION_NAME, [
             'ssoOnly' => true,
             'autoProvision' => true,
             'authorizePath' => '/sso/{provider}/login',
@@ -462,13 +462,13 @@ final class OAuthLoginConfigurationTest extends TestCase
         self::assertSame('/sso/{provider}/check', $config->verifyPath);
         self::assertSame('text-only', $config->buttonDisplay);
 
-        delete_option(OAuthLoginConfiguration::OPTION_NAME);
+        delete_site_option(OAuthLoginConfiguration::OPTION_NAME);
     }
 
     #[Test]
     public function fromEnvironmentOrOptionsReturnsEmptyWhenNoProviders(): void
     {
-        delete_option(OAuthLoginConfiguration::OPTION_NAME);
+        delete_site_option(OAuthLoginConfiguration::OPTION_NAME);
 
         $config = OAuthLoginConfiguration::fromEnvironmentOrOptions();
 

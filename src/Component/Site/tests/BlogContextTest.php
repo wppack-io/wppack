@@ -35,9 +35,9 @@ final class BlogContextTest extends TestCase
     }
 
     #[Test]
-    public function isMultisiteReturnsFalseInSingleSite(): void
+    public function isMultisiteReportsTheInstall(): void
     {
-        self::assertFalse($this->context->isMultisite());
+        self::assertSame(is_multisite(), $this->context->isMultisite());
     }
 
     #[Test]

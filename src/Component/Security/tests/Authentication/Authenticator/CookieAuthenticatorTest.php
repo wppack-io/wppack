@@ -111,7 +111,7 @@ final class CookieAuthenticatorTest extends TestCase
             self::assertSame($userId, $user->ID);
         } finally {
             unset($_COOKIE[LOGGED_IN_COOKIE]);
-            wp_delete_user($userId);
+            (new UserRepository())->deleteFromNetwork($userId);
         }
     }
 
@@ -141,7 +141,7 @@ final class CookieAuthenticatorTest extends TestCase
             self::assertContains('editor', $token->getRoles());
             self::assertSame(get_current_blog_id(), $token->getBlogId());
         } finally {
-            wp_delete_user($userId);
+            (new UserRepository())->deleteFromNetwork($userId);
         }
     }
 
@@ -190,7 +190,7 @@ final class CookieAuthenticatorTest extends TestCase
             $passport = $this->authenticator->authenticate($request);
 
             // Delete user before calling getUser()
-            wp_delete_user($userId);
+            (new UserRepository())->deleteFromNetwork($userId);
 
             $this->expectException(AuthenticationException::class);
             $this->expectExceptionMessage('User not found.');
@@ -200,7 +200,7 @@ final class CookieAuthenticatorTest extends TestCase
             unset($_COOKIE[LOGGED_IN_COOKIE]);
             // Ensure cleanup
             if (get_user_by('id', $userId)) {
-                wp_delete_user($userId);
+                (new UserRepository())->deleteFromNetwork($userId);
             }
         }
     }
