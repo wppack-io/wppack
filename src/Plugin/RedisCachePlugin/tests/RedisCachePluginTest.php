@@ -176,7 +176,7 @@ final class RedisCachePluginTest extends TestCase
     #[Test]
     public function registerSkipsServiceRegistrationWithoutConfig(): void
     {
-        delete_option(RedisCacheConfiguration::OPTION_NAME);
+        delete_site_option(RedisCacheConfiguration::OPTION_NAME);
 
         $plugin = new RedisCachePlugin(__FILE__);
         $builder = new ContainerBuilder();

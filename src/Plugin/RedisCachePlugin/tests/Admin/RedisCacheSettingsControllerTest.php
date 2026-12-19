@@ -16,7 +16,10 @@ namespace WPPack\Plugin\RedisCachePlugin\Tests\Admin;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\Cache\DropInSettings;
 use WPPack\Component\Rest\AbstractRestController;
+use WPPack\Component\Rest\Attribute\Permission;
+use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Plugin\RedisCachePlugin\Admin\RedisCacheSettingsController;
 use WPPack\Plugin\RedisCachePlugin\Configuration\RedisCacheConfiguration;
 
@@ -27,13 +30,13 @@ final class RedisCacheSettingsControllerTest extends TestCase
 
     protected function setUp(): void
     {
-        delete_option(RedisCacheConfiguration::OPTION_NAME);
+        delete_site_option(RedisCacheConfiguration::OPTION_NAME);
         $this->controller = new RedisCacheSettingsController();
     }
 
     protected function tearDown(): void
     {
-        delete_option(RedisCacheConfiguration::OPTION_NAME);
+        delete_site_option(RedisCacheConfiguration::OPTION_NAME);
     }
 
     #[Test]
@@ -75,7 +78,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
     #[Test]
     public function getSettingsReturnsOptionSourceWithMaskedPassword(): void
     {
-        update_option(RedisCacheConfiguration::OPTION_NAME, [
+        update_site_option(RedisCacheConfiguration::OPTION_NAME, [
             'dsn' => 'redis://:secret@127.0.0.1:6379',
             'provider' => 'redis',
             'fields' => ['host' => '127.0.0.1', 'port' => '6379', 'password' => 'secret'],
@@ -123,7 +126,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
     #[Test]
     public function getSettingsReturnsSavedGlobalOptions(): void
     {
-        update_option(RedisCacheConfiguration::OPTION_NAME, [
+        update_site_option(RedisCacheConfiguration::OPTION_NAME, [
             'prefix' => 'mysite:',
             'compression' => 'zstd',
             'serializer' => 'igbinary',
@@ -183,7 +186,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
 
         self::assertSame(200, $response->statusCode);
 
-        $saved = get_option(RedisCacheConfiguration::OPTION_NAME);
+        $saved = get_site_option(RedisCacheConfiguration::OPTION_NAME);
         self::assertSame('redis://127.0.0.1:6379', $saved['dsn']);
         self::assertSame('dsn', $saved['provider']);
     }
@@ -191,7 +194,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
     #[Test]
     public function saveSettingsSkipsMaskedDsn(): void
     {
-        update_option(RedisCacheConfiguration::OPTION_NAME, [
+        update_site_option(RedisCacheConfiguration::OPTION_NAME, [
             'dsn' => 'redis://original',
             'provider' => 'dsn',
             'fields' => ['dsn' => 'redis://original'],
@@ -206,7 +209,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(RedisCacheConfiguration::OPTION_NAME);
+        $saved = get_site_option(RedisCacheConfiguration::OPTION_NAME);
         self::assertSame('redis://original', $saved['dsn']);
     }
 
@@ -222,7 +225,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(RedisCacheConfiguration::OPTION_NAME);
+        $saved = get_site_option(RedisCacheConfiguration::OPTION_NAME);
         self::assertStringContainsString('redis://', $saved['dsn']);
         self::assertStringContainsString('10.0.0.1', $saved['dsn']);
     }
@@ -244,7 +247,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(RedisCacheConfiguration::OPTION_NAME);
+        $saved = get_site_option(RedisCacheConfiguration::OPTION_NAME);
         self::assertSame('test:', $saved['prefix']);
         self::assertSame('zstd', $saved['compression']);
         self::assertSame('igbinary', $saved['serializer']);
@@ -266,7 +269,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
     #[Test]
     public function saveSettingsRestoresMaskedPasswords(): void
     {
-        update_option(RedisCacheConfiguration::OPTION_NAME, [
+        update_site_option(RedisCacheConfiguration::OPTION_NAME, [
             'dsn' => 'redis://:original-pass@127.0.0.1:6379',
             'provider' => 'redis',
             'fields' => ['host' => '127.0.0.1', 'port' => '6379', 'password' => 'original-pass'],
@@ -281,7 +284,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(RedisCacheConfiguration::OPTION_NAME);
+        $saved = get_site_option(RedisCacheConfiguration::OPTION_NAME);
         self::assertSame('original-pass', $saved['fields']['password']);
     }
 
@@ -297,7 +300,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(RedisCacheConfiguration::OPTION_NAME);
+        $saved = get_site_option(RedisCacheConfiguration::OPTION_NAME);
         // DSN should not be set because findDefinition returned null
         self::assertArrayNotHasKey('dsn', $saved);
         self::assertSame('unknown-provider', $saved['provider']);
@@ -315,7 +318,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(RedisCacheConfiguration::OPTION_NAME);
+        $saved = get_site_option(RedisCacheConfiguration::OPTION_NAME);
         self::assertSame('', $saved['provider']);
     }
 
@@ -399,7 +402,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
     #[Test]
     public function getSettingsMasksSecretsOfSavedFields(): void
     {
-        update_option(RedisCacheConfiguration::OPTION_NAME, [
+        update_site_option(RedisCacheConfiguration::OPTION_NAME, [
             'dsn' => 'rediss://127.0.0.1?iam_auth=1&iam_secret_key=s3cret',
             'provider' => 'rediss',
             'fields' => ['host' => '127.0.0.1', 'iamAuth' => true, 'iamSecretKey' => 's3cret', 'password' => ''],
@@ -429,14 +432,14 @@ final class RedisCacheSettingsControllerTest extends TestCase
 
         self::assertSame(
             'rediss://c.cache.amazonaws.com:6380?iam_auth=1&iam_user_id=app&dbindex=0',
-            get_option(RedisCacheConfiguration::OPTION_NAME)['dsn'],
+            get_site_option(RedisCacheConfiguration::OPTION_NAME)['dsn'],
         );
     }
 
     #[Test]
     public function getSettingsMasksDsnWithoutPassword(): void
     {
-        update_option(RedisCacheConfiguration::OPTION_NAME, [
+        update_site_option(RedisCacheConfiguration::OPTION_NAME, [
             'dsn' => 'redis://127.0.0.1:6379',
             'provider' => 'redis',
             'fields' => ['host' => '127.0.0.1', 'port' => '6379'],
@@ -471,7 +474,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(RedisCacheConfiguration::OPTION_NAME);
+        $saved = get_site_option(RedisCacheConfiguration::OPTION_NAME);
         self::assertTrue($saved['hashAlloptions']);
         self::assertTrue($saved['asyncFlush']);
         self::assertSame('3600', $saved['maxTtl']);
@@ -490,7 +493,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(RedisCacheConfiguration::OPTION_NAME);
+        $saved = get_site_option(RedisCacheConfiguration::OPTION_NAME);
         self::assertStringStartsWith('dynamodb://', $saved['dsn']);
         self::assertStringContainsString('us-east-1', $saved['dsn']);
     }
@@ -507,7 +510,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(RedisCacheConfiguration::OPTION_NAME);
+        $saved = get_site_option(RedisCacheConfiguration::OPTION_NAME);
         self::assertStringStartsWith('apcu://', $saved['dsn']);
     }
 
@@ -680,7 +683,7 @@ final class RedisCacheSettingsControllerTest extends TestCase
     #[Test]
     public function getSettingsMasksSecretsInTheQueryOfTheDsn(): void
     {
-        update_option(RedisCacheConfiguration::OPTION_NAME, ['dsn' => 'rediss://cache.example.com:6379?iam_auth=1&iam_secret_key=s3cret']);
+        update_site_option(RedisCacheConfiguration::OPTION_NAME, ['dsn' => 'rediss://cache.example.com:6379?iam_auth=1&iam_secret_key=s3cret']);
 
         $response = $this->controller->getSettings();
 
@@ -689,5 +692,71 @@ final class RedisCacheSettingsControllerTest extends TestCase
 
         self::assertSame(RedisCacheConfiguration::MASKED_VALUE, $data['dsn']);
         self::assertStringNotContainsString('s3cret', $response->content);
+    }
+
+    #[Test]
+    public function theDropInReadsTheSavedSettings(): void
+    {
+        $request = new \WP_REST_Request('POST');
+        $request->set_header('Content-Type', 'application/json');
+        $request->set_body(json_encode([
+            'provider' => 'dsn',
+            'fields' => ['dsn' => 'redis://saved-host:6379'],
+            'globalOptions' => ['prefix' => 'saved:', 'maxTtl' => '600'],
+        ]));
+
+        $this->controller->saveSettings($request);
+
+        global $wpdb;
+        $settings = DropInSettings::resolve(static fn(): array => DropInSettings::savedIn($wpdb));
+
+        self::assertSame('redis://saved-host:6379', $settings->dsn);
+        self::assertSame('saved:', $settings->prefix);
+        self::assertSame(600, $settings->maxTtl);
+    }
+
+    #[Test]
+    public function routesAskForTheNetworkCheck(): void
+    {
+        $permission = (new \ReflectionClass(RedisCacheSettingsController::class))->getAttributes(Permission::class)[0]->newInstance();
+
+        self::assertSame('mayChangeNetworkSettings', $permission->callback);
+    }
+
+    #[Test]
+    public function onANetworkASiteAdministratorMayNotChangeTheSettings(): void
+    {
+        $userId = wp_insert_user([
+            'user_login' => 'site-admin-' . uniqid(),
+            'user_pass' => wp_generate_password(),
+            'user_email' => uniqid() . '@example.com',
+            'role' => 'administrator',
+        ]);
+        self::assertIsInt($userId);
+        $previous = get_current_user_id();
+        wp_set_current_user($userId);
+
+        try {
+            self::assertTrue($this->controllerOn(multisite: false)->mayChangeNetworkSettings());
+            self::assertFalse($this->controllerOn(multisite: true)->mayChangeNetworkSettings());
+
+            (new \WP_User($userId))->add_cap('manage_network_options');
+            // The current user is cached by ID: load it again.
+            wp_set_current_user(0);
+            wp_set_current_user($userId);
+            self::assertTrue($this->controllerOn(multisite: true)->mayChangeNetworkSettings());
+        } finally {
+            wp_set_current_user($previous);
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+            wp_delete_user($userId);
+        }
+    }
+
+    private function controllerOn(bool $multisite): RedisCacheSettingsController
+    {
+        $blogContext = $this->createStub(BlogContextInterface::class);
+        $blogContext->method('isMultisite')->willReturn($multisite);
+
+        return new RedisCacheSettingsController($blogContext);
     }
 }

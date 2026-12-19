@@ -201,6 +201,8 @@ define('WPPACK_CACHE_OPTIONS', [
 ]);
 ```
 
+定数の代わりに、同じ名前の環境変数も使えます（`WPPACK_CACHE_OPTIONS` と `WPPACK_CACHE_ENABLED` は定数だけ）。`CACHE_DSN` が定数にも環境変数にもないときは、Redis Cache プラグインの設定画面で保存した設定をデータベースから読みます（`DropInSettings`）。
+
 **3. ドロップインの配置**
 
 ```bash

@@ -23,13 +23,17 @@ use WPPack\Component\Dsn\Dsn;
 use WPPack\Component\Dsn\Exception\InvalidDsnException;
 use WPPack\Component\HttpFoundation\JsonResponse;
 use WPPack\Component\Rest\AbstractRestController;
+use WPPack\Component\Rest\Attribute\Permission;
 use WPPack\Component\Rest\Attribute\RestRoute;
 use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
+use WPPack\Component\Site\BlogContext;
+use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Plugin\RedisCachePlugin\Configuration\RedisCacheConfiguration;
 
 #[RestRoute(namespace: 'wppack/v1/cache')]
 #[IsGranted('manage_options')]
+#[Permission(callback: 'mayChangeNetworkSettings')]
 final class RedisCacheSettingsController extends AbstractRestController
 {
     /** @var list<class-string<AdapterFactoryInterface>> */
@@ -49,6 +53,19 @@ final class RedisCacheSettingsController extends AbstractRestController
         'serializer' => 'WPPACK_CACHE_REDIS_SERIALIZER',
         'clientLibrary' => 'WPPACK_CACHE_REDIS_CLIENT',
     ];
+
+    public function __construct(
+        private readonly BlogContextInterface $blogContext = new BlogContext(),
+    ) {}
+
+    /**
+     * The cache serves the whole installation: on a multisite only a network
+     * administrator may change it.
+     */
+    public function mayChangeNetworkSettings(): bool
+    {
+        return !$this->blogContext->isMultisite() || current_user_can('manage_network_options');
+    }
 
     #[RestRoute(route: '/settings', methods: HttpMethod::GET)]
     public function getSettings(): JsonResponse
@@ -95,8 +112,7 @@ final class RedisCacheSettingsController extends AbstractRestController
      */
     private function buildResponse(): array
     {
-        $raw = get_option(RedisCacheConfiguration::OPTION_NAME, []);
-        $saved = \is_array($raw) ? $raw : [];
+        $saved = RedisCacheConfiguration::saved();
 
         $source = 'default';
         $dsn = '';
@@ -139,7 +155,7 @@ final class RedisCacheSettingsController extends AbstractRestController
             $awsRegion = getenv('AWS_DEFAULT_REGION') ?: (getenv('AWS_REGION') ?: '');
         }
 
-        // Global options (constant → saved → default)
+        // Global options (constant → environment variable → saved → default)
         $globalOptions = $this->buildGlobalOptions($saved);
 
         // Parse DSN into fields for readonly display when set via constant/env
@@ -201,6 +217,9 @@ final class RedisCacheSettingsController extends AbstractRestController
         foreach (self::GLOBAL_OPTION_CONSTANTS as $key => $constant) {
             if (\defined($constant)) {
                 $result[$key] = \constant($constant);
+                $readonlyFields[$key] = true;
+            } elseif (($env = self::env($constant)) !== null) {
+                $result[$key] = $env;
                 $readonlyFields[$key] = true;
             } elseif (isset($saved[$key])) {
                 $result[$key] = $saved[$key];
@@ -300,12 +319,12 @@ final class RedisCacheSettingsController extends AbstractRestController
      */
     private function persistOptions(array $input): void
     {
-        if (\defined('CACHE_DSN')) {
+        // The drop-in reads no saved setting while the DSN is given elsewhere
+        if (\defined('CACHE_DSN') || isset($_ENV['CACHE_DSN']) || getenv('CACHE_DSN') !== false) {
             return;
         }
 
-        $raw = get_option(RedisCacheConfiguration::OPTION_NAME, []);
-        $saved = \is_array($raw) ? $raw : [];
+        $saved = RedisCacheConfiguration::saved();
 
         $provider = isset($input['provider']) && \is_string($input['provider']) ? $input['provider'] : '';
         $fields = isset($input['fields']) && \is_array($input['fields']) ? $input['fields'] : [];
@@ -345,7 +364,7 @@ final class RedisCacheSettingsController extends AbstractRestController
         // Persist global options (skip constant-sourced values)
         $globalOptions = isset($input['globalOptions']) && \is_array($input['globalOptions']) ? $input['globalOptions'] : [];
         foreach (self::GLOBAL_OPTION_CONSTANTS as $key => $constant) {
-            if (\defined($constant)) {
+            if (\defined($constant) || self::env($constant) !== null) {
                 continue;
             }
             if (\array_key_exists($key, $globalOptions)) {
@@ -353,7 +372,14 @@ final class RedisCacheSettingsController extends AbstractRestController
             }
         }
 
-        update_option(RedisCacheConfiguration::OPTION_NAME, $saved);
+        update_network_option(get_main_network_id(), RedisCacheConfiguration::OPTION_NAME, $saved);
+    }
+
+    private static function env(string $name): ?string
+    {
+        $value = $_ENV[$name] ?? getenv($name);
+
+        return \is_string($value) && $value !== '' ? $value : null;
     }
 
     private function findDefinition(string $scheme): ?AdapterDefinition

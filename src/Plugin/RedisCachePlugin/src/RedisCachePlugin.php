@@ -69,7 +69,9 @@ final class RedisCachePlugin extends AbstractPlugin
         /** @var RedisCacheSettingsPage $settingsPage */
         $settingsPage = $container->get(RedisCacheSettingsPage::class);
         $settingsPage->setPluginFile($this->getFile());
-        $pageRegistry->register($settingsPage, $this->isNetworkActivated());
+        // The cache serves the whole installation: on a network it is changed
+        // in the network admin, however the plugin is activated.
+        $pageRegistry->register($settingsPage, is_multisite());
 
         /** @var RestRegistry $restRegistry */
         $restRegistry = $container->get(RestRegistry::class);

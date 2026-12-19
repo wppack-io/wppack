@@ -24,6 +24,11 @@
  *   define('WPPACK_CACHE_REDIS_SERIALIZER', 'igbinary');      // optional, 'none' (default), 'php', 'igbinary', 'msgpack'
  *   define('WPPACK_CACHE_ENABLED', false);              // optional, disable drop-in (kill switch)
  *
+ * An environment variable of the same name stands in for each constant but
+ * WPPACK_CACHE_OPTIONS and WPPACK_CACHE_ENABLED. With no CACHE_DSN in either,
+ * the settings saved on the settings page of the Redis Cache plugin are read
+ * from the database.
+ *
  * @package wppack/cache
  */
 
@@ -31,6 +36,7 @@ declare(strict_types=1);
 
 use WPPack\Component\Cache\Adapter\Adapter;
 use WPPack\Component\Cache\Adapter\AdapterInterface;
+use WPPack\Component\Cache\DropInSettings;
 use WPPack\Component\Cache\ObjectCache;
 use WPPack\Component\Cache\ObjectCacheConfig;
 use WPPack\Component\Cache\Strategy\AllOptionsHashStrategy;
@@ -72,25 +78,28 @@ function wp_cache_init(): void
         return;
     }
 
+    // Constants, then environment variables, then the settings saved on the
+    // settings page of the Redis Cache plugin
+    $settings = DropInSettings::resolve(static fn(): array => isset($GLOBALS['wpdb']) && $GLOBALS['wpdb'] instanceof \wpdb
+        ? DropInSettings::savedIn($GLOBALS['wpdb'])
+        : []);
+
     $adapter = null;
 
-    if (\defined('CACHE_DSN') && CACHE_DSN !== '') {
+    if ($settings->dsn !== null) {
         try {
             $options = \defined('WPPACK_CACHE_OPTIONS') ? WPPACK_CACHE_OPTIONS : [];
-            $prefix = \defined('WPPACK_CACHE_PREFIX') ? WPPACK_CACHE_PREFIX : 'wp:';
-            $options['key_prefix'] ??= $prefix;
-            if (\defined('WPPACK_CACHE_ASYNC_FLUSH') && WPPACK_CACHE_ASYNC_FLUSH) {
+            $options['key_prefix'] ??= $settings->prefix;
+            if ($settings->asyncFlush) {
                 $options['async_flush'] = true;
             }
-            $compressionType = \defined('WPPACK_CACHE_COMPRESSION') ? WPPACK_CACHE_COMPRESSION : 'none';
-            if ($compressionType !== 'none') {
-                $options['compression'] = $compressionType;
+            if ($settings->compression !== 'none') {
+                $options['compression'] = $settings->compression;
             }
-            $redisClient = \defined('WPPACK_CACHE_REDIS_CLIENT') ? \constant('WPPACK_CACHE_REDIS_CLIENT') : (getenv('WPPACK_CACHE_REDIS_CLIENT') ?: '');
-            if ($redisClient !== '') {
-                $options['class'] = $redisClient;
+            if ($settings->clientLibrary !== '') {
+                $options['class'] = $settings->clientLibrary;
             }
-            $adapter = Adapter::fromDsn(CACHE_DSN, $options);
+            $adapter = Adapter::fromDsn($settings->dsn, $options);
 
             if (!$adapter->isAvailable()) {
                 $adapter = null;
@@ -100,24 +109,19 @@ function wp_cache_init(): void
         }
     }
 
-    $prefix = \defined('WPPACK_CACHE_PREFIX') ? WPPACK_CACHE_PREFIX : 'wp:';
-
     $hashStrategies = [];
-    if (\defined('WPPACK_CACHE_HASH_ALLOPTIONS') && WPPACK_CACHE_HASH_ALLOPTIONS) {
+    if ($settings->hashAlloptions) {
         $hashStrategies[] = new AllOptionsHashStrategy();
         $hashStrategies[] = new NotOptionsHashStrategy();
         $hashStrategies[] = new SiteOptionsHashStrategy();
         $hashStrategies[] = new SiteNotOptionsHashStrategy();
     }
 
-    $maxTtl = \defined('WPPACK_CACHE_MAX_TTL') ? WPPACK_CACHE_MAX_TTL : null;
-    $serializer = \defined('WPPACK_CACHE_REDIS_SERIALIZER') ? \constant('WPPACK_CACHE_REDIS_SERIALIZER') : (getenv('WPPACK_CACHE_REDIS_SERIALIZER') ?: 'none');
-
     $config = new ObjectCacheConfig(
-        prefix: $prefix,
+        prefix: $settings->prefix,
         hashStrategies: $hashStrategies,
-        maxTtl: $maxTtl,
-        serializer: $serializer,
+        maxTtl: $settings->maxTtl,
+        serializer: $settings->serializer,
     );
 
     $GLOBALS['wp_object_cache'] = new ObjectCache($adapter, $config);

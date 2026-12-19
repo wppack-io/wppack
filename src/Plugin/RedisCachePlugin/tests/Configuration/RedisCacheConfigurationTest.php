@@ -251,7 +251,7 @@ final class RedisCacheConfigurationTest extends TestCase
     #[Test]
     public function fromEnvironmentOrOptionsReadsOption(): void
     {
-        update_option(RedisCacheConfiguration::OPTION_NAME, [
+        update_site_option(RedisCacheConfiguration::OPTION_NAME, [
             'dsn' => 'redis://option-host:6379',
             'prefix' => 'site1:',
             'maxTtl' => 3600,
@@ -269,13 +269,13 @@ final class RedisCacheConfigurationTest extends TestCase
         self::assertFalse($config->asyncFlush);
         self::assertSame('lz4', $config->compression);
 
-        delete_option(RedisCacheConfiguration::OPTION_NAME);
+        delete_site_option(RedisCacheConfiguration::OPTION_NAME);
     }
 
     #[Test]
     public function fromEnvironmentOrOptionsReadsSerializerFromOption(): void
     {
-        update_option(RedisCacheConfiguration::OPTION_NAME, [
+        update_site_option(RedisCacheConfiguration::OPTION_NAME, [
             'dsn' => 'redis://option-host:6379',
             'serializer' => 'igbinary',
         ]);
@@ -285,13 +285,13 @@ final class RedisCacheConfigurationTest extends TestCase
         self::assertSame('redis://option-host:6379', $config->dsn);
         self::assertSame('igbinary', $config->serializer);
 
-        delete_option(RedisCacheConfiguration::OPTION_NAME);
+        delete_site_option(RedisCacheConfiguration::OPTION_NAME);
     }
 
     #[Test]
     public function fromEnvironmentOrOptionsThrowsWhenNothingConfigured(): void
     {
-        delete_option(RedisCacheConfiguration::OPTION_NAME);
+        delete_site_option(RedisCacheConfiguration::OPTION_NAME);
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('CACHE_DSN is not configured.');
@@ -310,17 +310,17 @@ final class RedisCacheConfigurationTest extends TestCase
     #[Test]
     public function hasConfigurationReturnsTrueForOption(): void
     {
-        update_option(RedisCacheConfiguration::OPTION_NAME, ['dsn' => 'redis://localhost:6379']);
+        update_site_option(RedisCacheConfiguration::OPTION_NAME, ['dsn' => 'redis://localhost:6379']);
 
         self::assertTrue(RedisCacheConfiguration::hasConfiguration());
 
-        delete_option(RedisCacheConfiguration::OPTION_NAME);
+        delete_site_option(RedisCacheConfiguration::OPTION_NAME);
     }
 
     #[Test]
     public function hasConfigurationReturnsFalseWhenEmpty(): void
     {
-        delete_option(RedisCacheConfiguration::OPTION_NAME);
+        delete_site_option(RedisCacheConfiguration::OPTION_NAME);
 
         self::assertFalse(RedisCacheConfiguration::hasConfiguration());
     }
@@ -340,7 +340,7 @@ final class RedisCacheConfigurationTest extends TestCase
     #[Test]
     public function fromEnvironmentOrOptionsReadsAllGlobalOptionsFromWpOptions(): void
     {
-        update_option(RedisCacheConfiguration::OPTION_NAME, [
+        update_site_option(RedisCacheConfiguration::OPTION_NAME, [
             'dsn' => 'redis://127.0.0.1:6379',
             'prefix' => 'mysite:',
             'maxTtl' => 3600,
@@ -360,7 +360,7 @@ final class RedisCacheConfigurationTest extends TestCase
         self::assertSame('zstd', $config->compression);
         self::assertSame('msgpack', $config->serializer);
 
-        delete_option(RedisCacheConfiguration::OPTION_NAME);
+        delete_site_option(RedisCacheConfiguration::OPTION_NAME);
     }
 
     #[Test]
@@ -388,7 +388,7 @@ final class RedisCacheConfigurationTest extends TestCase
     #[Test]
     public function fromEnvironmentOrOptionsMaxTtlAsString(): void
     {
-        update_option(RedisCacheConfiguration::OPTION_NAME, [
+        update_site_option(RedisCacheConfiguration::OPTION_NAME, [
             'dsn' => 'redis://localhost:6379',
             'maxTtl' => '7200',
         ]);
@@ -397,16 +397,50 @@ final class RedisCacheConfigurationTest extends TestCase
 
         self::assertSame(7200, $config->maxTtl);
 
-        delete_option(RedisCacheConfiguration::OPTION_NAME);
+        delete_site_option(RedisCacheConfiguration::OPTION_NAME);
     }
 
     #[Test]
     public function hasConfigurationReturnsFalseForEmptyDsn(): void
     {
-        update_option(RedisCacheConfiguration::OPTION_NAME, ['dsn' => '']);
+        update_site_option(RedisCacheConfiguration::OPTION_NAME, ['dsn' => '']);
 
         self::assertFalse(RedisCacheConfiguration::hasConfiguration());
 
-        delete_option(RedisCacheConfiguration::OPTION_NAME);
+        delete_site_option(RedisCacheConfiguration::OPTION_NAME);
+    }
+
+    #[Test]
+    public function anEnvironmentVariableComesBeforeASavedSetting(): void
+    {
+        update_site_option(RedisCacheConfiguration::OPTION_NAME, ['dsn' => 'redis://saved:6379', 'prefix' => 'saved:']);
+        putenv('WPPACK_CACHE_PREFIX=env:');
+
+        try {
+            $config = RedisCacheConfiguration::fromEnvironmentOrOptions();
+
+            self::assertSame('redis://saved:6379', $config->dsn);
+            self::assertSame('env:', $config->prefix);
+        } finally {
+            putenv('WPPACK_CACHE_PREFIX');
+            delete_site_option(RedisCacheConfiguration::OPTION_NAME);
+        }
+    }
+
+    #[Test]
+    public function savedSettingsAreLeftAloneWhileTheDsnIsAnEnvironmentVariable(): void
+    {
+        update_site_option(RedisCacheConfiguration::OPTION_NAME, ['dsn' => 'redis://saved:6379', 'prefix' => 'saved:']);
+        putenv('CACHE_DSN=redis://env-host:6379');
+
+        try {
+            $config = RedisCacheConfiguration::fromEnvironmentOrOptions();
+
+            self::assertSame('redis://env-host:6379', $config->dsn);
+            self::assertSame('wp:', $config->prefix);
+        } finally {
+            putenv('CACHE_DSN');
+            delete_site_option(RedisCacheConfiguration::OPTION_NAME);
+        }
     }
 }
