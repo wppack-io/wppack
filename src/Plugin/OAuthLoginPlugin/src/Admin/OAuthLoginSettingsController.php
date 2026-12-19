@@ -15,7 +15,9 @@ namespace WPPack\Plugin\OAuthLoginPlugin\Admin;
 
 use WPPack\Component\HttpFoundation\JsonResponse;
 use WPPack\Component\Option\OptionManager;
+use WPPack\Component\Option\SiteOptionManager;
 use WPPack\Component\Rest\AbstractRestController;
+use WPPack\Component\Rest\Attribute\Permission;
 use WPPack\Component\Rest\Attribute\RestRoute;
 use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
@@ -29,6 +31,7 @@ use WPPack\Plugin\OAuthLoginPlugin\Configuration\ProviderConfiguration;
 
 #[RestRoute(namespace: 'wppack/v1/oauth-login')]
 #[IsGranted('manage_options')]
+#[Permission(callback: 'mayChangeNetworkSettings')]
 final class OAuthLoginSettingsController extends AbstractRestController
 {
     private const PROVIDER_SENSITIVE_FIELDS = ['client_secret'];
@@ -40,7 +43,17 @@ final class OAuthLoginSettingsController extends AbstractRestController
         private readonly Sanitizer $sanitizer,
         private readonly BlogContextInterface $blogContext = new BlogContext(),
         private readonly OptionManager $optionManager = new OptionManager(),
+        private readonly SiteOptionManager $siteOptions = new SiteOptionManager(),
     ) {}
+
+    /**
+     * The settings apply to the whole network: on a network only a user who
+     * may manage it changes them, not the administrator of one site.
+     */
+    public function mayChangeNetworkSettings(): bool
+    {
+        return !$this->blogContext->isMultisite() || current_user_can('manage_network_options');
+    }
 
     #[RestRoute(route: '/settings', methods: HttpMethod::GET)]
     public function getSettings(): JsonResponse
@@ -107,7 +120,7 @@ final class OAuthLoginSettingsController extends AbstractRestController
      */
     private function buildGlobalDisplay(): array
     {
-        $raw = $this->optionManager->get(OAuthLoginConfiguration::OPTION_NAME, []);
+        $raw = $this->siteOptions->get(OAuthLoginConfiguration::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
         $fields = [
@@ -189,7 +202,7 @@ final class OAuthLoginSettingsController extends AbstractRestController
      */
     private function persistOptions(array $input): void
     {
-        $raw = $this->optionManager->get(OAuthLoginConfiguration::OPTION_NAME, []);
+        $raw = $this->siteOptions->get(OAuthLoginConfiguration::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
         // Global settings
@@ -299,7 +312,7 @@ final class OAuthLoginSettingsController extends AbstractRestController
             $saved['providers'] = $providers;
         }
 
-        $this->optionManager->update(OAuthLoginConfiguration::OPTION_NAME, $saved);
+        $this->siteOptions->update(OAuthLoginConfiguration::OPTION_NAME, $saved);
 
     }
 }

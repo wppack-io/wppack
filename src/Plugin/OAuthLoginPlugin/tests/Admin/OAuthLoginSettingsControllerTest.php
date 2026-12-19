@@ -17,7 +17,9 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Rest\AbstractRestController;
+use WPPack\Component\Rest\Attribute\Permission;
 use WPPack\Component\Sanitizer\Sanitizer;
+use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Plugin\OAuthLoginPlugin\Admin\OAuthLoginSettingsController;
 use WPPack\Plugin\OAuthLoginPlugin\Configuration\OAuthLoginConfiguration;
 use WPPack\Plugin\OAuthLoginPlugin\Configuration\ProviderConfiguration;
@@ -465,4 +467,49 @@ final class OAuthLoginSettingsControllerTest extends TestCase
         self::assertSame('brand', $fields['button_style']);
     }
 
+    #[Test]
+    public function routesAskForTheNetworkCheck(): void
+    {
+        $permission = (new \ReflectionClass(OAuthLoginSettingsController::class))->getAttributes(Permission::class)[0]->newInstance();
+
+        self::assertSame('mayChangeNetworkSettings', $permission->callback);
+    }
+
+    #[Test]
+    public function onANetworkASiteAdministratorMayNotChangeTheSettings(): void
+    {
+        $userId = wp_insert_user([
+            'user_login' => 'site-admin-' . uniqid(),
+            'user_pass' => wp_generate_password(),
+            'user_email' => uniqid() . '@example.com',
+            'role' => 'administrator',
+        ]);
+        self::assertIsInt($userId);
+        $previous = get_current_user_id();
+        wp_set_current_user($userId);
+
+        try {
+            self::assertTrue($this->controllerOn(multisite: false)->mayChangeNetworkSettings());
+            self::assertFalse($this->controllerOn(multisite: true)->mayChangeNetworkSettings());
+
+            (new \WP_User($userId))->add_cap('manage_network_options');
+            // The current user is cached by ID: load it again.
+            wp_set_current_user(0);
+            wp_set_current_user($userId);
+            self::assertTrue($this->controllerOn(multisite: true)->mayChangeNetworkSettings());
+        } finally {
+            wp_set_current_user($previous);
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+            wp_delete_user($userId);
+        }
+    }
+
+    private function controllerOn(bool $multisite): OAuthLoginSettingsController
+    {
+        $blogContext = $this->createStub(BlogContextInterface::class);
+        $blogContext->method('isMultisite')->willReturn($multisite);
+        $blogContext->method('getMainSiteId')->willReturn(1);
+
+        return new OAuthLoginSettingsController(new OAuthLoginConfiguration(providers: []), new Sanitizer(), blogContext: $blogContext);
+    }
 }
