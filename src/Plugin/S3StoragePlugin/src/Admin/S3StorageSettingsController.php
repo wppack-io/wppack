@@ -91,8 +91,6 @@ final class S3StorageSettingsController extends AbstractRestController
             $constantUploadsPath = $this->getConstantUploadsPath();
         }
 
-        $malwareScan = MalwareScanConfiguration::fromEnvironmentOrOptions();
-
         $items = [];
         foreach ($storages as $uri => $storage) {
             $items[] = $this->serializeStorage((string) $uri, $storage, $uri === $primary);
@@ -103,11 +101,8 @@ final class S3StorageSettingsController extends AbstractRestController
             'uploadsPath' => $constantUploadsPath ?? $uploadsPath,
             'uploadsPathReadonly' => $constantUploadsPath !== null,
             'source' => $source,
-            'malwareScan' => $malwareScan->toArray(),
+            'malwareScan' => MalwareScanConfiguration::fromEnvironmentOrOptions()->toArray(),
             'malwareScanReadonlyFields' => MalwareScanConfiguration::readonlyFields(),
-            // E.g. a staging prefix set by a constant inside the uploads path:
-            // direct uploads are refused until it is fixed.
-            'malwareScanError' => $malwareScan->validate($constantUploadsPath ?? (\is_string($uploadsPath) ? $uploadsPath : 'wp-content/uploads')),
             'definitions' => array_map($this->serializeDefinition(...), $this->getDefinitions()),
         ];
     }
@@ -280,9 +275,6 @@ final class S3StorageSettingsController extends AbstractRestController
         $raw = get_option(S3StorageConfiguration::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
         $existing = $this->readStorages($saved);
-        $currentError = MalwareScanConfiguration::fromEnvironmentOrOptions()->validate(
-            $this->getConstantUploadsPath() ?? (\is_string($saved['uploadsPath'] ?? null) ? $saved['uploadsPath'] : 'wp-content/uploads'),
-        );
 
         $storages = [];
         $primary = '';
@@ -325,7 +317,6 @@ final class S3StorageSettingsController extends AbstractRestController
             \is_array($input['malwareScan'] ?? null) ? $input['malwareScan'] : [],
             \is_array($saved[MalwareScanConfiguration::OPTION_KEY] ?? null) ? $saved[MalwareScanConfiguration::OPTION_KEY] : [],
             $uploadsPath,
-            $currentError,
         );
 
         update_option(S3StorageConfiguration::OPTION_NAME, $saved);
@@ -337,13 +328,12 @@ final class S3StorageSettingsController extends AbstractRestController
      *
      * @param array<mixed> $input
      * @param array<mixed> $current
-     * @param ?string      $currentError what is wrong with the settings in effect before the save
      *
-     * @return array{enabled: bool, infectedAction: string, quarantinePrefix: string, stagingPrefix: string}
+     * @return array{enabled: bool, infectedAction: string, quarantinePrefix: string}
      *
      * @throws \InvalidArgumentException if a value is invalid
      */
-    private function buildMalwareScanOptions(array $input, array $current, string $uploadsPath, ?string $currentError): array
+    private function buildMalwareScanOptions(array $input, array $current, string $uploadsPath): array
     {
         $readonly = MalwareScanConfiguration::readonlyFields();
         $value = static fn(string $name): mixed => $readonly[$name] ? ($current[$name] ?? null) : ($input[$name] ?? $current[$name] ?? null);
@@ -354,39 +344,24 @@ final class S3StorageSettingsController extends AbstractRestController
         }
 
         $prefix = $value('quarantinePrefix') ?? MalwareScanConfiguration::DEFAULT_QUARANTINE_PREFIX;
-        if (!\is_string($prefix) || preg_match(MalwareScanConfiguration::PREFIX_PATTERN, $prefix) !== 1) {
+        if (!\is_string($prefix) || preg_match('#^[A-Za-z0-9!_.*\'()/-]*$#', $prefix) !== 1) {
             throw new \InvalidArgumentException('Invalid quarantine prefix.');
-        }
-
-        $stagingPrefix = $value('stagingPrefix') ?? MalwareScanConfiguration::DEFAULT_STAGING_PREFIX;
-        if (!\is_string($stagingPrefix) || preg_match(MalwareScanConfiguration::PREFIX_PATTERN, $stagingPrefix) !== 1) {
-            throw new \InvalidArgumentException('Invalid staging prefix.');
         }
 
         $config = new MalwareScanConfiguration(
             enabled: (bool) $value('enabled'),
             infectedAction: InfectedObjectAction::from($action),
             quarantinePrefix: $prefix,
-            stagingPrefix: $stagingPrefix,
         );
 
         // Under the uploads path, quarantined files would still be served.
-        $normalizedUploadsPath = trim($uploadsPath, '/') . '/';
+        $uploadsPath = trim($uploadsPath, '/') . '/';
         if (
             $config->enabled
             && $config->infectedAction === InfectedObjectAction::Quarantine
-            && ($normalizedUploadsPath === '/' || str_starts_with($config->quarantinePrefix, $normalizedUploadsPath))
+            && ($uploadsPath === '/' || str_starts_with($config->quarantinePrefix, $uploadsPath))
         ) {
             throw new \InvalidArgumentException('The quarantine prefix must be outside the uploads path.');
-        }
-
-        // The settings in effect after the save, constants included, must keep
-        // unscanned uploads out of the uploads path. A problem that only
-        // constants cause, and that this page therefore cannot fix, does not
-        // block saving the other settings; it is reported as malwareScanError.
-        $error = MalwareScanConfiguration::fromEnvironmentOr($config->toArray())->validate($uploadsPath);
-        if ($error !== null && $error !== $currentError) {
-            throw new \InvalidArgumentException($error);
         }
 
         return $config->toArray();

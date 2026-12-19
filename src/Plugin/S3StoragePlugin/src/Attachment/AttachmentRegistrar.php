@@ -36,7 +36,6 @@ final readonly class AttachmentRegistrar
         ?MimeTypesInterface $mimeTypes = null,
         private ?LoggerInterface $logger = null,
         private BlogContextInterface $blogContext = new BlogContext(),
-        private RegistrationLock $lock = new RegistrationLock(),
     ) {
         $this->mimeTypes = $mimeTypes ?? MimeTypes::getDefault();
     }
@@ -52,30 +51,47 @@ final readonly class AttachmentRegistrar
         return $this->blogSwitcher->runInBlogIfNeeded($blogId, function () use ($key, $blogId, $userId): ?int {
             $relativePath = $this->extractRelativePath($key, $blogId);
 
-            // Looking up and inserting is one step: the browser and the event
-            // handlers may register the same file at the same time.
+            $existingId = $this->findExistingAttachment($relativePath);
+            if ($existingId !== null) {
+                $this->logger?->debug('Attachment already exists for "{path}" (ID: {id}), skipping.', [
+                    'path' => $relativePath,
+                    'id' => $existingId,
+                ]);
+
+                return $existingId;
+            }
+
+            $mimeType = $this->mimeTypes->guessMimeType($relativePath) ?? 'application/octet-stream';
+
+            $attachmentData = [
+                'post_title' => pathinfo($relativePath, \PATHINFO_FILENAME),
+                'post_mime_type' => $mimeType,
+                'post_status' => 'inherit',
+            ];
+
+            if ($userId !== null) {
+                $attachmentData['post_author'] = $userId;
+            }
+
             try {
-                [$attachmentId, $inserted] = $this->lock->run(
-                    'attachment:' . $blogId . ':' . $relativePath,
-                    fn(): array => $this->insertUnlessExists($key, $relativePath, $userId),
-                );
-            } catch (RegistrationLockTimeoutException $e) {
-                $this->logger?->error('Could not register "{key}": {error}', [
+                $attachmentId = $this->attachment->insert($attachmentData, $relativePath);
+            } catch (AttachmentException $e) {
+                $this->logger?->error('wp_insert_attachment failed for key "{key}": {error}', [
                     'key' => $key,
                     'error' => $e->getMessage(),
                 ]);
 
-                return $this->findExistingAttachment($relativePath);
+                return null;
             }
 
-            if ($inserted && $attachmentId !== null) {
+            if ($attachmentId > 0) {
                 $this->bus->dispatch(new GenerateThumbnailsMessage(
                     attachmentId: $attachmentId,
                     blogId: $blogId,
                 ));
             }
 
-            return $attachmentId;
+            return $attachmentId > 0 ? $attachmentId : null;
         });
     }
 
@@ -174,47 +190,6 @@ final readonly class AttachmentRegistrar
         }
 
         return $relativePath;
-    }
-
-    /**
-     * @return array{?int, bool} the attachment ID, and whether it was inserted now
-     */
-    private function insertUnlessExists(string $key, string $relativePath, ?int $userId): array
-    {
-        $existingId = $this->findExistingAttachment($relativePath);
-        if ($existingId !== null) {
-            $this->logger?->debug('Attachment already exists for "{path}" (ID: {id}), skipping.', [
-                'path' => $relativePath,
-                'id' => $existingId,
-            ]);
-
-            return [$existingId, false];
-        }
-
-        $mimeType = $this->mimeTypes->guessMimeType($relativePath) ?? 'application/octet-stream';
-
-        $attachmentData = [
-            'post_title' => pathinfo($relativePath, \PATHINFO_FILENAME),
-            'post_mime_type' => $mimeType,
-            'post_status' => 'inherit',
-        ];
-
-        if ($userId !== null) {
-            $attachmentData['post_author'] = $userId;
-        }
-
-        try {
-            $attachmentId = $this->attachment->insert($attachmentData, $relativePath);
-        } catch (AttachmentException $e) {
-            $this->logger?->error('wp_insert_attachment failed for key "{key}": {error}', [
-                'key' => $key,
-                'error' => $e->getMessage(),
-            ]);
-
-            return [null, false];
-        }
-
-        return $attachmentId > 0 ? [$attachmentId, true] : [null, false];
     }
 
     private function findExistingAttachment(string $relativePath): ?int

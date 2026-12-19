@@ -18,7 +18,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\LoggerInterface;
 use WPPack\Component\HttpFoundation\JsonResponse;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Media\AttachmentManager;
@@ -44,8 +43,7 @@ use WPPack\Tests\Support\AwsEmulatorTrait;
 
 /**
  * The browser direct upload, run against AWS Emulator: pre-signed POST form,
- * upload, registration; and the GuardDuty Malware Protection gate, which
- * stages uploads outside the uploads path until they are scanned clean.
+ * upload, registration; and the GuardDuty Malware Protection gate.
  */
 #[CoversClass(PreSignedUrlController::class)]
 #[CoversClass(PreSignedUrlGenerator::class)]
@@ -58,7 +56,6 @@ final class DirectUploadEmulatorTest extends TestCase
     use AwsEmulatorTrait;
 
     private const PREFIX = 'wp-content/uploads';
-    private const STAGING = 'malware-scan-staging/';
     private const MAX_FILE_SIZE = 1024;
 
     private S3Client $client;
@@ -175,171 +172,97 @@ final class DirectUploadEmulatorTest extends TestCase
     }
 
     #[Test]
-    public function guardDutyScanGatesThePromotionIntoTheUploadsPath(): void
+    public function guardDutyScanGatesTheRegistration(): void
     {
-        $this->protectBucket([self::STAGING]);
-        $guard = $this->guard();
-        $presign = $this->presignController($guard);
-        $controller = $this->registerController($guard);
+        $this->protectBucket();
+        $controller = $this->registerController($this->guard());
 
-        $clean = $this->upload('clean.txt', 'text/plain', 'hello', $presign);
-        self::assertStringStartsWith(self::STAGING . self::PREFIX . '/', $clean, 'uploaded under the staging prefix');
-        $final = substr($clean, \strlen(self::STAGING));
-        $relative = substr($final, \strlen(self::PREFIX) + 1);
-        self::assertFalse($this->adapter->fileExists($relative), 'nothing is under the uploads path before the scan');
-
+        $clean = $this->upload('clean.txt', 'text/plain', 'hello');
         $response = $this->registerOnceScanned($controller, $clean);
-        self::assertSame(201, $response->statusCode, $response->content);
-        self::assertIsArray($response->data);
-        self::assertSame($relative, get_post_meta($response->data['id'], '_wp_attached_file', true), 'the attachment is the final key');
-        self::assertSame('hello', $this->adapter->read($relative));
-        self::assertSame('text/plain', $this->adapter->metadata($relative)->mimeType, 'the metadata is copied');
-        self::assertSame('NO_THREATS_FOUND', $this->scanTag($final), 'the tag is copied');
-        self::assertFalse($this->objectExists($clean), 'the staged object is deleted');
+        self::assertSame(201, $response->statusCode);
+        self::assertSame('NO_THREATS_FOUND', $this->scanTag(self::PREFIX . '/' . $clean));
 
-        $infected = $this->upload('eicar.txt', 'text/plain', self::eicar(), $presign);
+        $infected = $this->upload('eicar.txt', 'text/plain', self::eicar());
         $response = $this->registerOnceScanned($controller, $infected);
         self::assertSame(422, $response->statusCode);
         self::assertSame('infected', $response->data['status'] ?? null);
-        $infectedFinal = substr($infected, \strlen(self::STAGING));
-        self::assertFalse($this->objectExists($infected), 'removed from staging');
-        self::assertFalse($this->objectExists($infectedFinal), 'never in the uploads path');
-        self::assertSame('THREATS_FOUND', $this->scanTag('quarantine/' . $infectedFinal), 'moved with its tag');
-        self::assertSame([], $this->attachmentIds(substr($infectedFinal, \strlen(self::PREFIX) + 1)));
+        self::assertFalse($this->adapter->fileExists($infected));
+        self::assertSame('THREATS_FOUND', $this->scanTag('quarantine/' . self::PREFIX . '/' . $infected), 'moved with its tag');
+        self::assertSame([], $this->attachmentIds($infected));
     }
 
     #[Test]
-    public function stagedFormCannotWriteIntoTheUploadsPath(): void
-    {
-        $presign = $this->presignController($this->guard());
-        $contents = 'png';
-        $form = $this->requestForm('photo.png', 'image/png', \strlen($contents), $presign);
-
-        $fields = ['key' => substr($form['fields']['key'], \strlen(self::STAGING))] + $form['fields'];
-        $upload = self::awsPostForm($form['url'], $fields, $contents);
-
-        self::assertSame(403, $upload->getStatusCode());
-        self::assertSame(0, $this->client->listObjectsV2(['Bucket' => $this->bucket])->getKeyCount(), 'nothing was stored');
-    }
-
-    #[Test]
-    public function uploadStaysInStagingUntilTheTagSaysClean(): void
+    public function uploadStaysUnpublishedUntilTheTagSaysClean(): void
     {
         // No protection plan on this bucket: the test writes the scan tag.
-        $guard = $this->guard();
-        $controller = $this->registerController($guard);
-        $key = $this->upload('later.png', 'image/png', 'png', $this->presignController($guard));
+        $controller = $this->registerController($this->guard());
+        $key = $this->upload('later.png', 'image/png', 'png');
 
         $response = $this->register($key, $controller);
         self::assertSame(202, $response->statusCode);
         self::assertSame('pending', $response->data['status'] ?? null);
-        self::assertSame($key, $response->data['key'] ?? null);
-        self::assertSame(0, $this->client->listObjectsV2(['Bucket' => $this->bucket, 'Prefix' => self::PREFIX . '/'])->getKeyCount());
+        self::assertSame([], $this->attachmentIds($key));
 
-        $this->tag($key, MalwareScanStatus::Unsupported);
-        self::assertSame(422, $this->register($key, $controller)->statusCode);
-        self::assertTrue($this->objectExists($key), 'an unscannable upload stays in staging');
-
-        $this->tag($key, MalwareScanStatus::NoThreatsFound);
-        $response = $this->register($key, $controller);
-        self::assertSame(201, $response->statusCode);
-        self::assertTrue($this->objectExists(substr($key, \strlen(self::STAGING))));
-        self::assertFalse($this->objectExists($key));
+        $this->tag(self::PREFIX . '/' . $key, MalwareScanStatus::NoThreatsFound);
+        self::assertSame(201, $this->register($key, $controller)->statusCode);
     }
 
     #[Test]
-    public function scanResultEventAndPollingPromoteOnce(): void
+    public function scanResultEventRegistersOrDeletes(): void
     {
         $guard = $this->guard(InfectedObjectAction::Delete);
-        $presign = $this->presignController($guard);
-        $controller = $this->registerController($guard);
         $handler = new MalwareScanResultHandler(
             $this->registrar,
             new S3StorageConfiguration(dsn: 's3://' . $this->bucket, bucket: $this->bucket, region: 'us-east-1', uploadsPath: self::PREFIX),
             $guard,
         );
 
-        $clean = $this->upload('event.png', 'image/png', 'png', $presign);
-        $relative = substr($clean, \strlen(self::STAGING . self::PREFIX) + 1);
-        $this->tag($clean, MalwareScanStatus::NoThreatsFound);
-        $handler(new MalwareScanResultMessage($this->bucket, $clean, 'NO_THREATS_FOUND'));
-        self::assertCount(1, $ids = $this->attachmentIds($relative));
-        // The browser asks after the handler promoted it; and the event is delivered again.
-        $response = $this->register($clean, $controller);
-        self::assertSame(201, $response->statusCode);
-        self::assertSame($ids[0], $response->data['id'] ?? null);
-        $handler(new MalwareScanResultMessage($this->bucket, $clean, 'NO_THREATS_FOUND'));
-        self::assertSame($ids, $this->attachmentIds($relative));
+        $clean = $this->upload('event.png', 'image/png', 'png');
+        $this->tag(self::PREFIX . '/' . $clean, MalwareScanStatus::NoThreatsFound);
+        $handler(new MalwareScanResultMessage($this->bucket, self::PREFIX . '/' . $clean, 'NO_THREATS_FOUND'));
+        self::assertCount(1, $this->attachmentIds($clean));
 
-        $infected = $this->upload('event-bad.png', 'image/png', 'png', $presign);
-        $this->tag($infected, MalwareScanStatus::ThreatsFound);
-        $handler(new MalwareScanResultMessage($this->bucket, $infected, 'THREATS_FOUND'));
-        self::assertFalse($this->objectExists($infected), 'deleted');
-        self::assertFalse($this->objectExists(substr($infected, \strlen(self::STAGING))));
+        $infected = $this->upload('event-bad.png', 'image/png', 'png');
+        $this->tag(self::PREFIX . '/' . $infected, MalwareScanStatus::ThreatsFound);
+        $handler(new MalwareScanResultMessage($this->bucket, self::PREFIX . '/' . $infected, 'THREATS_FOUND'));
+        self::assertSame([], $this->attachmentIds($infected));
+        self::assertFalse($this->adapter->fileExists($infected), 'deleted');
 
-        $unsupported = $this->upload('event-big.png', 'image/png', 'png', $presign);
-        $this->tag($unsupported, MalwareScanStatus::Unsupported);
-        $handler(new MalwareScanResultMessage($this->bucket, $unsupported, 'UNSUPPORTED'));
-        self::assertTrue($this->objectExists($unsupported), 'kept in staging for review');
-        self::assertFalse($this->objectExists(substr($unsupported, \strlen(self::STAGING))));
-    }
-
-    #[Test]
-    public function noFormIsIssuedWhileTheStagingPrefixIsInvalid(): void
-    {
-        $guard = new MalwareScanGuard(
-            new MalwareScanConfiguration(enabled: true, stagingPrefix: self::PREFIX . '/staging'),
-            new S3MalwareScanObjectStore($this->client, $this->bucket),
-            self::PREFIX,
-        );
-        $logger = $this->createMock(LoggerInterface::class);
-        $logger->expects(self::once())->method('error');
-
-        $presign = new PreSignedUrlController(
-            new PreSignedUrlGenerator($this->adapter, $guard),
-            new UploadPolicy(maxFileSize: self::MAX_FILE_SIZE, allowedMimeTypes: ['image/png', 'text/plain']),
-            $logger,
-        );
-
-        self::assertSame(503, $this->requestFormResponse('a.png', 'image/png', 3, $presign)->statusCode);
+        $unsupported = $this->upload('event-big.png', 'image/png', 'png');
+        $this->tag(self::PREFIX . '/' . $unsupported, MalwareScanStatus::Unsupported);
+        $handler(new MalwareScanResultMessage($this->bucket, self::PREFIX . '/' . $unsupported, 'UNSUPPORTED'));
+        self::assertSame([], $this->attachmentIds($unsupported));
+        self::assertTrue($this->adapter->fileExists($unsupported), 'kept for review');
     }
 
     /**
      * @return array{url: string, key: string, method: string, fields: array<string, string>}
      */
-    private function requestForm(string $filename, string $contentType, int $size, ?PreSignedUrlController $presign = null): array
+    private function requestForm(string $filename, string $contentType, int $size): array
     {
-        $response = $this->requestFormResponse($filename, $contentType, $size, $presign);
+        $response = $this->requestFormResponse($filename, $contentType, $size);
         self::assertSame(200, $response->statusCode, $response->content);
 
         /** @var array{url: string, key: string, method: string, fields: array<string, string>} */
         return json_decode($response->content, true, flags: \JSON_THROW_ON_ERROR);
     }
 
-    private function requestFormResponse(string $filename, string $contentType, int $size, ?PreSignedUrlController $presign = null): JsonResponse
+    private function requestFormResponse(string $filename, string $contentType, int $size): JsonResponse
     {
-        return ($presign ?? $this->presign)(new Request(content: json_encode([
+        return ($this->presign)(new Request(content: json_encode([
             'filename' => $filename,
             'content_type' => $contentType,
             'content_length' => (string) $size,
         ], \JSON_THROW_ON_ERROR)));
     }
 
-    private function upload(string $filename, string $contentType, string $contents, ?PreSignedUrlController $presign = null): string
+    private function upload(string $filename, string $contentType, string $contents): string
     {
-        $form = $this->requestForm($filename, $contentType, \strlen($contents), $presign);
+        $form = $this->requestForm($filename, $contentType, \strlen($contents));
         $upload = self::awsPostForm($form['url'], $form['fields'], $contents);
         self::assertSame(204, $upload->getStatusCode(), $upload->getContent(false));
 
         return $form['key'];
-    }
-
-    private function presignController(MalwareScanGuard $guard): PreSignedUrlController
-    {
-        return new PreSignedUrlController(
-            new PreSignedUrlGenerator($this->adapter, $guard),
-            new UploadPolicy(maxFileSize: self::MAX_FILE_SIZE, allowedMimeTypes: ['image/png', 'text/plain']),
-        );
     }
 
     private function registerController(?MalwareScanGuard $guard = null): RegisterAttachmentController
@@ -378,12 +301,9 @@ final class DirectUploadEmulatorTest extends TestCase
     }
 
     /**
-     * Turns on GuardDuty Malware Protection for the bucket, with object
-     * tagging, for the given prefixes only.
-     *
-     * @param list<string> $prefixes
+     * Turns on GuardDuty Malware Protection for the bucket, with object tagging.
      */
-    private function protectBucket(array $prefixes = []): void
+    private function protectBucket(): void
     {
         $role = self::uniqueName('wppack-guardduty');
         self::awsQuery('iam', '2010-05-08', 'CreateRole', [
@@ -412,7 +332,7 @@ final class DirectUploadEmulatorTest extends TestCase
 
         $plan = self::awsRequest('guardduty', '/malware-protection-plan', ['content-type' => 'application/json'], json_encode([
             'role' => 'arn:aws:iam::000000000000:role/' . $role,
-            'protectedResource' => ['s3Bucket' => ['bucketName' => $this->bucket] + ($prefixes !== [] ? ['objectPrefixes' => $prefixes] : [])],
+            'protectedResource' => ['s3Bucket' => ['bucketName' => $this->bucket]],
             'actions' => ['tagging' => ['status' => 'ENABLED']],
         ], \JSON_THROW_ON_ERROR));
         self::assertSame(200, $plan->getStatusCode(), $plan->getContent(false));
@@ -425,11 +345,6 @@ final class DirectUploadEmulatorTest extends TestCase
             'Key' => $objectKey,
             'Tagging' => ['TagSet' => [['Key' => MalwareScanStatus::TAG_KEY, 'Value' => $status->value]]],
         ])->resolve();
-    }
-
-    private function objectExists(string $objectKey): bool
-    {
-        return $this->client->objectExists(['Bucket' => $this->bucket, 'Key' => $objectKey])->isSuccess();
     }
 
     private function scanTag(string $objectKey): ?string

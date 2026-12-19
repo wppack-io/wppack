@@ -130,8 +130,8 @@ msgstr "ストレージ"
 msgid "Require Malware Scan"
 msgstr "マルウェアスキャンを必須にする"
 
-msgid "Upload files under the staging prefix and move them into the uploads path only after Amazon GuardDuty Malware Protection for S3 has scanned them clean. Protect the staging prefix with a malware protection plan that tags objects first."
-msgstr "ブラウザ直接アップロードのファイルをステージング用プレフィックスの下に置き、Amazon GuardDuty Malware Protection for S3 のスキャンで脅威が見つからなかった後にだけアップロードパスへ移します。先にオブジェクトへタグを付けるマルウェア保護プランで、ステージング用プレフィックスを保護してください。"
+msgid "Publish a direct upload only after Amazon GuardDuty Malware Protection for S3 has scanned it clean. Protect the bucket with a malware protection plan that tags objects first."
+msgstr "ブラウザ直接アップロードのファイルを、Amazon GuardDuty Malware Protection for S3 のスキャンで脅威が見つからなかった後にだけ公開します。先にオブジェクトへタグを付けるマルウェア保護プランでバケットを保護してください。"
 
 msgid "Infected Files"
 msgstr "感染ファイル"
@@ -150,12 +150,3 @@ msgstr "感染ファイルの移動先となるキーのプレフィックス。
 
 msgid "Malware Scan"
 msgstr "マルウェアスキャン"
-
-msgid "Staging Prefix"
-msgstr "ステージング用プレフィックス"
-
-msgid "Key prefix, from the bucket root, that files are uploaded under until they are scanned. It must be outside the uploads path and must not overlap the quarantine prefix."
-msgstr "スキャンが終わるまでファイルを置くキーのプレフィックス。バケットのルートからのパスで、アップロードパスの外にあり、隔離先プレフィックスと重ならないものを指定します。"
-
-msgid "Direct uploads are refused: the malware scan settings would let unscanned files into the uploads path."
-msgstr "ブラウザ直接アップロードを停止しています: マルウェアスキャンの設定では、スキャン前のファイルがアップロードパスに入ってしまいます。"

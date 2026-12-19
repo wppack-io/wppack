@@ -17,7 +17,6 @@ use AsyncAws\S3\S3Client;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\LoggerInterface;
 use WPPack\Component\Asset\AssetManager;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
 use WPPack\Component\DependencyInjection\Reference;
@@ -238,11 +237,9 @@ final class S3StoragePluginServiceProviderTest extends TestCase
         self::assertNull($definition->getFactory());
 
         $arguments = $definition->getArguments();
-        self::assertCount(2, $arguments);
+        self::assertCount(1, $arguments);
         self::assertInstanceOf(Reference::class, $arguments[0]);
         self::assertSame(StorageAdapterInterface::class, (string) $arguments[0]);
-        self::assertInstanceOf(Reference::class, $arguments[1]);
-        self::assertSame(MalwareScanGuard::class, (string) $arguments[1], 'uploads are staged while the malware scan is on');
     }
 
     #[Test]
@@ -316,14 +313,13 @@ final class S3StoragePluginServiceProviderTest extends TestCase
         self::assertTrue($definition->hasTag('messenger.message_handler'));
 
         $arguments = $definition->getArguments();
-        self::assertCount(4, $arguments);
+        self::assertCount(3, $arguments);
         self::assertInstanceOf(Reference::class, $arguments[0]);
         self::assertSame(AttachmentRegistrar::class, (string) $arguments[0]);
         self::assertInstanceOf(Reference::class, $arguments[1]);
         self::assertSame(S3StorageConfiguration::class, (string) $arguments[1]);
         self::assertInstanceOf(Reference::class, $arguments[2]);
         self::assertSame(MalwareScanGuard::class, (string) $arguments[2]);
-        self::assertSame(LoggerInterface::class, (string) $arguments[3]);
     }
 
     #[Test]

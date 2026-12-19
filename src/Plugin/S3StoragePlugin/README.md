@@ -80,7 +80,7 @@ const attachment = await regResponse.json();
 
 ### Malware Scan (Amazon GuardDuty Malware Protection for S3)
 
-Off by default. When enabled (Settings → Storage, or `WPPACK_STORAGE_MALWARE_SCAN=true`), a direct upload is written under a staging prefix outside the uploads path (`malware-scan-staging/` by default, `WPPACK_STORAGE_MALWARE_SCAN_STAGING_PREFIX`). Once GuardDuty has tagged it `GuardDutyMalwareScanStatus=NO_THREATS_FOUND`, it is copied with its tags to its final key under the uploads path and registered there; an unscanned or infected file is never under the uploads path. While the scan is pending the registration endpoint answers `202`; infected files are quarantined or deleted from staging. See the [full documentation](../../docs/plugins/s3-storage-plugin.md) for the protection plan, IAM, lifecycle rule and EventBridge setup.
+Off by default. When enabled (Settings → Storage, or `WPPACK_STORAGE_MALWARE_SCAN=true`), a direct upload is registered as an attachment only once GuardDuty has tagged it `GuardDutyMalwareScanStatus=NO_THREATS_FOUND`. While the scan is pending the registration endpoint answers `202`; infected files are quarantined or deleted. See the [full documentation](../../docs/plugins/s3-storage-plugin.md) for the bucket policy and EventBridge setup.
 
 ### S3 Event Handling
 

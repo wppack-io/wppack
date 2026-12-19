@@ -19,18 +19,15 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use WPPack\Component\Media\AttachmentManager;
-use WPPack\Component\Media\AttachmentManagerInterface;
 use WPPack\Component\Messenger\Envelope;
 use WPPack\Component\Messenger\MessageBusInterface;
 use WPPack\Component\Mime\MimeTypesInterface;
 use WPPack\Component\PostType\PostRepository;
 use WPPack\Component\Site\BlogSwitcher;
 use WPPack\Plugin\S3StoragePlugin\Attachment\AttachmentRegistrar;
-use WPPack\Plugin\S3StoragePlugin\Attachment\RegistrationLock;
 use WPPack\Plugin\S3StoragePlugin\Message\GenerateThumbnailsMessage;
 
 #[CoversClass(AttachmentRegistrar::class)]
-#[CoversClass(RegistrationLock::class)]
 final class AttachmentRegistrarTest extends TestCase
 {
     private AttachmentRegistrar $registrar;
@@ -465,112 +462,5 @@ final class AttachmentRegistrarTest extends TestCase
         $result = $registrar->unregister($key);
 
         self::assertNull($result);
-    }
-
-    private static function lockOption(string $relativePath): string
-    {
-        return 'wppack_storage_lock_' . md5('attachment:' . get_main_site_id() . ':' . $relativePath);
-    }
-
-    private static function holdLock(string $relativePath, int $since): void
-    {
-        global $wpdb;
-
-        $wpdb->insert($wpdb->options, ['option_name' => self::lockOption($relativePath), 'option_value' => (string) $since, 'autoload' => 'off']);
-    }
-
-    private static function lockValue(string $relativePath): ?string
-    {
-        global $wpdb;
-
-        $value = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::lockOption($relativePath)));
-
-        return \is_string($value) ? $value : null;
-    }
-
-    private function lockedRegistrar(AttachmentManagerInterface $attachment, int $waitFor = 10_000): AttachmentRegistrar
-    {
-        $bus = $this->createStub(MessageBusInterface::class);
-        $bus->method('dispatch')->willReturn(Envelope::wrap(new \stdClass()));
-
-        return new AttachmentRegistrar(
-            bus: $bus,
-            prefix: 'wp-content/uploads',
-            blogSwitcher: new BlogSwitcher(),
-            attachment: $attachment,
-            lock: new RegistrationLock(waitFor: $waitFor),
-        );
-    }
-
-    #[Test]
-    public function lookupAndInsertRunUnderALock(): void
-    {
-        $path = '2026/12/locked-' . uniqid() . '.jpg';
-        $attachment = $this->createMock(AttachmentManagerInterface::class);
-        $attachment->method('findByMeta')->willReturnCallback(static function () use ($path): ?int {
-            self::assertNotNull(self::lockValue($path), 'held while looking up');
-
-            return null;
-        });
-        $attachment->expects(self::once())->method('insert')->willReturnCallback(static function () use ($path): int {
-            self::assertNotNull(self::lockValue($path), 'held while inserting');
-
-            return 4242;
-        });
-
-        self::assertSame(4242, $this->lockedRegistrar($attachment)->register('wp-content/uploads/' . $path));
-        self::assertNull(self::lockValue($path), 'released');
-    }
-
-    #[Test]
-    public function registrationWaitsForALockHeldByAnotherProcess(): void
-    {
-        $path = '2026/12/busy-' . uniqid() . '.jpg';
-        self::holdLock($path, time());
-
-        $attachment = $this->createMock(AttachmentManagerInterface::class);
-        $attachment->expects(self::never())->method('insert');
-        // The other process registered it meanwhile.
-        $attachment->method('findByMeta')->willReturn(77);
-
-        try {
-            self::assertSame(77, $this->lockedRegistrar($attachment, waitFor: 200)->register('wp-content/uploads/' . $path));
-            self::assertNotNull(self::lockValue($path), 'the lock of the other process is left alone');
-        } finally {
-            delete_option(self::lockOption($path));
-        }
-    }
-
-    #[Test]
-    public function lockLeftByADeadProcessIsTakenOver(): void
-    {
-        $path = '2026/12/stale-' . uniqid() . '.jpg';
-        self::holdLock($path, time() - 3600);
-
-        $attachment = $this->createMock(AttachmentManagerInterface::class);
-        $attachment->method('findByMeta')->willReturn(null);
-        $attachment->expects(self::once())->method('insert')->willReturn(4343);
-
-        self::assertSame(4343, $this->lockedRegistrar($attachment, waitFor: 200)->register('wp-content/uploads/' . $path));
-        self::assertNull(self::lockValue($path));
-    }
-
-    #[Test]
-    public function thumbnailsAreRequestedOnlyByTheRegistrationThatInserted(): void
-    {
-        $bus = $this->createMock(MessageBusInterface::class);
-        $bus->expects(self::once())->method('dispatch')->willReturn(Envelope::wrap(new \stdClass()));
-        $registrar = new AttachmentRegistrar(
-            bus: $bus,
-            prefix: 'wp-content/uploads',
-            blogSwitcher: new BlogSwitcher(),
-            attachment: new AttachmentManager(new PostRepository()),
-        );
-        $key = 'wp-content/uploads/2026/12/twice-' . uniqid() . '.jpg';
-
-        $id = $registrar->register($key);
-
-        self::assertNotNull($id);
-        self::assertSame($id, $registrar->register($key));
     }
 }

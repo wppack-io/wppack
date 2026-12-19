@@ -1,6 +1,6 @@
 # S3StoragePlugin
 
-WordPress のメディアストレージを Amazon S3 に置き換えるプラグイン。署名付き POST フォームによるブラウザ直接アップロードと、SQS 経由の非同期 attachment 登録を提供する。Amazon GuardDuty Malware Protection for S3 でスキャンし、クリーンなファイルだけをアップロードパスへ移すこともできる。
+WordPress のメディアストレージを Amazon S3 に置き換えるプラグイン。署名付き POST フォームによるブラウザ直接アップロードと、SQS 経由の非同期 attachment 登録を提供する。Amazon GuardDuty Malware Protection for S3 のスキャン結果を公開の条件にすることもできる。
 
 ## 概要
 
@@ -28,7 +28,7 @@ S3StoragePlugin が担うのは以下の S3 固有機能のみです:
 - **プラグインブートストラップ**: `PluginInterface` 実装によるエントリポイント（サービス登録・コンパイラパス提供）
 - **Attachment 同期登録**: ブラウザアップロード後の REST API 経由での即時 attachment 登録
 - **ブラウザ直接アップロード JS**: `wp.Uploader` をインターセプトし、署名付きフォーム → S3 POST → attachment 登録を自動化
-- **マルウェアスキャン連携**: ブラウザ直接アップロードをアップロードパスの外（ステージング用プレフィックス）に置き、GuardDuty Malware Protection for S3 のスキャン結果タグがクリーンなものだけをアップロードパスへ移して登録（オプション、デフォルト無効）
+- **マルウェアスキャン連携**: GuardDuty Malware Protection for S3 のスキャン結果タグを確認し、クリーンなオブジェクトだけを attachment として登録（オプション、デフォルト無効）
 
 ## アーキテクチャ
 
@@ -39,7 +39,6 @@ S3StoragePlugin（薄いレイヤー）
 ├── S3StoragePlugin.php              ← PluginInterface 実装（エントリポイント）
 ├── Attachment/
 │   ├── AttachmentRegistrar          ← 冪等な attachment 登録（同期・非同期共用）
-│   ├── RegistrationLock             ← 登録の排他（オプションテーブルの行によるロック）
 │   └── RegisterAttachmentController ← 同期登録 REST API
 ├── Subscriber/
 │   └── AdminAssetSubscriber         ← 管理画面 JS エンキュー
@@ -48,11 +47,10 @@ S3StoragePlugin（薄いレイヤー）
 ├── Configuration/
 │   └── S3StorageConfiguration       ← S3 固有設定、環境変数から生成
 ├── MalwareScan/
-│   ├── MalwareScanConfiguration     ← マルウェアスキャン設定（デフォルト無効）、ステージング用プレフィックスの検証
-│   ├── MalwareScanConfigurationException ← 設定不備によるアップロード停止
-│   ├── MalwareScanGuard             ← スキャン結果タグの判定、ステージングからの昇格、感染ファイルの隔離・削除
+│   ├── MalwareScanConfiguration     ← マルウェアスキャン設定（デフォルト無効）
+│   ├── MalwareScanGuard             ← スキャン結果タグの判定、感染ファイルの隔離・削除
 │   ├── MalwareScanObjectStoreInterface ← タグ読み取り・移動・削除の抽象
-│   ├── S3MalwareScanObjectStore     ← GetObjectTagging / CopyObject（タグごと）/ DeleteObject 実装
+│   ├── S3MalwareScanObjectStore     ← GetObjectTagging / CopyObject / DeleteObject 実装
 │   ├── MalwareScanStatus            ← GuardDutyMalwareScanStatus タグの値
 │   ├── MalwareScanVerdict           ← 公開可否の判定結果
 │   └── InfectedObjectAction         ← 感染ファイルの扱い（quarantine / delete）
@@ -67,8 +65,8 @@ S3StoragePlugin（薄いレイヤー）
 │   ├── MalwareScanResultMessage     ← GuardDuty スキャン結果イベント DTO
 │   └── S3EventNormalizer            ← S3 Event Notification / GuardDuty イベントのパーサー
 ├── Handler/
-│   ├── S3ObjectCreatedHandler       ← AttachmentRegistrar に委譲する薄いアダプタ（スキャン有効時は登録しない）
-│   ├── MalwareScanResultHandler     ← スキャン完了後の昇格・登録・隔離
+│   ├── S3ObjectCreatedHandler       ← AttachmentRegistrar に委譲する薄いアダプタ
+│   ├── MalwareScanResultHandler     ← スキャン完了後の登録・隔離
 │   └── GenerateThumbnailsHandler    ← サムネイル非同期生成
 └── DependencyInjection/
     └── S3StoragePluginServiceProvider ← サービス組み立て
@@ -97,9 +95,8 @@ Media コンポーネント（WordPress 統合）
 Browser (s3-upload.js)
   → REST API (PreSignedUrlController) → 署名付き POST フォーム取得
   → Direct POST to S3（S3 がポリシーを検証）
-      （マルウェアスキャン有効時はステージング用プレフィックスの下へ）
   → REST API (RegisterAttachmentController) → 同期 attachment 登録
-      （マルウェアスキャン有効時はスキャン完了まで 202 → 再試行、クリーンならアップロードパスへ移して登録）
+      （マルウェアスキャン有効時はスキャン完了まで 202 → 再試行）
   → wp_prepare_attachment_for_js() レスポンス → メディアモーダル更新
 ```
 
@@ -130,9 +127,9 @@ GenerateThumbnailsHandler
   → wp_update_attachment_metadata()
 ```
 
-マルウェアスキャンが有効な場合、`S3ObjectCreatedHandler` は何も登録しません。ブラウザ直接アップロードはステージング用プレフィックスに置かれ、スキャン結果イベント（`MalwareScanResultHandler`）またはブラウザの再試行がアップロードパスへ移して登録します（[マルウェアスキャン](#マルウェアスキャンguardduty-malware-protection-for-s3) を参照）。
+マルウェアスキャンが有効な場合、`S3ObjectCreatedHandler` はスキャン結果タグを確認し、まだスキャンされていなければ登録しません。登録はスキャン結果イベント（`MalwareScanResultHandler`）またはブラウザの再試行で行われます（[マルウェアスキャン](#マルウェアスキャンguardduty-malware-protection-for-s3) を参照）。
 
-ブラウザ直接アップロード後に S3 Event Notification が到達した場合、`AttachmentRegistrar` の重複検出（`_wp_attached_file` メタ検索）により冪等にスキップされます。検索と挿入は `RegistrationLock` の中で行うため、同時に登録しても attachment は 1 件です。
+ブラウザ直接アップロード後に S3 Event Notification が到達した場合、`AttachmentRegistrar` の重複検出（`_wp_attached_file` メタ検索）により冪等にスキップされます。
 
 ### ファイルアクセスフロー
 
@@ -253,18 +250,16 @@ final class RegisterAttachmentController extends AbstractRestController
         private readonly StorageAdapterInterface $adapter,
         private readonly AttachmentManager $attachment,
         private readonly ?MalwareScanGuard $guard = null,
-        private readonly ?LoggerInterface $logger = null,
     ) {}
 
     /**
      * POST /wp-json/wppack/v1/s3/register-attachment
      *
-     * Request: { "key": "2024/01/abc123def-photo.jpg" }（アップロードパスからの相対パス）
-     *          { "key": "malware-scan-staging/wp-content/uploads/2024/01/abc123def-photo.jpg" }（スキャン有効時のステージングのキー）
+     * Request: { "key": "uploads/2024/01/abc123def-photo.jpg" }
      * Response: wp_prepare_attachment_for_js() 形式（201 Created）
      *
      * Errors:
-     *   400 — key パラメータ未指定、不正なキー（空・`.`・`..` のセグメントなど）、アップロードパスのファイルでないステージングのキー
+     *   400 — key パラメータ未指定
      *   404 — S3 上にファイルが存在しない
      *   500 — attachment 登録失敗
      *
@@ -272,9 +267,6 @@ final class RegisterAttachmentController extends AbstractRestController
      *   202 — スキャン待ち { "status": "pending", "key": ..., "retry_after": 2 }（Retry-After ヘッダー付き）
      *   422 — 脅威を検出 { "status": "infected" }（隔離または削除済み）
      *   422 — スキャン不能 { "status": "unscannable" }（UNSUPPORTED / ACCESS_DENIED / FAILED）
-     *   503 — マルウェアスキャンの設定不備（ステージング用プレフィックスがアップロードパスの内側など）
-     *
-     * ステージングのキーは、クリーンならアップロードパスへ移し、最終キーで登録する（201）
      */
     public function __invoke(Request $request): JsonResponse;
 }
@@ -284,7 +276,7 @@ final class RegisterAttachmentController extends AbstractRestController
 
 #### PreSignedUrlGenerator
 
-アップロード先のキー（`{年}/{月}/{16 桁のランダム値}-{サニタイズしたファイル名}`）を決め、ブラウザ用のアップロード手段を生成する。マルウェアスキャンが有効な場合は、キーをステージング用プレフィックスの下（`{ステージング用プレフィックス}{アップロードパス}/{年}/{月}/...`）にし、`S3StorageAdapter::withPrefix('')` でそのフルキーのフォームを発行する。設定が不正な場合や、キーを固定できない S3 以外のストレージの場合は `MalwareScanConfigurationException` を投げる（コントローラーは `503`）。
+アップロード先のキー（`{年}/{月}/{16 桁のランダム値}-{サニタイズしたファイル名}`）を決め、ブラウザ用のアップロード手段を生成する。
 
 - `S3StorageAdapter` の場合: `temporaryUploadForm()` で署名付き POST フォームを生成する（`method: POST`）。ポリシーはキーの完全一致、`Content-Type` の完全一致、`content-length-range`（申告されたサイズちょうど）を条件にし、S3 がアップロード時に検証する。
 - その他のアダプタ: `temporaryUploadUrl()` の PUT URL にフォールバックする（`method: PUT`）。
@@ -298,10 +290,8 @@ final class PreSignedUrlGenerator
 {
     public function __construct(
         private readonly StorageAdapterInterface $storage,
-        private readonly ?MalwareScanGuard $guard = null,
     ) {}
 
-    /** @throws MalwareScanConfigurationException */
     public function generate(
         string $filename,
         string $contentType,
@@ -327,15 +317,12 @@ final class PreSignedUrlController
      * Response: {
      *   "url": "https://my-bucket.s3.ap-northeast-1.amazonaws.com/",
      *   "key": "2024/01/a1b2c3d4e5f6a7b8-photo.jpg",
-     *          （スキャン有効時は "malware-scan-staging/wp-content/uploads/2024/01/a1b2c3d4e5f6a7b8-photo.jpg"）
      *   "expires_in": 3600,
      *   "method": "POST",
      *   "fields": { "key": "wp-content/uploads/2024/01/...", "Content-Type": "image/jpeg",
      *               "x-amz-algorithm": "AWS4-HMAC-SHA256", "x-amz-credential": "...",
      *               "x-amz-date": "...", "Policy": "...", "X-Amz-Signature": "..." }
      * }
-     *
-     * Errors: 400 — パラメータ不正・ポリシー違反 / 503 — マルウェアスキャンの設定不備（エラーログを出す）
      */
     public function __invoke(Request $request): JsonResponse;
 }
@@ -362,7 +349,7 @@ final class UploadPolicy
 
 #### S3ObjectCreatedHandler
 
-S3 オブジェクト作成イベントを処理し、`AttachmentRegistrar` に委譲する薄いアダプタ。別バケットのイベントは無視する。マルウェアスキャンが有効な間は何も登録しない（ステージングのオブジェクトはまだスキャンされておらず、昇格したコピーは昇格した側が登録するため）。
+S3 オブジェクト作成イベントを処理し、`AttachmentRegistrar` に委譲する薄いアダプタ。
 
 ```php
 namespace WPPack\Plugin\S3StoragePlugin\Handler;
@@ -403,7 +390,7 @@ final readonly class GenerateThumbnailsHandler
 
 #### MalwareScanResultHandler
 
-GuardDuty のスキャン結果イベント（`MalwareScanResultMessage`）を処理する。イベント中のスキャン結果は信用せず、`MalwareScanGuard` がオブジェクトのタグを読み直して判定する。ステージングのキーはクリーンならアップロードパスへ移して最終キーで登録し、アップロードパスのキーはクリーンならそのまま登録する。脅威があれば設定に従って隔離または削除する。スキャンが無効な場合、別バケットのイベント、どちらのプレフィックスにもないキー（隔離先など）は無視し、設定不備のときはエラーログを出して何もしない。
+GuardDuty のスキャン結果イベント（`MalwareScanResultMessage`）を処理する。イベント中のスキャン結果は信用せず、`MalwareScanGuard` がオブジェクトのタグを読み直して判定する。クリーンなら `AttachmentRegistrar` で登録し、脅威があれば設定に従って隔離または削除する。スキャンが無効な場合や別バケットのイベントは無視する。
 
 #### S3EventNormalizer
 
@@ -536,7 +523,7 @@ Settings → Storage（`/wp-admin/options-general.php?page=wppack-storage`）か
 - **アップロードパス**: ファイルのキープレフィックス（デフォルト: `wp-content/uploads`）
 - **CDN URL**: ファイルの公開 URL に使用する CDN ベース URL
 
-- **マルウェアスキャン**: GuardDuty のスキャン結果を公開の条件にするか、ステージング用プレフィックス、感染ファイルの扱い、隔離先プレフィックス。設定が不正なとき（定数や環境変数によるものを含む）はエラーを表示
+- **マルウェアスキャン**: GuardDuty のスキャン結果を公開の条件にするか、感染ファイルの扱い、隔離先プレフィックス
 
 定数/環境変数で設定されたストレージは読み取り専用として表示され、UI から編集できません。
 
@@ -558,29 +545,9 @@ STORAGE_DSN=s3://my-bucket?region=ap-northeast-1
 
 ## マルウェアスキャン（GuardDuty Malware Protection for S3）
 
-[Amazon GuardDuty Malware Protection for S3](https://docs.aws.amazon.com/guardduty/latest/ug/gdu-malware-protection-s3.html) は、保護対象のバケット（またはプレフィックス）に新しく置かれたオブジェクトをスキャンし、結果をオブジェクトタグ `GuardDutyMalwareScanStatus` に書き込みます。値は `NO_THREATS_FOUND` / `THREATS_FOUND` / `UNSUPPORTED` / `ACCESS_DENIED` / `FAILED` のいずれかです。スキャン結果は EventBridge のイベント（`GuardDuty Malware Protection Object Scan Result`）としても送られます。
+[Amazon GuardDuty Malware Protection for S3](https://docs.aws.amazon.com/guardduty/latest/ug/gdu-malware-protection-s3.html) は、保護対象のバケットに新しく置かれたオブジェクトをスキャンし、結果をオブジェクトタグ `GuardDutyMalwareScanStatus` に書き込みます。値は `NO_THREATS_FOUND` / `THREATS_FOUND` / `UNSUPPORTED` / `ACCESS_DENIED` / `FAILED` のいずれかです。スキャン結果は EventBridge のイベント（`GuardDuty Malware Protection Object Scan Result`）としても送られます。
 
-このプラグインでマルウェアスキャンを有効にすると、ブラウザ直接アップロードのファイルはまずアップロードパスの外にあるステージング用プレフィックスに置かれ、`NO_THREATS_FOUND` のタグが付いてからアップロードパスへ移されます。スキャン前のファイルや感染ファイルがアップロードパスに置かれることはありません。デフォルトは無効です。無効のときは従来どおり、最終的なキーへ直接アップロードします。
-
-### 流れ
-
-```
-Browser ── PreSignedUrlController
-             POST ポリシーのキーを {ステージング用プレフィックス}{アップロードパス}/{年}/{月}/{名前} に固定
-        ── S3 へ POST（ステージング用プレフィックスの下へ）
-                │
-                └─ GuardDuty がスキャンしてタグを付ける
-        ── RegisterAttachmentController（ブラウザが再試行）─┐
-GuardDuty → EventBridge → SQS → MalwareScanResultHandler ─┴─ MalwareScanGuard::promote()
-             タグなし           → 202（ステージングに残す）
-             NO_THREATS_FOUND  → CopyObject（タグ・メタデータごと）で最終キーへ → ステージングのオブジェクトを削除 → 最終キーで attachment 登録
-             THREATS_FOUND     → ステージングのオブジェクトを隔離（移動）または削除 → 422
-             UNSUPPORTED など  → ステージングに残して警告ログ → 422
-```
-
-例: アップロードパスが `wp-content/uploads` なら、`malware-scan-staging/wp-content/uploads/2026/12/0123456789abcdef-photo.jpg` へアップロードされ、クリーンなら `wp-content/uploads/2026/12/0123456789abcdef-photo.jpg` へ移されます。最終キーはステージングのキーからプレフィックスを除いたもので、`_wp_attached_file` は `2026/12/0123456789abcdef-photo.jpg` になります。
-
-`presigned-url` のレスポンスの `key` は、スキャン有効時はステージングのキー（バケットのルートからのフルパス）です。クライアントはこの `key` をそのまま `register-attachment` に送ります。`s3-upload.js` は変更なしで動き、登録される attachment は最終キーを指します。
+このプラグインでマルウェアスキャンを有効にすると、ブラウザ直接アップロードされたオブジェクトは `NO_THREATS_FOUND` のタグが付くまで attachment として登録されません。デフォルトは無効です。
 
 ### 判定
 
@@ -588,74 +555,43 @@ GuardDuty → EventBridge → SQS → MalwareScanResultHandler ─┴─ Malware
 
 | タグ | 判定（`MalwareScanVerdict`） | 動作 |
 |------|---------------------------|------|
-| なし | `pending` | ステージングに残す。REST API は `202` を返し、ブラウザが再試行 |
-| `NO_THREATS_FOUND` | `clean` | 最終キーへ移して登録する |
-| `THREATS_FOUND` | `infected` | 設定に従いステージングのオブジェクトを隔離または削除し、`422` を返す |
-| `UNSUPPORTED` / `ACCESS_DENIED` / `FAILED`（未知の値を含む） | `unscannable` | 登録せず、ステージングに残して警告ログを出す。`422` を返す |
+| なし | `pending` | 登録しない。REST API は `202` を返し、ブラウザが再試行 |
+| `NO_THREATS_FOUND` | `clean` | 登録する |
+| `THREATS_FOUND` | `infected` | 設定に従い隔離（移動）または削除し、`422` を返す |
+| `UNSUPPORTED` / `ACCESS_DENIED` / `FAILED`（未知の値を含む） | `unscannable` | 登録せず、オブジェクトは残して警告ログを出す。`422` を返す |
 | オブジェクトがない | `missing` | `404` |
 
-隔離はオブジェクトを `{隔離先プレフィックス}{最終キー}`（例: `quarantine/wp-content/uploads/2026/12/...`）へ `CopyObject` で移し、元を削除します。タグも一緒にコピーされます。隔離先プレフィックスがアップロードパスの内側にある場合（定数や環境変数で指定した場合）は、隔離しても配信されてしまうため、隔離の代わりに削除します。
+隔離はオブジェクトを `{隔離先プレフィックス}{元のキー}`（例: `quarantine/wp-content/uploads/2026/12/...`）へ `CopyObject` で移し、元を削除します。タグも一緒にコピーされます。隔離先プレフィックスはアップロードパスの外である必要があります。設定画面では保存時に検証します。定数や環境変数でアップロードパスの内側を指定した場合は、隔離しても配信されてしまうため、隔離の代わりに削除します。同じファイルをブラウザの再確認とスキャン結果イベントが同時に隔離しようとした場合は、先に移した側の結果を使い、後の側もエラーにせず `infected` を返します。
 
-### 競合と冪等性
+### 登録の経路
 
-ブラウザの再試行（`RegisterAttachmentController`）とスキャン結果イベント（`MalwareScanResultHandler`）は、同じファイルを同時に移そうとすることがあります。
+```
+Browser → S3 (POST) ─┬─ RegisterAttachmentController
+                     │     → MalwareScanGuard: pending → 202（再試行）/ clean → 登録 / infected → 隔離・削除
+                     │
+                     ├─ S3 Event Notification → S3ObjectCreatedHandler
+                     │     → MalwareScanGuard: clean でなければ何もしない（通常はまだ pending）
+                     │
+                     └─ GuardDuty → EventBridge → SQS → MalwareScanResultHandler
+                           → MalwareScanGuard: clean → 登録 / infected → 隔離・削除
+```
 
-- `promote()` はコピーしてからステージングのオブジェクトを削除します。そのため、ステージングのオブジェクトがなくなっていれば、最終キーのオブジェクト（または隔離先のオブジェクト）が結果を表します。最終キーにあればそのタグで判定して（通常はコピーされた `NO_THREATS_FOUND`）最終キーを登録し、隔離先にあれば `infected` を返します。タグを読んだ後に相手が先に移した場合（`CopyObject` が `NoSuchKey`）も同じです。両方がコピーした場合も同じ内容で上書きされるだけです。
-- `AttachmentRegistrar` は「既存 attachment の検索 → 挿入」を `RegistrationLock` の中で行います。ロックは `WP_Upgrader::create_lock()` と同じく、オプションテーブルへの `INSERT IGNORE`（`option_name` の一意制約）で取ります。同じキーを同時に登録しても attachment は 1 件です。ロックを持ったプロセスが落ちた場合は 60 秒で引き継ぎ、10 秒待っても取れなければ既存の attachment を返します。サムネイル生成メッセージは、挿入した側だけがロックの外で送ります。
-- スキャンが有効な間、`S3ObjectCreatedHandler` は何も登録しません。ステージングのオブジェクトはイベントの時点ではまだスキャンされておらず、昇格で作られる最終キーのコピーは昇格した側が（ブラウザ経由ならアップロードしたユーザーを投稿者として）登録するためです。
-
-### register-attachment が受け付けるキー
-
-- スキャン有効時、ステージング用プレフィックスで始まるキーは昇格の対象です。プレフィックスを除いた最終キーがアップロードパスの下にない場合は `400` を返します。ユーザーが任意のキー（例: `malware-scan-staging/wp-config.php`）をアップロードパスへ移させることはできません。
-- それ以外のキーはアップロードパスからの相対パスとして扱います（ストレージアダプタがアップロードパスを付けるため、アップロードパスの外は指せません）。隔離先のキーなどを送っても、アップロードパスの下で探すだけです。
-- 空のセグメント、`.` / `..` のセグメント、バックスラッシュ、制御文字を含むキーは `400` です。
-- 権限チェック（`upload_files`）はこれまでどおりです。
+いずれの経路も `AttachmentRegistrar` が冪等なので、同じオブジェクトが複数回処理されても attachment は 1 件です。ブラウザがスキャン完了前に閉じられても、スキャン結果イベントの経路で登録されます。
 
 ### 設定
 
 | 項目 | wp_options（`wppack_storage.malwareScan`） | 定数 / 環境変数 | デフォルト |
 |------|-----------------------------------------|----------------|-----------|
 | 有効化 | `enabled` | `WPPACK_STORAGE_MALWARE_SCAN`（`true` / `false`） | `false` |
-| ステージング用プレフィックス | `stagingPrefix` | `WPPACK_STORAGE_MALWARE_SCAN_STAGING_PREFIX` | `malware-scan-staging/` |
 | 感染ファイルの扱い | `infectedAction` | `WPPACK_STORAGE_MALWARE_SCAN_INFECTED_ACTION`（`quarantine` / `delete`） | `quarantine` |
 | 隔離先プレフィックス | `quarantinePrefix` | `WPPACK_STORAGE_MALWARE_SCAN_QUARANTINE_PREFIX` | `quarantine/` |
 
-定数または環境変数で設定した項目は設定画面で読み取り専用になります。プレフィックスはバケットのルートからのパスで、前後のスラッシュは正規化されます。
-
-ステージング用プレフィックスは、スキャンが有効なとき次の条件を満たす必要があります（`MalwareScanConfiguration::validate()`）。
-
-- S3 のキーで安全な文字（英数字と `!_.*'()/-`）だけで構成される
-- アップロードパスの外にある（アップロードパスを含んでもいけない。アップロードパスがバケットのルートの場合は外側がないため不可）
-- 感染ファイルを隔離する設定のとき、隔離先プレフィックスと重ならない（どちらかがもう一方を含まない）
-
-設定画面では保存時に、定数を含めた保存後の設定で検証し、条件を満たさなければ保存しません。定数や環境変数だけが原因の問題（画面から直せないもの）は保存を止めず、画面にエラーとして表示します（`GET /wppack/v1/storage/settings` の `malwareScanError`）。
-
-定数や環境変数の値が条件を満たさない場合は、安全側に倒して（fail closed）次のように動きます。
-
-- `presigned-url` はアップロードフォームを発行せず `503` を返し、エラーログを出します
-- `register-attachment` も `503` を返し、昇格しません。`MalwareScanResultHandler` はエラーログを出して何もしません
-
-既定のプレフィックスへ黙って切り替えると、保護プランやライフサイクルルールが対象にしていないプレフィックスへアップロードされてスキャンされないおそれがあります。スキャンなしでアップロードパスへ直接置くと、スキャンを有効にした意味がなくなります。どちらも避けるため、設定が直るまでブラウザ直接アップロードを止めます。
+定数または環境変数で設定した項目は設定画面で読み取り専用になります。
 
 ### AWS 側の準備
 
-1. バケットに GuardDuty の Malware Protection プランを作成し、**タグ付け（Tagging）を有効**にします。保護対象のプレフィックスを絞る場合は、**ステージング用プレフィックスを必ず含めます**。
-
-   ```json
-   {
-       "protectedResource": {
-           "s3Bucket": {
-               "bucketName": "my-bucket",
-               "objectPrefixes": ["malware-scan-staging/"]
-           }
-       },
-       "actions": { "tagging": { "status": "ENABLED" } }
-   }
-   ```
-
-   アップロードパスも保護対象に含めると、PHP 経由のアップロードやサムネイルもスキャンされます（下記のバケットポリシーを使う場合は必要）。その場合、昇格で作られるコピーも再スキャンされるため、スキャン量はおよそ倍になります。
-
-2. スキャン結果イベントで昇格・登録するには、EventBridge ルールで GuardDuty のイベントを SQS キューへ送り、Messenger で処理します。
+1. バケットに GuardDuty の Malware Protection プランを作成し、**タグ付け（Tagging）を有効**にします。保護対象のプレフィックスを絞る場合は、アップロードパスを含めます。
+2. スキャン結果イベントで登録するには、EventBridge ルールで GuardDuty のイベントを SQS キューへ送り、Messenger で処理します。
 
    ```json
    {
@@ -664,75 +600,12 @@ GuardDuty → EventBridge → SQS → MalwareScanResultHandler ─┴─ Malware
    }
    ```
 
-   SQS メッセージの本文（EventBridge イベント）を `S3EventNormalizer::normalize()` に渡すと `MalwareScanResultMessage` が得られます。ステージング用プレフィックスにもアップロードパスにもないキー（隔離先など）の結果は無視します。
+   SQS メッセージの本文（EventBridge イベント）を `S3EventNormalizer::normalize()` に渡すと `MalwareScanResultMessage` が得られます。
+3. WordPress の IAM ロールには、既存の権限に加えて `s3:GetObjectTagging` が必要です。隔離を使う場合は、移動元の `s3:GetObject` / `s3:GetObjectTagging` / `s3:DeleteObject` と、隔離先への `s3:PutObject` / `s3:PutObjectTagging` も必要です。
 
-3. WordPress の IAM ロール（アップロードフォームに署名するロールでもあります）に、既存の権限に加えて次の権限を与えます。POST フォームによるアップロードは署名したロールの権限で認可されるため、ステージング用プレフィックスへの `s3:PutObject` が必要です。
+### スキャン前・感染オブジェクトを配信しない
 
-   ```json
-   {
-       "Version": "2012-10-17",
-       "Statement": [
-           {
-               "Sid": "StagedUploads",
-               "Effect": "Allow",
-               "Action": ["s3:PutObject", "s3:GetObject", "s3:GetObjectTagging", "s3:DeleteObject"],
-               "Resource": "arn:aws:s3:::my-bucket/malware-scan-staging/*"
-           },
-           {
-               "Sid": "PromoteAndQuarantine",
-               "Effect": "Allow",
-               "Action": ["s3:PutObject", "s3:PutObjectTagging"],
-               "Resource": [
-                   "arn:aws:s3:::my-bucket/wp-content/uploads/*",
-                   "arn:aws:s3:::my-bucket/quarantine/*"
-               ]
-           },
-           {
-               "Sid": "ReadScanResult",
-               "Effect": "Allow",
-               "Action": ["s3:GetObject", "s3:GetObjectTagging"],
-               "Resource": [
-                   "arn:aws:s3:::my-bucket/wp-content/uploads/*",
-                   "arn:aws:s3:::my-bucket/quarantine/*"
-               ]
-           }
-       ]
-   }
-   ```
-
-   `CopyObject` はコピー元の `s3:GetObject` / `s3:GetObjectTagging` と、コピー先の `s3:PutObject` / `s3:PutObjectTagging`（タグをコピーするため）を必要とします。隔離を使わない場合は `quarantine/*` を外せます。
-
-4. 放置されたステージングのオブジェクトを消すライフサイクルルールを設定します。ブラウザがスキャン完了前に閉じられ、スキャン結果イベントも設定していない場合や、`UNSUPPORTED` / `FAILED` で残ったファイルは、ステージングに残り続けます。
-
-   ```json
-   {
-       "Rules": [
-           {
-               "ID": "expire-malware-scan-staging",
-               "Status": "Enabled",
-               "Filter": { "Prefix": "malware-scan-staging/" },
-               "Expiration": { "Days": 7 }
-           }
-       ]
-   }
-   ```
-
-   ```bash
-   aws s3api put-bucket-lifecycle-configuration --bucket my-bucket --lifecycle-configuration file://lifecycle.json
-   ```
-
-   日数は、スキャンできなかったファイルを管理者が確認するのに必要な期間に合わせます。昇格したファイルはステージングから削除済みなので、このルールの影響を受けません。
-
-5. ステージング用プレフィックスを公開しないでください。CloudFront のオリジンパスやバケットポリシーで公開するのはアップロードパスだけにします。WordPress がステージングの URL を出すことはありませんが、バケット全体を公開していると、キーを知っている人はスキャン前のファイルを取得できます。
-
-### タグベースのバケットポリシー（任意の多層防御）
-
-以前の設計では、スキャン前のファイルもアップロードパスに置かれたため、AWS が推奨するタグベースのアクセス制御でクリーンでないオブジェクトの取得を拒否する必要がありました。現在はブラウザ直接アップロードのファイルがステージングを経由し、`NO_THREATS_FOUND` のタグごとコピーされてからアップロードパスに入るため、このポリシーがなくてもスキャン前や感染ファイルは配信されません。
-
-それでも、次のものに対する多層防御として有効です。
-
-- ステージングを経由しない書き込み: WordPress 標準のアップロード（PHP 経由、サイドロード）、サムネイル生成、他のツールによるアップロード
-- 後から脅威が見つかったファイル（保護プランがアップロードパスも対象にしている場合の再スキャン）
+プラグインはスキャンを通過していないオブジェクトを attachment として登録しないため、WordPress がその URL を出すことはありません。ただし、バケットや CloudFront からキーを直接指定して取得されることは防げません。AWS が推奨するタグベースのアクセス制御で、クリーンでないオブジェクトの取得を拒否してください。
 
 ```json
 {
@@ -760,16 +633,13 @@ GuardDuty → EventBridge → SQS → MalwareScanResultHandler ─┴─ Malware
 }
 ```
 
-このポリシーを使う場合は、保護プランの対象にアップロードパスも含めてください。含めないと、PHP 経由のアップロードやサムネイルにタグが付かず、すべて拒否されます。GuardDuty のロールはスキャンのため、WordPress のロールは画像処理や隔離のためにオブジェクトを読む必要があるので、拒否の対象から外しています。
+GuardDuty のロールはスキャンのためにオブジェクトを読む必要があり、WordPress のロールは隔離（`CopyObject`）のために読む必要があるため、拒否の対象から外しています。
 
 ### 制限事項
 
-- ステージングを経由するのはブラウザ直接アップロードだけです。WordPress 標準のアップロード（PHP 経由、サイドロード）やサムネイル生成で書き込まれたファイルは、アップロードパスへ直接置かれます。保護プランがアップロードパスも対象にしていればスキャンされ、感染していればスキャン結果イベントで隔離・削除されますが、それまでの間は上記のバケットポリシーがないと配信されます。
-- 昇格は 1 回の `CopyObject` で行うため、5 GB を超えるファイルは昇格できません（`UploadPolicy` のデフォルト上限は 100 MB）。
-- スキャンを無効にすると、ステージングに残っているファイルは昇格されません。ライフサイクルルールで削除されます。
-- `UNSUPPORTED`（暗号化方式やサイズ上限によるスキャン対象外）や `FAILED` のファイルは登録されず、ステージングに残ります。必要に応じて管理者が確認してください。
-- スキャン開始前のタグなし状態と、GuardDuty が保護していないプレフィックスとは区別できません。保護プランがステージング用プレフィックスを対象にしていないと、すべてのアップロードが `pending` のままになります。
-- スキャン結果イベントの経路が先に登録した場合、attachment の投稿者は設定されません（イベントにはアップロードしたユーザーの情報がないため）。ブラウザの再試行が先に昇格した場合は、アップロードしたユーザーが投稿者になります。
+- 判定の対象はブラウザ直接アップロードと S3 イベントの経路です。WordPress 標準のアップロード（PHP 経由、サイドロード）やサムネイル生成で書き込まれたファイルは、GuardDuty にスキャンされますが登録は待ちません。上記のバケットポリシーで配信は止まります。
+- `UNSUPPORTED`（暗号化方式やサイズ上限によるスキャン対象外）や `FAILED` のファイルは登録されず、バケットに残ります。必要に応じて管理者が確認してください。
+- スキャン開始前のタグなし状態と、GuardDuty が保護していないバケットとは区別できません。保護プランなしで有効にすると、すべてのアップロードが `pending` のままになります。
 
 ## S3 CORS 設定
 
@@ -879,7 +749,7 @@ eval "$(bin/test-services env)"
 vendor/bin/phpunit src/Plugin/S3StoragePlugin/tests
 ```
 
-テストは実際のフローを通します: `PreSignedUrlController` でフォームを発行 → HTTP クライアントでエミュレーターへ POST → `RegisterAttachmentController` で登録し、オブジェクトと attachment を確認します。ポリシー違反（サイズ超過・不足、Content-Type、キー）がエミュレーターに拒否されることも確認します。ステージングのフォームのキーをアップロードパスへ書き換えた POST も拒否されます。エミュレーターは GuardDuty Malware Protection プラン（ステージング用プレフィックスだけを保護）を作成でき、オブジェクトをスキャンしてタグを付けます（EICAR テストファイルは `THREATS_FOUND`）。クリーンなファイルがタグ・メタデータごとアップロードパスへ移されてステージングから消えること、EICAR が隔離されてアップロードパスに現れないことを確認します。保護していないバケットでは、テストがタグを書き込んでスキャン結果を再現し、スキャン結果ハンドラーとブラウザの再試行が同じファイルを昇格しても attachment が 1 件であることを確認します。エミュレーターは署名を検証しない（`--auth off`）ため、署名の正しさは単体テストで確認しています。また EventBridge から SQS への配送は行われないため、スキャン結果イベントの経路はハンドラーを直接呼び出して確認しています。
+テストは実際のフローを通します: `PreSignedUrlController` でフォームを発行 → HTTP クライアントでエミュレーターへ POST → `RegisterAttachmentController` で登録し、オブジェクトと attachment を確認します。ポリシー違反（サイズ超過・不足、Content-Type、キー）がエミュレーターに拒否されることも確認します。エミュレーターは GuardDuty Malware Protection プランを作成でき、保護したバケットのオブジェクトをスキャンしてタグを付けます（EICAR テストファイルは `THREATS_FOUND`）。保護していないバケットでは、テストがタグを書き込んでスキャン結果を再現します。エミュレーターは署名を検証しない（`--auth off`）ため、署名の正しさは単体テストで確認しています。また EventBridge から SQS への配送は行われないため、スキャン結果イベントの経路はハンドラーを直接呼び出して確認しています。
 
 ## 関連ドキュメント
 
