@@ -170,6 +170,18 @@ final class CapabilityVoterTest extends TestCase
     }
 
     #[Test]
+    public function aVisitorIsDeniedWhatLooksLikeACapability(): void
+    {
+        $allowAll = new AccessDecisionManager([$this->voter], allowIfAllAbstain: true);
+
+        // Maybe granted through user_has_cap only: no role lists it
+        self::assertSame(VoterInterface::ACCESS_DENIED, $this->voter->vote(new NullToken(), 'view_reports'));
+        self::assertFalse($allowAll->decide(new NullToken(), 'view_reports'));
+        // A custom voter's attribute is still left to it
+        self::assertSame(VoterInterface::ACCESS_ABSTAIN, $this->voter->vote(new NullToken(), 'VIEW_REPORTS'));
+    }
+
+    #[Test]
     public function aCapabilityTheUserLacksIsDeniedWhateverOtherVotersSay(): void
     {
         $subscriber = wp_insert_user([

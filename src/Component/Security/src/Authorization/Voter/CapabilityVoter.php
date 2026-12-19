@@ -22,7 +22,13 @@ use WPPack\Component\Security\Authentication\Token\TokenInterface;
  * An attribute that is not a capability (no role has it, the user does not
  * have it, WordPress does not map it as a meta capability, it is not a
  * network capability, and there is no subject to check it against) is not
- * this voter's to deny: it abstains, so that another voter may decide it. The access
+ * this voter's to deny: it abstains, so that another voter may decide it.
+ *
+ * A visitor who is not logged in has no capability. For them the voter
+ * abstains only on attributes written as a custom voter's are (with an
+ * upper-case letter, VIEW_REPORTS): an attribute written as a capability
+ * (view_reports) may be one a plugin grants through user_has_cap, which no
+ * role lists, and is denied. The access
  * decision manager denies when every voter abstains, unless configured
  * otherwise.
  */
@@ -68,9 +74,24 @@ final class CapabilityVoter implements VoterInterface
             return self::ACCESS_GRANTED;
         }
 
-        return $subject !== null || self::isKnownCapability($attribute, $user)
-            ? self::ACCESS_DENIED
-            : self::ACCESS_ABSTAIN;
+        if ($subject !== null || self::isKnownCapability($attribute, $user)) {
+            return self::ACCESS_DENIED;
+        }
+
+        if (!$token->isAuthenticated() && !self::isCustomAttribute($attribute)) {
+            return self::ACCESS_DENIED;
+        }
+
+        return self::ACCESS_ABSTAIN;
+    }
+
+    /**
+     * Written as a custom voter's attribute: with an upper-case letter.
+     * WordPress capabilities are lower case.
+     */
+    private static function isCustomAttribute(string $attribute): bool
+    {
+        return strtolower($attribute) !== $attribute;
     }
 
     private static function isKnownCapability(string $attribute, ?\WP_User $user): bool
