@@ -18,6 +18,7 @@ use LightSaml\Helper;
 use LightSaml\Model\Assertion\Assertion;
 use LightSaml\Model\Protocol\Response as SamlResponse;
 use LightSaml\Model\XmlDSig\AbstractSignatureReader;
+use LightSaml\SamlConstants;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use WPPack\Component\HttpFoundation\RedirectResponse;
 use WPPack\Component\HttpFoundation\Request;
@@ -29,18 +30,20 @@ use WPPack\Component\Security\Authentication\Passport\SelfValidatingPassport;
 use WPPack\Component\Security\Authentication\Token\PostAuthenticationToken;
 use WPPack\Component\Security\Authentication\Token\TokenInterface;
 use WPPack\Component\Security\Bridge\SAML\Badge\SamlAttributesBadge;
+use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
 use WPPack\Component\Security\Bridge\SAML\Event\SamlResponseReceivedEvent;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
 use WPPack\Component\Security\Bridge\SAML\Multisite\CrossSiteRedirector;
+use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlSessionManager;
 use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlUserResolverInterface;
 use WPPack\Component\Security\Exception\AuthenticationException;
 use WPPack\Component\Site\BlogContextInterface;
-use WPPack\Component\Transient\TransientManager;
 
 final class SamlAuthenticator implements AuthenticatorInterface
 {
-    private const REQUEST_ID_TRANSIENT = '_wppack_saml_request_id';
+    /** Seconds the clocks of the IdP and this site may differ by. */
+    private const ALLOWED_SKEW = 120;
 
     private ?string $lastNameId = null;
     private ?string $lastSessionIndex = null;
@@ -50,7 +53,7 @@ final class SamlAuthenticator implements AuthenticatorInterface
         private readonly SamlUserResolverInterface $userResolver,
         private readonly EventDispatcherInterface $dispatcher,
         private readonly BlogContextInterface $blogContext,
-        private readonly TransientManager $transientManager,
+        private readonly SamlMessageStore $messageStore,
         private readonly ?SamlSessionManager $sessionManager = null,
         private readonly string $acsPath = '/saml/acs',
         private readonly ?CrossSiteRedirector $crossSiteRedirector = null,
@@ -117,24 +120,24 @@ final class SamlAuthenticator implements AuthenticatorInterface
             throw new AuthenticationException(trim($detail));
         }
 
-        // Validate signature on response or assertion
-        $this->validateSignature($response);
-
-        // Validate InResponseTo to prevent response substitution attacks
-        $this->validateInResponseTo($response);
-
+        $config = $this->authFactory->getConfiguration();
         $assertion = $response->getFirstAssertion();
 
         if ($assertion === null) {
             throw new AuthenticationException('No Assertion in SAML response.');
         }
 
-        // Validate assertion time conditions (NotBefore / NotOnOrAfter)
-        $this->validateAssertionConditions($assertion);
+        // What makes the Response this SP's, and fresh: without these checks a
+        // Response the IdP signed for another SP, or one used before, logs in.
+        $this->validateSignature($response);
+        $this->validateDestination($response, $config);
+        $this->validateIssuers($response, $assertion, $config);
+        $this->validateAssertionConditions($assertion, $config);
+        [$expiresAt, $confirmedInResponseTo] = $this->validateSubjectConfirmation($assertion, $config);
+        $this->validateInResponseTo($response, $confirmedInResponseTo);
+        $this->preventReplay($assertion, $expiresAt);
 
-        $subject = $assertion->getSubject();
-        $nameIdObj = $subject->getNameID();
-        $nameId = $nameIdObj->getValue();
+        $nameId = $assertion->getSubject()->getNameID()->getValue();
 
         if ($nameId === '') {
             throw new AuthenticationException('No NameID in SAML response.');
@@ -210,87 +213,66 @@ final class SamlAuthenticator implements AuthenticatorInterface
     }
 
     /**
-     * Validate the XML signature on the SAML Response or its first Assertion.
+     * The Response, or its first Assertion, must carry a valid signature of
+     * the IdP: an unsigned Response could come from anyone who can POST to
+     * the ACS. A signed Response covers the Assertion inside it.
      */
     private function validateSignature(SamlResponse $response): void
     {
-        $config = $this->authFactory->getConfiguration();
-
-        if (!$config->wantAssertionsSigned() && !$config->isStrict()) {
-            return;
-        }
-
         $credential = $this->authFactory->createCredential();
         $publicKey = $credential->getPublicKey();
         if ($publicKey === null) {
             throw new AuthenticationException('IdP credential has no public key for signature validation.');
         }
 
-        // Try response-level signature first
         $signature = $response->getSignature();
-        if ($signature instanceof AbstractSignatureReader) {
-            $signature->validate($publicKey);
-
-            return;
+        if (!$signature instanceof AbstractSignatureReader) {
+            $signature = $response->getFirstAssertion()?->getSignature();
         }
 
-        // Try assertion-level signature
-        $assertion = $response->getFirstAssertion();
-        if ($assertion !== null) {
-            $assertionSignature = $assertion->getSignature();
-            if ($assertionSignature instanceof AbstractSignatureReader) {
-                $assertionSignature->validate($publicKey);
-
-                return;
-            }
+        if (!$signature instanceof AbstractSignatureReader) {
+            throw new AuthenticationException('SAML response has no valid signature.');
         }
 
-        if ($config->wantAssertionsSigned()) {
+        try {
+            $valid = $signature->validate($publicKey);
+        } catch (\Throwable $e) {
+            throw new AuthenticationException('SAML response has no valid signature.', previous: $e);
+        }
+
+        if ($valid !== true) {
             throw new AuthenticationException('SAML response has no valid signature.');
         }
     }
 
-    /**
-     * Validate InResponseTo attribute matches the original AuthnRequest ID.
-     *
-     * The request ID is stored in a transient by SamlEntryPoint when the
-     * AuthnRequest is sent. This prevents response substitution attacks
-     * where an attacker replays a response from a different request.
-     *
-     * For IdP-initiated SSO (no prior AuthnRequest), InResponseTo is absent
-     * and validation is skipped.
-     */
-    private function validateInResponseTo(SamlResponse $response): void
+    private function validateDestination(SamlResponse $response, SamlConfiguration $config): void
     {
-        /** @var string|null $inResponseTo LightSAML declares string but returns null when unset */
-        $inResponseTo = $response->getInResponseTo();
+        $destination = $response->getDestination();
 
-        if ($inResponseTo === null || $inResponseTo === '') {
-            // IdP-initiated SSO — no InResponseTo to validate
-            return;
+        if ($destination !== null && $destination !== '' && $destination !== $config->getSpAcsUrl()) {
+            throw new AuthenticationException('SAML response is for another Destination.');
+        }
+    }
+
+    private function validateIssuers(SamlResponse $response, Assertion $assertion, SamlConfiguration $config): void
+    {
+        $idpEntityId = $config->getIdpEntityId();
+
+        $responseIssuer = $response->getIssuer()?->getValue();
+        if ($responseIssuer !== null && $responseIssuer !== $idpEntityId) {
+            throw new AuthenticationException('SAML response is from another Issuer.');
         }
 
-        $storedRequestId = $this->transientManager->get(self::REQUEST_ID_TRANSIENT);
-
-        // One-time use: delete after retrieval
-        $this->transientManager->delete(self::REQUEST_ID_TRANSIENT);
-
-        if (!\is_string($storedRequestId) || $storedRequestId === '') {
-            throw new AuthenticationException('SAML InResponseTo validation failed: no stored request ID.');
-        }
-
-        if ($inResponseTo !== $storedRequestId) {
-            throw new AuthenticationException('SAML InResponseTo validation failed: response does not match request.');
+        if ($assertion->getIssuer()->getValue() !== $idpEntityId) {
+            throw new AuthenticationException('SAML assertion is from another Issuer.');
         }
     }
 
     /**
-     * Validate Assertion time conditions (NotBefore / NotOnOrAfter).
-     *
-     * Allows 120 seconds clock skew to accommodate clock differences between
-     * IdP and SP servers.
+     * NotBefore / NotOnOrAfter, and the audiences: every AudienceRestriction
+     * must name this SP.
      */
-    private function validateAssertionConditions(Assertion $assertion): void
+    private function validateAssertionConditions(Assertion $assertion, SamlConfiguration $config): void
     {
         $conditions = $assertion->getConditions();
 
@@ -299,16 +281,109 @@ final class SamlAuthenticator implements AuthenticatorInterface
         }
 
         $now = time();
-        $allowedSkew = 120;
 
         $notBefore = $conditions->getNotBeforeTimestamp();
-        if ($notBefore !== null && !Helper::validateNotBefore($notBefore, $now, $allowedSkew)) {
+        if ($notBefore !== null && !Helper::validateNotBefore($notBefore, $now, self::ALLOWED_SKEW)) {
             throw new AuthenticationException('Assertion condition NotBefore is in the future.');
         }
 
         $notOnOrAfter = $conditions->getNotOnOrAfterTimestamp();
-        if ($notOnOrAfter !== null && !Helper::validateNotOnOrAfter($notOnOrAfter, $now, $allowedSkew)) {
+        if ($notOnOrAfter !== null && !Helper::validateNotOnOrAfter($notOnOrAfter, $now, self::ALLOWED_SKEW)) {
             throw new AuthenticationException('Assertion condition NotOnOrAfter is in the past.');
+        }
+
+        foreach ($conditions->getAllAudienceRestrictions() as $restriction) {
+            if (!$restriction->hasAudience($config->getSpEntityId())) {
+                throw new AuthenticationException('SAML assertion is for another Audience.');
+            }
+        }
+    }
+
+    /**
+     * The Web Browser SSO profile confirms the subject with a bearer
+     * SubjectConfirmation addressed to this ACS, which has not expired.
+     *
+     * @return array{int, ?string} When the confirmation expires, and the
+     *                             request it answers if it names one
+     */
+    private function validateSubjectConfirmation(Assertion $assertion, SamlConfiguration $config): array
+    {
+        $now = time();
+
+        foreach ($assertion->getSubject()->getAllSubjectConfirmations() as $confirmation) {
+            if ($confirmation->getMethod() !== SamlConstants::CONFIRMATION_METHOD_BEARER) {
+                continue;
+            }
+
+            $data = $confirmation->getSubjectConfirmationData();
+            $notOnOrAfter = $data?->getNotOnOrAfterTimestamp();
+
+            if ($data === null || $notOnOrAfter === null
+                || !Helper::validateNotOnOrAfter($notOnOrAfter, $now, self::ALLOWED_SKEW)
+            ) {
+                continue;
+            }
+
+            $notBefore = $data->getNotBeforeTimestamp();
+            if ($notBefore !== null && !Helper::validateNotBefore($notBefore, $now, self::ALLOWED_SKEW)) {
+                continue;
+            }
+
+            if ($data->getRecipient() !== $config->getSpAcsUrl()) {
+                continue;
+            }
+
+            $inResponseTo = $data->getInResponseTo();
+
+            return [$notOnOrAfter, $inResponseTo !== null && $inResponseTo !== '' ? $inResponseTo : null];
+        }
+
+        throw new AuthenticationException('SAML assertion has no bearer SubjectConfirmation for this service provider.');
+    }
+
+    /**
+     * A Response to an AuthnRequest of this SP must answer one it is still
+     * waiting on, once. The InResponseTo of the Response may be unsigned when
+     * only the Assertion is signed, so the one in the SubjectConfirmation
+     * counts too.
+     *
+     * A Response that answers no request is IdP-initiated SSO.
+     */
+    private function validateInResponseTo(SamlResponse $response, ?string $confirmedInResponseTo): void
+    {
+        /** @var string|null $inResponseTo LightSAML declares string but returns null when unset */
+        $inResponseTo = $response->getInResponseTo();
+        $inResponseTo = $inResponseTo !== null && $inResponseTo !== '' ? $inResponseTo : null;
+
+        if ($inResponseTo !== null && $confirmedInResponseTo !== null && $inResponseTo !== $confirmedInResponseTo) {
+            throw new AuthenticationException('SAML InResponseTo validation failed: response does not match request.');
+        }
+
+        $requestId = $confirmedInResponseTo ?? $inResponseTo;
+
+        if ($requestId === null) {
+            return;
+        }
+
+        if (!$this->messageStore->consumeRequest($requestId)) {
+            throw new AuthenticationException('SAML InResponseTo validation failed: response does not match request.');
+        }
+    }
+
+    /**
+     * An Assertion logs in once: a captured Response cannot be posted again
+     * while it is still valid.
+     */
+    private function preventReplay(Assertion $assertion, int $expiresAt): void
+    {
+        $assertionId = $assertion->getId();
+
+        if ($assertionId === '') {
+            throw new AuthenticationException('SAML assertion has no ID.');
+        }
+
+        if (!$this->messageStore->useAssertion($assertionId, $expiresAt + self::ALLOWED_SKEW)) {
+            throw new AuthenticationException('SAML assertion was used already.');
         }
     }
 

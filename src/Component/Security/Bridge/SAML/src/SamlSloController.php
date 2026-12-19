@@ -18,6 +18,7 @@ use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\HttpFoundation\Response;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlSessionManager;
+use WPPack\Component\Security\Exception\AuthenticationException;
 use WPPack\Component\Site\BlogContextInterface;
 
 final class SamlSloController
@@ -33,20 +34,52 @@ final class SamlSloController
     public function __invoke(): Response
     {
         if ($this->logoutHandler->isLogoutRequest($this->request)) {
-            $this->clearSamlSession();
-            $this->logoutHandler->handleIdpLogoutRequest($this->request);
-
-            return new RedirectResponse($this->resolvePostLogoutRedirect());
+            return $this->onIdpLogoutRequest();
         }
 
+        // The IdP answers the LogoutRequest this site sent when the user
+        // logged out here: the WordPress session is over already. Logging out
+        // on any SAMLResponse would let any page log its visitors out.
         if ($this->logoutHandler->isLogoutResponse($this->request)) {
-            $this->clearSamlSession();
-            $this->authSession->logout();
-
             return new RedirectResponse($this->resolvePostLogoutRedirect());
         }
 
         return new Response('', 400);
+    }
+
+    /**
+     * The IdP ends the user's SSO session: log them out here when the
+     * request is the IdP's and names the user of this browser, then answer.
+     */
+    private function onIdpLogoutRequest(): Response
+    {
+        try {
+            $logoutRequest = $this->logoutHandler->receiveLogoutRequest($this->request);
+        } catch (AuthenticationException) {
+            return new Response('', 400);
+        }
+
+        $userId = $this->authSession->getCurrentUserId();
+        $nameId = $userId > 0 ? $this->sessionManager->getNameId($userId) : null;
+
+        if ($nameId !== null && $logoutRequest->getNameID()->getValue() === $nameId) {
+            // Cleared first: the logout must not send a LogoutRequest back.
+            $this->sessionManager->clear($userId);
+            $this->authSession->logout();
+        }
+
+        $relayState = $this->request->query->get('RelayState');
+        $responseUrl = $this->logoutHandler->logoutResponseUrl(
+            $logoutRequest,
+            \is_string($relayState) ? $relayState : null,
+        );
+
+        if ($responseUrl === null) {
+            return new RedirectResponse($this->resolvePostLogoutRedirect());
+        }
+
+        // The IdP's SLO URL, from the settings: another host.
+        return new RedirectResponse($responseUrl, safe: false);
     }
 
     private function resolvePostLogoutRedirect(): string
@@ -81,11 +114,4 @@ final class SamlSloController
         return home_url();
     }
 
-    private function clearSamlSession(): void
-    {
-        $userId = $this->authSession->getCurrentUserId();
-        if ($userId > 0) {
-            $this->sessionManager->clear($userId);
-        }
-    }
 }

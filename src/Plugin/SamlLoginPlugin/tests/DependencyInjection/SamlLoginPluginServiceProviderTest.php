@@ -38,11 +38,11 @@ use WPPack\Component\Security\Bridge\SAML\SamlLogoutHandler;
 use WPPack\Component\Security\Bridge\SAML\SamlLogoutListener;
 use WPPack\Component\Security\Bridge\SAML\SamlMetadataController;
 use WPPack\Component\Security\Bridge\SAML\SamlSloController;
+use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlSessionManager;
 use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlUserResolver;
 use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlUserResolverInterface;
 use WPPack\Component\Site\BlogContext;
-use WPPack\Component\Transient\TransientManager;
 use WPPack\Component\User\UserRepository;
 use WPPack\Plugin\SamlLoginPlugin\Configuration\SamlLoginConfiguration;
 use WPPack\Plugin\SamlLoginPlugin\DependencyInjection\SamlLoginPluginServiceProvider;
@@ -194,7 +194,7 @@ final class SamlLoginPluginServiceProviderTest extends TestCase
         self::assertInstanceOf(Reference::class, $arguments[2]);
         self::assertSame(Request::class, (string) $arguments[2]);
         self::assertInstanceOf(Reference::class, $arguments[3]);
-        self::assertSame(TransientManager::class, (string) $arguments[3]);
+        self::assertSame(SamlMessageStore::class, (string) $arguments[3]);
     }
 
     #[Test]
@@ -206,11 +206,9 @@ final class SamlLoginPluginServiceProviderTest extends TestCase
 
         $definition = $this->builder->findDefinition(SamlLogoutHandler::class);
         $arguments = $definition->getArguments();
-        self::assertCount(2, $arguments);
+        self::assertCount(1, $arguments);
         self::assertInstanceOf(Reference::class, $arguments[0]);
         self::assertSame(SamlAuthFactory::class, (string) $arguments[0]);
-        self::assertInstanceOf(Reference::class, $arguments[1]);
-        self::assertSame(AuthenticationSession::class, (string) $arguments[1]);
     }
 
     #[Test]
@@ -480,7 +478,7 @@ final class SamlLoginPluginServiceProviderTest extends TestCase
             $config,
             $sessionManager,
             $blogContext,
-            new TransientManager(),
+            new SamlMessageStore(),
         );
 
         self::assertInstanceOf(SamlAuthenticator::class, $authenticator);

@@ -16,14 +16,22 @@ namespace WPPack\Component\Security\Bridge\SAML\Tests;
 use LightSaml\Binding\AbstractBinding;
 use LightSaml\Binding\BindingFactory;
 use LightSaml\Context\Profile\MessageContext;
+use LightSaml\Credential\X509Credential;
+use LightSaml\Model\Assertion\Issuer;
+use LightSaml\Model\Assertion\NameID;
 use LightSaml\Model\Protocol\LogoutRequest;
+use LightSaml\Model\XmlDSig\AbstractSignatureReader;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use RobRichards\XMLSecLibs\XMLSecurityKey;
 use WPPack\Component\HttpFoundation\RedirectResponse;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\HttpFoundation\Response;
 use WPPack\Component\Security\AuthenticationSession;
+use WPPack\Component\Security\Bridge\SAML\Configuration\IdpSettings;
+use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
+use WPPack\Component\Security\Bridge\SAML\Configuration\SpSettings;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
 use WPPack\Component\Security\Bridge\SAML\SamlLogoutHandler;
 use WPPack\Component\Security\Bridge\SAML\SamlSloController;
@@ -37,13 +45,14 @@ final class SamlSloControllerTest extends TestCase
     private SamlLogoutHandler $logoutHandler;
     private SamlSessionManager $sessionManager;
     private AuthenticationSession $authSession;
+    private ?LogoutRequest $received = null;
 
     protected function setUp(): void
     {
         $binding = $this->createMock(AbstractBinding::class);
         $binding->method('receive')
             ->willReturnCallback(function ($request, MessageContext $messageContext): LogoutRequest {
-                $logoutRequest = new LogoutRequest();
+                $logoutRequest = $this->received ?? new LogoutRequest();
                 $messageContext->setMessage($logoutRequest);
 
                 return $logoutRequest;
@@ -52,27 +61,120 @@ final class SamlSloControllerTest extends TestCase
         $bindingFactory = $this->createMock(BindingFactory::class);
         $bindingFactory->method('getBindingByRequest')->willReturn($binding);
 
+        $credential = $this->createMock(X509Credential::class);
+        $credential->method('getPublicKey')->willReturn($this->createMock(XMLSecurityKey::class));
+
         $factory = $this->createMock(SamlAuthFactory::class);
         $factory->method('createBindingFactory')->willReturn($bindingFactory);
+        $factory->method('createCredential')->willReturn($credential);
+        $factory->method('getConfiguration')->willReturn(new SamlConfiguration(
+            idpSettings: new IdpSettings(
+                entityId: 'https://idp.example.com',
+                ssoUrl: 'https://idp.example.com/sso',
+                sloUrl: 'https://idp.example.com/slo',
+                x509Cert: 'MIICDummyCert==',
+            ),
+            spSettings: new SpSettings(
+                entityId: 'https://sp.example.com',
+                acsUrl: 'https://sp.example.com/acs',
+            ),
+        ));
 
         $this->authSession = new AuthenticationSession();
-        $this->logoutHandler = new SamlLogoutHandler($factory, $this->authSession);
+        $this->logoutHandler = new SamlLogoutHandler($factory);
         $this->sessionManager = new SamlSessionManager(new UserRepository());
+    }
+
+    protected function tearDown(): void
+    {
+        wp_set_current_user(0);
+    }
+
+    /**
+     * The IdP's LogoutRequest for the given NameID, signed with its key.
+     */
+    private function idpLogoutRequest(string $nameId = 'user@example.com', bool $signed = true): void
+    {
+        $logoutRequest = new LogoutRequest();
+        $logoutRequest->setID('_idp_logout_' . uniqid());
+        $logoutRequest->setIssuer(new Issuer('https://idp.example.com'));
+        $logoutRequest->setNameID(new NameID($nameId));
+
+        if ($signed) {
+            $signature = $this->createMock(AbstractSignatureReader::class);
+            $signature->method('validate')->willReturn(true);
+            $logoutRequest->setSignature($signature);
+        }
+
+        $this->received = $logoutRequest;
+    }
+
+    private function loggedInSamlUser(string $prefix): int
+    {
+        $userId = (int) wp_insert_user([
+            'user_login' => $prefix . wp_generate_password(6, false),
+            'user_pass' => wp_generate_password(),
+            'user_email' => $prefix . uniqid() . '@example.com',
+        ]);
+        wp_set_current_user($userId);
+        $this->sessionManager->save($userId, 'user@example.com', '_session_idx');
+
+        return $userId;
+    }
+
+    private function controller(Request $request): SamlSloController
+    {
+        return new SamlSloController($this->logoutHandler, $this->sessionManager, $this->authSession, $request, new BlogContext());
     }
 
     #[Test]
     public function invokeHandlesLogoutRequest(): void
     {
+        $this->idpLogoutRequest();
         $request = new Request(
             query: ['SAMLRequest' => 'encoded-request'],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/saml/slo'],
         );
 
-        $controller = new SamlSloController($this->logoutHandler, $this->sessionManager, $this->authSession, $request, new BlogContext());
-        $response = $controller();
+        $response = $this->controller($request)();
 
+        // Answered at the IdP's SLO URL, another host
         self::assertInstanceOf(RedirectResponse::class, $response);
-        self::assertSame(home_url(), $response->url);
+        self::assertStringStartsWith('https://idp.example.com/slo?SAMLResponse=', $response->url);
+        self::assertFalse($response->safe);
+    }
+
+    #[Test]
+    public function anUnsignedLogoutRequestIsRefused(): void
+    {
+        $userId = $this->loggedInSamlUser('slo_unsigned_');
+        $this->idpLogoutRequest(signed: false);
+        $request = new Request(
+            query: ['SAMLRequest' => 'encoded-request'],
+            server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/saml/slo'],
+        );
+
+        $response = $this->controller($request)();
+
+        self::assertSame(400, $response->statusCode);
+        self::assertSame($userId, get_current_user_id(), 'still logged in');
+        self::assertSame('user@example.com', $this->sessionManager->getNameId($userId));
+    }
+
+    #[Test]
+    public function aLogoutRequestForAnotherUserLeavesThisOneLoggedIn(): void
+    {
+        $userId = $this->loggedInSamlUser('slo_other_');
+        $this->idpLogoutRequest(nameId: 'someone-else@example.com');
+        $request = new Request(
+            query: ['SAMLRequest' => 'encoded-request'],
+            server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/saml/slo'],
+        );
+
+        $this->controller($request)();
+
+        self::assertSame($userId, get_current_user_id());
+        self::assertSame('user@example.com', $this->sessionManager->getNameId($userId));
     }
 
     #[Test]
@@ -158,14 +260,8 @@ final class SamlSloControllerTest extends TestCase
     #[Test]
     public function invokeClearsSamlSessionBeforeLogoutRequest(): void
     {
-        $userId = (int) wp_insert_user([
-            'user_login' => 'slo_request_test_' . wp_generate_password(6, false),
-            'user_pass' => wp_generate_password(),
-            'user_email' => 'slo_request_test@example.com',
-        ]);
-        wp_set_current_user($userId);
-
-        $this->sessionManager->save($userId, 'user@example.com', '_session_idx');
+        $userId = $this->loggedInSamlUser('slo_request_test_');
+        $this->idpLogoutRequest();
 
         $request = new Request(
             query: ['SAMLRequest' => 'encoded-request'],
@@ -180,26 +276,22 @@ final class SamlSloControllerTest extends TestCase
     }
 
     #[Test]
-    public function invokeClearsSamlSessionBeforeLogoutResponse(): void
+    public function aLogoutResponseDoesNotLogTheUserOut(): void
     {
-        $userId = (int) wp_insert_user([
-            'user_login' => 'slo_response_test_' . wp_generate_password(6, false),
-            'user_pass' => wp_generate_password(),
-            'user_email' => 'slo_response_test@example.com',
-        ]);
-        wp_set_current_user($userId);
-
-        $this->sessionManager->save($userId, 'user@example.com', '_session_idx');
+        // Any page could send its visitors here with a SAMLResponse: the
+        // response to this site's own LogoutRequest comes after the user
+        // has logged out here already.
+        $userId = $this->loggedInSamlUser('slo_response_test_');
 
         $request = new Request(
             query: ['SAMLResponse' => 'encoded-response'],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/saml/slo'],
         );
 
-        $controller = new SamlSloController($this->logoutHandler, $this->sessionManager, $this->authSession, $request, new BlogContext());
-        $controller();
+        $response = $this->controller($request)();
 
-        self::assertNull($this->sessionManager->getNameId($userId));
-        self::assertNull($this->sessionManager->getSessionIndex($userId));
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertSame($userId, get_current_user_id());
+        self::assertSame('user@example.com', $this->sessionManager->getNameId($userId));
     }
 }

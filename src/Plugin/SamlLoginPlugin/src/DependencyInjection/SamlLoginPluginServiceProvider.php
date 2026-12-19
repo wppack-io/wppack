@@ -41,13 +41,13 @@ use WPPack\Component\Security\Bridge\SAML\SamlLogoutHandler;
 use WPPack\Component\Security\Bridge\SAML\SamlLogoutListener;
 use WPPack\Component\Security\Bridge\SAML\SamlMetadataController;
 use WPPack\Component\Security\Bridge\SAML\SamlSloController;
+use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlSessionManager;
 use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlUserResolver;
 use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlUserResolverInterface;
 use WPPack\Component\Security\DependencyInjection\SecurityServiceProvider;
 use WPPack\Component\Site\BlogContext;
 use WPPack\Component\Site\BlogContextInterface;
-use WPPack\Component\Transient\TransientManager;
 use WPPack\Component\User\UserRepositoryInterface;
 use WPPack\Plugin\SamlLoginPlugin\Admin\SamlLoginSettingsController;
 use WPPack\Plugin\SamlLoginPlugin\Admin\SamlLoginSettingsPage;
@@ -77,10 +77,8 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
             $builder->register(BlogContextInterface::class, BlogContext::class);
         }
 
-        // Transient Manager
-        if (!$builder->hasDefinition(TransientManager::class)) {
-            $builder->register(TransientManager::class);
-        }
+        // The AuthnRequests sent and the Assertions used, for the network
+        $builder->register(SamlMessageStore::class);
 
         // Admin Page Registry
         if (!$builder->hasDefinition(AdminPageRegistry::class)) {
@@ -155,7 +153,7 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
             ->addArgument(new Reference(SamlLoginConfiguration::class))
             ->addArgument(new Reference(SamlSessionManager::class))
             ->addArgument(new Reference(BlogContextInterface::class))
-            ->addArgument(new Reference(TransientManager::class))
+            ->addArgument(new Reference(SamlMessageStore::class))
             ->addTag('security.authenticator');
 
         // Entry Point
@@ -163,7 +161,7 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
             ->addArgument(new Reference(SamlAuthFactory::class))
             ->addArgument(new Reference(AuthenticationSession::class))
             ->addArgument(new Reference(Request::class))
-            ->addArgument(new Reference(TransientManager::class));
+            ->addArgument(new Reference(SamlMessageStore::class));
 
         // SAML Session Manager
         $builder->register(SamlSessionManager::class)
@@ -171,8 +169,7 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
 
         // Logout Handler
         $builder->register(SamlLogoutHandler::class)
-            ->addArgument(new Reference(SamlAuthFactory::class))
-            ->addArgument(new Reference(AuthenticationSession::class));
+            ->addArgument(new Reference(SamlAuthFactory::class));
 
         // Logout Listener (wp_logout → SAML SLO)
         $builder->register(SamlLogoutListener::class)
@@ -266,6 +263,7 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
             lastNameAttribute: $config->lastNameAttribute,
             displayNameAttribute: $config->displayNameAttribute,
             dispatcher: $dispatcher,
+            linkExistingUsers: $config->linkExistingUsers,
         );
     }
 
@@ -276,7 +274,7 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
         SamlLoginConfiguration $config,
         SamlSessionManager $sessionManager,
         BlogContextInterface $blogContext,
-        TransientManager $transientManager,
+        SamlMessageStore $messageStore,
     ): SamlAuthenticator {
         $crossSiteRedirector = $blogContext->isMultisite()
             ? new CrossSiteRedirector(acsPath: $config->acsPath)
@@ -290,7 +288,7 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
             sessionManager: $sessionManager,
             acsPath: $config->acsPath,
             crossSiteRedirector: $crossSiteRedirector,
-            transientManager: $transientManager,
+            messageStore: $messageStore,
         );
     }
 }

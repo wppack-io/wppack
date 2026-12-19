@@ -20,15 +20,21 @@ use LightSaml\Credential\X509Credential;
 use LightSaml\Model\Assertion\Assertion;
 use LightSaml\Model\Assertion\Attribute;
 use LightSaml\Model\Assertion\AttributeStatement;
+use LightSaml\Model\Assertion\AudienceRestriction;
 use LightSaml\Model\Assertion\AuthnStatement;
+use LightSaml\Model\Assertion\Conditions;
+use LightSaml\Model\Assertion\Issuer;
 use LightSaml\Model\Assertion\NameID;
 use LightSaml\Model\Assertion\Subject;
+use LightSaml\Model\Assertion\SubjectConfirmation;
+use LightSaml\Model\Assertion\SubjectConfirmationData;
 use LightSaml\Model\Protocol\Response as SamlResponse;
 use LightSaml\Model\Protocol\Status;
 use LightSaml\Model\Protocol\StatusCode;
 use LightSaml\Model\XmlDSig\AbstractSignatureReader;
 use LightSaml\SamlConstants;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\EventDispatcher\EventDispatcherInterface;
@@ -45,10 +51,10 @@ use WPPack\Component\Security\Bridge\SAML\Configuration\SpSettings;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
 use WPPack\Component\Security\Bridge\SAML\Multisite\CrossSiteRedirector;
 use WPPack\Component\Security\Bridge\SAML\SamlAuthenticator;
+use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlUserResolverInterface;
 use WPPack\Component\Security\Exception\AuthenticationException;
 use WPPack\Component\Site\BlogContext;
-use WPPack\Component\Transient\TransientManager;
 
 #[CoversClass(SamlAuthenticator::class)]
 final class SamlAuthenticatorTest extends TestCase
@@ -56,9 +62,11 @@ final class SamlAuthenticatorTest extends TestCase
     private SamlAuthFactory $factory;
     private SamlUserResolverInterface $userResolver;
     private EventDispatcherInterface $eventDispatcher;
+    private SamlMessageStore $messageStore;
 
     protected function setUp(): void
     {
+        $this->messageStore = new SamlMessageStore();
         $this->factory = $this->createMock(SamlAuthFactory::class);
         $this->userResolver = $this->createMock(SamlUserResolverInterface::class);
         $this->eventDispatcher = $this->createMock(EventDispatcherInterface::class);
@@ -71,7 +79,7 @@ final class SamlAuthenticatorTest extends TestCase
             $this->userResolver,
             $this->eventDispatcher,
             blogContext: new BlogContext(),
-            transientManager: new TransientManager(),
+            messageStore: $this->messageStore,
             acsPath: $acsPath,
         );
     }
@@ -97,7 +105,8 @@ final class SamlAuthenticatorTest extends TestCase
     }
 
     /**
-     * Build a successful SamlResponse with the given attributes.
+     * Build a successful SamlResponse with the given attributes: signed by the
+     * IdP, for this SP's ACS and audience, valid for five minutes.
      *
      * @param array<string, list<string>> $attributes
      */
@@ -106,14 +115,47 @@ final class SamlAuthenticatorTest extends TestCase
         array $attributes = [],
         ?string $sessionIndex = '_session123',
         bool $signed = true,
+        bool $signatureValid = true,
+        ?string $destination = 'https://sp.example.com/acs',
+        ?string $responseIssuer = 'https://idp.example.com',
+        string $assertionIssuer = 'https://idp.example.com',
+        ?string $audience = 'https://sp.example.com',
+        string $recipient = 'https://sp.example.com/acs',
+        string $confirmationMethod = SamlConstants::CONFIRMATION_METHOD_BEARER,
+        int $expiresIn = 300,
+        ?string $inResponseTo = null,
+        ?string $confirmedInResponseTo = null,
+        ?string $assertionId = null,
     ): SamlResponse {
         $nameIdObj = new NameID($nameId, SamlConstants::NAME_ID_FORMAT_UNSPECIFIED);
 
+        $confirmationData = new SubjectConfirmationData();
+        $confirmationData->setRecipient($recipient);
+        $confirmationData->setNotOnOrAfter(time() + $expiresIn);
+        if ($confirmedInResponseTo !== null) {
+            $confirmationData->setInResponseTo($confirmedInResponseTo);
+        }
+
+        $confirmation = new SubjectConfirmation();
+        $confirmation->setMethod($confirmationMethod);
+        $confirmation->setSubjectConfirmationData($confirmationData);
+
         $subject = new Subject();
         $subject->setNameID($nameIdObj);
+        $subject->addSubjectConfirmation($confirmation);
 
         $assertion = new Assertion();
+        $assertion->setId($assertionId ?? '_assertion_' . uniqid('', true));
+        $assertion->setIssuer(new Issuer($assertionIssuer));
         $assertion->setSubject($subject);
+
+        $conditions = new Conditions();
+        $conditions->setNotBefore(time() - 60);
+        $conditions->setNotOnOrAfter(time() + $expiresIn);
+        if ($audience !== null) {
+            $conditions->addItem(new AudienceRestriction([$audience]));
+        }
+        $assertion->setConditions($conditions);
 
         if ($attributes !== []) {
             $attrStatement = new AttributeStatement();
@@ -135,6 +177,7 @@ final class SamlAuthenticatorTest extends TestCase
 
         if ($signed) {
             $signature = $this->createMock(AbstractSignatureReader::class);
+            $signature->method('validate')->willReturn($signatureValid);
             $assertion->setSignature($signature);
         }
 
@@ -142,9 +185,128 @@ final class SamlAuthenticatorTest extends TestCase
 
         $response = new SamlResponse();
         $response->setStatus($status);
+        if ($destination !== null) {
+            $response->setDestination($destination);
+        }
+        if ($responseIssuer !== null) {
+            $response->setIssuer(new Issuer($responseIssuer));
+        }
+        if ($inResponseTo !== null) {
+            $response->setInResponseTo($inResponseTo);
+        }
         $response->addAssertion($assertion);
 
         return $response;
+    }
+
+    private function authenticateResponse(SamlResponse $samlResponse): void
+    {
+        $this->configureMockBinding($samlResponse);
+        $this->configureFactoryWithConfiguration();
+
+        $this->createAuthenticator()->authenticate(new Request(
+            post: ['SAMLResponse' => 'base64encodedresponse'],
+            server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
+        ));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, string}>
+     */
+    public static function rejectedResponseProvider(): iterable
+    {
+        yield 'unsigned' => [['signed' => false], 'no valid signature'];
+        yield 'bad signature' => [['signatureValid' => false], 'no valid signature'];
+        yield 'another destination' => [['destination' => 'https://other-sp.example.com/acs'], 'another Destination'];
+        yield 'response from another issuer' => [['responseIssuer' => 'https://evil.example.com'], 'another Issuer'];
+        yield 'assertion from another issuer' => [['assertionIssuer' => 'https://evil.example.com'], 'another Issuer'];
+        yield 'for another audience' => [['audience' => 'https://other-sp.example.com'], 'another Audience'];
+        yield 'recipient is another ACS' => [['recipient' => 'https://other-sp.example.com/acs'], 'bearer SubjectConfirmation'];
+        yield 'no bearer confirmation' => [['confirmationMethod' => SamlConstants::CONFIRMATION_METHOD_HOK], 'bearer SubjectConfirmation'];
+        yield 'expired' => [['expiresIn' => -600], 'NotOnOrAfter'];
+        yield 'answers no request of this SP' => [['inResponseTo' => '_unknown_request'], 'InResponseTo'];
+        yield 'confirmation answers another request' => [['confirmedInResponseTo' => '_unknown_request'], 'InResponseTo'];
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    #[Test]
+    #[DataProvider('rejectedResponseProvider')]
+    public function rejectsAResponseThatIsNotForThisServiceProvider(array $options, string $reason): void
+    {
+        $this->expectException(AuthenticationException::class);
+        $this->expectExceptionMessage($reason);
+
+        $this->authenticateResponse($this->buildSamlResponse(...$options));
+    }
+
+    #[Test]
+    public function acceptsAResponseWithoutAudienceRestriction(): void
+    {
+        $this->authenticateResponse($this->buildSamlResponse(audience: null));
+
+        $this->addToAssertionCount(1);
+    }
+
+    #[Test]
+    public function anAssertionLogsInOnce(): void
+    {
+        $assertionId = '_replayed_' . uniqid();
+        $this->authenticateResponse($this->buildSamlResponse(assertionId: $assertionId));
+
+        $this->expectException(AuthenticationException::class);
+        $this->expectExceptionMessage('used already');
+
+        $this->createAuthenticator()->authenticate(new Request(
+            post: ['SAMLResponse' => 'base64encodedresponse'],
+            server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
+        ));
+    }
+
+    #[Test]
+    public function aResponseAnswersARequestOfThisServiceProviderOnce(): void
+    {
+        $requestId = '_request_' . uniqid();
+        $this->messageStore->rememberRequest($requestId);
+
+        $this->authenticateResponse($this->buildSamlResponse(
+            inResponseTo: $requestId,
+            confirmedInResponseTo: $requestId,
+        ));
+
+        self::assertFalse($this->messageStore->consumeRequest($requestId), 'the request is answered');
+    }
+
+    #[Test]
+    public function theSignedConfirmationNamesTheRequestWhenTheResponseIsUnsigned(): void
+    {
+        // Only the Assertion is signed: an InResponseTo stripped from the
+        // Response wrapper is still checked through the SubjectConfirmation.
+        $this->expectException(AuthenticationException::class);
+        $this->expectExceptionMessage('InResponseTo');
+
+        $this->authenticateResponse($this->buildSamlResponse(confirmedInResponseTo: '_another_request'));
+    }
+
+    #[Test]
+    public function theResponseAndItsConfirmationMustAnswerTheSameRequest(): void
+    {
+        $this->messageStore->rememberRequest('_request_a');
+        $this->messageStore->rememberRequest('_request_b');
+
+        try {
+            $this->expectException(AuthenticationException::class);
+            $this->expectExceptionMessage('InResponseTo');
+
+            $this->authenticateResponse($this->buildSamlResponse(
+                inResponseTo: '_request_a',
+                confirmedInResponseTo: '_request_b',
+            ));
+        } finally {
+            $this->messageStore->consumeRequest('_request_a');
+            $this->messageStore->consumeRequest('_request_b');
+        }
     }
 
     private function configureFactoryWithConfiguration(): void
@@ -510,7 +672,7 @@ final class SamlAuthenticatorTest extends TestCase
             $this->userResolver,
             $this->eventDispatcher,
             blogContext: new BlogContext(),
-            transientManager: new TransientManager(),
+            messageStore: $this->messageStore,
             acsPath: '/saml/acs',
             crossSiteRedirector: $crossSiteRedirector,
         );
@@ -548,7 +710,7 @@ final class SamlAuthenticatorTest extends TestCase
             $this->userResolver,
             $this->eventDispatcher,
             blogContext: new BlogContext(),
-            transientManager: new TransientManager(),
+            messageStore: $this->messageStore,
             acsPath: '/saml/acs',
             crossSiteRedirector: $crossSiteRedirector,
         );
@@ -581,7 +743,7 @@ final class SamlAuthenticatorTest extends TestCase
             $this->userResolver,
             $this->eventDispatcher,
             blogContext: new BlogContext(),
-            transientManager: new TransientManager(),
+            messageStore: $this->messageStore,
             acsPath: '/saml/acs',
             crossSiteRedirector: $crossSiteRedirector,
         );

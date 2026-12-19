@@ -54,7 +54,7 @@ final class SamlLogoutListenerTest extends TestCase
         $factory = $this->createMock(SamlAuthFactory::class);
         $factory->expects(self::never())->method('getConfiguration');
 
-        $handler = new SamlLogoutHandler($factory, new AuthenticationSession());
+        $handler = new SamlLogoutHandler($factory);
         $listener = new SamlLogoutListener($handler, $this->sessionManager);
 
         // No SAML session saved for this user
@@ -74,7 +74,7 @@ final class SamlLogoutListenerTest extends TestCase
         $factory->method('getConfiguration')
             ->willThrowException(new \RuntimeException('initiateLogout() reached'));
 
-        $handler = new SamlLogoutHandler($factory, new AuthenticationSession());
+        $handler = new SamlLogoutHandler($factory);
         $listener = new SamlLogoutListener($handler, $this->sessionManager);
 
         try {
@@ -102,7 +102,7 @@ final class SamlLogoutListenerTest extends TestCase
                 throw new \RuntimeException('initiateLogout() reached');
             });
 
-        $handler = new SamlLogoutHandler($factory, new AuthenticationSession());
+        $handler = new SamlLogoutHandler($factory);
         $listener = new SamlLogoutListener($handler, $this->sessionManager);
 
         try {

@@ -35588,6 +35588,7 @@ const getServiceProviderFields = (siteUrl) => [
 const getSecurityFields = () => [toggleField("strict", (0, import_i18n.__)("Strict Mode", "wppack-saml-login"), (0, import_i18n.__)("Reject responses that do not follow the SAML specification.", "wppack-saml-login")), toggleField("wantAssertionsSigned", (0, import_i18n.__)("Require Signed Assertions", "wppack-saml-login"))];
 const getProvisioningFields = () => [
 	toggleField("autoProvision", (0, import_i18n.__)("Auto-create Users", "wppack-saml-login"), (0, import_i18n.__)("Create a WordPress user on the first login.", "wppack-saml-login")),
+	toggleField("linkExistingUsers", (0, import_i18n.__)("Link Existing Users", "wppack-saml-login"), (0, import_i18n.__)("Sign in an existing WordPress user whose email or login matches, on their first SAML login. Turn on only if your IdP controls those values: anyone who can set them there can take over the account.", "wppack-saml-login")),
 	textField("emailAttribute", (0, import_i18n.__)("Email Attribute", "wppack-saml-login")),
 	textField("firstNameAttribute", (0, import_i18n.__)("First Name Attribute", "wppack-saml-login")),
 	textField("lastNameAttribute", (0, import_i18n.__)("Last Name Attribute", "wppack-saml-login")),

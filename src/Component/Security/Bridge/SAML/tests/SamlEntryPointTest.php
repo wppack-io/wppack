@@ -23,7 +23,7 @@ use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
 use WPPack\Component\Security\Bridge\SAML\Configuration\SpSettings;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
 use WPPack\Component\Security\Bridge\SAML\SamlEntryPoint;
-use WPPack\Component\Transient\TransientManager;
+use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 
 #[CoversClass(SamlEntryPoint::class)]
 final class SamlEntryPointTest extends TestCase
@@ -98,7 +98,7 @@ final class SamlEntryPointTest extends TestCase
             $factory,
             $this->authSession,
             Request::create('https://example.com/wp-login.php'),
-            new TransientManager(),
+            new SamlMessageStore(),
         );
         $loginUrl = $entryPoint->getLoginUrl();
 
@@ -115,7 +115,7 @@ final class SamlEntryPointTest extends TestCase
             $factory,
             $this->authSession,
             Request::create('https://example.com/wp-login.php'),
-            new TransientManager(),
+            new SamlMessageStore(),
         );
         $loginUrl = $entryPoint->getLoginUrl('https://sp.example.com/dashboard');
 
@@ -134,7 +134,7 @@ final class SamlEntryPointTest extends TestCase
             $factory,
             $this->authSession,
             Request::create('https://example.com/wp-login.php'),
-            new TransientManager(),
+            new SamlMessageStore(),
         );
         $entryPoint->register();
 
@@ -157,7 +157,7 @@ final class SamlEntryPointTest extends TestCase
             $factory,
             $this->authSession,
             Request::create('https://example.com/wp-login.php', 'POST'),
-            new TransientManager(),
+            new SamlMessageStore(),
         );
         $entryPoint->register();
 
@@ -176,7 +176,7 @@ final class SamlEntryPointTest extends TestCase
             $factory,
             $this->authSession,
             Request::create('https://example.com/wp-login.php?action=logout'),
-            new TransientManager(),
+            new SamlMessageStore(),
         );
         $entryPoint->register();
 
@@ -203,7 +203,7 @@ final class SamlEntryPointTest extends TestCase
             $factory,
             $this->authSession,
             Request::create('https://example.com/wp-login.php'),
-            new TransientManager(),
+            new SamlMessageStore(),
         );
         $entryPoint->register();
 
@@ -238,7 +238,7 @@ final class SamlEntryPointTest extends TestCase
             $factory,
             $this->authSession,
             Request::create('http://example.org/wp-login.php?redirect_to=' . urlencode($redirectTo)),
-            new TransientManager(),
+            new SamlMessageStore(),
         );
         $entryPoint->register();
 
@@ -272,7 +272,7 @@ final class SamlEntryPointTest extends TestCase
             $factory,
             $this->authSession,
             Request::create('https://example.com/wp-login.php?action=logout'),
-            new TransientManager(),
+            new SamlMessageStore(),
         );
         $entryPoint->register();
 
@@ -294,7 +294,7 @@ final class SamlEntryPointTest extends TestCase
             $factory,
             $this->authSession,
             Request::create('http://example.org/wp-login.php?redirect_to=' . urlencode($redirectTo)),
-            new TransientManager(),
+            new SamlMessageStore(),
         );
 
         // Verify indirectly by checking getLoginUrl includes the relay state
@@ -312,7 +312,7 @@ final class SamlEntryPointTest extends TestCase
             $factory,
             $this->authSession,
             Request::create('https://example.com/wp-login.php'),
-            new TransientManager(),
+            new SamlMessageStore(),
         );
         $entryPoint->register();
 
@@ -327,41 +327,40 @@ final class SamlEntryPointTest extends TestCase
     }
 
     #[Test]
-    public function registerLoginUrlFilterReturnsIdpUrl(): void
+    public function registerLeavesLoginLinksOnTheLoginPage(): void
     {
-        $factory = $this->createFactory();
-
+        // A login link no longer makes an AuthnRequest each time a page
+        // renders it: wp-login.php sends the browser on to the IdP.
         $entryPoint = new SamlEntryPoint(
-            $factory,
+            $this->createFactory(),
             $this->authSession,
             Request::create('https://example.com/wp-login.php'),
-            new TransientManager(),
+            new SamlMessageStore(),
         );
         $entryPoint->register();
 
-        $url = apply_filters('login_url', 'https://example.com/wp-login.php', '');
-
-        self::assertStringStartsWith('https://idp.example.com/sso?', $url);
-        self::assertStringContainsString('SAMLRequest=', $url);
+        self::assertFalse(has_filter('login_url'));
+        self::assertSame('https://example.com/wp-login.php', apply_filters('login_url', 'https://example.com/wp-login.php', ''));
     }
 
     #[Test]
-    public function registerLoginUrlFilterPassesRedirectParam(): void
+    public function aLoginUrlRemembersItsRequestForTheResponse(): void
     {
-        $factory = $this->createFactory();
-
+        $store = new SamlMessageStore();
         $entryPoint = new SamlEntryPoint(
-            $factory,
+            $this->createFactory(),
             $this->authSession,
             Request::create('https://example.com/wp-login.php'),
-            new TransientManager(),
+            $store,
         );
-        $entryPoint->register();
 
-        $url = apply_filters('login_url', 'https://example.com/wp-login.php', 'https://example.com/dashboard');
+        $url = $entryPoint->getLoginUrl();
+        parse_str((string) parse_url($url, \PHP_URL_QUERY), $query);
+        $xml = (string) gzinflate((string) base64_decode((string) $query['SAMLRequest'], true));
+        self::assertSame(1, preg_match('/ID="([^"]+)"/', $xml, $matches));
 
-        self::assertStringStartsWith('https://idp.example.com/sso?', $url);
-        self::assertStringContainsString('RelayState=', $url);
+        self::assertTrue($store->consumeRequest($matches[1]), 'remembered');
+        self::assertFalse($store->consumeRequest($matches[1]), 'answered once');
     }
 
     #[Test]
@@ -379,7 +378,7 @@ final class SamlEntryPointTest extends TestCase
             $factory,
             $this->authSession,
             Request::create('https://example.com/wp-login.php?saml_error=true'),
-            new TransientManager(),
+            new SamlMessageStore(),
         );
         $entryPoint->register();
 
@@ -409,7 +408,7 @@ final class SamlEntryPointTest extends TestCase
             $factory,
             $this->authSession,
             Request::create('https://example.com/wp-login.php?loggedout=true'),
-            new TransientManager(),
+            new SamlMessageStore(),
         );
         $entryPoint->register();
 
@@ -434,7 +433,7 @@ final class SamlEntryPointTest extends TestCase
             $factory,
             $this->authSession,
             Request::create('https://example.com/wp-login.php?action=lostpassword'),
-            new TransientManager(),
+            new SamlMessageStore(),
         );
         $entryPoint->register();
 
@@ -457,7 +456,7 @@ final class SamlEntryPointTest extends TestCase
             $factory,
             $this->authSession,
             Request::create('https://example.com/wp-login.php?action=register'),
-            new TransientManager(),
+            new SamlMessageStore(),
         );
         $entryPoint->register();
 
@@ -480,7 +479,7 @@ final class SamlEntryPointTest extends TestCase
             $factory,
             $this->authSession,
             Request::create('https://example.com/wp-login.php?action=postpass'),
-            new TransientManager(),
+            new SamlMessageStore(),
         );
         $entryPoint->register();
 

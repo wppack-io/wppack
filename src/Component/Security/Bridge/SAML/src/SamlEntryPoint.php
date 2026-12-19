@@ -23,18 +23,15 @@ use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
-use WPPack\Component\Transient\TransientManager;
+use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 
 final class SamlEntryPoint
 {
-    private const REQUEST_ID_TRANSIENT = '_wppack_saml_request_id';
-    private const REQUEST_ID_TTL = 600;
-
     public function __construct(
         private readonly SamlAuthFactory $authFactory,
         private readonly AuthenticationSession $authSession,
         private readonly Request $request,
-        private readonly TransientManager $transientManager,
+        private readonly SamlMessageStore $messageStore,
     ) {}
 
     /**
@@ -43,13 +40,13 @@ final class SamlEntryPoint
      * login_init action redirects GET requests to IdP.
      * Allowed actions that bypass the redirect: logout, postpass.
      * The loggedout parameter redirects to home_url() to avoid re-authentication loop.
+     *
+     * Login links keep pointing at wp-login.php, which sends the browser on to
+     * the IdP: an AuthnRequest is made when someone logs in, not each time a
+     * page renders a login link.
      */
     public function register(): void
     {
-        add_filter('login_url', function (string $loginUrl, string $redirect): string {
-            return $this->getLoginUrl($redirect !== '' ? $redirect : null);
-        }, 10, 2);
-
         add_action('login_init', function (): void {
             // SSO-only: show error page instead of login form
             if ($this->request->query->has('saml_error')) {
@@ -150,8 +147,8 @@ final class SamlEntryPoint
             $authnRequest->setRelayState($returnTo);
         }
 
-        // Store request ID for InResponseTo validation
-        $this->transientManager->set(self::REQUEST_ID_TRANSIENT, $authnRequest->getID(), self::REQUEST_ID_TTL);
+        // The Response must answer this request (InResponseTo)
+        $this->messageStore->rememberRequest($authnRequest->getID());
 
         return $authnRequest;
     }

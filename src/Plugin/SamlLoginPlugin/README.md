@@ -60,8 +60,9 @@ define('SAML_DEFAULT_ROLE', 'subscriber');
 | `SAML_SP_NAMEID_FORMAT` | `emailAddress` | NameID format |
 | `SAML_STRICT` | `true` | Strict mode |
 | `SAML_DEBUG` | `false` | Debug mode |
-| `SAML_WANT_ASSERTIONS_SIGNED` | `true` | Assertion signature verification |
+| `SAML_WANT_ASSERTIONS_SIGNED` | `true` | Ask for signed assertions in the SP metadata (a signed Response or Assertion is always required) |
 | `SAML_AUTO_PROVISION` | `false` | JIT user provisioning |
+| `SAML_LINK_EXISTING_USERS` | `false` | Bind the NameID to an existing user found by email or login. Enable only when the IdP verifies email addresses |
 | `SAML_DEFAULT_ROLE` | `subscriber` | Default role for new users |
 | `SAML_ROLE_ATTRIBUTE` | `null` | SAML attribute for role mapping |
 | `SAML_ROLE_MAPPING` | `null` | JSON role mapping (e.g., `{"admins":"administrator"}`) |

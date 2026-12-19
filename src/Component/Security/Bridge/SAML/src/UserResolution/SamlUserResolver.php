@@ -20,12 +20,17 @@ use WPPack\Component\Security\Bridge\SAML\Event\SamlUserProvisionedEvent;
 use WPPack\Component\Security\Bridge\SAML\Event\SamlUserProvisionFailedEvent;
 use WPPack\Component\Security\Bridge\SAML\Event\SamlUserUpdatedEvent;
 use WPPack\Component\Security\Exception\AuthenticationException;
+use WPPack\Component\User\Exception\UserException;
 use WPPack\Component\User\UserRepositoryInterface;
 
 final class SamlUserResolver implements SamlUserResolverInterface
 {
     /**
      * @param list<SamlAttributeMapping> $customMappings Custom SAML attribute → user meta mappings
+     * @param bool $linkExistingUsers Whether a WordPress user not yet bound to a NameID may be bound
+     *                                to one whose email attribute, or sanitized NameID as login,
+     *                                matches. Only safe when the IdP owns those values: anyone who
+     *                                can set them at the IdP could take over the account.
      */
     public function __construct(
         private readonly UserRepositoryInterface $userRepository,
@@ -37,6 +42,7 @@ final class SamlUserResolver implements SamlUserResolverInterface
         private readonly ?string $displayNameAttribute = 'displayName',
         private readonly array $customMappings = [],
         private readonly ?EventDispatcherInterface $dispatcher = null,
+        private readonly bool $linkExistingUsers = false,
     ) {}
 
     private const SAML_NAMEID_META_KEY = '_wppack_saml_nameid';
@@ -74,10 +80,7 @@ final class SamlUserResolver implements SamlUserResolverInterface
             $user = $this->userRepository->findByEmail($email);
 
             if ($user instanceof \WP_User) {
-                if (!$this->isNameIdBound($user, $sanitizedNameId)) {
-                    throw new AuthenticationException('SAML NameID mismatch for existing user.');
-                }
-
+                $this->linkExistingUser($user, $sanitizedNameId);
                 $this->syncUserAttributes($user, $sanitizedNameId, $attributes, $email);
 
                 return $user;
@@ -87,7 +90,7 @@ final class SamlUserResolver implements SamlUserResolverInterface
         $user = $this->userRepository->findByLogin($sanitizedNameId);
 
         if ($user instanceof \WP_User) {
-            $this->bindNameId($user, $sanitizedNameId);
+            $this->linkExistingUser($user, $sanitizedNameId);
             $this->syncUserAttributes($user, $sanitizedNameId, $attributes, $email);
 
             return $user;
@@ -260,7 +263,12 @@ final class SamlUserResolver implements SamlUserResolverInterface
         }
 
         if ($needsUpdate) {
-            $this->userRepository->update($userdata);
+            try {
+                $this->userRepository->update($userdata);
+            } catch (UserException $e) {
+                // E.g. the IdP's email is another user's.
+                throw new AuthenticationException('Could not update the user from the SAML attributes.', previous: $e);
+            }
         }
 
         foreach ($userMeta as $key => $value) {
@@ -275,17 +283,23 @@ final class SamlUserResolver implements SamlUserResolverInterface
         }
     }
 
-    private function isNameIdBound(\WP_User $user, string $nameId): bool
+    /**
+     * A user found by email or login, not by NameID: bind them only when
+     * linking is allowed, and never when they are bound to another NameID.
+     */
+    private function linkExistingUser(\WP_User $user, string $nameId): void
     {
         $storedNameId = $this->userRepository->getMeta($user->ID, self::SAML_NAMEID_META_KEY, true);
 
-        if ($storedNameId === '' || $storedNameId === false) {
-            $this->bindNameId($user, $nameId);
-
-            return true;
+        if ($storedNameId !== '' && $storedNameId !== false) {
+            throw new AuthenticationException('SAML NameID mismatch for existing user.');
         }
 
-        return $storedNameId === $nameId;
+        if (!$this->linkExistingUsers) {
+            throw new AuthenticationException('A WordPress user with this email or login exists, and linking existing users is disabled.');
+        }
+
+        $this->bindNameId($user, $nameId);
     }
 
     private function findByNameId(string $nameId): ?\WP_User

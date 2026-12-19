@@ -113,6 +113,14 @@ const getProvisioningFields = () => [
 			'wppack-saml-login'
 		)
 	),
+	toggleField(
+		'linkExistingUsers',
+		__( 'Link Existing Users', 'wppack-saml-login' ),
+		__(
+			'Sign in an existing WordPress user whose email or login matches, on their first SAML login. Turn on only if your IdP controls those values: anyone who can set them there can take over the account.',
+			'wppack-saml-login'
+		)
+	),
 	textField(
 		'emailAttribute',
 		__( 'Email Attribute', 'wppack-saml-login' )

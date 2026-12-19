@@ -77,9 +77,9 @@ use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
 $configuration = new SamlConfiguration(
     idpSettings: $idpSettings,
     spSettings: $spSettings,
-    strict: true,                   // 厳格モード（本番環境では true 必須）
+    strict: true,                   // 現在は検証に影響しない（下記）
     debug: false,                   // デバッグモード
-    wantAssertionsSigned: true,     // 署名付きアサーション要求
+    wantAssertionsSigned: true,     // SP メタデータの WantAssertionsSigned
     wantNameIdEncrypted: false,     // NameID 暗号化要求
 );
 ```
@@ -232,8 +232,9 @@ $entryPoint->register();
 
 | フック | 説明 |
 |--------|------|
-| `login_url` フィルター | `wp-login.php` の URL を IdP SSO URL に差し替え |
 | `login_init` アクション | `wp-login.php` への GET アクセスを IdP にリダイレクト |
+
+`login_url` フィルターは登録しません。ログイン画面のリンクを描画するたびに AuthnRequest を発行すると、ページを描画するだけで多数のリクエスト ID が保存され、どのリクエストへの応答かを追えなくなるためです。ログインリンクは `wp-login.php` を指したままで、アクセス時に `login_init` で IdP にリダイレクトします。
 
 `logout`・`postpass` 以外の `action` パラメータ（`lostpassword`, `register` 等）は IdP にリダイレクトされます。`?loggedout=true` は SLO 未構成時の再認証ループを防ぐため `home_url()` にリダイレクトします。
 
@@ -258,7 +259,9 @@ XML 文字列の直接取得やファイルへの書き出しが必要な場合�
 
 ### SamlLogoutHandler
 
-SAML Single Logout（SLO）を処理します:
+SAML Single Logout（SLO）を処理します。ログアウト自体は `SamlSloController` が行います。`/saml/slo` に届いた LogoutRequest が検証を通り、その NameID が現在のユーザーに保存された NameID と一致したときだけ、SAML セッション情報を消してログアウトします。`SAMLResponse`（この SP が送った LogoutRequest への応答）ではログアウトせず、リダイレクトだけを行います。ログアウトはリクエストを送る前に済んでおり、任意のページから訪問者をログアウトさせる経路にもなるためです。
+
+
 
 ```php
 use WPPack\Component\Security\Bridge\SAML\SamlLogoutHandler;
@@ -275,16 +278,16 @@ $logoutHandler->initiateLogout(
     returnTo: home_url(),
 );
 
-// IdP-Initiated Logout: IdP からの LogoutRequest を処理
-if ($logoutHandler->isLogoutRequest()) {
-    $logoutHandler->handleIdpLogoutRequest();
-}
+// IdP-Initiated Logout: IdP からの LogoutRequest を検証し、LogoutResponse の URL を得る
+$logoutRequest = $logoutHandler->receiveLogoutRequest($request);
+$url = $logoutHandler->logoutResponseUrl($logoutRequest, $relayState);
 ```
 
 | メソッド | 説明 |
 |---------|------|
 | `initiateLogout()` | IdP に LogoutRequest を送信（`never` 返却） |
-| `handleIdpLogoutRequest()` | IdP からの LogoutRequest を処理し、`wp_logout()` + Cookie クリア |
+| `receiveLogoutRequest()` | IdP からの LogoutRequest を検証して返す。Issuer が IdP の EntityID であること、署名があり IdP の証明書で検証できること、`NotOnOrAfter` を過ぎていないことを確認し、満たさなければ `AuthenticationException` |
+| `logoutResponseUrl()` | LogoutRequest に答える LogoutResponse（`InResponseTo` 付き、Status Success）を IdP の SLO URL へ送る URL。IdP に SLO URL がなければ `null` |
 | `isLogoutRequest()` | `$_GET['SAMLRequest']` の存在チェック |
 | `isLogoutResponse()` | `$_GET['SAMLResponse']` の存在チェック |
 
@@ -375,13 +378,17 @@ $userResolver = new SamlUserResolver(
 `autoProvision: true` を設定すると、SAML 認証成功時にユーザーが存在しない場合、WordPress ユーザーを自動作成します:
 
 1. NameID メタ（`_wppack_saml_nameid`）で検索 — バインド済みユーザーの優先解決
-2. `email` 属性（`sanitize_email()` 済み）でメールアドレス検索 — 初回ログインフォールバック
-3. NameID（`sanitize_user()` 済み）でログイン名検索 — 初回ログインフォールバック
+2. `email` 属性（`sanitize_email()` 済み）でメールアドレス検索 — 初回ログインフォールバック（`linkExistingUsers: true` のときだけ）
+3. NameID（`sanitize_user()` 済み）でログイン名検索 — 初回ログインフォールバック（`linkExistingUsers: true` のときだけ）
 4. いずれも見つからない場合、`wp_insert_user()` で新規作成
 
 #### NameID バインディング
 
-初回ログイン時、SAML NameID がユーザーメタ（`_wppack_saml_nameid`）に保存されます。以降のログインではメタ検索で直接ユーザーを解決するため、IdP 側でメールアドレスやユーザー名が変更されても正しいアカウントに紐づきます。メールアドレスによるフォールバック検索では、保存済み NameID との一致を検証し、アカウント乗っ取りを防止します。
+初回ログイン時、SAML NameID がユーザーメタ（`_wppack_saml_nameid`）に保存されます。以降のログインではメタ検索で直接ユーザーを解決するため、IdP 側でメールアドレスやユーザー名が変更されても正しいアカウントに紐づきます。#### 既存ユーザーの紐付け
+
+メールアドレスやログイン名で見つかった既存ユーザー（NameID 未保存）に NameID を結び付けるのは、`linkExistingUsers: true`（プラグインでは `SAML_LINK_EXISTING_USERS`）のときだけです。デフォルトは `false` で、その場合は認証エラーになります。IdP が任意のメールアドレスを属性に載せられる構成では、管理者と同じメールアドレスを名乗るだけでそのアカウントにログインできてしまうためです。IdP がメールアドレスを検証済みで、既存ユーザーを SAML に移行する場合にだけ有効にしてください。
+
+別の NameID が保存済みのユーザーは、設定にかかわらず紐付けません。
 
 #### 属性サニタイズ
 
@@ -653,11 +660,13 @@ Google Admin での設定:
 
 | 脅威 | 対策 | 設定 |
 |------|------|------|
-| リプレイ攻撃 | `onelogin/php-saml` が InResponseTo を検証 | `strict: true` |
-| 署名偽造 | アサーション署名の検証 | `wantAssertionsSigned: true` |
+| リプレイ攻撃 | Assertion ID を有効期限まで記録し、2 回目のログインを拒否。InResponseTo はこの SP が発行したリクエストの ID であることを確認し、1 回だけ受け付ける | `SamlAuthenticator` / `SamlMessageStore` |
+| 署名偽造 | Response または Assertion の署名を常に必須とし、IdP の証明書で検証 | `SamlAuthenticator` |
+| 別 SP 向けアサーションの流用 | Destination・SubjectConfirmation の Recipient が ACS URL、AudienceRestriction が SP の EntityID、Issuer が IdP の EntityID であることを検証 | `SamlAuthenticator` |
+| 強制ログアウト | 署名付きで IdP が発行した LogoutRequest のうち、現在のユーザーの NameID 宛てのものだけでログアウト | `SamlSloController` |
 | NameID 傍受 | NameID の暗号化 | `wantNameIdEncrypted: true` |
 | オープンリダイレクト | 同一オリジンチェック + `wp_validate_redirect()` で RelayState を検証 | `SamlAuthenticator` |
-| アカウント乗っ取り | NameID バインディングによるメール照合の安全性確保 | `SamlUserResolver` |
+| アカウント乗っ取り | NameID バインディング。メールアドレス・ログイン名で見つかった既存ユーザーはデフォルトで紐付けない | `SamlUserResolver`（`linkExistingUsers`） |
 | XSS / プロフィール改ざん | SAML 属性を `sanitize_text_field()` / `sanitize_email()` でサニタイズ | `SamlUserResolver` |
 | セッション固定 | 認証成功時に既存セッションをクリアしてから再発行 | `SamlAuthenticator` |
 | 情報漏洩 | エラーメッセージを汎用化、詳細はフック経由で通知 | `SamlAuthenticator` |
@@ -666,9 +675,9 @@ Google Admin での設定:
 | ユーザー列挙 | 認証失敗時の一律エラーページ | `onAuthenticationFailure()` |
 | 権限昇格 | JIT プロビジョニング時のデフォルトロール制限 | `SamlUserResolver` |
 
-本番環境では以下の設定を**必須**:
-- `strict: true`（**必須** — 署名検証・InResponseTo 検証を強制。`false` にするとリプレイ攻撃や署名偽造に対して脆弱になる）
-- `wantAssertionsSigned: true`（必須）
+署名・宛先・Audience・有効期限・リプレイの検証は、`strict` と `wantAssertionsSigned` の値にかかわらず常に行います。`wantAssertionsSigned` は SP メタデータで IdP に Assertion の署名を求めるかどうかだけを決めます。
+
+本番環境では以下を推奨します:
 - `debug: false`
 - HTTPS の使用（ACS URL、SLO URL）
 

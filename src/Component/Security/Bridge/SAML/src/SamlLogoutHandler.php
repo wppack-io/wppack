@@ -19,16 +19,19 @@ use LightSaml\Helper;
 use LightSaml\Model\Assertion\Issuer;
 use LightSaml\Model\Assertion\NameID;
 use LightSaml\Model\Protocol\LogoutRequest;
+use LightSaml\Model\Protocol\LogoutResponse;
+use LightSaml\Model\Protocol\Status;
+use LightSaml\Model\Protocol\StatusCode;
+use LightSaml\Model\XmlDSig\AbstractSignatureReader;
 use LightSaml\SamlConstants;
 use WPPack\Component\HttpFoundation\Request;
-use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
+use WPPack\Component\Security\Exception\AuthenticationException;
 
 final class SamlLogoutHandler
 {
     public function __construct(
         private readonly SamlAuthFactory $authFactory,
-        private readonly AuthenticationSession $authSession,
         private readonly ?string $redirectAfterLogout = null,
     ) {}
 
@@ -74,20 +77,92 @@ final class SamlLogoutHandler
     }
 
     /**
-     * Handle an IdP-initiated LogoutRequest received via HTTP-Redirect binding.
+     * The LogoutRequest of an IdP-initiated logout, once it is known to be the
+     * IdP's: signed with its key, issued by it, not expired. Anyone can send
+     * a browser to the SLO URL, so an unchecked request would log users out.
+     *
+     * @throws AuthenticationException when it is not
      */
-    public function handleIdpLogoutRequest(Request $request): void
+    public function receiveLogoutRequest(Request $request): LogoutRequest
     {
         $symfonyRequest = SamlAuthFactory::toSymfonyRequest($request);
-        $bindingFactory = $this->authFactory->createBindingFactory();
 
-        $binding = $bindingFactory->getBindingByRequest($symfonyRequest);
+        try {
+            $binding = $this->authFactory->createBindingFactory()->getBindingByRequest($symfonyRequest);
+            $messageContext = new MessageContext();
+            $binding->receive($symfonyRequest, $messageContext);
+            $message = $messageContext->getMessage();
+        } catch (\Throwable $e) {
+            throw new AuthenticationException('Invalid SAML LogoutRequest.', previous: $e);
+        }
+
+        if (!$message instanceof LogoutRequest) {
+            throw new AuthenticationException('SAML message is not a LogoutRequest.');
+        }
+
+        $config = $this->authFactory->getConfiguration();
+
+        if ($message->getIssuer()?->getValue() !== $config->getIdpEntityId()) {
+            throw new AuthenticationException('SAML LogoutRequest is from another Issuer.');
+        }
+
+        $signature = $message->getSignature();
+        $publicKey = $this->authFactory->createCredential()->getPublicKey();
+
+        if (!$signature instanceof AbstractSignatureReader || $publicKey === null) {
+            throw new AuthenticationException('SAML LogoutRequest is not signed.');
+        }
+
+        try {
+            $valid = $signature->validate($publicKey);
+        } catch (\Throwable $e) {
+            throw new AuthenticationException('SAML LogoutRequest has no valid signature.', previous: $e);
+        }
+
+        if ($valid !== true) {
+            throw new AuthenticationException('SAML LogoutRequest has no valid signature.');
+        }
+
+        $notOnOrAfter = $message->getNotOnOrAfterTimestamp();
+        if ($notOnOrAfter !== null && !Helper::validateNotOnOrAfter($notOnOrAfter, time(), 120)) {
+            throw new AuthenticationException('SAML LogoutRequest has expired.');
+        }
+
+        return $message;
+    }
+
+    /**
+     * Where to send the browser with the LogoutResponse to a LogoutRequest of
+     * the IdP, or null when the IdP has no SLO URL.
+     */
+    public function logoutResponseUrl(LogoutRequest $logoutRequest, ?string $relayState): ?string
+    {
+        $config = $this->authFactory->getConfiguration();
+        $destination = $config->getIdpSloUrl();
+
+        if ($destination === null || $destination === '') {
+            return null;
+        }
+
+        $logoutResponse = new LogoutResponse();
+        $logoutResponse->setID(Helper::generateID());
+        $logoutResponse->setIssueInstant(new \DateTime());
+        $logoutResponse->setDestination($destination);
+        $logoutResponse->setIssuer(new Issuer($config->getSpEntityId()));
+        $logoutResponse->setInResponseTo($logoutRequest->getID());
+        $logoutResponse->setStatus(new Status(new StatusCode(SamlConstants::STATUS_SUCCESS)));
+
+        if ($relayState !== null && $relayState !== '') {
+            $logoutResponse->setRelayState($relayState);
+        }
+
         $messageContext = new MessageContext();
-        $binding->receive($symfonyRequest, $messageContext);
+        $messageContext->setMessage($logoutResponse);
 
-        // The received message should be a LogoutRequest — process it
-        // by logging out the local WordPress session.
-        $this->authSession->logout();
+        /** @var \Symfony\Component\HttpFoundation\RedirectResponse $symfonyResponse */
+        $symfonyResponse = (new HttpRedirectBinding())->send($messageContext);
+
+        return $symfonyResponse->getTargetUrl();
     }
 
     public function isLogoutRequest(Request $request): bool

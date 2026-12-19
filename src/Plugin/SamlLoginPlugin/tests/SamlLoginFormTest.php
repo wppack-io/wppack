@@ -23,7 +23,7 @@ use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
 use WPPack\Component\Security\Bridge\SAML\Configuration\SpSettings;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
 use WPPack\Component\Security\Bridge\SAML\SamlEntryPoint;
-use WPPack\Component\Transient\TransientManager;
+use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 use WPPack\Plugin\SamlLoginPlugin\SamlLoginForm;
 
 #[CoversClass(SamlLoginForm::class)]
@@ -72,7 +72,7 @@ final class SamlLoginFormTest extends TestCase
             $factory,
             $this->authSession,
             Request::create('https://example.com/wp-login.php'),
-            new TransientManager(),
+            new SamlMessageStore(),
         );
     }
 

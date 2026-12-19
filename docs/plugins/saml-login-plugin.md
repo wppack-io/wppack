@@ -82,10 +82,12 @@ src/Plugin/SamlLoginPlugin/
 ┌─ IdP-Initiated SLO ───────────────────────────┐
 │                                                │
 │  1. IdP が /saml/slo に SAMLRequest を GET     │
-│     → SamlRouteRegistrar → SamlLogoutHandler   │
-│     → handleIdpLogoutRequest()                 │
-│     → wp_logout() + wp_clear_auth_cookie()     │
-│     → home_url() にリダイレクト                 │
+│     → SamlSloController                        │
+│     → receiveLogoutRequest()（Issuer・署名・   │
+│       有効期限を検証、失敗は 400）             │
+│  2. NameID が現在のユーザーのものならログアウト │
+│  3. LogoutResponse を IdP の SLO URL へ返す    │
+│     （SLO URL がなければ home_url()）          │
 │                                                │
 └────────────────────────────────────────────────┘
 ```
@@ -130,10 +132,11 @@ WPPack\Plugin\SamlLoginPlugin\
 | `SAML_SP_ACS_URL` | `home_url('/saml/acs')` | SP ACS URL |
 | `SAML_SP_SLO_URL` | `home_url('/saml/slo')` | SP SLO URL |
 | `SAML_SP_NAMEID_FORMAT` | `unspecified` | NameID フォーマット |
-| `SAML_STRICT` | `true` | Strict モード |
+| `SAML_STRICT` | `true` | Strict モード（検証は値にかかわらず常に行う） |
 | `SAML_DEBUG` | `false` | デバッグモード |
-| `SAML_WANT_ASSERTIONS_SIGNED` | `true` | 署名検証 |
+| `SAML_WANT_ASSERTIONS_SIGNED` | `true` | SP メタデータで Assertion の署名を求める（Response か Assertion の署名は常に必須） |
 | `SAML_AUTO_PROVISION` | `false` | JIT プロビジョニング |
+| `SAML_LINK_EXISTING_USERS` | `false` | メールアドレス・ログイン名で見つかった既存ユーザーに NameID を紐付ける |
 | `SAML_DEFAULT_ROLE` | `subscriber` | 新規ユーザーのデフォルトロール |
 | `SAML_EMAIL_ATTRIBUTE` | `email` | メールアドレス属性名 |
 | `SAML_FIRST_NAME_ATTRIBUTE` | `firstName` | 名属性名 |
@@ -242,6 +245,16 @@ SAML 属性から以下のユーザー情報が同期されます（新規作成
 - `lastName` → `last_name`
 - `displayName` → `display_name`
 
+### 既存ユーザーの紐付け
+
+NameID が未保存の既存ユーザーは、デフォルトでは SAML でログインできません。IdP から届いたメールアドレスやログイン名が既存ユーザーと一致すると、認証エラーになります。既存ユーザーを SAML に移行するときは、IdP がメールアドレスを検証している場合に限り有効にしてください:
+
+```php
+define('SAML_LINK_EXISTING_USERS', true);
+```
+
+初回ログインで NameID が保存され、以降は NameID で解決します。別の NameID が保存済みのユーザーは紐付けません。
+
 #### 属性名のカスタマイズ
 
 IdP の属性名がデフォルト値と異なる場合、環境変数でオーバーライドできます:
@@ -326,7 +339,9 @@ define('SAML_ROLE_MAPPING', '{"admins":"administrator","editors":"editor","autho
 ## セキュリティ考慮事項
 
 - **証明書管理**: 本番では `SAML_IDP_X509_CERT_FILE` でファイルパスを指定。環境変数に証明書を直接格納する場合はシークレット管理サービスを利用
-- **Strict モード**: `SAML_STRICT=true`（デフォルト）を推奨。Destination、Issuer、InResponseTo の厳格な検証を有効化
-- **署名検証**: `SAML_WANT_ASSERTIONS_SIGNED=true`（デフォルト）で Assertion の署名を必須化
+- **レスポンス検証**: Response または Assertion の署名を常に必須とします。Destination・Recipient が ACS URL、Audience が SP の EntityID、Issuer が IdP の EntityID であること、有効期限内であることを検証します
+- **リプレイ防止**: 同じ Assertion では 1 回しかログインできません。InResponseTo は、この SP が発行した未使用のリクエスト ID である必要があります（ネットワーク全体で共有するサイトトランジェントに保存）
+- **既存ユーザーの紐付け**: `SAML_LINK_EXISTING_USERS=false`（デフォルト）。メールアドレスの一致だけで既存アカウントにログインさせません
+- **SLO**: 署名のない LogoutRequest は拒否します。`SAMLResponse` だけではログアウトしません
 - **NameID バインディング**: ユーザーの NameID を `wp_usermeta` に保存し、NameID の変更によるなりすましを防止
 - **SensitiveParameter**: 証明書は `#[\SensitiveParameter]` 属性でスタックトレースからの漏洩を防止
