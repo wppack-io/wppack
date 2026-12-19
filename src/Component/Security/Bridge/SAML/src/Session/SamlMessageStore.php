@@ -53,9 +53,10 @@ final readonly class SamlMessageStore
     {
         $key = self::key(self::REQUEST_PREFIX, $requestId);
         $stored = $this->transients->get($key);
-        $this->transients->delete($key);
 
-        if (!\is_array($stored)) {
+        // Of two Responses answering it at the same time, only the one that
+        // deleted it goes on
+        if (!\is_array($stored) || !$this->transients->delete($key)) {
             return null;
         }
 
@@ -70,7 +71,9 @@ final readonly class SamlMessageStore
 
     /**
      * Records an Assertion as used until it expires. False when it was used
-     * already: a replay.
+     * already: a replay. Two copies posted at the same time can both pass
+     * here, but they answer the same request, which only one of them can
+     * consume.
      */
     public function useAssertion(string $assertionId, int $expiresAt): bool
     {
