@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Plugin\S3StoragePlugin\Tests\Attachment;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\HttpFoundation\Request;
@@ -73,6 +74,31 @@ final class RegisterAttachmentControllerTest extends TestCase
         );
 
         $response = $controller->__invoke($request);
+
+        self::assertSame(400, $response->statusCode);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function unsafeKeys(): iterable
+    {
+        yield 'parent segment' => ['uploads/2026/12/../../../wp-config.php'];
+        yield 'current segment' => ['uploads/./2026/a.jpg'];
+        yield 'empty segment' => ['uploads//a.jpg'];
+        yield 'backslash' => ['uploads/2026\\a.jpg'];
+        yield 'control character' => ["uploads/a\nb.jpg"];
+    }
+
+    #[Test]
+    #[DataProvider('unsafeKeys')]
+    public function refusesAKeyThatIsNotAPlainPath(string $key): void
+    {
+        $adapter = $this->createMock(StorageAdapterInterface::class);
+        $adapter->expects(self::never())->method('fileExists');
+        $controller = $this->createController(adapter: $adapter);
+
+        $response = $controller->__invoke(new Request(content: (string) json_encode(['key' => $key])));
 
         self::assertSame(400, $response->statusCode);
     }

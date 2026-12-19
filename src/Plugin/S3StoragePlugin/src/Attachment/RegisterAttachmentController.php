@@ -47,6 +47,10 @@ final class RegisterAttachmentController extends AbstractRestController
             return $this->json(['error' => 'The "key" parameter is required.'], 400);
         }
 
+        if (!self::isPlainKey($key)) {
+            return $this->json(['error' => 'The "key" parameter is not a valid object key.'], 400);
+        }
+
         if ($this->registrar->isResizedImage($key)) {
             return $this->json(['error' => 'Resized images cannot be registered as attachments.'], 400);
         }
@@ -93,5 +97,25 @@ final class RegisterAttachmentController extends AbstractRestController
         }
 
         return $this->created($attachment);
+    }
+
+    /**
+     * Whether a key has no empty, "." or ".." segment and no backslash or
+     * control character, so that it names the same file wherever WordPress
+     * uses it as a path.
+     */
+    private static function isPlainKey(string $key): bool
+    {
+        if (preg_match('/[\\\\\x00-\x1F\x7F]/', $key) === 1) {
+            return false;
+        }
+
+        foreach (explode('/', ltrim($key, '/')) as $segment) {
+            if ($segment === '' || $segment === '.' || $segment === '..') {
+                return false;
+            }
+        }
+
+        return true;
     }
 }
