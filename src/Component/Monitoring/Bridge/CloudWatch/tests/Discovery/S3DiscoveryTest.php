@@ -35,7 +35,7 @@ final class S3DiscoveryTest extends TestCase
             $_ENV['AWS_DEFAULT_REGION'],
         );
 
-        delete_option(S3StorageConfiguration::OPTION_NAME);
+        delete_site_option(S3StorageConfiguration::OPTION_NAME);
     }
 
     // ──────────────────────────────────────────────
@@ -105,7 +105,7 @@ final class S3DiscoveryTest extends TestCase
     #[Test]
     public function discoversFromWpOption(): void
     {
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [
                 's3://option-bucket' => [
                     'dsn' => 's3://AKIA:secret@option-bucket?region=eu-west-1',
@@ -132,7 +132,7 @@ final class S3DiscoveryTest extends TestCase
     {
         putenv('STORAGE_DSN=s3://env-bucket?region=ap-northeast-1');
 
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [
                 's3://option-bucket' => [
                     'dsn' => 's3://option-bucket?region=eu-west-1',

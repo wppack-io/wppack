@@ -20,7 +20,7 @@
 ## アーキテクチャ概要
 
 ```
-MonitoringProviderInterface    ← プロバイダ検出（Auto-Discovery, wp_options）
+MonitoringProviderInterface    ← プロバイダ検出（Auto-Discovery, ネットワークオプション）
     ↓
 MonitoringRegistry             ← 全プロバイダ収集
     ↓

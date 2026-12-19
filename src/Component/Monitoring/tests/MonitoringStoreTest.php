@@ -24,18 +24,18 @@ use WPPack\Component\Monitoring\MetricTimeRange;
 use WPPack\Component\Monitoring\MonitoringProvider;
 use WPPack\Component\Monitoring\MonitoringStore;
 use WPPack\Component\Monitoring\ProviderSettings;
-use WPPack\Component\Option\OptionManager;
+use WPPack\Component\Option\SiteOptionManager;
 
 #[CoversClass(MonitoringStore::class)]
 final class MonitoringStoreTest extends TestCase
 {
     private const OPTION = 'wppack_monitoring_providers';
 
-    private OptionManager $options;
+    private SiteOptionManager $options;
 
     protected function setUp(): void
     {
-        $this->options = new OptionManager();
+        $this->options = new SiteOptionManager();
         $this->options->delete(self::OPTION);
     }
 

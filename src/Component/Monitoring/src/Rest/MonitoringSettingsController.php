@@ -20,12 +20,16 @@ use WPPack\Component\Monitoring\MonitoringProvider;
 use WPPack\Component\Monitoring\MonitoringRegistry;
 use WPPack\Component\Monitoring\MonitoringStore;
 use WPPack\Component\Rest\AbstractRestController;
+use WPPack\Component\Rest\Attribute\Permission;
 use WPPack\Component\Rest\Attribute\RestRoute;
 use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
+use WPPack\Component\Site\BlogContext;
+use WPPack\Component\Site\BlogContextInterface;
 
 #[RestRoute(namespace: 'wppack/v1/monitoring')]
 #[IsGranted('manage_options')]
+#[Permission(callback: 'mayChangeNetworkSettings')]
 final class MonitoringSettingsController extends AbstractRestController
 {
     private const MASKED_VALUE = '********';
@@ -33,7 +37,18 @@ final class MonitoringSettingsController extends AbstractRestController
     public function __construct(
         private readonly MonitoringStore $store,
         private readonly MonitoringRegistry $registry,
+        private readonly BlogContextInterface $blogContext = new BlogContext(),
     ) {}
+
+    /**
+     * The metrics are those of the infrastructure, which a network shares: on
+     * a multisite only a network administrator may see or change them, not
+     * the administrator of one site.
+     */
+    public function mayChangeNetworkSettings(): bool
+    {
+        return !$this->blogContext->isMultisite() || current_user_can('manage_network_options');
+    }
 
     #[RestRoute(route: '/providers', methods: HttpMethod::GET)]
     public function listProviders(): JsonResponse

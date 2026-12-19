@@ -69,7 +69,9 @@ final class MonitoringPlugin extends AbstractPlugin
         /** @var MonitoringCollector $collector */
         $collector = $container->get(MonitoringCollector::class);
         $dashboardPage->setCollector($collector);
-        $pageRegistry->register($dashboardPage, $this->isNetworkActivated());
+        // The metrics are the network's: on a network they are seen in the
+        // network admin, however the plugin is activated.
+        $pageRegistry->register($dashboardPage, is_multisite());
 
         /** @var RestRegistry $restRegistry */
         $restRegistry = $container->get(RestRegistry::class);

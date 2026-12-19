@@ -27,7 +27,7 @@ use WPPack\Component\Monitoring\MonitoringRegistry;
 use WPPack\Component\Monitoring\MonitoringStore;
 use WPPack\Component\Monitoring\Rest\MonitoringController;
 use WPPack\Component\Monitoring\Rest\MonitoringSettingsController;
-use WPPack\Component\Option\OptionManager;
+use WPPack\Component\Option\SiteOptionManager;
 use WPPack\Component\Transient\TransientManager;
 
 final class MonitoringServiceProvider implements ServiceProviderInterface
@@ -38,9 +38,10 @@ final class MonitoringServiceProvider implements ServiceProviderInterface
 
     public function register(ContainerBuilder $builder): void
     {
-        // OptionManager
-        if (!$builder->hasDefinition(OptionManager::class)) {
-            $builder->register(OptionManager::class);
+        // SiteOptionManager: the providers watch the infrastructure, which a
+        // network shares
+        if (!$builder->hasDefinition(SiteOptionManager::class)) {
+            $builder->register(SiteOptionManager::class);
         }
 
         // TransientManager
@@ -55,7 +56,7 @@ final class MonitoringServiceProvider implements ServiceProviderInterface
 
         // Store (MonitoringProviderInterface — user-managed providers)
         $storeDefinition = $builder->register(MonitoringStore::class)
-            ->addArgument(new Reference(OptionManager::class))
+            ->addArgument(new Reference(SiteOptionManager::class))
             ->addTag(RegisterMetricProvidersPass::TAG);
         if ($hasLogger) {
             $storeDefinition->addArgument(new Reference(LoggerInterface::class));

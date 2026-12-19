@@ -9,7 +9,8 @@
         "wppack/dependency-injection": "^1.0",
         "wppack/kernel": "^1.0",
         "wppack/monitoring": "^1.0",
-        "wppack/rest": "^1.0"
+        "wppack/rest": "^1.0",
+        "wppack/site": "^1.0"
     },
     "suggest": {
         "wppack/cloudwatch-monitoring": "Required for AWS CloudWatch metric collection"

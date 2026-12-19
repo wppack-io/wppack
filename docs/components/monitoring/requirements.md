@@ -70,7 +70,7 @@ Plugins register providers and metrics via `MetricSourceProviderInterface` in th
 
 ### 2. User-created (unlocked)
 
-Users create providers and metrics from the Monitoring settings page. These are stored in `wp_options` and can be edited/deleted.
+Users create providers and metrics from the Monitoring settings page. These are stored in a network option (`get_site_option()`; `wp_options` on a single site) and can be edited/deleted. On a multisite, only a user with `manage_network_options` may see or change them.
 
 Example: User creates an "RDS" provider with CloudWatch credentials, then adds metrics like `DatabaseConnections`, `CPUUtilization`, etc.
 
@@ -200,12 +200,12 @@ AWS CloudWatch ダッシュボード風の情報集約型レイアウト。プ�
 For plugin-registered providers, settings resolve in order:
 1. PHP constants (e.g., `WPPACK_MONITORING_ELASTICACHE_REGION`)
 2. Environment variables
-3. Provider settings from Monitoring settings page (wp_options)
+3. Provider settings from Monitoring settings page (network option)
 4. Defaults
 
 ## Storage
 
-- Provider settings: `wp_options` key `wppack_monitoring_providers`
+- Provider settings: network option `wppack_monitoring_providers`
 - User-created metrics: embedded in provider data
 - Plugin-registered providers/metrics: in-memory only (via `MetricSourceProviderInterface`)
 

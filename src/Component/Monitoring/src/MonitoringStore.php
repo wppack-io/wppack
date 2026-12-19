@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Component\Monitoring;
 
 use Psr\Log\LoggerInterface;
-use WPPack\Component\Option\OptionManager;
+use WPPack\Component\Option\SiteOptionManager;
 
 final class MonitoringStore implements MonitoringProviderInterface
 {
@@ -28,7 +28,7 @@ final class MonitoringStore implements MonitoringProviderInterface
      * @param iterable<MetricProviderInterface> $bridges
      */
     public function __construct(
-        private readonly OptionManager $options,
+        private readonly SiteOptionManager $options,
         iterable $bridges = [],
         private readonly ?LoggerInterface $logger = null,
     ) {

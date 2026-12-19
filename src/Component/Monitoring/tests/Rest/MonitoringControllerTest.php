@@ -26,6 +26,8 @@ use WPPack\Component\Monitoring\MonitoringCollector;
 use WPPack\Component\Monitoring\MonitoringProvider;
 use WPPack\Component\Monitoring\MonitoringRegistry;
 use WPPack\Component\Monitoring\Rest\MonitoringController;
+use WPPack\Component\Rest\Attribute\Permission;
+use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Component\Transient\TransientManager;
 
 #[CoversClass(MonitoringController::class)]
@@ -248,5 +250,50 @@ final class MonitoringControllerTest extends TestCase
         self::assertArrayHasKey('results', $body);
         self::assertArrayHasKey('providers', $body);
         self::assertArrayHasKey('bridges', $body);
+    }
+
+    #[Test]
+    public function routesAskForTheNetworkCheck(): void
+    {
+        $permission = (new \ReflectionClass(MonitoringController::class))->getAttributes(Permission::class)[0]->newInstance();
+
+        self::assertSame('mayChangeNetworkSettings', $permission->callback);
+    }
+
+    #[Test]
+    public function onANetworkASiteAdministratorMayNotChangeTheSettings(): void
+    {
+        $userId = wp_insert_user([
+            'user_login' => 'site-admin-' . uniqid(),
+            'user_pass' => wp_generate_password(),
+            'user_email' => uniqid() . '@example.com',
+            'role' => 'administrator',
+        ]);
+        self::assertIsInt($userId);
+        $previous = get_current_user_id();
+        wp_set_current_user($userId);
+
+        try {
+            self::assertTrue($this->controllerOn(multisite: false)->mayChangeNetworkSettings());
+            self::assertFalse($this->controllerOn(multisite: true)->mayChangeNetworkSettings());
+
+            (new \WP_User($userId))->add_cap('manage_network_options');
+            // The current user is cached by ID: load it again.
+            wp_set_current_user(0);
+            wp_set_current_user($userId);
+            self::assertTrue($this->controllerOn(multisite: true)->mayChangeNetworkSettings());
+        } finally {
+            wp_set_current_user($previous);
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+            wp_delete_user($userId);
+        }
+    }
+
+    private function controllerOn(bool $multisite): MonitoringController
+    {
+        $blogContext = $this->createStub(BlogContextInterface::class);
+        $blogContext->method('isMultisite')->willReturn($multisite);
+
+        return new MonitoringController(new MonitoringCollector(new MonitoringRegistry(), [], $this->transients), new MonitoringRegistry(), $blogContext);
     }
 }

@@ -18,7 +18,9 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use WPPack\Component\Monitoring\MonitoringStore;
-use WPPack\Component\Option\OptionManager;
+use WPPack\Component\Option\SiteOptionManager;
+use WPPack\Component\Rest\Attribute\Permission;
+use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Plugin\MonitoringPlugin\Rest\SyncTemplatesController;
 use WPPack\Plugin\MonitoringPlugin\Template\MetricTemplateRegistry;
 
@@ -27,11 +29,11 @@ final class SyncTemplatesControllerTest extends TestCase
 {
     private const OPTION = 'wppack_monitoring_providers';
 
-    private OptionManager $options;
+    private SiteOptionManager $options;
 
     protected function setUp(): void
     {
-        $this->options = new OptionManager();
+        $this->options = new SiteOptionManager();
         $this->options->delete(self::OPTION);
     }
 
@@ -218,5 +220,50 @@ final class SyncTemplatesControllerTest extends TestCase
 
         self::assertNotNull($logger->logged);
         self::assertStringContainsString('Template sync completed', $logger->logged);
+    }
+
+    #[Test]
+    public function routesAskForTheNetworkCheck(): void
+    {
+        $permission = (new \ReflectionClass(SyncTemplatesController::class))->getAttributes(Permission::class)[0]->newInstance();
+
+        self::assertSame('mayChangeNetworkSettings', $permission->callback);
+    }
+
+    #[Test]
+    public function onANetworkASiteAdministratorMayNotChangeTheSettings(): void
+    {
+        $userId = wp_insert_user([
+            'user_login' => 'site-admin-' . uniqid(),
+            'user_pass' => wp_generate_password(),
+            'user_email' => uniqid() . '@example.com',
+            'role' => 'administrator',
+        ]);
+        self::assertIsInt($userId);
+        $previous = get_current_user_id();
+        wp_set_current_user($userId);
+
+        try {
+            self::assertTrue($this->controllerOn(multisite: false)->mayChangeNetworkSettings());
+            self::assertFalse($this->controllerOn(multisite: true)->mayChangeNetworkSettings());
+
+            (new \WP_User($userId))->add_cap('manage_network_options');
+            // The current user is cached by ID: load it again.
+            wp_set_current_user(0);
+            wp_set_current_user($userId);
+            self::assertTrue($this->controllerOn(multisite: true)->mayChangeNetworkSettings());
+        } finally {
+            wp_set_current_user($previous);
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+            wp_delete_user($userId);
+        }
+    }
+
+    private function controllerOn(bool $multisite): SyncTemplatesController
+    {
+        $blogContext = $this->createStub(BlogContextInterface::class);
+        $blogContext->method('isMultisite')->willReturn($multisite);
+
+        return new SyncTemplatesController(new MonitoringStore($this->options), new MetricTemplateRegistry(), null, $blogContext);
     }
 }

@@ -23,7 +23,7 @@ use WPPack\Component\Monitoring\MonitoringRegistry;
 use WPPack\Component\Monitoring\MonitoringStore;
 use WPPack\Component\Monitoring\Rest\MonitoringController;
 use WPPack\Component\Monitoring\Rest\MonitoringSettingsController;
-use WPPack\Component\Option\OptionManager;
+use WPPack\Component\Option\SiteOptionManager;
 use WPPack\Component\Transient\TransientManager;
 
 #[CoversClass(MonitoringServiceProvider::class)]
@@ -36,7 +36,7 @@ final class MonitoringServiceProviderTest extends TestCase
 
         (new MonitoringServiceProvider())->register($builder);
 
-        self::assertTrue($builder->hasDefinition(OptionManager::class));
+        self::assertTrue($builder->hasDefinition(SiteOptionManager::class));
         self::assertTrue($builder->hasDefinition(TransientManager::class));
         self::assertTrue($builder->hasDefinition(MonitoringRegistry::class));
         self::assertTrue($builder->hasDefinition(MonitoringStore::class));
@@ -49,11 +49,11 @@ final class MonitoringServiceProviderTest extends TestCase
     public function doesNotOverrideExistingOptionManager(): void
     {
         $builder = new ContainerBuilder();
-        $existing = $builder->register(OptionManager::class);
+        $existing = $builder->register(SiteOptionManager::class);
 
         (new MonitoringServiceProvider())->register($builder);
 
-        self::assertSame($existing, $builder->findDefinition(OptionManager::class));
+        self::assertSame($existing, $builder->findDefinition(SiteOptionManager::class));
     }
 
     #[Test]

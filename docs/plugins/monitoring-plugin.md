@@ -25,7 +25,7 @@ MonitoringPlugin (wppack/monitoring-plugin)
 Monitoring (wppack/monitoring)
 ├── MonitoringRegistry (provider collection)
 ├── MonitoringCollector (query + cache)
-├── MonitoringStore (wp_options persistence)
+├── MonitoringStore (network option persistence)
 └── REST API Controllers
     ↓
 Bridges
@@ -112,7 +112,9 @@ src/Plugin/MonitoringPlugin/
 
 ## REST API
 
-すべてのエンドポイントは `wppack/v1/monitoring` 名前空間で、`manage_options` 権限が必要です。
+すべてのエンドポイントは `wppack/v1/monitoring` 名前空間で、`manage_options` 権限が必要です。マルチサイトでは `manage_network_options` も必要です。メトリクスはネットワークで共有するインフラのものなので、サイトの管理者は見ることも変更することもできません。
+
+マルチサイトでは、プロバイダの設定はネットワーク全体で 1 つ（ネットワークオプション）で、ダッシュボードはネットワーク管理画面に置かれます。以前の版でサイトごとに保存したプロバイダは読まれないため、作り直してください。
 
 | メソッド | パス | 説明 |
 |---------|------|------|
