@@ -28,6 +28,9 @@ final class StorageStreamWrapper
     /** @var array<string, StatCache> */
     private static array $statCaches = [];
 
+    /** @var array<string, string> */
+    private static array $roots = [];
+
     /** @var resource|null */
     private $body;
 
@@ -42,7 +45,14 @@ final class StorageStreamWrapper
     private array $dirEntries = [];
     private int $dirIndex = 0;
 
-    public static function register(string $protocol, StorageAdapterInterface $adapter): void
+    /**
+     * Register a protocol for an adapter.
+     *
+     * With a root, paths name it first, as in "s3://my-bucket/2024/01/a.jpg",
+     * and the adapter is given the rest ("2024/01/a.jpg"). A path outside
+     * the root names nothing.
+     */
+    public static function register(string $protocol, StorageAdapterInterface $adapter, string $root = ''): void
     {
         if (\in_array($protocol, stream_get_wrappers(), true)) {
             stream_wrapper_unregister($protocol);
@@ -51,6 +61,7 @@ final class StorageStreamWrapper
         stream_wrapper_register($protocol, self::class, \STREAM_IS_URL);
         self::$adapters[$protocol] = $adapter;
         self::$statCaches[$protocol] = new StatCache();
+        self::$roots[$protocol] = trim($root, '/');
     }
 
     public static function unregister(string $protocol): void
@@ -59,7 +70,7 @@ final class StorageStreamWrapper
             stream_wrapper_unregister($protocol);
         }
 
-        unset(self::$adapters[$protocol], self::$statCaches[$protocol]);
+        unset(self::$adapters[$protocol], self::$statCaches[$protocol], self::$roots[$protocol]);
     }
 
     public static function getAdapter(string $protocol): ?StorageAdapterInterface
@@ -79,13 +90,18 @@ final class StorageStreamWrapper
     public function stream_open(string $path, string $mode, int $options, ?string &$opened_path): bool
     {
         $this->initProtocol($path);
-        $this->path = $this->parsePath($path);
         $this->mode = rtrim($mode, 'bt');
 
         $adapter = $this->getAdapterForProtocol();
         if ($adapter === null) {
             return $this->triggerError('No adapter registered for protocol: ' . $this->protocol, $options);
         }
+
+        $storagePath = $this->parsePath($path);
+        if ($storagePath === null) {
+            return $this->triggerError('Path is outside the storage root: ' . $path, $options);
+        }
+        $this->path = $storagePath;
 
         $this->readable = \in_array($this->mode, ['r', 'r+', 'w+', 'a+', 'x+', 'c+'], true);
         $this->writable = $this->mode !== 'r';
@@ -242,6 +258,9 @@ final class StorageStreamWrapper
     {
         $this->initProtocol($path);
         $storagePath = $this->parsePath($path);
+        if ($storagePath === null) {
+            return false;
+        }
 
         // Check stat cache
         $statCache = self::$statCaches[$this->protocol] ?? null;
@@ -291,6 +310,9 @@ final class StorageStreamWrapper
     {
         $this->initProtocol($path);
         $storagePath = $this->parsePath($path);
+        if ($storagePath === null) {
+            return false;
+        }
 
         $adapter = $this->getAdapterForProtocol();
         if ($adapter === null) {
@@ -312,6 +334,9 @@ final class StorageStreamWrapper
         $this->initProtocol($pathFrom);
         $storagePathFrom = $this->parsePath($pathFrom);
         $storagePathTo = $this->parsePath($pathTo);
+        if ($storagePathFrom === null || $storagePathTo === null) {
+            return false;
+        }
 
         $adapter = $this->getAdapterForProtocol();
         if ($adapter === null) {
@@ -333,6 +358,9 @@ final class StorageStreamWrapper
     {
         $this->initProtocol($path);
         $storagePath = $this->parsePath($path);
+        if ($storagePath === null) {
+            return false;
+        }
 
         $adapter = $this->getAdapterForProtocol();
         if ($adapter === null) {
@@ -352,6 +380,9 @@ final class StorageStreamWrapper
     {
         $this->initProtocol($path);
         $storagePath = $this->parsePath($path);
+        if ($storagePath === null) {
+            return false;
+        }
 
         $adapter = $this->getAdapterForProtocol();
         if ($adapter === null) {
@@ -375,6 +406,9 @@ final class StorageStreamWrapper
     {
         $this->initProtocol($path);
         $prefix = $this->parsePath($path);
+        if ($prefix === null) {
+            return false;
+        }
 
         if ($prefix !== '' && !str_ends_with($prefix, '/')) {
             $prefix .= '/';
@@ -410,7 +444,7 @@ final class StorageStreamWrapper
                     // Pre-cache stat for listed file objects (not directories)
                     $statCache = self::$statCaches[$this->protocol] ?? null;
                     if ($statCache !== null && $slashPos === false) {
-                        $fullPath = $this->protocol . '://' . $item->path;
+                        $fullPath = $this->toUrl($item->path);
                         $stat = $this->buildFileStat($item);
                         $statCache->set($fullPath, $stat);
                     }
@@ -457,11 +491,35 @@ final class StorageStreamWrapper
         $this->protocol = strtolower($parts[0]);
     }
 
-    private function parsePath(string $path): string
+    /**
+     * The adapter path of a URL, or null when the URL is outside the root.
+     */
+    private function parsePath(string $path): ?string
     {
         $parts = explode('://', $path, 2);
+        $storagePath = $parts[1] ?? '';
+        $root = self::$roots[$this->protocol] ?? '';
 
-        return $parts[1] ?? '';
+        if ($root === '') {
+            return $storagePath;
+        }
+
+        if ($storagePath === $root) {
+            return '';
+        }
+
+        if (!str_starts_with($storagePath, $root . '/')) {
+            return null;
+        }
+
+        return substr($storagePath, \strlen($root) + 1);
+    }
+
+    private function toUrl(string $storagePath): string
+    {
+        $root = self::$roots[$this->protocol] ?? '';
+
+        return $this->protocol . '://' . ($root === '' ? '' : $root . '/') . $storagePath;
     }
 
     private function getAdapterForProtocol(): ?StorageAdapterInterface
@@ -602,7 +660,7 @@ final class StorageStreamWrapper
         try {
             rewind($this->body);
             $adapter->writeStream($this->path, $this->body);
-            self::$statCaches[$this->protocol]->remove($this->protocol . '://' . $this->path);
+            self::$statCaches[$this->protocol]->remove($this->toUrl($this->path));
             $this->dirty = false;
 
             return true;

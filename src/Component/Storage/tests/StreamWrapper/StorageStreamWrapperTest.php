@@ -1522,4 +1522,54 @@ final class StorageStreamWrapperTest extends TestCase
         self::assertSame($adapter2, StorageStreamWrapper::getAdapter(self::PROTOCOL));
         self::assertSame('new-data', file_get_contents(self::PROTOCOL . '://new.txt'));
     }
+
+    // ──────────────────────────────────────────────
+    // root
+    // ──────────────────────────────────────────────
+
+    public function testARootIsLeftOutOfTheAdapterPath(): void
+    {
+        StorageStreamWrapper::register(self::PROTOCOL, $this->adapter, 'my-bucket');
+
+        file_put_contents(self::PROTOCOL . '://my-bucket/2024/01/a.txt', 'data');
+
+        self::assertSame('data', $this->adapter->read('2024/01/a.txt'));
+        self::assertTrue(file_exists(self::PROTOCOL . '://my-bucket/2024/01/a.txt'));
+        self::assertTrue(is_dir(self::PROTOCOL . '://my-bucket/2024'));
+        self::assertSame(['2024'], scandir(self::PROTOCOL . '://my-bucket'));
+        self::assertSame(['a.txt'], scandir(self::PROTOCOL . '://my-bucket/2024/01'));
+
+        rename(self::PROTOCOL . '://my-bucket/2024/01/a.txt', self::PROTOCOL . '://my-bucket/2024/01/b.txt');
+        self::assertSame('data', $this->adapter->read('2024/01/b.txt'));
+
+        unlink(self::PROTOCOL . '://my-bucket/2024/01/b.txt');
+        self::assertFalse($this->adapter->fileExists('2024/01/b.txt'));
+    }
+
+    public function testAPathOutsideTheRootNamesNothing(): void
+    {
+        $this->adapter->write('other/a.txt', 'data');
+        StorageStreamWrapper::register(self::PROTOCOL, $this->adapter, 'my-bucket');
+
+        self::assertFalse(file_exists(self::PROTOCOL . '://other/a.txt'));
+        self::assertFalse(@file_get_contents(self::PROTOCOL . '://other/a.txt'));
+        self::assertFalse(@file_put_contents(self::PROTOCOL . '://my-bucketx/a.txt', 'x'));
+        self::assertFalse(@unlink(self::PROTOCOL . '://other/a.txt'));
+        self::assertFalse(@rename(self::PROTOCOL . '://my-bucket/a.txt', self::PROTOCOL . '://other/b.txt'));
+        self::assertFalse(@opendir(self::PROTOCOL . '://other'));
+        self::assertTrue($this->adapter->fileExists('other/a.txt'));
+    }
+
+    public function testAStatCachedThroughTheRootIsRefreshedOnWrite(): void
+    {
+        StorageStreamWrapper::register(self::PROTOCOL, $this->adapter, 'my-bucket');
+        $this->adapter->write('a.txt', 'one');
+
+        scandir(self::PROTOCOL . '://my-bucket');
+        self::assertSame(3, filesize(self::PROTOCOL . '://my-bucket/a.txt'));
+
+        file_put_contents(self::PROTOCOL . '://my-bucket/a.txt', 'three');
+        clearstatcache();
+        self::assertSame(5, filesize(self::PROTOCOL . '://my-bucket/a.txt'));
+    }
 }

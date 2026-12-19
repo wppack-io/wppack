@@ -26,6 +26,19 @@ $contents = file_get_contents('s3://path/to/file.txt');
 StorageStreamWrapper::unregister('s3');
 ```
 
+### ルート名
+
+第 3 引数にルート名を渡すと、パスの先頭にルート名を置く形になります。アダプタに渡るのは、ルート名を除いた残りです。
+
+```php
+StorageStreamWrapper::register('s3', $adapter, 'my-bucket');
+
+// アダプタには "2024/01/photo.jpg" が渡る
+file_put_contents('s3://my-bucket/2024/01/photo.jpg', $data);
+```
+
+ルート名の外のパス（例: `s3://other/a.txt`）は、どのファイルも指しません。読み書きは失敗し、`file_exists()` は `false` を返します。Media コンポーネントの Storage 連携は、この形でバケット名をルート名にしています。
+
 ## 対応 PHP 関数一覧
 
 ### ファイル操作
