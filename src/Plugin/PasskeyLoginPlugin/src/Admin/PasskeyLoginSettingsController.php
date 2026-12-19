@@ -14,8 +14,9 @@ declare(strict_types=1);
 namespace WPPack\Plugin\PasskeyLoginPlugin\Admin;
 
 use WPPack\Component\HttpFoundation\JsonResponse;
-use WPPack\Component\Option\OptionManager;
+use WPPack\Component\Option\SiteOptionManager;
 use WPPack\Component\Rest\AbstractRestController;
+use WPPack\Component\Rest\Attribute\Permission;
 use WPPack\Component\Rest\Attribute\RestRoute;
 use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
@@ -25,12 +26,22 @@ use WPPack\Plugin\PasskeyLoginPlugin\Configuration\PasskeyLoginConfiguration;
 
 #[RestRoute(namespace: 'wppack/v1/passkey-login')]
 #[IsGranted('manage_options')]
+#[Permission(callback: 'mayChangeNetworkSettings')]
 final class PasskeyLoginSettingsController extends AbstractRestController
 {
     public function __construct(
         private readonly BlogContextInterface $blogContext = new BlogContext(),
-        private readonly OptionManager $optionManager = new OptionManager(),
+        private readonly SiteOptionManager $siteOptions = new SiteOptionManager(),
     ) {}
+
+    /**
+     * The settings apply to the whole network: on a network only a user who
+     * may manage it changes them, not the administrator of one site.
+     */
+    public function mayChangeNetworkSettings(): bool
+    {
+        return !$this->blogContext->isMultisite() || current_user_can('manage_network_options');
+    }
 
     #[RestRoute(route: '/settings', methods: HttpMethod::GET)]
     public function getSettings(): JsonResponse
@@ -65,7 +76,7 @@ final class PasskeyLoginSettingsController extends AbstractRestController
      */
     private function buildResponse(): array
     {
-        $raw = $this->optionManager->get(PasskeyLoginConfiguration::OPTION_NAME, []);
+        $raw = $this->siteOptions->get(PasskeyLoginConfiguration::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
         $fields = [
@@ -126,7 +137,7 @@ final class PasskeyLoginSettingsController extends AbstractRestController
      */
     private function persistOptions(array $input): void
     {
-        $raw = $this->optionManager->get(PasskeyLoginConfiguration::OPTION_NAME, []);
+        $raw = $this->siteOptions->get(PasskeyLoginConfiguration::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
         $fieldMap = [
@@ -221,6 +232,6 @@ final class PasskeyLoginSettingsController extends AbstractRestController
             $saved[$key] = $input[$key];
         }
 
-        $this->optionManager->update(PasskeyLoginConfiguration::OPTION_NAME, $saved);
+        $this->siteOptions->update(PasskeyLoginConfiguration::OPTION_NAME, $saved);
     }
 }

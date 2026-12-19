@@ -71,8 +71,7 @@ final class PasskeyLoginPluginServiceProvider implements ServiceProviderInterfac
         }
 
         $builder->register(PasskeyLoginSettingsController::class)
-            ->addArgument(new Reference(BlogContextInterface::class))
-            ->addArgument(new Reference(OptionManager::class));
+            ->addArgument(new Reference(BlogContextInterface::class));
 
         $builder->register(PasskeyProfileSection::class)
             ->addArgument(new Reference(PasskeyLoginConfiguration::class));
