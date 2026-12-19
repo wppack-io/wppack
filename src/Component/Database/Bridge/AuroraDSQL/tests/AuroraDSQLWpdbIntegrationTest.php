@@ -77,12 +77,7 @@ final class AuroraDSQLWpdbIntegrationTest extends TestCase
 
         try {
             if ($wpdb->query("CREATE TABLE wpt_d_u (id int NOT NULL, n int, changed timestamp NOT NULL DEFAULT '2000-01-01 00:00:00' ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY (id))") === false) {
-                // Aurora DSQL has triggers since 2026-12-18; the proxy that
-                // stands in for it may not.
-                if (str_contains($wpdb->last_error, 'CREATE TRIGGER not supported')) {
-                    self::markTestSkipped('The DSQL proxy refuses CREATE TRIGGER.');
-                }
-
+                $this->skipIfTriggersAreRefused($wpdb);
                 self::fail($wpdb->last_error);
             }
 
@@ -96,6 +91,44 @@ final class AuroraDSQLWpdbIntegrationTest extends TestCase
             self::assertMatchesRegularExpression('/^20[2-9]\d-\d\d-\d\d \d\d:\d\d:\d\d$/', $read());
         } finally {
             $wpdb->query('DROP TABLE IF EXISTS wpt_d_u');
+        }
+    }
+
+    #[Test]
+    public function aTriggerWrittenForPostgreSQLRuns(): void
+    {
+        $wpdb = $this->testWpdb;
+        $wpdb->query('DROP TABLE IF EXISTS wpt_d_t');
+
+        try {
+            self::assertNotFalse($wpdb->query('CREATE TABLE wpt_d_t (id int NOT NULL, n int, doubled int, PRIMARY KEY (id))'), $wpdb->last_error);
+            self::assertNotFalse($wpdb->query(
+                'CREATE OR REPLACE FUNCTION wpt_d_t_double() RETURNS TRIGGER AS $$ BEGIN NEW.doubled = NEW.n * 2; RETURN NEW; END; $$ LANGUAGE plpgsql',
+            ), $wpdb->last_error);
+
+            if ($wpdb->query('CREATE TRIGGER wpt_d_t_double BEFORE INSERT OR UPDATE ON wpt_d_t FOR EACH ROW EXECUTE FUNCTION wpt_d_t_double()') === false) {
+                $this->skipIfTriggersAreRefused($wpdb);
+                self::fail($wpdb->last_error);
+            }
+
+            self::assertNotFalse($wpdb->query('INSERT INTO wpt_d_t (id, n) VALUES (1, 2)'), $wpdb->last_error);
+            self::assertSame('4', $wpdb->get_var('SELECT doubled FROM wpt_d_t'));
+            self::assertNotFalse($wpdb->query('UPDATE wpt_d_t SET n = 5'), $wpdb->last_error);
+            self::assertSame('10', $wpdb->get_var('SELECT doubled FROM wpt_d_t'));
+        } finally {
+            $wpdb->query('DROP TABLE IF EXISTS wpt_d_t');
+            $wpdb->query('DROP FUNCTION IF EXISTS wpt_d_t_double()');
+        }
+    }
+
+    /**
+     * Aurora DSQL has triggers since 2026-12-18; the proxy that stands in for
+     * it in the tests may refuse them. The test then runs once it accepts.
+     */
+    private function skipIfTriggersAreRefused(\wpdb $wpdb): void
+    {
+        if (str_contains($wpdb->last_error, 'CREATE TRIGGER not supported')) {
+            self::markTestSkipped('The DSQL proxy refuses CREATE TRIGGER.');
         }
     }
 
