@@ -18,6 +18,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Role\RoleProvider;
 use WPPack\Component\Scim\Exception\InvalidValueException;
+use WPPack\Component\Scim\Filter\FilterParser;
 use WPPack\Component\Scim\Repository\ScimGroupRepository;
 use WPPack\Component\Scim\Schema\ScimConstants;
 use WPPack\Component\Site\BlogSwitcher;
@@ -98,6 +99,20 @@ final class ScimGroupRepositoryTest extends TestCase
         self::assertArrayHasKey('groups', $page);
         self::assertArrayHasKey('totalResults', $page);
         self::assertGreaterThanOrEqual(2, $page['totalResults']);
+    }
+
+    #[Test]
+    public function aFilterCopesWithANumericRoleName(): void
+    {
+        // PHP keeps a numeric role name as an int array key
+        $numeric = (string) random_int(100000, 999999);
+        $this->roles->add($numeric, 'Numeric Role', ['read' => true]);
+        $this->createdRoles[] = $numeric;
+
+        $page = $this->repository->findAll(1, 100, (new FilterParser())->parse('displayName eq "Numeric Role"'));
+
+        self::assertSame(1, $page['totalResults']);
+        self::assertSame($numeric, $page['groups'][0]['roleName']);
     }
 
     #[Test]

@@ -53,7 +53,8 @@ readonly class ScimGroupRepository
         if ($filter !== null) {
             $allRoles = array_filter(
                 $allRoles,
-                fn(array $role, string $roleName): bool => $this->matches($filter, $roleName, $role),
+                // PHP makes a numeric role name an int key
+                fn(array $role, int|string $roleName): bool => $this->matches($filter, (string) $roleName, $role),
                 \ARRAY_FILTER_USE_BOTH,
             );
         }
@@ -66,9 +67,9 @@ readonly class ScimGroupRepository
         $groups = [];
         foreach ($sliced as $roleName) {
             $groups[] = [
-                'roleName' => $roleName,
+                'roleName' => (string) $roleName,
                 'role' => $allRoles[$roleName],
-                'members' => $this->getMembersOfRole($roleName),
+                'members' => $this->getMembersOfRole((string) $roleName),
             ];
         }
 
