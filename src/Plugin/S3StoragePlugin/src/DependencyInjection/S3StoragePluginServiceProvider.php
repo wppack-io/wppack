@@ -28,6 +28,7 @@ use WPPack\Component\Media\Storage\ImageEditor\StorageImageEditor;
 use WPPack\Component\Media\Storage\PrivateAttachmentChecker;
 use WPPack\Component\Media\Storage\SignedUrlCache;
 use WPPack\Component\Media\Storage\StorageConfiguration;
+use WPPack\Component\Media\Storage\StorageLocator;
 use WPPack\Component\Media\Storage\Subscriber\AttachmentSubscriber;
 use WPPack\Component\Media\Storage\Subscriber\ImageEditorSubscriber;
 use WPPack\Component\Media\Storage\Subscriber\PrivacyExportSubscriber;
@@ -202,8 +203,13 @@ final class S3StoragePluginServiceProvider implements ServiceProviderInterface
         // Pre-Signed URL services
         $builder->register(UploadPolicy::class);
 
+        $builder->register(StorageLocator::class)
+            ->addArgument(new Reference(StorageConfiguration::class))
+            ->addArgument(new Reference(BlogContextInterface::class));
+
         $builder->register(PreSignedUrlGenerator::class)
-            ->addArgument(new Reference(StorageAdapterInterface::class));
+            ->addArgument(new Reference(StorageAdapterInterface::class))
+            ->addArgument(new Reference(StorageLocator::class));
 
         $builder->register(PreSignedUrlController::class)
             ->addArgument(new Reference(PreSignedUrlGenerator::class))

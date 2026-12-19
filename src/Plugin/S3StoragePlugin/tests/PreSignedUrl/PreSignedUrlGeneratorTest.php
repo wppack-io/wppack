@@ -16,6 +16,9 @@ namespace WPPack\Plugin\S3StoragePlugin\Tests\PreSignedUrl;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\Media\Storage\StorageConfiguration;
+use WPPack\Component\Media\Storage\StorageLocator;
+use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Component\Storage\Adapter\StorageAdapterInterface;
 use WPPack\Plugin\S3StoragePlugin\PreSignedUrl\PreSignedUrlGenerator;
 use WPPack\Plugin\S3StoragePlugin\PreSignedUrl\PreSignedUrlResult;
@@ -100,5 +103,22 @@ final class PreSignedUrlGeneratorTest extends TestCase
         $result = (new PreSignedUrlGenerator($storage))->generate('a.png', 'image/png', 100);
 
         self::assertSame(3600, $result->expiresIn);
+    }
+
+    #[Test]
+    public function anUploadOfAnotherSiteGoesToItsDirectory(): void
+    {
+        $blogContext = $this->createStub(BlogContextInterface::class);
+        $blogContext->method('isMultisite')->willReturn(true);
+        $blogContext->method('getCurrentBlogId')->willReturn(3);
+        $blogContext->method('getMainSiteId')->willReturn(1);
+        $locator = new StorageLocator(new StorageConfiguration(protocol: 's3', bucket: 'bucket'), $blogContext);
+
+        $storage = $this->createMock(StorageAdapterInterface::class);
+        $storage->method('temporaryUploadUrl')->willReturn('https://x');
+
+        $result = (new PreSignedUrlGenerator($storage, $locator))->generate('a.png', 'image/png', 100);
+
+        self::assertMatchesRegularExpression('#^sites/3/\d{4}/\d{2}/[a-f0-9]{16}-a\.png$#', $result->key);
     }
 }

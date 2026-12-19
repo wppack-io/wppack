@@ -596,4 +596,22 @@ final class AttachmentRegistrarTest extends TestCase
         self::assertNotNull($id);
         self::assertSame($id, $registrar->register($key));
     }
+
+    #[Test]
+    public function parseBlogIdFromAKeyRelativeToTheUploadsPath(): void
+    {
+        self::assertSame(2, $this->registrar->parseBlogId('sites/2/2024/01/photo.jpg'));
+        self::assertSame(get_main_site_id(), $this->registrar->parseBlogId('2024/01/photo.jpg'));
+        self::assertSame(get_main_site_id(), $this->registrar->parseBlogId('2024/01/sites/2/photo.jpg'));
+        self::assertSame(get_main_site_id(), $this->registrar->parseBlogId('wp-content/uploads/2024/sites/2/photo.jpg'));
+    }
+
+    #[Test]
+    public function aKeyIsOfTheCurrentSiteOnlyInItsUploads(): void
+    {
+        self::assertTrue($this->registrar->isOfCurrentSite('2024/01/photo.jpg'));
+        self::assertTrue($this->registrar->isOfCurrentSite('wp-content/uploads/2024/01/photo.jpg'));
+        self::assertFalse($this->registrar->isOfCurrentSite('sites/2/2024/01/photo.jpg'));
+        self::assertFalse($this->registrar->isOfCurrentSite('wp-content/uploads/sites/2/2024/01/photo.jpg'));
+    }
 }

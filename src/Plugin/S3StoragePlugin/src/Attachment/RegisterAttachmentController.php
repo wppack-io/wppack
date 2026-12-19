@@ -51,6 +51,11 @@ final class RegisterAttachmentController extends AbstractRestController
             return $this->json(['error' => 'The "key" parameter is not a valid object key.'], 400);
         }
 
+        // The key names the site it is registered in: only the current one.
+        if (!$this->registrar->isOfCurrentSite($key)) {
+            return $this->json(['error' => 'The file is not in the uploads of this site.'], 403);
+        }
+
         if ($this->registrar->isResizedImage($key)) {
             return $this->json(['error' => 'Resized images cannot be registered as attachments.'], 400);
         }

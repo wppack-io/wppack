@@ -28,6 +28,7 @@ use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Media\AttachmentManager;
 use WPPack\Component\Media\AttachmentManagerInterface;
 use WPPack\Component\Media\Storage\StorageConfiguration;
+use WPPack\Component\Media\Storage\StorageLocator;
 use WPPack\Component\Media\Storage\Subscriber\AttachmentSubscriber;
 use WPPack\Component\Media\Storage\Subscriber\UploadDirSubscriber;
 use WPPack\Component\Media\Storage\UrlResolver;
@@ -241,9 +242,11 @@ final class S3StoragePluginServiceProviderTest extends TestCase
         self::assertNull($definition->getFactory());
 
         $arguments = $definition->getArguments();
-        self::assertCount(1, $arguments);
+        self::assertCount(2, $arguments);
         self::assertInstanceOf(Reference::class, $arguments[0]);
         self::assertSame(StorageAdapterInterface::class, (string) $arguments[0]);
+        self::assertSame(StorageLocator::class, (string) $arguments[1]);
+        self::assertTrue($this->builder->hasDefinition(StorageLocator::class));
     }
 
     #[Test]

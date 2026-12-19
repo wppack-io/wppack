@@ -146,25 +146,37 @@ final readonly class AttachmentRegistrar
     }
 
     /**
-     * Extract blog ID from multisite path pattern `/sites/{blog_id}/`.
+     * The blog a key belongs to: the one of its `sites/{blog_id}/` directory,
+     * else the main site. A key is relative to the uploads path, as the
+     * adapter takes it, or a whole S3 key from an event.
      */
     public function parseBlogId(string $key): int
     {
-        if (preg_match('#/sites/(\d+)/#', $key, $matches) === 1) {
+        if (preg_match('#^sites/(\d+)/#', $this->stripPrefix($key), $matches) === 1) {
             return (int) $matches[1];
         }
 
         return $this->blogContext->getMainSiteId();
     }
 
-    private function extractRelativePath(string $key, int $blogId): string
+    /**
+     * Whether a key is in the uploads of the current site.
+     */
+    public function isOfCurrentSite(string $key): bool
+    {
+        return $this->parseBlogId($key) === $this->blogContext->getCurrentBlogId();
+    }
+
+    private function stripPrefix(string $key): string
     {
         $prefix = rtrim($this->prefix, '/') . '/';
 
-        $relativePath = $key;
-        if (str_starts_with($key, $prefix)) {
-            $relativePath = substr($key, \strlen($prefix));
-        }
+        return $prefix !== '/' && str_starts_with($key, $prefix) ? substr($key, \strlen($prefix)) : $key;
+    }
+
+    private function extractRelativePath(string $key, int $blogId): string
+    {
+        $relativePath = $this->stripPrefix($key);
 
         if ($blogId !== $this->blogContext->getMainSiteId()) {
             $sitePrefix = 'sites/' . $blogId . '/';

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\S3StoragePlugin\PreSignedUrl;
 
+use WPPack\Component\Media\Storage\StorageLocator;
 use WPPack\Component\Storage\Adapter\StorageAdapterInterface;
 use WPPack\Component\Storage\Bridge\S3\S3StorageAdapter;
 
@@ -20,6 +21,7 @@ final readonly class PreSignedUrlGenerator
 {
     public function __construct(
         private StorageAdapterInterface $storage,
+        private ?StorageLocator $locator = null,
     ) {}
 
     public function generate(
@@ -69,7 +71,11 @@ final readonly class PreSignedUrlGenerator
         $uniqueId = bin2hex(random_bytes(8));
         $sanitizedFilename = $this->sanitizeFilename($filename);
 
-        return sprintf('%s/%s-%s', $datePath, $uniqueId, $sanitizedFilename);
+        $path = sprintf('%s/%s-%s', $datePath, $uniqueId, $sanitizedFilename);
+
+        // In the current site's uploads, as WordPress puts an upload:
+        // sites/{id}/ on another site of a network.
+        return $this->locator?->uploadKey($path) ?? $path;
     }
 
     private function sanitizeFilename(string $filename): string

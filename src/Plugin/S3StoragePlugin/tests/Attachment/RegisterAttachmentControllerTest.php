@@ -273,4 +273,16 @@ final class RegisterAttachmentControllerTest extends TestCase
         self::assertSame('infected', $response->data['status'] ?? null);
         self::assertSame([], $store->objects);
     }
+
+    #[Test]
+    public function refusesAKeyOfAnotherSite(): void
+    {
+        $adapter = $this->createMock(StorageAdapterInterface::class);
+        $adapter->expects(self::never())->method('fileExists');
+        $controller = $this->createController(adapter: $adapter);
+
+        $response = $controller->__invoke(new Request(content: '{"key":"sites/2/2024/01/photo.jpg"}'));
+
+        self::assertSame(403, $response->statusCode);
+    }
 }

@@ -260,6 +260,7 @@ final class RegisterAttachmentController extends AbstractRestController
      *
      * Errors:
      *   400 — key パラメータ未指定
+     *   403 — key がほかのサイトのアップロード（sites/{id}/ がいまのサイトと違う）
      *   404 — S3 上にファイルが存在しない
      *   500 — attachment 登録失敗
      *
@@ -473,7 +474,7 @@ var wppS3Upload = {
 
 AttachmentRegistrar はマルチサイト環境を自動検出します:
 
-1. S3 キーのパスから `/sites/{blog_id}/` パターンを解析
+1. キーのアップロードパスより後ろが `sites/{blog_id}/` で始まるかを見る
 2. `switch_to_blog()` でブログコンテキストを切り替え
 3. 該当ブログの attachment として登録
 4. `restore_current_blog()` で元に戻す（`finally` ブロックで保証）
@@ -481,8 +482,10 @@ AttachmentRegistrar はマルチサイト環境を自動検出します:
 ```
 uploads/2024/01/photo.jpg         → blog_id: 1（メインサイト）
 uploads/sites/2/2024/01/photo.jpg → blog_id: 2
-uploads/sites/3/2024/01/photo.jpg → blog_id: 3
+sites/3/2024/01/photo.jpg         → blog_id: 3（アップロードパスからの相対キー）
 ```
+
+サブサイトでのブラウザ直接アップロードは、WordPress と同じく `sites/{blog_id}/` の下に置きます（Pre-signed URL の `key` が `sites/2/2024/01/...` になる）。登録 API は、いまのサイトのアップロードのキーだけを受け付けます。ほかのサイトのキーは 403 です。
 
 ### S3StorageConfiguration
 
