@@ -138,10 +138,31 @@ final class OAuthEntryPoint
             $codeChallenge = $pkce['code_challenge'];
         }
 
-        $storedState = StoredState::create($nonce, $codeVerifier, $returnTo, $this->browserBinding->bind($this->request), $linkUserId);
-        $this->stateStore->store($state, $storedState);
+        $url = $this->provider->getAuthorizationUrl($state, $nonce, $codeChallenge);
 
-        return $this->provider->getAuthorizationUrl($state, $nonce, $codeChallenge);
+        // A login that comes back with a POST from another origin (Apple's
+        // form_post, the main site of a multisite) has no binding on a site
+        // that is not HTTPS: no cookie comes back with such a POST there
+        $binding = $this->returnsCrossSite($url)
+            ? $this->browserBinding->bindCrossSite($this->request)
+            : $this->browserBinding->bind($this->request);
+
+        $this->stateStore->store($state, StoredState::create($nonce, $codeVerifier, $returnTo, $binding, $linkUserId));
+
+        return $url;
+    }
+
+    private function returnsCrossSite(string $authorizationUrl): bool
+    {
+        parse_str((string) parse_url($authorizationUrl, \PHP_URL_QUERY), $query);
+
+        if (($query['response_mode'] ?? null) === 'form_post') {
+            return true;
+        }
+
+        $callbackHost = parse_url($this->configuration->getRedirectUri(), \PHP_URL_HOST);
+
+        return \is_string($callbackHost) && $callbackHost !== parse_url(home_url(), \PHP_URL_HOST);
     }
 
     /**

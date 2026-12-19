@@ -748,6 +748,30 @@ final class OAuthAuthenticatorTest extends TestCase
     }
 
     #[Test]
+    public function aLinkCancelledAtTheProviderReturnsToWhereItStarted(): void
+    {
+        $returnTo = admin_url('profile.php');
+        $this->stateStore->store('state-link-cancel', StoredState::create('test-nonce', null, $returnTo, self::binding(), linkUserId: 1));
+        $authenticator = $this->createAuthenticator();
+        $request = new Request(
+            cookies: [OAuthEntryPoint::BINDING_COOKIE_NAME => self::BROWSER],
+            query: ['error' => 'access_denied', 'state' => 'state-link-cancel'],
+            server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
+        );
+
+        try {
+            $authenticator->authenticate($request);
+            self::fail('A cancelled link fails.');
+        } catch (AuthenticationException $e) {
+            $response = $authenticator->onAuthenticationFailure($request, $e);
+        }
+
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertSame(add_query_arg('oauth_link_error', '1', $returnTo), $response->url);
+        self::assertNull($this->stateStore->retrieve('state-link-cancel'), 'the state is used up');
+    }
+
+    #[Test]
     public function authenticateOidcFlowWithIdToken(): void
     {
         $stateKey = 'test-state-oidc';

@@ -48,10 +48,9 @@ final class OAuthStateStore
 
         $data = $this->transientManager->get($hashedKey);
 
-        // One-time use: delete immediately
-        $this->transientManager->delete($hashedKey);
-
-        if (!\is_array($data)) {
+        // One-time use: of two callbacks presenting it at the same time,
+        // only the one that deleted it goes on
+        if (!\is_array($data) || !$this->transientManager->delete($hashedKey)) {
             return null;
         }
 

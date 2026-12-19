@@ -158,7 +158,9 @@ final class CrossSiteRedirector
             return null;
         }
 
-        if (!$this->browserBinding->matches($request, $browserBinding)) {
+        // No binding: a login on a site that is not HTTPS (OAuthEntryPoint).
+        // A link always has one (OAuthAuthenticator)
+        if (($browserBinding !== '' || $link !== null) && !$this->browserBinding->matches($request, $browserBinding)) {
             return null;
         }
 

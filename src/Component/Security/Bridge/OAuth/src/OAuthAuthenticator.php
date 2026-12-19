@@ -111,6 +111,15 @@ final class OAuthAuthenticator implements AuthenticatorInterface
 
             do_action('wppack_oauth_authentication_error', $error, $desc);
 
+            // The state cannot be used any more; a cancelled or refused link
+            // goes back to the profile it started on
+            $storedState = $params->getString('state') !== '' ? $this->stateStore->retrieve($params->getString('state')) : null;
+
+            if ($storedState?->getLinkUserId() !== null) {
+                $this->linking = true;
+                $this->returnTo = $storedState->getReturnTo();
+            }
+
             throw new AuthenticationException('OAuth authentication failed.');
         }
 
@@ -197,7 +206,15 @@ final class OAuthAuthenticator implements AuthenticatorInterface
             && $returnTo !== null
             && $this->crossSiteRedirector->needsRedirect($returnTo);
 
-        if (!$crossSite && !$this->browserBinding->matches($request, $storedState->getBrowserBinding())) {
+        // A login that returns with a cross-site POST on a site that is not
+        // HTTPS has no binding (OAuthEntryPoint); a link always needs one
+        $binding = $storedState->getBrowserBinding();
+
+        if ($storedState->getLinkUserId() !== null && ($binding === null || $binding === '')) {
+            throw new AuthenticationException('Linking an OAuth account needs an HTTPS site.');
+        }
+
+        if (!$crossSite && $binding !== null && $binding !== '' && !$this->browserBinding->matches($request, $binding)) {
             throw new AuthenticationException('OAuth authentication failed.');
         }
 

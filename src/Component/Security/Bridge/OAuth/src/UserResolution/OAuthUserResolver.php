@@ -69,8 +69,9 @@ final class OAuthUserResolver implements OAuthUserResolverInterface
             throw new AuthenticationException('The user is linked to another account of this provider; unlink it first.');
         }
 
+        // A link is not a login: the profile is synced at the next SSO
+        // login, as configured, not overwritten now
         $this->bindSubject($user, $sanitizedSubject);
-        $this->syncUserAttributes($user, $claims);
 
         return $user;
     }

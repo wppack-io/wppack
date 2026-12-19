@@ -175,7 +175,7 @@ final class OAuthEntryPointTest extends TestCase
         $cookies = [];
         $binding = new BrowserBinding(OAuthEntryPoint::BINDING_COOKIE_NAME, static function (string $name, string $value) use (&$cookies): void {
             $cookies[$name] = $value;
-        });
+        }, secure: true);
         $stateStore = new OAuthStateStore();
         $state = null;
 
@@ -187,13 +187,34 @@ final class OAuthEntryPointTest extends TestCase
     }
 
     #[Test]
+    public function aLoginThatReturnsFromAnotherHostIsNotBoundOnHttp(): void
+    {
+        // The callback is on example.com: the login comes back to this site
+        // with a POST from there, which brings no Lax cookie
+        $written = false;
+        $binding = new BrowserBinding(OAuthEntryPoint::BINDING_COOKIE_NAME, static function () use (&$written): void {
+            $written = true;
+        }, secure: false);
+        $stateStore = new OAuthStateStore();
+        $state = null;
+
+        $this->createEntryPoint(provider: $this->capturingProvider($state), stateStore: $stateStore, browserBinding: $binding)->getLoginUrl();
+
+        self::assertFalse($written);
+        self::assertIsString($state);
+        $stored = $stateStore->retrieve($state);
+        self::assertNotNull($stored);
+        self::assertNull($stored->getBrowserBinding());
+    }
+
+    #[Test]
     public function aBrowserWithABindingCookieKeepsIt(): void
     {
         $cookie = str_repeat('0f', 32);
         $written = false;
         $binding = new BrowserBinding(OAuthEntryPoint::BINDING_COOKIE_NAME, static function () use (&$written): void {
             $written = true;
-        });
+        }, secure: true);
         $stateStore = new OAuthStateStore();
         $state = null;
 
