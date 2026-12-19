@@ -64,6 +64,104 @@ final class AuthenticationSessionTest extends TestCase
     }
 
     #[Test]
+    public function checkLoginAllowsAUserTheAuthenticateFiltersAccept(): void
+    {
+        $user = new \WP_User();
+        $user->ID = 42;
+        $user->user_login = 'check_login_ok';
+
+        self::assertNull($this->authSession->checkLogin($user));
+    }
+
+    #[Test]
+    public function checkLoginRefusesAUserAnAuthenticateFilterBlocks(): void
+    {
+        $user = new \WP_User();
+        $user->ID = 42;
+        $user->user_login = 'check_login_blocked';
+        $block = static fn(mixed $u): mixed => $u instanceof \WP_User && $u->ID === 42 ? new \WP_Error('blocked', 'Blocked.') : $u;
+        add_filter('authenticate', $block, 50);
+
+        try {
+            $error = $this->authSession->checkLogin($user);
+        } finally {
+            remove_filter('authenticate', $block, 50);
+        }
+
+        self::assertInstanceOf(\WP_Error::class, $error);
+        self::assertSame('blocked', $error->get_error_code());
+    }
+
+    #[Test]
+    public function checkLoginRefusesAFilterThatSwapsTheUser(): void
+    {
+        $user = new \WP_User();
+        $user->ID = 42;
+        $user->user_login = 'check_login_swapped';
+        $other = new \WP_User();
+        $other->ID = 43;
+        $swap = static fn(mixed $u): mixed => $other;
+        add_filter('authenticate', $swap, 50);
+
+        try {
+            self::assertInstanceOf(\WP_Error::class, $this->authSession->checkLogin($user));
+        } finally {
+            remove_filter('authenticate', $swap, 50);
+        }
+    }
+
+    #[Test]
+    public function aSpammedUserOfAMultisiteMayNotLogIn(): void
+    {
+        if (!is_multisite()) {
+            self::markTestSkipped('Multisite only.');
+        }
+
+        $userId = (int) wp_insert_user([
+            'user_login' => 'check_login_spam_' . uniqid(),
+            'user_email' => 'check_login_spam_' . uniqid() . '@example.com',
+            'user_pass' => wp_generate_password(),
+        ]);
+        global $wpdb;
+        $wpdb->update($wpdb->users, ['spam' => 1], ['ID' => $userId]);
+        clean_user_cache($userId);
+        $user = get_userdata($userId);
+        self::assertInstanceOf(\WP_User::class, $user);
+
+        try {
+            self::assertInstanceOf(\WP_Error::class, $this->authSession->checkLogin($user));
+        } finally {
+            wpmu_delete_user($userId);
+        }
+    }
+
+    #[Test]
+    public function completeLoginFiresWpLogin(): void
+    {
+        $userId = (int) wp_insert_user([
+            'user_login' => 'complete_login_' . uniqid(),
+            'user_email' => 'complete_login_' . uniqid() . '@example.com',
+            'user_pass' => wp_generate_password(),
+        ]);
+        $user = get_userdata($userId);
+        self::assertInstanceOf(\WP_User::class, $user);
+        $fired = null;
+        $listener = static function (string $login, \WP_User $u) use (&$fired): void {
+            $fired = [$login, $u->ID];
+        };
+        add_action('wp_login', $listener, 10, 2);
+
+        try {
+            $this->authSession->completeLogin($user);
+        } finally {
+            remove_action('wp_login', $listener, 10);
+            is_multisite() ? wpmu_delete_user($userId) : wp_delete_user($userId);
+        }
+
+        self::assertSame([$user->user_login, $userId], $fired);
+    }
+
+    #[Test]
     public function logoutCallsWpLogout(): void
     {
         $logoutFired = false;

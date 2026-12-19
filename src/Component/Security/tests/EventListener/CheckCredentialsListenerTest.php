@@ -80,6 +80,28 @@ final class CheckCredentialsListenerTest extends TestCase
     }
 
     #[Test]
+    public function aUserTheWpAuthenticateUserFilterBlocksIsRefused(): void
+    {
+        $user = new \WP_User();
+        $user->ID = 3;
+        $user->user_login = 'locked_out';
+        $user->user_pass = wp_hash_password('correct-password');
+
+        $passport = new Passport(new UserBadge($user->user_login, static fn() => $user), new CredentialsBadge('correct-password'));
+        $event = new CheckPassportEvent($this->createStub(\WPPack\Component\Security\Authentication\AuthenticatorInterface::class), $passport);
+
+        $lockout = static fn(mixed $u): \WP_Error => new \WP_Error('locked_out', 'Too many attempts.');
+        add_filter('wp_authenticate_user', $lockout);
+
+        try {
+            $this->expectException(InvalidCredentialsException::class);
+            ($this->listener)($event);
+        } finally {
+            remove_filter('wp_authenticate_user', $lockout);
+        }
+    }
+
+    #[Test]
     public function skipsBadgeWhenNoCredentialsBadgePresent(): void
     {
         $userBadge = new UserBadge('test-user');

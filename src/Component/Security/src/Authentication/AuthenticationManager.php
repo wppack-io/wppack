@@ -68,6 +68,7 @@ final class AuthenticationManager implements AuthenticationManagerInterface
                 $passport->ensureAllBadgesResolved();
 
                 $token = $authenticator->createToken($passport);
+                $this->ensureWordPressAllowsLogin($token);
                 $this->token = $token;
 
                 $this->dispatcher->dispatch(new AuthenticationSuccessEvent($token));
@@ -148,6 +149,26 @@ final class AuthenticationManager implements AuthenticationManagerInterface
         return $this->token;
     }
 
+    /**
+     * A login handled outside wp_signon() (an SSO callback calls the manager
+     * directly) runs the checks wp_signon() would: the authenticate filters.
+     * Inside the authenticate filter, wp_signon() runs them itself.
+     */
+    private function ensureWordPressAllowsLogin(TokenInterface $token): void
+    {
+        $user = $token->getUser();
+
+        if ($user === null || doing_filter('authenticate')) {
+            return;
+        }
+
+        $error = $this->authSession->checkLogin($user);
+
+        if ($error !== null) {
+            throw new AuthenticationException(\sprintf('WordPress refused the login (%s).', (string) $error->get_error_code()));
+        }
+    }
+
     private function establishAuthSession(TokenInterface $token): void
     {
         $user = $token->getUser();
@@ -156,7 +177,14 @@ final class AuthenticationManager implements AuthenticationManagerInterface
             return;
         }
 
-        $this->authSession->login($user->ID, false, is_ssl());
+        // Inside wp_signon() it sets the cookies again and fires wp_login
+        if (doing_filter('authenticate')) {
+            $this->authSession->login($user->ID, false, is_ssl());
+
+            return;
+        }
+
+        $this->authSession->completeLogin($user, false, is_ssl());
     }
 
     /**

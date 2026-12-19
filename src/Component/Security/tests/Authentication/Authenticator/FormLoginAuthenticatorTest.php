@@ -23,6 +23,7 @@ use WPPack\Component\Security\Authentication\Passport\Badge\UserBadge;
 use WPPack\Component\Security\Authentication\Passport\SelfValidatingPassport;
 use WPPack\Component\Security\Authentication\Token\PostAuthenticationToken;
 use WPPack\Component\Security\Exception\AuthenticationException;
+use WPPack\Component\Security\Exception\UserNotFoundException;
 use WPPack\Component\Site\BlogContext;
 
 final class FormLoginAuthenticatorTest extends TestCase
@@ -109,6 +110,37 @@ final class FormLoginAuthenticatorTest extends TestCase
         $credentialsBadge = $passport->getBadge(CredentialsBadge::class);
         self::assertInstanceOf(CredentialsBadge::class, $credentialsBadge);
         self::assertSame('secret123', $credentialsBadge->getPassword());
+    }
+
+    #[Test]
+    public function anUnknownLoginFailsAsAnAuthenticationError(): void
+    {
+        $request = new Request(
+            post: ['log' => 'no_such_user_' . uniqid(), 'pwd' => 'secret'],
+            server: ['REQUEST_METHOD' => 'POST'],
+        );
+
+        $passport = $this->authenticator->authenticate($request);
+
+        $this->expectException(UserNotFoundException::class);
+        $passport->getUser();
+    }
+
+    #[Test]
+    public function theUserIsLoadedByLoginOrEmail(): void
+    {
+        $login = 'form_login_' . uniqid();
+        $email = $login . '@example.com';
+        $userId = (int) wp_insert_user(['user_login' => $login, 'user_email' => $email, 'user_pass' => wp_generate_password()]);
+
+        try {
+            foreach ([$login, $email] as $identifier) {
+                $request = new Request(post: ['log' => $identifier, 'pwd' => 'x'], server: ['REQUEST_METHOD' => 'POST']);
+                self::assertSame($userId, $this->authenticator->authenticate($request)->getUser()->ID);
+            }
+        } finally {
+            is_multisite() ? wpmu_delete_user($userId) : wp_delete_user($userId);
+        }
     }
 
     #[Test]

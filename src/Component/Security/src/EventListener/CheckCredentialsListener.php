@@ -30,6 +30,13 @@ final class CheckCredentialsListener
 
         $user = $passport->getUser();
 
+        // What wp_authenticate_username_password() applies before checking
+        // the password: plugins that lock out or block users hook it
+        $checked = apply_filters('wp_authenticate_user', $user, $badge->getPassword());
+        if (!$checked instanceof \WP_User || $checked->ID !== $user->ID) {
+            throw new InvalidCredentialsException();
+        }
+
         if (!wp_check_password($badge->getPassword(), $user->user_pass, $user->ID)) {
             throw new InvalidCredentialsException();
         }

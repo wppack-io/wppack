@@ -156,6 +156,15 @@ $passport = new SelfValidatingPassport(
 
 WordPress 標準の `wp-login.php` を使う場合（`FormLoginAuthenticator`）は、認証の検証のみ Security コンポーネントが担当し、Cookie 設定やリダイレクトは WordPress 側で行われます。OAuth / SAML のように `wp_signon()` をバイパスする認証方式では、Authenticator が `RedirectResponse` を返し、`AuthenticationManager` が Cookie 設定（`wp_set_auth_cookie()`）を一元管理します。各 Authenticator は Cookie を直接操作せず、セッション確立は `AuthenticationManager` に委譲します。
 
+`wp_signon()` を通らないログイン（SSO のコールバックから `AuthenticationManager` を直接呼ぶ場合）でも、`wp_signon()` と同じチェックと通知を行います:
+
+- トークン作成後、`AuthenticationSession::checkLogin()` で `authenticate` フィルターを適用します。マルチサイトのスパム判定（`wp_authenticate_spam_check`）や、ユーザーをロック・ブロックするプラグインが拒否した場合は認証失敗です
+- セッション確立は `AuthenticationSession::completeLogin()` で行い、Cookie 設定後に `wp_login` アクションを発火します（監査ログ、二要素認証プラグインなど）
+
+`authenticate` フィルターの中（`wp_signon()` 経由）で動く場合は、これらを `wp_signon()` 自身が行うため重複して実行しません。
+
+`FormLoginAuthenticator` はユーザーをログイン名またはメールアドレスで読み込みます（`UserProviderInterface`、既定は `WordPressUserProvider`）。見つからない場合は `UserNotFoundException` で認証失敗になります。`CheckCredentialsListener` はパスワード検証の前に `wp_authenticate_user` フィルターを適用します（`wp_authenticate_username_password()` と同じ）。
+
 ```php
 // WordPress デフォルトフローに委譲する場合（FormLogin 等）
 public function onAuthenticationSuccess(Request $request, TokenInterface $token): ?Response

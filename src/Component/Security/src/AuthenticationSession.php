@@ -21,6 +21,38 @@ final class AuthenticationSession
         wp_set_auth_cookie($userId, $remember, $secure);
     }
 
+    /**
+     * Whether WordPress lets the user log in: the checks wp_signon() runs
+     * before it logs anyone in, the authenticate filters (the multisite spam
+     * check, plugins that lock out or block users). A login that does not
+     * come through wp_signon(), such as SSO or a passkey, must pass them too.
+     *
+     * @return \WP_Error|null Null when the user may log in
+     */
+    public function checkLogin(\WP_User $user): ?\WP_Error
+    {
+        $result = apply_filters('authenticate', $user, $user->user_login, '');
+
+        if ($result instanceof \WP_User && $result->ID === $user->ID) {
+            return null;
+        }
+
+        return $result instanceof \WP_Error
+            ? $result
+            : new \WP_Error('authentication_failed', 'The login was refused.');
+    }
+
+    /**
+     * Log the user in as wp_signon() does once its checks have passed: set
+     * the auth cookies, then fire wp_login (audit logs, two-factor plugins).
+     */
+    public function completeLogin(\WP_User $user, bool $remember = false, bool $secure = false): void
+    {
+        $this->login($user->ID, $remember, $secure);
+
+        do_action('wp_login', $user->user_login, $user);
+    }
+
     public function logout(): void
     {
         wp_logout();

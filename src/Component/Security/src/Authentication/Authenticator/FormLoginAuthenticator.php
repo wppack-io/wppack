@@ -20,15 +20,19 @@ use WPPack\Component\Security\Authentication\Passport\Badge\CredentialsBadge;
 use WPPack\Component\Security\Authentication\Passport\Badge\RememberMeBadge;
 use WPPack\Component\Security\Authentication\Passport\Badge\UserBadge;
 use WPPack\Component\Security\Authentication\Passport\Passport;
+use WPPack\Component\Security\Authentication\Provider\UserProviderInterface;
+use WPPack\Component\Security\Authentication\Provider\WordPressUserProvider;
 use WPPack\Component\Security\Authentication\Token\PostAuthenticationToken;
 use WPPack\Component\Security\Authentication\Token\TokenInterface;
 use WPPack\Component\Security\Exception\AuthenticationException;
 use WPPack\Component\Site\BlogContextInterface;
+use WPPack\Component\User\UserRepository;
 
 final class FormLoginAuthenticator implements AuthenticatorInterface
 {
     public function __construct(
         private readonly BlogContextInterface $blogContext,
+        private readonly UserProviderInterface $userProvider = new WordPressUserProvider(new UserRepository()),
     ) {}
 
     public function supports(Request $request): bool
@@ -45,7 +49,8 @@ final class FormLoginAuthenticator implements AuthenticatorInterface
         $remember = $request->post->getBoolean('rememberme', false);
 
         return new Passport(
-            new UserBadge($username),
+            // An unknown login or email fails as a UserNotFoundException
+            new UserBadge($username, $this->userProvider->loadUserByIdentifier(...)),
             new CredentialsBadge($password),
             $remember ? [new RememberMeBadge(true)] : [],
         );
