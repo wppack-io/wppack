@@ -1970,6 +1970,15 @@ SQL);
     }
 
     #[Test]
+    public function fulltextAndSpatialSqlQuotedInAStringIsNotRejected(): void
+    {
+        $result = $this->translator->translate("INSERT INTO wp_posts (post_content) VALUES ('MATCH (title) AGAINST (''x'') and ST_Distance(a, b)') /* AsText(g) */");
+
+        self::assertCount(1, $result);
+        self::assertStringContainsString("MATCH (title) AGAINST (''x'') and ST_Distance(a, b)", $result[0]);
+    }
+
+    #[Test]
     public function lpadEmulatesViaZeroblob(): void
     {
         $result = $this->translator->translate("SELECT LPAD(code, 5, '0') FROM t");

@@ -1561,6 +1561,15 @@ SQL;
     }
 
     #[Test]
+    public function fulltextMatchAgainstQuotedInAStringIsNotRejected(): void
+    {
+        $result = $this->translator->translate("INSERT INTO wp_posts (post_content) VALUES ('Search with MATCH (title) AGAINST (''x'')') /* MATCH(a) AGAINST */");
+
+        self::assertCount(1, $result);
+        self::assertStringContainsString("MATCH (title) AGAINST (''x'')", $result[0]);
+    }
+
+    #[Test]
     public function fulltextMatchAgainstRaisesTranslationException(): void
     {
         $this->expectException(\WPPack\Component\Database\Exception\TranslationException::class);

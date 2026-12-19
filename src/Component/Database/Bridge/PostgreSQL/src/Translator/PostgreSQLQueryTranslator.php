@@ -25,6 +25,7 @@ use WPPack\Component\Database\Exception\ParserFailureException;
 use WPPack\Component\Database\Exception\UnsupportedFeatureException;
 use WPPack\Component\Database\Sql\MySQLStringLiteral;
 use WPPack\Component\Database\Sql\QueryRewriter;
+use WPPack\Component\Database\Translator\LiteralMasker;
 use WPPack\Component\Database\Translator\QueryTranslatorHelpersTrait;
 use WPPack\Component\Database\Translator\QueryTranslatorInterface;
 use WPPack\Component\Database\Translator\RowCounter;
@@ -220,7 +221,9 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         // return zero rows — producing the appearance of 'search works
         // but finds nothing'. Fail loudly with a clear message so the
         // operator picks an explicit integration path instead.
-        if (preg_match('/\bMATCH\s*\(.*?\)\s*AGAINST\b/is', $trimmed)) {
+        // Read without strings and comments: a post may quote such SQL.
+        [$code] = LiteralMasker::mask($trimmed);
+        if (preg_match('/\bMATCH\s*\(.*?\)\s*AGAINST\b/is', $code)) {
             throw new UnsupportedFeatureException(
                 $sql,
                 'pgsql',

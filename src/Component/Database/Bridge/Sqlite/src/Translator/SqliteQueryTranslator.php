@@ -33,6 +33,7 @@ use WPPack\Component\Database\Exception\ParserFailureException;
 use WPPack\Component\Database\Exception\UnsupportedFeatureException;
 use WPPack\Component\Database\Sql\MySQLStringLiteral;
 use WPPack\Component\Database\Sql\QueryRewriter;
+use WPPack\Component\Database\Translator\LiteralMasker;
 use WPPack\Component\Database\Translator\QueryTranslatorHelpersTrait;
 use WPPack\Component\Database\Translator\QueryTranslatorInterface;
 use WPPack\Component\Database\Translator\RowCounter;
@@ -220,7 +221,9 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         // text search on SQLite should migrate to FTS5 virtual tables at
         // the schema level; that rewrite is out of scope for this
         // translator.
-        if (preg_match('/\bMATCH\s*\(.*?\)\s*AGAINST\b/is', $trimmed)) {
+        // Read without strings and comments: a post may quote such SQL.
+        [$code] = LiteralMasker::mask($trimmed);
+        if (preg_match('/\bMATCH\s*\(.*?\)\s*AGAINST\b/is', $code)) {
             throw new UnsupportedFeatureException(
                 $sql,
                 'sqlite',
@@ -234,7 +237,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         // geo-restrictions) must migrate to SpatiaLite explicitly; until
         // then, refuse the query so operators see a clear error rather than
         // a runtime 'no such function' deep inside a storefront query.
-        if (preg_match('/\b(ST_[A-Z_]+|GeomFromText|GeomFromWKB|AsText|AsBinary)\s*\(/i', $trimmed)) {
+        if (preg_match('/\b(ST_[A-Z_]+|GeomFromText|GeomFromWKB|AsText|AsBinary)\s*\(/i', $code)) {
             throw new UnsupportedFeatureException(
                 $sql,
                 'sqlite',
