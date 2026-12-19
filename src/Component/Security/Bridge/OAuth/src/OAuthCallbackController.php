@@ -31,8 +31,11 @@ final class OAuthCallbackController
     {
         $result = $this->authenticationManager->handleAuthentication(null, '', '');
 
+        // AuthenticationManager already sent the authenticator's redirect
+        // (the return URL, the profile after a link, the login error page):
+        // an empty 302 keeps its Location header
         if ($result instanceof \WP_User || $result instanceof \WP_Error) {
-            return new RedirectResponse(admin_url());
+            return new Response('', 302);
         }
 
         return new RedirectResponse(add_query_arg('oauth_error', '1', wp_login_url()));

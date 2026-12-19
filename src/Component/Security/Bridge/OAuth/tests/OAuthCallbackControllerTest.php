@@ -24,27 +24,28 @@ use WPPack\Component\Security\Bridge\OAuth\OAuthCallbackController;
 final class OAuthCallbackControllerTest extends TestCase
 {
     #[Test]
-    public function redirectsToAdminWhenAuthenticationProducesWpUser(): void
+    public function aHandledLoginKeepsTheRedirectTheManagerSent(): void
     {
-        $user = new \WP_User();
         $manager = $this->createMock(AuthenticationManagerInterface::class);
-        $manager->method('handleAuthentication')->willReturn($user);
+        $manager->method('handleAuthentication')->willReturn(new \WP_User());
 
         $response = (new OAuthCallbackController($manager))();
 
-        self::assertInstanceOf(RedirectResponse::class, $response);
-        self::assertSame(admin_url(), $response->url);
+        // No Location of its own: the return URL, or the profile after a link
+        self::assertNotInstanceOf(RedirectResponse::class, $response);
+        self::assertSame(302, $response->statusCode);
     }
 
     #[Test]
-    public function redirectsToAdminWhenAuthenticationReturnsWpError(): void
+    public function aFailedLoginKeepsTheRedirectTheManagerSent(): void
     {
         $manager = $this->createMock(AuthenticationManagerInterface::class);
         $manager->method('handleAuthentication')->willReturn(new \WP_Error('oauth_failed', 'x'));
 
         $response = (new OAuthCallbackController($manager))();
 
-        self::assertSame(admin_url(), $response->url);
+        self::assertNotInstanceOf(RedirectResponse::class, $response);
+        self::assertSame(302, $response->statusCode);
     }
 
     #[Test]

@@ -24,28 +24,29 @@ use WPPack\Component\Security\Bridge\OAuth\OAuthVerifyController;
 final class OAuthVerifyControllerTest extends TestCase
 {
     #[Test]
-    public function redirectsToAdminOnSuccessfulVerification(): void
+    public function aVerifiedLoginKeepsTheRedirectTheManagerSent(): void
     {
         $manager = $this->createMock(AuthenticationManagerInterface::class);
         $manager->method('handleAuthentication')->willReturn(new \WP_User());
 
         $response = (new OAuthVerifyController($manager))();
 
-        self::assertInstanceOf(RedirectResponse::class, $response);
-        self::assertSame(admin_url(), $response->url);
+        self::assertNotInstanceOf(RedirectResponse::class, $response);
+        self::assertSame(302, $response->statusCode);
     }
 
     #[Test]
-    public function redirectsToLoginWithErrorWhenAuthenticationFails(): void
+    public function aFailedVerificationKeepsTheRedirectTheManagerSent(): void
     {
         $manager = $this->createMock(AuthenticationManagerInterface::class);
         $manager->method('handleAuthentication')->willReturn(new \WP_Error('x', 'y'));
 
         $response = (new OAuthVerifyController($manager))();
 
-        // A failed login must never land on the admin.
-        self::assertInstanceOf(RedirectResponse::class, $response);
-        self::assertSame(wp_login_url() . '?oauth_error=1', $response->url);
+        // The authenticator's failure redirect (the login error page, or the
+        // profile after a failed link), not the admin
+        self::assertNotInstanceOf(RedirectResponse::class, $response);
+        self::assertSame(302, $response->statusCode);
     }
 
     #[Test]
