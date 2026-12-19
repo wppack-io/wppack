@@ -22,6 +22,8 @@ use WPPack\Component\Mime\MimeTypesInterface;
 use WPPack\Component\Site\BlogContext;
 use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Component\Site\BlogSwitcherInterface;
+use WPPack\Component\Site\SiteRepository;
+use WPPack\Component\Site\SiteRepositoryInterface;
 use WPPack\Plugin\S3StoragePlugin\Message\GenerateThumbnailsMessage;
 
 final readonly class AttachmentRegistrar
@@ -37,6 +39,7 @@ final readonly class AttachmentRegistrar
         private ?LoggerInterface $logger = null,
         private BlogContextInterface $blogContext = new BlogContext(),
         private RegistrationLock $lock = new RegistrationLock(),
+        private SiteRepositoryInterface $sites = new SiteRepository(),
     ) {
         $this->mimeTypes = $mimeTypes ?? MimeTypes::getDefault();
     }
@@ -48,6 +51,15 @@ final readonly class AttachmentRegistrar
         }
 
         $blogId = $this->parseBlogId($key);
+
+        if (!$this->siteExists($blogId)) {
+            $this->logger?->warning('Not registering "{key}": site {blog_id} does not exist.', [
+                'key' => $key,
+                'blog_id' => $blogId,
+            ]);
+
+            return null;
+        }
 
         return $this->blogSwitcher->runInBlogIfNeeded($blogId, function () use ($key, $blogId, $userId): ?int {
             $relativePath = $this->extractRelativePath($key, $blogId);
@@ -86,6 +98,15 @@ final readonly class AttachmentRegistrar
         }
 
         $blogId = $this->parseBlogId($key);
+
+        if (!$this->siteExists($blogId)) {
+            $this->logger?->debug('Not unregistering "{key}": site {blog_id} does not exist.', [
+                'key' => $key,
+                'blog_id' => $blogId,
+            ]);
+
+            return null;
+        }
 
         return $this->blogSwitcher->runInBlogIfNeeded($blogId, function () use ($key, $blogId): ?int {
             $relativePath = $this->extractRelativePath($key, $blogId);
@@ -165,6 +186,21 @@ final readonly class AttachmentRegistrar
     public function isOfCurrentSite(string $key): bool
     {
         return $this->parseBlogId($key) === $this->blogContext->getCurrentBlogId();
+    }
+
+    /**
+     * Whether the blog of a key is a site of this install. switch_to_blog()
+     * does not check, so a key of a deleted site, or a `sites/{id}/` key on a
+     * single site, would be written to tables that do not exist or to the
+     * wrong site.
+     */
+    private function siteExists(int $blogId): bool
+    {
+        if ($blogId === $this->blogContext->getMainSiteId()) {
+            return true;
+        }
+
+        return $this->blogContext->isMultisite() && $this->sites->find($blogId) !== null;
     }
 
     private function stripPrefix(string $key): string

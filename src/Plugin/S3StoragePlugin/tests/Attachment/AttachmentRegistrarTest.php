@@ -216,53 +216,98 @@ final class AttachmentRegistrarTest extends TestCase
     public function registerHandlesMultisitePath(): void
     {
         $currentBlogId = get_current_blog_id();
+        $siteId = self::createSite();
 
+        try {
+            $bus = $this->createMock(MessageBusInterface::class);
+            $bus->expects(self::once())->method('dispatch')
+                ->with(self::callback(static function (object $msg) use ($siteId): bool {
+                    return $msg instanceof GenerateThumbnailsMessage
+                        && $msg->blogId === $siteId;
+                }))
+                ->willReturn(Envelope::wrap(new \stdClass()));
+
+            $registrar = new AttachmentRegistrar(
+                bus: $bus,
+                prefix: 'wp-content/uploads',
+                blogSwitcher: new BlogSwitcher(),
+                attachment: new AttachmentManager(new PostRepository()),
+            );
+
+            $file = '2024/01/registrar-multi-' . uniqid() . '.jpg';
+            $attachmentId = $registrar->register('wp-content/uploads/sites/' . $siteId . '/' . $file);
+
+            self::assertNotNull($attachmentId);
+            self::assertSame($currentBlogId, get_current_blog_id());
+            switch_to_blog($siteId);
+            try {
+                self::assertSame($file, get_post_meta($attachmentId, '_wp_attached_file', true), 'registered in the site of the key');
+            } finally {
+                restore_current_blog();
+            }
+        } finally {
+            self::deleteSite($siteId);
+        }
+    }
+
+    #[Test]
+    public function keysOfASiteThatDoesNotExistAreNotRegistered(): void
+    {
         $bus = $this->createMock(MessageBusInterface::class);
-        $bus->expects(self::once())->method('dispatch')
-            ->with(self::callback(static function (object $msg): bool {
-                return $msg instanceof GenerateThumbnailsMessage
-                    && $msg->blogId === 2;
-            }))
-            ->willReturn(Envelope::wrap(new \stdClass()));
+        $bus->expects(self::never())->method('dispatch');
+
+        $attachment = $this->createMock(AttachmentManagerInterface::class);
+        $attachment->expects(self::never())->method('insert');
+        $attachment->expects(self::never())->method('delete');
+
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('warning');
 
         $registrar = new AttachmentRegistrar(
             bus: $bus,
             prefix: 'wp-content/uploads',
             blogSwitcher: new BlogSwitcher(),
-            attachment: new AttachmentManager(new PostRepository()),
+            attachment: $attachment,
+            logger: $logger,
         );
 
-        $key = 'wp-content/uploads/sites/2/2024/01/registrar-multi-' . uniqid() . '.jpg';
-        $registrar->register($key);
+        $key = 'wp-content/uploads/sites/999999/2024/01/gone-' . uniqid() . '.jpg';
 
-        self::assertSame($currentBlogId, get_current_blog_id());
+        self::assertNull($registrar->register($key));
+        self::assertNull($registrar->unregister($key));
     }
 
     #[Test]
     public function registerRestoresBlogOnException(): void
     {
         $currentBlogId = get_current_blog_id();
-
-        $bus = $this->createMock(MessageBusInterface::class);
-        $bus->expects(self::once())->method('dispatch')
-            ->willThrowException(new \RuntimeException('Bus error'));
-
-        $registrar = new AttachmentRegistrar(
-            bus: $bus,
-            prefix: 'wp-content/uploads',
-            blogSwitcher: new BlogSwitcher(),
-            attachment: new AttachmentManager(new PostRepository()),
-        );
-
-        $key = 'wp-content/uploads/sites/4/2024/01/registrar-exc-' . uniqid() . '.jpg';
+        $siteId = self::createSite();
 
         try {
-            $registrar->register($key);
-        } catch (\RuntimeException) {
-            // Expected
-        }
+            $bus = $this->createMock(MessageBusInterface::class);
+            $bus->expects(self::once())->method('dispatch')
+                ->willThrowException(new \RuntimeException('Bus error'));
 
-        self::assertSame($currentBlogId, get_current_blog_id());
+            $registrar = new AttachmentRegistrar(
+                bus: $bus,
+                prefix: 'wp-content/uploads',
+                blogSwitcher: new BlogSwitcher(),
+                attachment: new AttachmentManager(new PostRepository()),
+            );
+
+            $key = 'wp-content/uploads/sites/' . $siteId . '/2024/01/registrar-exc-' . uniqid() . '.jpg';
+
+            try {
+                $registrar->register($key);
+                self::fail('the exception of the bus is not swallowed');
+            } catch (\RuntimeException $e) {
+                self::assertSame('Bus error', $e->getMessage());
+            }
+
+            self::assertSame($currentBlogId, get_current_blog_id());
+        } finally {
+            self::deleteSite($siteId);
+        }
     }
 
     #[Test]
@@ -421,23 +466,29 @@ final class AttachmentRegistrarTest extends TestCase
     public function unregisterHandlesMultisitePath(): void
     {
         $currentBlogId = get_current_blog_id();
+        $siteId = self::createSite();
 
-        $bus = $this->createMock(MessageBusInterface::class);
-        $bus->method('dispatch')
-            ->willReturn(Envelope::wrap(new \stdClass()));
+        try {
+            $bus = $this->createMock(MessageBusInterface::class);
+            $bus->method('dispatch')
+                ->willReturn(Envelope::wrap(new \stdClass()));
 
-        $registrar = new AttachmentRegistrar(
-            bus: $bus,
-            prefix: 'wp-content/uploads',
-            blogSwitcher: new BlogSwitcher(),
-            attachment: new AttachmentManager(new PostRepository()),
-        );
+            $registrar = new AttachmentRegistrar(
+                bus: $bus,
+                prefix: 'wp-content/uploads',
+                blogSwitcher: new BlogSwitcher(),
+                attachment: new AttachmentManager(new PostRepository()),
+            );
 
-        $key = 'wp-content/uploads/sites/2/2024/01/unregister-multi-' . uniqid() . '.jpg';
-        $registrar->register($key);
-        $registrar->unregister($key);
+            $key = 'wp-content/uploads/sites/' . $siteId . '/2024/01/unregister-multi-' . uniqid() . '.jpg';
+            $attachmentId = $registrar->register($key);
 
-        self::assertSame($currentBlogId, get_current_blog_id());
+            self::assertNotNull($attachmentId);
+            self::assertSame($attachmentId, $registrar->unregister($key));
+            self::assertSame($currentBlogId, get_current_blog_id());
+        } finally {
+            self::deleteSite($siteId);
+        }
     }
 
     #[Test]
@@ -613,5 +664,31 @@ final class AttachmentRegistrarTest extends TestCase
         self::assertTrue($this->registrar->isOfCurrentSite('wp-content/uploads/2024/01/photo.jpg'));
         self::assertFalse($this->registrar->isOfCurrentSite('sites/2/2024/01/photo.jpg'));
         self::assertFalse($this->registrar->isOfCurrentSite('wp-content/uploads/sites/2/2024/01/photo.jpg'));
+    }
+
+    /**
+     * A site of the network, for the tests of keys under `sites/{id}/`;
+     * those are not a site's on a single site.
+     */
+    private static function createSite(): int
+    {
+        if (!is_multisite()) {
+            self::markTestSkipped('Needs a multisite: run with WP_MULTISITE=1.');
+        }
+
+        $siteId = wp_insert_site([
+            'domain' => 'registrar-' . uniqid() . '.example.org',
+            'path' => '/',
+        ]);
+        if ($siteId instanceof \WP_Error) {
+            self::fail($siteId->get_error_message());
+        }
+
+        return $siteId;
+    }
+
+    private static function deleteSite(int $siteId): void
+    {
+        wp_delete_site($siteId);
     }
 }
