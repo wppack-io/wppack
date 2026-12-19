@@ -172,13 +172,6 @@ $adapter->listContents('2024/01/');
 // 返却されるパスからはプレフィックスが除去される
 ```
 
-`withPrefix()` は、同じバケット・同じクライアントで別のプレフィックスを持つアダプタを返します（`S3StorageAdapter` 固有のメソッド。元のアダプタは変わりません）。プレフィックスの外のキーにアップロードフォームを発行する場合などに使います。
-
-```php
-$form = $adapter->withPrefix('')->temporaryUploadForm('malware-scan-staging/uploads/2024/01/photo.jpg', $expiration);
-// フォームのキー: 'malware-scan-staging/uploads/2024/01/photo.jpg'
-```
-
 ## バッチ削除
 
 `deleteMultiple()` は S3 の `DeleteObjects` API を使用してバッチ削除を行います。1 リクエストあたり最大 1,000 オブジェクトを処理し、それを超える場合は自動的に分割されます。
