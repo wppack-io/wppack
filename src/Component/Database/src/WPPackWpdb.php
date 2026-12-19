@@ -485,7 +485,7 @@ final class WPPackWpdb extends \wpdb
         // Intercept SELECT FOUND_ROWS() — return stored count from last SQL_CALC_FOUND_ROWS query
         if (preg_match('/^\s*SELECT\s+FOUND_ROWS\s*\(\s*\)/i', $cleanQuery)) {
             $count = $this->lastFoundRows ?? 0;
-            $this->last_result = [(object) ['FOUND_ROWS()' => $count]];
+            $this->last_result = [(object) ['FOUND_ROWS()' => (string) $count]];
             $this->num_rows = 1;
             $this->last_error = '';
 
@@ -874,7 +874,7 @@ final class WPPackWpdb extends \wpdb
                     $result = $driver->executeQuery($translatedSql, $stmtParams);
                     $rows = $result->fetchAllAssociative();
 
-                    $this->last_result = array_map(static fn(array $row) => (object) $row, $rows);
+                    $this->last_result = array_map(static fn(array $row): object => (object) self::asWpdbRow($row), $rows);
                     $this->num_rows = \count($rows);
                     $this->rows_affected = 0;
 
@@ -1264,6 +1264,31 @@ final class WPPackWpdb extends \wpdb
      * SELECT lastval() raising 'undefined' — inside a transaction that
      * error silently aborts everything the caller ran afterwards.
      */
+    /**
+     * A row as wpdb returns it: every value a string, NULL kept.
+     *
+     * wpdb reads results over MySQL's text protocol, so an INT column comes
+     * back as "1". Drivers return native types (prepared statements, other
+     * engines), and core compares strictly: is_user_spammy() checks
+     * '1' === $user->spam, so an int 1 would not count as spam.
+     *
+     * @param array<string, mixed> $row
+     *
+     * @return array<string, mixed>
+     */
+    private static function asWpdbRow(array $row): array
+    {
+        foreach ($row as $column => $value) {
+            $row[$column] = match (true) {
+                \is_int($value), \is_float($value) => (string) $value,
+                \is_bool($value) => $value ? '1' : '0',
+                default => $value,
+            };
+        }
+
+        return $row;
+    }
+
     private static function isRowWriter(string $sql): bool
     {
         $trimmed = ltrim($sql);

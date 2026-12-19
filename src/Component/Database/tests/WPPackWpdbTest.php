@@ -377,6 +377,22 @@ final class WPPackWpdbTest extends TestCase
     }
 
     #[Test]
+    public function valuesComeBackAsStringsLikeWpdb(): void
+    {
+        // wpdb reads over MySQL's text protocol; core compares strictly
+        // ('1' === $user->spam)
+        $row = $this->wpdb->get_row("SELECT 1 AS one, 1.5 AS half, NULL AS missing, 't' AS title");
+
+        self::assertSame("", $this->wpdb->last_error);
+        self::assertIsObject($row);
+        self::assertSame('1', $row->one);
+        self::assertSame('1.5', $row->half);
+        self::assertNull($row->missing);
+        self::assertSame('t', $row->title);
+        self::assertSame('0', $this->wpdb->get_var('SELECT COUNT(*) FROM wptests_posts'));
+    }
+
+    #[Test]
     public function rowsAreReadFromEveryKindOfQuery(): void
     {
         foreach ([
