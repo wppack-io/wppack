@@ -479,6 +479,7 @@ final class SamlLoginPluginServiceProviderTest extends TestCase
             $sessionManager,
             $blogContext,
             new SamlMessageStore(),
+            new SamlEntryPoint($authFactory, new AuthenticationSession(), Request::create('https://example.com/saml/acs'), new SamlMessageStore()),
         );
 
         self::assertInstanceOf(SamlAuthenticator::class, $authenticator);

@@ -214,10 +214,17 @@ $entryPoint = new SamlEntryPoint($factory);
 // IdP にリダイレクト（処理は戻らない）
 $entryPoint->start(returnTo: admin_url());
 
-// ログイン URL のみ取得（リダイレクトしない）
+// ログイン URL のみ取得（リダイレクトしない）。出力の前に呼ぶ
 $loginUrl = $entryPoint->getLoginUrl(returnTo: admin_url());
-echo '<a href="' . esc_attr($loginUrl) . '">SSO ログイン</a>';
 ```
+
+`start()` と `getLoginUrl()` は、ブラウザにブラウザ結び付けの Cookie（`wppack_saml_binding`）を付けることがあるので、ページを出力する前に呼んでください。ログインのリンクを置くときは、リンク先で `start()` を呼ぶページを指します（プラグインのボタンは `wp-login.php?action=saml_login`）。
+
+#### ブラウザ結び付けと IdP 起点ログイン
+
+AuthnRequest の ID は、それを始めたブラウザの Cookie のハッシュと一緒に保存します。Response は、InResponseTo の要求を始めたブラウザから届いたときだけ受け付けます。自分の IdP アカウントでログインを始めて Response を手元に残し、別のブラウザから送らせて、その人を自分のアカウントでログインさせる攻撃（login CSRF）を防ぐためです。Cookie は `SameSite=None; Secure` です。IdP からのクロスサイトの POST で送られるのは、この Cookie だけだからです。HTTPS でないサイトではこの Cookie を使えないので、通常のログインはブラウザに結び付けずに受け付けます（login CSRF は防げません。本番は HTTPS にしてください）。
+
+IdP 起点の Response（InResponseTo のないもの）は、検証はしますがログインには使いません。IdP 起点の Response はどのブラウザから始まったかを確かめられず、同じ攻撃を防げないためです。`SamlAuthenticator` に `entryPoint` を渡すと、その場で SP 起点のログインを始め直します（`UnsolicitedResponseException` を受けた `onAuthenticationFailure()` が IdP へリダイレクト）。利用者は IdP にログイン済みなので、IdP はすぐに新しい Response を返し、IdP のアプリ一覧からのログインはそのまま使えます。RelayState がこのサイトの URL なら、それを戻り先にします。`entryPoint` を渡さない場合、IdP 起点の Response はログインエラーになります。
 
 #### SSO 専用構成（register）
 
@@ -403,11 +410,11 @@ NameID による検索はネットワーク全体が対象です。マルチサ�
 
 #### ログイン後の紐付け
 
-ログイン中のユーザーは、自分の WordPress アカウントに SAML アカウントを紐付けられます。`SamlEntryPoint::getLinkUrl($user, $returnTo)` が返す IdP の URL へ送ると、AuthnRequest の ID と一緒にユーザー ID と、そのブラウザに発行した Cookie（`wppack_saml_link`）のハッシュを保存します。戻り先はこのサイトの URL に限り、既定値は `profile.php` です。
+ログイン中のユーザーは、自分の WordPress アカウントに SAML アカウントを紐付けられます。`SamlEntryPoint::getLinkUrl($user, $returnTo)` が返す IdP の URL へ送ると、AuthnRequest の ID と一緒にユーザー ID と、そのブラウザに発行した Cookie（`wppack_saml_binding`）のハッシュを保存します。戻り先はこのサイトの URL に限り、既定値は `profile.php` です。
 
 その AuthnRequest に応える Response（InResponseTo が一致するもの）が届くと、`SamlAuthenticator` は Cookie が同じブラウザのものかを確かめてから、`SamlUserResolverInterface::linkUser()` を呼びます。別のブラウザに URL を渡して、その人の IdP アカウントを自分のユーザーに紐付けることはできません。IdP 起点の（InResponseTo のない）Response では紐付けません。`SamlUserResolver::linkUser()` は、NameID がほかのユーザーに紐付いているとき、またはそのユーザーに別の NameID が保存済みのとき（先に解除が必要）に認証エラーにします。成功すると戻り先に `saml_linked=1` を、失敗すると `saml_link_error=1` を付けてリダイレクトします。解除はメタ `SamlUserResolver::NAMEID_META_KEY` を削除するだけです。
 
-Cookie はサイトが HTTPS のとき `SameSite=None` です。IdP からの POST で送られる必要があるため、HTTP のサイトではログイン後の紐付けは完了しません。
+紐付けは、アカウントの乗っ取りにつながるので、常にブラウザ結び付けが必要です。HTTPS でないサイトでは Cookie を使えないので、ログイン後の紐付けは完了しません（`Linking a SAML account needs an HTTPS site.`）。
 
 #### 属性サニタイズ
 
@@ -680,6 +687,7 @@ Google Admin での設定:
 | 脅威 | 対策 | 設定 |
 |------|------|------|
 | リプレイ攻撃 | Assertion ID を有効期限まで記録し、2 回目のログインを拒否。InResponseTo はこの SP が発行したリクエストの ID であることを確認し、1 回だけ受け付ける | `SamlAuthenticator` / `SamlMessageStore` |
+| ログイン CSRF | Response はその要求を始めたブラウザ（Cookie `wppack_saml_binding`）でだけ受け付ける。IdP 起点の Response ではログインさせず、SP 起点のログインを始め直す | `SamlAuthenticator` / `SamlBrowserBinding` |
 | 署名偽造 | Response または Assertion の署名を常に必須とし、IdP の証明書で検証 | `SamlAuthenticator` |
 | 別 SP 向けアサーションの流用 | Destination・SubjectConfirmation の Recipient が ACS URL、AudienceRestriction が SP の EntityID、Issuer が IdP の EntityID であることを検証 | `SamlAuthenticator` |
 | 強制ログアウト | 署名付きで IdP が発行した LogoutRequest のうち、現在のユーザーの NameID 宛てのものだけでログアウト | `SamlSloController` |

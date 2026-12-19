@@ -352,6 +352,8 @@ define('SAML_ROLE_MAPPING', '{"admins":"administrator","editors":"editor","autho
 - **証明書管理**: 本番では `SAML_IDP_X509_CERT_FILE` でファイルパスを指定。環境変数に証明書を直接格納する場合はシークレット管理サービスを利用
 - **レスポンス検証**: Response または Assertion の署名を常に必須とします。Destination・Recipient が ACS URL、Audience が SP の EntityID、Issuer が IdP の EntityID であること、有効期限内であることを検証します
 - **リプレイ防止**: 同じ Assertion では 1 回しかログインできません。InResponseTo は、この SP が発行した未使用のリクエスト ID である必要があります（ネットワーク全体で共有するサイトトランジェントに保存）
+- **ログイン CSRF 対策**: Response は、そのログインを始めたブラウザでだけ受け付けます（Cookie `wppack_saml_binding`）。HTTPS でないサイトでは Cookie を使えないため結び付けず、この対策は効きません。IdP のアプリ一覧から始めるログイン（IdP 起点）は、届いた Response ではログインさせず、サイトからのログインを始め直します。IdP にログイン済みなら転送が 1 回増えるだけで、そのままログインできます
+- **ログインボタン**: 「Login with SSO」は `wp-login.php?action=saml_login` を指し、押されたときに IdP への要求を作ります
 - **既存ユーザーの紐付け**: `SAML_LINK_EXISTING_USERS=never`（デフォルト）。メールアドレスの一致だけで既存アカウントにログインさせません。ユーザーはログイン後にプロフィールで紐付けます
 - **SLO**: 署名のない LogoutRequest は拒否します。`SAMLResponse` だけではログアウトしません
 - **NameID バインディング**: ユーザーの NameID を `wp_usermeta` に保存し、NameID の変更によるなりすましを防止

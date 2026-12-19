@@ -155,6 +155,7 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
             ->addArgument(new Reference(SamlSessionManager::class))
             ->addArgument(new Reference(BlogContextInterface::class))
             ->addArgument(new Reference(SamlMessageStore::class))
+            ->addArgument(new Reference(SamlEntryPoint::class))
             ->addTag('security.authenticator');
 
         // Entry Point
@@ -282,6 +283,7 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
         SamlSessionManager $sessionManager,
         BlogContextInterface $blogContext,
         SamlMessageStore $messageStore,
+        SamlEntryPoint $entryPoint,
     ): SamlAuthenticator {
         $crossSiteRedirector = $blogContext->isMultisite()
             ? new CrossSiteRedirector(acsPath: $config->acsPath)
@@ -296,6 +298,7 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
             acsPath: $config->acsPath,
             crossSiteRedirector: $crossSiteRedirector,
             messageStore: $messageStore,
+            entryPoint: $entryPoint,
         );
     }
 }

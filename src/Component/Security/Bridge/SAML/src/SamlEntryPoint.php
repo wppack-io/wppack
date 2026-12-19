@@ -24,7 +24,7 @@ use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
 use WPPack\Component\Security\Bridge\SAML\Session\RememberedRequest;
-use WPPack\Component\Security\Bridge\SAML\Session\SamlLinkBinding;
+use WPPack\Component\Security\Bridge\SAML\Session\SamlBrowserBinding;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 
 final class SamlEntryPoint
@@ -34,7 +34,7 @@ final class SamlEntryPoint
         private readonly AuthenticationSession $authSession,
         private readonly Request $request,
         private readonly SamlMessageStore $messageStore,
-        private readonly SamlLinkBinding $linkBinding = new SamlLinkBinding(),
+        private readonly SamlBrowserBinding $browserBinding = new SamlBrowserBinding(),
     ) {}
 
     /**
@@ -101,23 +101,18 @@ final class SamlEntryPoint
      */
     public function start(?string $returnTo = null): void
     {
-        $config = $this->authFactory->getConfiguration();
-
-        $authnRequest = $this->buildAuthnRequest($config, $returnTo);
-
-        $messageContext = new MessageContext();
-        $messageContext->setMessage($authnRequest);
-
-        $binding = new HttpRedirectBinding();
-        /** @var \Symfony\Component\HttpFoundation\RedirectResponse $symfonyResponse */
-        $symfonyResponse = $binding->send($messageContext);
+        $url = $this->getLoginUrl($returnTo);
 
         // @codeCoverageIgnoreStart
-        header('Location: ' . $symfonyResponse->getTargetUrl());
+        header('Location: ' . $url);
         exit;
         // @codeCoverageIgnoreEnd
     }
 
+    /**
+     * The IdP URL that logs this browser in. Call it before any output: it
+     * may set the browser's binding cookie.
+     */
     public function getLoginUrl(?string $returnTo = null): string
     {
         return $this->redirectUrl($this->buildAuthnRequest($this->authFactory->getConfiguration(), $returnTo));
@@ -140,7 +135,7 @@ final class SamlEntryPoint
         return $this->redirectUrl($this->buildAuthnRequest(
             $this->authFactory->getConfiguration(),
             $returnTo,
-            new RememberedRequest($user->ID, $this->linkBinding->bind($this->request)),
+            $user->ID,
         ));
     }
 
@@ -159,7 +154,7 @@ final class SamlEntryPoint
     private function buildAuthnRequest(
         SamlConfiguration $config,
         ?string $returnTo,
-        ?RememberedRequest $remembered = null,
+        ?int $linkUserId = null,
     ): AuthnRequest {
         $authnRequest = new AuthnRequest();
         $authnRequest->setID(Helper::generateID());
@@ -173,8 +168,11 @@ final class SamlEntryPoint
             $authnRequest->setRelayState($returnTo);
         }
 
-        // The Response must answer this request (InResponseTo)
-        $this->messageStore->rememberRequest($authnRequest->getID(), $remembered);
+        // The Response must answer this request (InResponseTo), in this browser
+        $this->messageStore->rememberRequest(
+            $authnRequest->getID(),
+            new RememberedRequest($linkUserId, $this->browserBinding->bind($this->request)),
+        );
 
         return $authnRequest;
     }

@@ -32,10 +32,11 @@ use WPPack\Component\Security\Authentication\Token\TokenInterface;
 use WPPack\Component\Security\Bridge\SAML\Badge\SamlAttributesBadge;
 use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
 use WPPack\Component\Security\Bridge\SAML\Event\SamlResponseReceivedEvent;
+use WPPack\Component\Security\Bridge\SAML\Exception\UnsolicitedResponseException;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
 use WPPack\Component\Security\Bridge\SAML\Multisite\CrossSiteRedirector;
 use WPPack\Component\Security\Bridge\SAML\Session\RememberedRequest;
-use WPPack\Component\Security\Bridge\SAML\Session\SamlLinkBinding;
+use WPPack\Component\Security\Bridge\SAML\Session\SamlBrowserBinding;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlSessionManager;
 use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlUserResolverInterface;
@@ -62,7 +63,8 @@ final class SamlAuthenticator implements AuthenticatorInterface
         private readonly ?SamlSessionManager $sessionManager = null,
         private readonly string $acsPath = '/saml/acs',
         private readonly ?CrossSiteRedirector $crossSiteRedirector = null,
-        private readonly SamlLinkBinding $linkBinding = new SamlLinkBinding(),
+        private readonly SamlBrowserBinding $browserBinding = new SamlBrowserBinding(),
+        private readonly ?SamlEntryPoint $entryPoint = null,
     ) {}
 
     public function supports(Request $request): bool
@@ -143,6 +145,11 @@ final class SamlAuthenticator implements AuthenticatorInterface
         [$expiresAt, $confirmedInResponseTo] = $this->validateSubjectConfirmation($assertion, $config);
         $remembered = $this->validateInResponseTo($response, $confirmedInResponseTo);
         $this->preventReplay($assertion, $expiresAt);
+
+        if ($remembered === null) {
+            throw new UnsolicitedResponseException();
+        }
+
         $linkUser = $this->linkUser($request, $remembered);
 
         $nameId = $assertion->getSubject()->getNameID()->getValue();
@@ -221,9 +228,18 @@ final class SamlAuthenticator implements AuthenticatorInterface
 
     public function onAuthenticationFailure(Request $request, AuthenticationException $exception): Response
     {
-        do_action('wppack_saml_authentication_failed', $exception);
-
         $relayState = $request->post->get('RelayState');
+
+        // IdP-initiated: start an SP-initiated login, tied to this browser
+        if ($exception instanceof UnsolicitedResponseException && $this->entryPoint !== null) {
+            $returnTo = $relayState !== null && $this->isSameOrigin($relayState)
+                ? wp_validate_redirect($relayState, admin_url())
+                : admin_url();
+
+            return new RedirectResponse($this->entryPoint->getLoginUrl($returnTo), safe: false);
+        }
+
+        do_action('wppack_saml_authentication_failed', $exception);
 
         // A failed link returns to where it started (the profile), not to the login page
         if ($this->linking && $relayState !== null && $this->isSameOrigin($relayState)) {
@@ -396,20 +412,27 @@ final class SamlAuthenticator implements AuthenticatorInterface
     }
 
     /**
-     * The user a link Response links to: the user who started the link, in
-     * the browser that started it. Only a Response to a request the SP sent
-     * links; an unsolicited one logs in.
+     * The user a link Response links to: the user who started the link.
+     * Any Response is accepted only in the browser that started its request.
      */
-    private function linkUser(Request $request, ?RememberedRequest $remembered): ?\WP_User
+    private function linkUser(Request $request, RememberedRequest $remembered): ?\WP_User
     {
-        if ($remembered === null || !$remembered->isLink()) {
-            return null;
+        $this->linking = $remembered->isLink();
+
+        // A login started on a site that is not HTTPS has no binding (no
+        // Secure cookie survives the IdP's cross-site POST); a link always needs one
+        if ($this->linking && $remembered->browserBinding === null) {
+            throw new AuthenticationException('Linking a SAML account needs an HTTPS site.');
         }
 
-        $this->linking = true;
+        if ($remembered->browserBinding !== null && !$this->browserBinding->matches($request, $remembered->browserBinding)) {
+            throw new AuthenticationException($this->linking
+                ? 'The SAML link was started in another browser.'
+                : 'The SAML login was started in another browser.');
+        }
 
-        if (!$this->linkBinding->matches($request, $remembered->browserBinding)) {
-            throw new AuthenticationException('The SAML link was started in another browser.');
+        if (!$remembered->isLink()) {
+            return null;
         }
 
         $user = get_userdata((int) $remembered->linkUserId);

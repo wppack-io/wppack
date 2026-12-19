@@ -44,15 +44,18 @@ use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\Authentication\Passport\Badge\UserBadge;
 use WPPack\Component\Security\Authentication\Passport\SelfValidatingPassport;
 use WPPack\Component\Security\Authentication\Token\PostAuthenticationToken;
+use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\SAML\Badge\SamlAttributesBadge;
 use WPPack\Component\Security\Bridge\SAML\Configuration\IdpSettings;
 use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
 use WPPack\Component\Security\Bridge\SAML\Configuration\SpSettings;
+use WPPack\Component\Security\Bridge\SAML\Exception\UnsolicitedResponseException;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
 use WPPack\Component\Security\Bridge\SAML\Multisite\CrossSiteRedirector;
 use WPPack\Component\Security\Bridge\SAML\SamlAuthenticator;
+use WPPack\Component\Security\Bridge\SAML\SamlEntryPoint;
 use WPPack\Component\Security\Bridge\SAML\Session\RememberedRequest;
-use WPPack\Component\Security\Bridge\SAML\Session\SamlLinkBinding;
+use WPPack\Component\Security\Bridge\SAML\Session\SamlBrowserBinding;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlUserResolverInterface;
 use WPPack\Component\Security\Exception\AuthenticationException;
@@ -128,7 +131,14 @@ final class SamlAuthenticatorTest extends TestCase
         ?string $inResponseTo = null,
         ?string $confirmedInResponseTo = null,
         ?string $assertionId = null,
+        bool $solicited = true,
     ): SamlResponse {
+        // By default the Response answers a request this browser started
+        if ($solicited && $inResponseTo === null && $confirmedInResponseTo === null) {
+            $inResponseTo = $confirmedInResponseTo = '_request_' . uniqid('', true);
+            $this->messageStore->rememberRequest($inResponseTo, new RememberedRequest(null, hash('sha256', self::BROWSER)));
+        }
+
         $nameIdObj = new NameID($nameId, SamlConstants::NAME_ID_FORMAT_UNSPECIFIED);
 
         $confirmationData = new SubjectConfirmationData();
@@ -208,6 +218,7 @@ final class SamlAuthenticatorTest extends TestCase
 
         $this->createAuthenticator()->authenticate(new Request(
             post: ['SAMLResponse' => 'base64encodedresponse'],
+            cookies: [SamlBrowserBinding::COOKIE_NAME => self::BROWSER],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
         ));
     }
@@ -254,11 +265,61 @@ final class SamlAuthenticatorTest extends TestCase
     #[Test]
     public function anAssertionLogsInOnce(): void
     {
+        // The same Assertion in a Response to another request of this browser
         $assertionId = '_replayed_' . uniqid();
         $this->authenticateResponse($this->buildSamlResponse(assertionId: $assertionId));
+        $this->factory = $this->createMock(SamlAuthFactory::class);
 
         $this->expectException(AuthenticationException::class);
         $this->expectExceptionMessage('used already');
+
+        $this->authenticateResponse($this->buildSamlResponse(assertionId: $assertionId));
+    }
+
+    #[Test]
+    public function aLoginCompletesOnlyInTheBrowserThatStartedIt(): void
+    {
+        // Login CSRF: someone keeps the Response to their own login and has another browser post it
+        $this->configureMockBinding($this->buildSamlResponse());
+        $this->configureFactoryWithConfiguration();
+
+        $this->expectException(AuthenticationException::class);
+        $this->expectExceptionMessage('started in another browser');
+
+        $this->createAuthenticator()->authenticate(new Request(
+            post: ['SAMLResponse' => 'base64encodedresponse'],
+            cookies: [SamlBrowserBinding::COOKIE_NAME => str_repeat('cd', 32)],
+            server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
+        ));
+    }
+
+    #[Test]
+    public function onASiteThatIsNotHttpsALoginHasNoBinding(): void
+    {
+        // No Secure cookie survives the IdP's cross-site POST there
+        $requestId = '_request_' . uniqid();
+        $this->messageStore->rememberRequest($requestId, new RememberedRequest(null, null));
+        $this->configureMockBinding($this->buildSamlResponse(inResponseTo: $requestId, confirmedInResponseTo: $requestId));
+        $this->configureFactoryWithConfiguration();
+
+        $this->createAuthenticator()->authenticate(new Request(
+            post: ['SAMLResponse' => 'base64encodedresponse'],
+            server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
+        ));
+
+        $this->addToAssertionCount(1);
+    }
+
+    #[Test]
+    public function aLinkNeedsABinding(): void
+    {
+        $requestId = '_link_' . uniqid();
+        $this->messageStore->rememberRequest($requestId, new RememberedRequest(1, null));
+        $this->configureMockBinding($this->buildSamlResponse(inResponseTo: $requestId, confirmedInResponseTo: $requestId));
+        $this->configureFactoryWithConfiguration();
+
+        $this->expectException(AuthenticationException::class);
+        $this->expectExceptionMessage('needs an HTTPS site');
 
         $this->createAuthenticator()->authenticate(new Request(
             post: ['SAMLResponse' => 'base64encodedresponse'],
@@ -267,10 +328,77 @@ final class SamlAuthenticatorTest extends TestCase
     }
 
     #[Test]
+    public function anIdpInitiatedResponseDoesNotLogIn(): void
+    {
+        $this->configureMockBinding($this->buildSamlResponse(solicited: false));
+        $this->configureFactoryWithConfiguration();
+        $this->userResolver->expects(self::never())->method('resolveUser');
+
+        $this->expectException(UnsolicitedResponseException::class);
+
+        $this->createAuthenticator()->authenticate(new Request(
+            post: ['SAMLResponse' => 'base64encodedresponse'],
+            server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
+        ));
+    }
+
+    #[Test]
+    public function anIdpInitiatedLoginRestartsFromThisSiteInThisBrowser(): void
+    {
+        $this->configureFactoryWithConfiguration();
+        $cookies = [];
+        $request = new Request(
+            post: ['SAMLResponse' => 'base64encodedresponse', 'RelayState' => admin_url('edit.php')],
+            server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
+        );
+        $entryPoint = new SamlEntryPoint(
+            $this->factory,
+            new AuthenticationSession(),
+            $request,
+            $this->messageStore,
+            new SamlBrowserBinding(static function (string $name, string $value) use (&$cookies): void {
+                $cookies[$name] = $value;
+            }, secure: true),
+        );
+        $authenticator = new SamlAuthenticator(
+            $this->factory,
+            $this->userResolver,
+            $this->eventDispatcher,
+            blogContext: new BlogContext(),
+            messageStore: $this->messageStore,
+            entryPoint: $entryPoint,
+        );
+
+        $response = $authenticator->onAuthenticationFailure($request, new UnsolicitedResponseException());
+
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertStringStartsWith('https://idp.example.com/sso?SAMLRequest=', $response->url, 'an SP-initiated login');
+        parse_str((string) parse_url($response->url, \PHP_URL_QUERY), $query);
+        self::assertSame(admin_url('edit.php'), $query['RelayState']);
+        $xml = (string) gzinflate((string) base64_decode((string) $query['SAMLRequest'], true));
+        self::assertSame(1, preg_match('/ID="([^"]+)"/', $xml, $matches));
+        self::assertSame(hash('sha256', $cookies[SamlBrowserBinding::COOKIE_NAME]), $this->messageStore->consumeRequest($matches[1])?->browserBinding);
+    }
+
+    #[Test]
+    public function withoutAnEntryPointAnIdpInitiatedLoginFails(): void
+    {
+        $request = new Request(
+            post: ['SAMLResponse' => 'base64encodedresponse'],
+            server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
+        );
+
+        $response = $this->createAuthenticator()->onAuthenticationFailure($request, new UnsolicitedResponseException());
+
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertStringContainsString('saml_error=true', $response->url);
+    }
+
+    #[Test]
     public function aResponseAnswersARequestOfThisServiceProviderOnce(): void
     {
         $requestId = '_request_' . uniqid();
-        $this->messageStore->rememberRequest($requestId);
+        $this->messageStore->rememberRequest($requestId, new RememberedRequest(null, hash('sha256', self::BROWSER)));
 
         $this->authenticateResponse($this->buildSamlResponse(
             inResponseTo: $requestId,
@@ -313,7 +441,7 @@ final class SamlAuthenticatorTest extends TestCase
 
     private const BROWSER = 'abababababababababababababababababababababababababababababababab';
 
-    private function linkRequest(string $requestId, array $cookies = [SamlLinkBinding::COOKIE_NAME => self::BROWSER]): Request
+    private function linkRequest(string $requestId, array $cookies = [SamlBrowserBinding::COOKIE_NAME => self::BROWSER]): Request
     {
         $this->messageStore->rememberRequest($requestId, new RememberedRequest(1, hash('sha256', self::BROWSER)));
         $this->configureMockBinding($this->buildSamlResponse(inResponseTo: $requestId, confirmedInResponseTo: $requestId));
@@ -350,7 +478,7 @@ final class SamlAuthenticatorTest extends TestCase
     public static function anotherBrowserProvider(): iterable
     {
         yield 'no cookie' => [[]];
-        yield 'another cookie' => [[SamlLinkBinding::COOKIE_NAME => str_repeat('cd', 32)]];
+        yield 'another cookie' => [[SamlBrowserBinding::COOKIE_NAME => str_repeat('cd', 32)]];
     }
 
     /**
@@ -406,6 +534,7 @@ final class SamlAuthenticatorTest extends TestCase
 
         $request = new Request(
             post: ['SAMLResponse' => 'base64encodedresponse'],
+            cookies: [SamlBrowserBinding::COOKIE_NAME => self::BROWSER],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
         );
 
@@ -431,6 +560,7 @@ final class SamlAuthenticatorTest extends TestCase
 
         $request = new Request(
             post: ['action' => 'login'],
+            cookies: [SamlBrowserBinding::COOKIE_NAME => self::BROWSER],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
         );
 
@@ -444,6 +574,7 @@ final class SamlAuthenticatorTest extends TestCase
 
         $request = new Request(
             post: ['SAMLResponse' => 'base64encodedresponse'],
+            cookies: [SamlBrowserBinding::COOKIE_NAME => self::BROWSER],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/login'],
         );
 
@@ -457,6 +588,7 @@ final class SamlAuthenticatorTest extends TestCase
 
         $request = new Request(
             post: ['SAMLResponse' => 'base64encodedresponse'],
+            cookies: [SamlBrowserBinding::COOKIE_NAME => self::BROWSER],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/wp/saml/acs'],
         );
 
@@ -479,6 +611,7 @@ final class SamlAuthenticatorTest extends TestCase
 
         $request = new Request(
             post: ['SAMLResponse' => 'base64encodedresponse'],
+            cookies: [SamlBrowserBinding::COOKIE_NAME => self::BROWSER],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
         );
 
@@ -508,6 +641,7 @@ final class SamlAuthenticatorTest extends TestCase
 
         $request = new Request(
             post: ['SAMLResponse' => 'invalidresponse'],
+            cookies: [SamlBrowserBinding::COOKIE_NAME => self::BROWSER],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
         );
 
@@ -530,6 +664,7 @@ final class SamlAuthenticatorTest extends TestCase
 
         $request = new Request(
             post: ['SAMLResponse' => 'invalidresponse'],
+            cookies: [SamlBrowserBinding::COOKIE_NAME => self::BROWSER],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
         );
 
@@ -614,6 +749,7 @@ final class SamlAuthenticatorTest extends TestCase
 
         $request = new Request(
             post: ['RelayState' => 'https://evil.example.com/phishing'],
+            cookies: [SamlBrowserBinding::COOKIE_NAME => self::BROWSER],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
         );
 
@@ -639,6 +775,7 @@ final class SamlAuthenticatorTest extends TestCase
 
         $request = new Request(
             post: ['RelayState' => $siteUrl],
+            cookies: [SamlBrowserBinding::COOKIE_NAME => self::BROWSER],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
         );
 
@@ -660,6 +797,7 @@ final class SamlAuthenticatorTest extends TestCase
 
         $request = new Request(
             post: [],
+            cookies: [SamlBrowserBinding::COOKIE_NAME => self::BROWSER],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
         );
 
@@ -683,6 +821,7 @@ final class SamlAuthenticatorTest extends TestCase
         // RelayState with no host
         $request = new Request(
             post: ['RelayState' => '/relative/path'],
+            cookies: [SamlBrowserBinding::COOKIE_NAME => self::BROWSER],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
         );
 
@@ -712,6 +851,7 @@ final class SamlAuthenticatorTest extends TestCase
 
         $request = new Request(
             post: ['SAMLResponse' => 'base64encodedresponse'],
+            cookies: [SamlBrowserBinding::COOKIE_NAME => self::BROWSER],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
         );
 
@@ -749,6 +889,7 @@ final class SamlAuthenticatorTest extends TestCase
 
         $request = new Request(
             post: ['SAMLResponse' => 'base64response', 'RelayState' => $sameHostUrl],
+            cookies: [SamlBrowserBinding::COOKIE_NAME => self::BROWSER],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
         );
 
@@ -784,6 +925,7 @@ final class SamlAuthenticatorTest extends TestCase
 
         $request = new Request(
             post: ['SAMLResponse' => 'base64response'],
+            cookies: [SamlBrowserBinding::COOKIE_NAME => self::BROWSER],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
         );
 
@@ -861,6 +1003,7 @@ final class SamlAuthenticatorTest extends TestCase
 
         $request = new Request(
             post: ['SAMLResponse' => 'base64encodedresponse'],
+            cookies: [SamlBrowserBinding::COOKIE_NAME => self::BROWSER],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
         );
 

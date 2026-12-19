@@ -27,10 +27,13 @@ final class SamlLoginForm
         private readonly Request $request,
     ) {}
 
+    public const LOGIN_ACTION = 'saml_login';
+
     public function register(bool $ssoOnly = false): void
     {
         $this->ssoOnly = $ssoOnly;
         add_action('login_init', [$this, 'redirectLoggedInUser']);
+        add_action('login_init', [$this, 'startLogin']);
         add_action('login_footer', [$this, 'renderButton']);
         add_filter('wp_login_errors', [$this, 'addSamlError']);
     }
@@ -54,11 +57,30 @@ final class SamlLoginForm
         exit;
     }
 
+    /**
+     * wp-login.php?action=saml_login: send the browser to the IdP. The
+     * AuthnRequest is made here, before any output, so that the browser can
+     * be given the cookie that ties the Response to it.
+     */
+    public function startLogin(): void
+    {
+        if ($this->request->query->getString('action') !== self::LOGIN_ACTION) {
+            return;
+        }
+
+        $redirectTo = $this->request->query->getString('redirect_to');
+
+        $this->entryPoint->start($redirectTo !== '' ? wp_validate_redirect($redirectTo, admin_url()) : admin_url());
+    }
+
     public function renderButton(): void
     {
         $redirectTo = $this->request->query->getString('redirect_to');
-        $returnTo = $redirectTo !== '' ? $redirectTo : admin_url();
-        $url = esc_url($this->entryPoint->getLoginUrl($returnTo));
+        $url = esc_url(add_query_arg(
+            // add_query_arg() does not encode values
+            array_filter(['action' => self::LOGIN_ACTION, 'redirect_to' => $redirectTo !== '' ? rawurlencode($redirectTo) : null]),
+            wp_login_url(),
+        ));
         $label = esc_html(sprintf(__('Login with %s', 'wppack-saml-login'), 'SSO'));
         $target = $this->request->query->has('interim-login') ? ' target="_blank"' : '';
 

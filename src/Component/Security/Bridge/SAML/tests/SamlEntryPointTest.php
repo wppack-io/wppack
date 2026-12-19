@@ -23,7 +23,7 @@ use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
 use WPPack\Component\Security\Bridge\SAML\Configuration\SpSettings;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
 use WPPack\Component\Security\Bridge\SAML\SamlEntryPoint;
-use WPPack\Component\Security\Bridge\SAML\Session\SamlLinkBinding;
+use WPPack\Component\Security\Bridge\SAML\Session\SamlBrowserBinding;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 
 #[CoversClass(SamlEntryPoint::class)]
@@ -374,9 +374,9 @@ final class SamlEntryPointTest extends TestCase
             $this->authSession,
             Request::create(admin_url('admin-post.php')),
             $store,
-            new SamlLinkBinding(static function (string $name, string $value) use (&$cookies): void {
+            new SamlBrowserBinding(static function (string $name, string $value) use (&$cookies): void {
                 $cookies[$name] = $value;
-            }),
+            }, secure: true),
         );
         $user = new \WP_User();
         $user->ID = 42;
@@ -389,8 +389,8 @@ final class SamlEntryPointTest extends TestCase
         self::assertSame(admin_url('profile.php'), $query['RelayState'], 'the Response returns to this site only');
         $remembered = $store->consumeRequest($matches[1]);
         self::assertSame(42, $remembered?->linkUserId);
-        self::assertArrayHasKey(SamlLinkBinding::COOKIE_NAME, $cookies);
-        self::assertSame(hash('sha256', $cookies[SamlLinkBinding::COOKIE_NAME]), $remembered->browserBinding);
+        self::assertArrayHasKey(SamlBrowserBinding::COOKIE_NAME, $cookies);
+        self::assertSame(hash('sha256', $cookies[SamlBrowserBinding::COOKIE_NAME]), $remembered->browserBinding);
     }
 
     #[Test]

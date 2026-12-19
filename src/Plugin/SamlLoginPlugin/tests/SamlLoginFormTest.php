@@ -104,7 +104,9 @@ final class SamlLoginFormTest extends TestCase
 
         self::assertStringContainsString('wppack-saml-login', $output);
         self::assertStringContainsString('Login with SSO', $output);
-        self::assertStringContainsString('https://idp.example.com/sso', $output);
+        // The AuthnRequest is made when the button is followed, not as the page renders
+        self::assertStringContainsString('action=saml_login', $output);
+        self::assertStringNotContainsString('https://idp.example.com/sso', $output);
         self::assertStringContainsString('height:36px', $output);
     }
 
@@ -121,8 +123,7 @@ final class SamlLoginFormTest extends TestCase
         $form->renderButton();
         $output = ob_get_clean();
 
-        // The URL should contain RelayState (which encodes the redirect_to)
-        self::assertStringContainsString('RelayState=', $output);
+        self::assertStringContainsString('redirect_to=' . rawurlencode('https://example.com/wp-admin/edit.php'), (string) $output);
     }
 
     #[Test]
@@ -138,8 +139,8 @@ final class SamlLoginFormTest extends TestCase
         $form->renderButton();
         $output = ob_get_clean();
 
-        // The URL should contain RelayState with admin_url() encoded
-        self::assertStringContainsString('RelayState=', $output);
+        self::assertStringContainsString('action=saml_login', (string) $output);
+        self::assertStringNotContainsString('redirect_to', (string) $output);
     }
 
     #[Test]
