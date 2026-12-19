@@ -170,6 +170,10 @@ define('SAML_IDP_X509_CERT', '-----BEGIN CERTIFICATE-----\nMIID...\n-----END CER
 
 完全な URN を直接指定することも可能です。
 
+### マルチサイト
+
+設定はネットワークオプション（`get_site_option` / `update_site_option`）に保存し、すべてのサイトで同じ設定を使います。マルチサイトで設定を変更できるのは `manage_network_options` 権限を持つユーザー（スーパー管理者）だけで、サイトの管理者（`manage_options`）は変更できません。サイトの管理者が自分のサイトに別の IdP を設定し、ネットワークのユーザー（スーパー管理者を含む）としてログインすることを防ぐためです。シングルサイトでは、これまでどおり `wp_options` に保存し、`manage_options` で変更できます。
+
 ## IdP メタデータからの設定
 
 環境変数で個別指定する代わりに、`IdpMetadataParser` を使って IdP メタデータ XML から `IdpSettings` を一括取り込みできます。詳細は [saml-security のドキュメント](../components/security/saml-security.md#idp-メタデータの取り込み) を参照してください。
