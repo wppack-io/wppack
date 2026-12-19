@@ -14,8 +14,10 @@ declare(strict_types=1);
 namespace WPPack\Plugin\SamlLoginPlugin\Tests\Configuration;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\Security\Authentication\ExistingUserLinking;
 use WPPack\Plugin\SamlLoginPlugin\Configuration\SamlLoginConfiguration;
 
 #[CoversClass(SamlLoginConfiguration::class)]
@@ -38,6 +40,7 @@ final class SamlLoginConfigurationTest extends TestCase
         'SAML_WANT_ASSERTIONS_SIGNED',
         'SAML_ALLOW_REPEAT_ATTRIBUTE_NAME',
         'SAML_AUTO_PROVISION',
+        'SAML_LINK_EXISTING_USERS',
         'SAML_SSO_ONLY',
         'SAML_METADATA_PATH',
         'SAML_ACS_PATH',
@@ -403,6 +406,47 @@ final class SamlLoginConfigurationTest extends TestCase
         self::assertTrue($config->ssoOnly);
 
         delete_site_option('wppack_saml_login');
+    }
+
+    /**
+     * @return iterable<string, array{mixed, ExistingUserLinking}>
+     */
+    public static function linkingOptionProvider(): iterable
+    {
+        yield 'not set' => [null, ExistingUserLinking::Never];
+        yield 'never' => ['never', ExistingUserLinking::Never];
+        yield 'email' => ['email', ExistingUserLinking::Email];
+        yield 'verified_email (SAML cannot verify)' => ['verified_email', ExistingUserLinking::Never];
+        yield 'the former toggle, on' => [true, ExistingUserLinking::Email];
+        yield 'the former toggle, off' => [false, ExistingUserLinking::Never];
+    }
+
+    #[Test]
+    #[DataProvider('linkingOptionProvider')]
+    public function theLinkingOptionChoosesHowLoginsLinkExistingUsers(mixed $value, ExistingUserLinking $expected): void
+    {
+        update_site_option('wppack_saml_login', array_filter([
+            'idpEntityId' => 'https://idp.test',
+            'idpSsoUrl' => 'https://idp.test/sso',
+            'idpX509Cert' => 'cert',
+            'linkExistingUsers' => $value,
+        ], static fn(mixed $v): bool => $v !== null));
+
+        $config = SamlLoginConfiguration::fromEnvironmentOrOptions();
+
+        delete_site_option('wppack_saml_login');
+        self::assertSame($expected, $config->linkExistingUsers);
+    }
+
+    #[Test]
+    public function theLinkingEnvironmentVariableChoosesHowLoginsLinkExistingUsers(): void
+    {
+        putenv('SAML_IDP_ENTITY_ID=https://idp.test');
+        putenv('SAML_IDP_SSO_URL=https://idp.test/sso');
+        putenv('SAML_IDP_X509_CERT=cert');
+        putenv('SAML_LINK_EXISTING_USERS=email');
+
+        self::assertSame(ExistingUserLinking::Email, SamlLoginConfiguration::fromEnvironment()->linkExistingUsers);
     }
 
     #[Test]

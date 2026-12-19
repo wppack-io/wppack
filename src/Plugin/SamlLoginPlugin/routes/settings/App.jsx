@@ -113,14 +113,33 @@ const getProvisioningFields = () => [
 			'wppack-saml-login'
 		)
 	),
-	toggleField(
-		'linkExistingUsers',
-		__( 'Link Existing Users', 'wppack-saml-login' ),
-		__(
-			'Sign in an existing WordPress user whose email or login matches, on their first SAML login. Turn on only if your IdP controls those values: anyone who can set them there can take over the account.',
+	{
+		id: 'linkExistingUsers',
+		label: __( 'Link Existing Users', 'wppack-saml-login' ),
+		description: __(
+			'When a login matches a WordPress user by email or login who has not linked a SAML account. Choose "Always" only if your IdP controls those values: anyone who can set them there can take over the account. Users can always link their account from their profile.',
 			'wppack-saml-login'
-		)
-	),
+		),
+		type: 'text',
+		elements: [
+			{
+				value: 'never',
+				label: __(
+					'Never (users link from their profile)',
+					'wppack-saml-login'
+				),
+			},
+			{
+				value: 'email',
+				label: __(
+					'Always (the IdP controls the addresses)',
+					'wppack-saml-login'
+				),
+			},
+		],
+		getValue: ( { item } ) =>
+			item.linkExistingUsers === 'email' ? 'email' : 'never',
+	},
 	textField(
 		'emailAttribute',
 		__( 'Email Attribute', 'wppack-saml-login' )

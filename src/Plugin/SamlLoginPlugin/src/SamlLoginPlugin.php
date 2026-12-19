@@ -100,6 +100,11 @@ final class SamlLoginPlugin extends AbstractPlugin
             /** @var SamlLogoutListener $logoutListener */
             $logoutListener = $container->get(SamlLogoutListener::class);
             $logoutListener->register();
+
+            // Link or unlink the SAML account from the user's profile
+            /** @var SamlAccountLinks $accountLinks */
+            $accountLinks = $container->get(SamlAccountLinks::class);
+            $accountLinks->register();
         }
 
         // Admin Settings Page

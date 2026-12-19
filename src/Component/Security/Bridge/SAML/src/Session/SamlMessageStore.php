@@ -35,22 +35,37 @@ final readonly class SamlMessageStore
     /**
      * An AuthnRequest was sent: a Response may answer it once.
      */
-    public function rememberRequest(string $requestId): void
+    public function rememberRequest(string $requestId, ?RememberedRequest $request = null): void
     {
-        $this->transients->set(self::key(self::REQUEST_PREFIX, $requestId), 1, self::REQUEST_TTL);
+        $request ??= new RememberedRequest();
+
+        $this->transients->set(self::key(self::REQUEST_PREFIX, $requestId), [
+            'link_user_id' => $request->linkUserId,
+            'browser_binding' => $request->browserBinding,
+        ], self::REQUEST_TTL);
     }
 
     /**
-     * Whether the request was sent and not yet answered; it cannot be
-     * answered again.
+     * What was remembered about the request, or null when it was not sent
+     * or was answered already; it cannot be answered again.
      */
-    public function consumeRequest(string $requestId): bool
+    public function consumeRequest(string $requestId): ?RememberedRequest
     {
         $key = self::key(self::REQUEST_PREFIX, $requestId);
-        $known = $this->transients->get($key) !== false;
+        $stored = $this->transients->get($key);
         $this->transients->delete($key);
 
-        return $known;
+        if (!\is_array($stored)) {
+            return null;
+        }
+
+        $linkUserId = $stored['link_user_id'] ?? null;
+        $browserBinding = $stored['browser_binding'] ?? null;
+
+        return new RememberedRequest(
+            \is_int($linkUserId) && $linkUserId > 0 ? $linkUserId : null,
+            \is_string($browserBinding) ? $browserBinding : null,
+        );
     }
 
     /**

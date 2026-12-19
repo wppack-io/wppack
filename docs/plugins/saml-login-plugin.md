@@ -136,7 +136,7 @@ WPPack\Plugin\SamlLoginPlugin\
 | `SAML_DEBUG` | `false` | デバッグモード |
 | `SAML_WANT_ASSERTIONS_SIGNED` | `true` | SP メタデータで Assertion の署名を求める（Response か Assertion の署名は常に必須） |
 | `SAML_AUTO_PROVISION` | `false` | JIT プロビジョニング |
-| `SAML_LINK_EXISTING_USERS` | `false` | メールアドレス・ログイン名で見つかった既存ユーザーに NameID を紐付ける |
+| `SAML_LINK_EXISTING_USERS` | `never` | ログインで既存ユーザーに NameID を結び付ける条件（`never` / `email`） |
 | `SAML_DEFAULT_ROLE` | `subscriber` | 新規ユーザーのデフォルトロール |
 | `SAML_EMAIL_ATTRIBUTE` | `email` | メールアドレス属性名 |
 | `SAML_FIRST_NAME_ATTRIBUTE` | `firstName` | 名属性名 |
@@ -247,13 +247,24 @@ SAML 属性から以下のユーザー情報が同期されます（新規作成
 
 ### 既存ユーザーの紐付け
 
-NameID が未保存の既存ユーザーは、デフォルトでは SAML でログインできません。IdP から届いたメールアドレスやログイン名が既存ユーザーと一致すると、認証エラーになります。既存ユーザーを SAML に移行するときは、IdP がメールアドレスを検証している場合に限り有効にしてください:
+ログインで既存の WordPress ユーザー（NameID 未保存）に結び付けるかは、`SAML_LINK_EXISTING_USERS`（設定画面の「Link Existing Users」）で決めます。
+
+| 値 | 動作 |
+|---|---|
+| `never`（既定） | ログインでは結び付けない。IdP から届いたメールアドレスやログイン名が既存ユーザーと一致すると認証エラーになる。ユーザーはログイン後にプロフィールで紐付ける |
+| `email` | メールアドレスかログイン名が一致すれば結び付ける |
+
+`email` は、IdP がメールアドレスとユーザー名を管理していて、既存ユーザーをまとめて SAML に移行する場合にだけ使ってください。SAML にはメールアドレスの確認済みを示す属性がないため、OAuth の `verified_email` に当たる設定はありません。
 
 ```php
-define('SAML_LINK_EXISTING_USERS', true);
+define('SAML_LINK_EXISTING_USERS', 'email');
 ```
 
 初回ログインで NameID が保存され、以降は NameID で解決します。別の NameID が保存済みのユーザーは紐付けません。
+
+### ログイン後の紐付け
+
+ログイン中のユーザーは、プロフィール画面（`profile.php`）の「Single Sign-On」で SAML アカウントを紐付け・解除できます。「Link」で IdP へ進み、認証後に、ログイン中のユーザーへ NameID を保存します。紐付けは開始したブラウザでだけ完了します。HTTPS のサイトが必要です。その SAML アカウントがほかのユーザーに紐付いている場合や、別の SAML アカウントが紐付いている場合は、プロフィールにエラーを表示します。「Unlink」は保存した NameID を削除します。
 
 #### 属性名のカスタマイズ
 
@@ -341,7 +352,7 @@ define('SAML_ROLE_MAPPING', '{"admins":"administrator","editors":"editor","autho
 - **証明書管理**: 本番では `SAML_IDP_X509_CERT_FILE` でファイルパスを指定。環境変数に証明書を直接格納する場合はシークレット管理サービスを利用
 - **レスポンス検証**: Response または Assertion の署名を常に必須とします。Destination・Recipient が ACS URL、Audience が SP の EntityID、Issuer が IdP の EntityID であること、有効期限内であることを検証します
 - **リプレイ防止**: 同じ Assertion では 1 回しかログインできません。InResponseTo は、この SP が発行した未使用のリクエスト ID である必要があります（ネットワーク全体で共有するサイトトランジェントに保存）
-- **既存ユーザーの紐付け**: `SAML_LINK_EXISTING_USERS=false`（デフォルト）。メールアドレスの一致だけで既存アカウントにログインさせません
+- **既存ユーザーの紐付け**: `SAML_LINK_EXISTING_USERS=never`（デフォルト）。メールアドレスの一致だけで既存アカウントにログインさせません。ユーザーはログイン後にプロフィールで紐付けます
 - **SLO**: 署名のない LogoutRequest は拒否します。`SAMLResponse` だけではログアウトしません
 - **NameID バインディング**: ユーザーの NameID を `wp_usermeta` に保存し、NameID の変更によるなりすましを防止
 - **SensitiveParameter**: 証明書は `#[\SensitiveParameter]` 属性でスタックトレースからの漏洩を防止

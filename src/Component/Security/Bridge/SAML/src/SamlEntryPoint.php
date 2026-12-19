@@ -23,6 +23,8 @@ use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
+use WPPack\Component\Security\Bridge\SAML\Session\RememberedRequest;
+use WPPack\Component\Security\Bridge\SAML\Session\SamlLinkBinding;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 
 final class SamlEntryPoint
@@ -32,6 +34,7 @@ final class SamlEntryPoint
         private readonly AuthenticationSession $authSession,
         private readonly Request $request,
         private readonly SamlMessageStore $messageStore,
+        private readonly SamlLinkBinding $linkBinding = new SamlLinkBinding(),
     ) {}
 
     /**
@@ -117,10 +120,32 @@ final class SamlEntryPoint
 
     public function getLoginUrl(?string $returnTo = null): string
     {
-        $config = $this->authFactory->getConfiguration();
+        return $this->redirectUrl($this->buildAuthnRequest($this->authFactory->getConfiguration(), $returnTo));
+    }
 
-        $authnRequest = $this->buildAuthnRequest($config, $returnTo);
+    /**
+     * The IdP URL that links the account the user signs in with to $user,
+     * who must be the logged-in user of this browser. The Response returns
+     * to $returnTo, which must be on this site (default: the user's profile).
+     */
+    public function getLinkUrl(\WP_User $user, ?string $returnTo = null): string
+    {
+        $fallback = admin_url('profile.php');
+        $returnTo = $returnTo !== null ? wp_validate_redirect($returnTo, $fallback) : $fallback;
 
+        if (parse_url($returnTo, \PHP_URL_HOST) !== parse_url(home_url(), \PHP_URL_HOST)) {
+            $returnTo = $fallback;
+        }
+
+        return $this->redirectUrl($this->buildAuthnRequest(
+            $this->authFactory->getConfiguration(),
+            $returnTo,
+            new RememberedRequest($user->ID, $this->linkBinding->bind($this->request)),
+        ));
+    }
+
+    private function redirectUrl(AuthnRequest $authnRequest): string
+    {
         $messageContext = new MessageContext();
         $messageContext->setMessage($authnRequest);
 
@@ -134,6 +159,7 @@ final class SamlEntryPoint
     private function buildAuthnRequest(
         SamlConfiguration $config,
         ?string $returnTo,
+        ?RememberedRequest $remembered = null,
     ): AuthnRequest {
         $authnRequest = new AuthnRequest();
         $authnRequest->setID(Helper::generateID());
@@ -148,7 +174,7 @@ final class SamlEntryPoint
         }
 
         // The Response must answer this request (InResponseTo)
-        $this->messageStore->rememberRequest($authnRequest->getID());
+        $this->messageStore->rememberRequest($authnRequest->getID(), $remembered);
 
         return $authnRequest;
     }

@@ -18,6 +18,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\EventDispatcher\EventDispatcher;
 use WPPack\Component\Sanitizer\Sanitizer;
+use WPPack\Component\Security\Authentication\ExistingUserLinking;
 use WPPack\Component\Security\Bridge\SAML\Event\SamlUserAttributesMappedEvent;
 use WPPack\Component\Security\Bridge\SAML\Event\SamlUserProvisionedEvent;
 use WPPack\Component\Security\Bridge\SAML\Event\SamlUserUpdatedEvent;
@@ -44,7 +45,7 @@ final class SamlUserResolverTest extends TestCase
         $createdUser = get_user_by('id', $userId);
         self::assertInstanceOf(\WP_User::class, $createdUser);
 
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
         // First resolve binds the NameID
         $user = $resolver->resolveUser(
@@ -74,7 +75,7 @@ final class SamlUserResolverTest extends TestCase
         $createdUser = get_user_by('id', $userId);
         self::assertInstanceOf(\WP_User::class, $createdUser);
 
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
         $this->expectException(AuthenticationException::class);
         $this->expectExceptionMessage('NameID mismatch');
@@ -104,7 +105,7 @@ final class SamlUserResolverTest extends TestCase
             $resolver->resolveUser('attacker-' . uniqid(), ['email' => [$email]]);
             self::fail('linked');
         } catch (AuthenticationException $e) {
-            self::assertStringContainsString('linking existing users is disabled', $e->getMessage());
+            self::assertStringContainsString('link the account after logging in', $e->getMessage());
         }
 
         self::assertSame('', get_user_meta($userId, '_wppack_saml_nameid', true), 'not bound');
@@ -124,9 +125,76 @@ final class SamlUserResolverTest extends TestCase
         $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer());
 
         $this->expectException(AuthenticationException::class);
-        $this->expectExceptionMessage('linking existing users is disabled');
+        $this->expectExceptionMessage('link the account after logging in');
 
         $resolver->resolveUser($login, []);
+    }
+
+    private static function existingUser(string $prefix): int
+    {
+        $userId = wp_insert_user([
+            'user_login' => $prefix . uniqid(),
+            'user_email' => $prefix . uniqid() . '@example.com',
+            'user_pass' => wp_generate_password(),
+        ]);
+        self::assertIsInt($userId);
+
+        return $userId;
+    }
+
+    #[Test]
+    public function verifiedEmailDoesNotLinkBecauseSamlCannotSayAnEmailIsVerified(): void
+    {
+        $userId = self::existingUser('saml_verified_');
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::VerifiedEmail);
+
+        $this->expectException(AuthenticationException::class);
+
+        $resolver->resolveUser('verified-' . uniqid(), ['email' => [get_userdata($userId)->user_email]]);
+    }
+
+    #[Test]
+    public function aLoggedInUserLinksTheirSamlAccount(): void
+    {
+        $userId = self::existingUser('saml_link_');
+        $nameId = 'link-' . uniqid();
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer());
+
+        $user = $resolver->linkUser(get_userdata($userId), $nameId, ['email' => ['someone-else@example.com']]);
+
+        self::assertSame($userId, $user->ID);
+        self::assertSame($nameId, get_user_meta($userId, SamlUserResolver::NAMEID_META_KEY, true));
+        self::assertSame($userId, $resolver->resolveUser($nameId, [])->ID, 'the next login finds the user');
+    }
+
+    #[Test]
+    public function aSamlAccountLinkedToAnotherUserCannotBeLinked(): void
+    {
+        $owner = self::existingUser('saml_owner_');
+        $other = self::existingUser('saml_other_');
+        $nameId = 'owned-' . uniqid();
+        update_user_meta($owner, SamlUserResolver::NAMEID_META_KEY, $nameId);
+
+        $this->expectException(AuthenticationException::class);
+        $this->expectExceptionMessage('linked to another user');
+
+        (new SamlUserResolver(new UserRepository(), new Sanitizer()))->linkUser(get_userdata($other), $nameId, []);
+    }
+
+    #[Test]
+    public function aUserLinkedToAnotherSamlAccountMustUnlinkItFirst(): void
+    {
+        $userId = self::existingUser('saml_relink_');
+        update_user_meta($userId, SamlUserResolver::NAMEID_META_KEY, 'first-nameid');
+
+        try {
+            (new SamlUserResolver(new UserRepository(), new Sanitizer()))->linkUser(get_userdata($userId), 'second-' . uniqid(), []);
+            self::fail('Linking replaced the linked account.');
+        } catch (AuthenticationException $e) {
+            self::assertStringContainsString('unlink it first', $e->getMessage());
+        }
+
+        self::assertSame('first-nameid', get_user_meta($userId, SamlUserResolver::NAMEID_META_KEY, true));
     }
 
     #[Test]
@@ -141,7 +209,7 @@ final class SamlUserResolverTest extends TestCase
         self::assertIsInt($userId);
         update_user_meta($userId, '_wppack_saml_nameid', 'someone-else');
 
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
         $this->expectException(AuthenticationException::class);
         $this->expectExceptionMessage('NameID mismatch');
@@ -161,7 +229,7 @@ final class SamlUserResolverTest extends TestCase
 
         self::assertIsInt($userId);
 
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
         $user = $resolver->resolveUser(
             $login,
@@ -175,7 +243,7 @@ final class SamlUserResolverTest extends TestCase
     #[Test]
     public function resolveUserNotFoundThrowsException(): void
     {
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true, autoProvision: false);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email, autoProvision: false);
 
         $this->expectException(AuthenticationException::class);
 
@@ -188,7 +256,7 @@ final class SamlUserResolverTest extends TestCase
     #[Test]
     public function resolveUserRejectsEmptyNameId(): void
     {
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
         $this->expectException(AuthenticationException::class);
         $this->expectExceptionMessage('Invalid SAML NameID');
@@ -205,7 +273,7 @@ final class SamlUserResolverTest extends TestCase
     {
         $email = 'saml-provision-' . uniqid() . '@example.com';
         $nameId = 'provisioned_user_' . uniqid();
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true, autoProvision: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email, autoProvision: true);
 
         $user = $resolver->resolveUser(
             $nameId,
@@ -220,7 +288,7 @@ final class SamlUserResolverTest extends TestCase
     #[Test]
     public function resolveUserRejectsNullByteInNameId(): void
     {
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
         $this->expectException(AuthenticationException::class);
         $this->expectExceptionMessage('Invalid SAML NameID');
@@ -244,7 +312,7 @@ final class SamlUserResolverTest extends TestCase
 
         self::assertIsInt($userId);
 
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
         // Invalid email format should be skipped, resolver falls through to login lookup
         $user = $resolver->resolveUser(
@@ -260,7 +328,7 @@ final class SamlUserResolverTest extends TestCase
     public function autoProvisionWithXssInAttributes(): void
     {
         $nameId = 'provisioned_xss_' . uniqid();
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true, autoProvision: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email, autoProvision: true);
 
         $user = $resolver->resolveUser(
             $nameId,
@@ -297,7 +365,7 @@ final class SamlUserResolverTest extends TestCase
 
         self::assertIsInt($userId);
 
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
         $user = $resolver->resolveUser(
             $nameId,
@@ -332,7 +400,7 @@ final class SamlUserResolverTest extends TestCase
 
         self::assertIsInt($userId);
 
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
         $user = $resolver->resolveUser(
             $nameId,
@@ -357,7 +425,7 @@ final class SamlUserResolverTest extends TestCase
             new UserRepository(),
             new Sanitizer(),
             autoProvision: true,
-            linkExistingUsers: true,
+            existingUserLinking: ExistingUserLinking::Email,
         );
 
         $user = $resolver->resolveUser(
@@ -391,7 +459,7 @@ final class SamlUserResolverTest extends TestCase
             firstNameAttribute: null,
             lastNameAttribute: null,
             displayNameAttribute: null,
-            linkExistingUsers: true,
+            existingUserLinking: ExistingUserLinking::Email,
         );
 
         $user = $resolver->resolveUser(
@@ -409,7 +477,7 @@ final class SamlUserResolverTest extends TestCase
         // Use an email-like NameID so it serves as a valid fallback email
         // when no email attribute is provided (user_email = nameId).
         $nameId = 'noemail-' . uniqid() . '@example.com';
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true, autoProvision: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email, autoProvision: true);
 
         $user = $resolver->resolveUser(
             $nameId,
@@ -441,7 +509,7 @@ final class SamlUserResolverTest extends TestCase
             firstNameAttribute: null,
             lastNameAttribute: null,
             displayNameAttribute: null,
-            linkExistingUsers: true,
+            existingUserLinking: ExistingUserLinking::Email,
         );
 
         $user = $resolver->resolveUser(
@@ -466,7 +534,7 @@ final class SamlUserResolverTest extends TestCase
 
         self::assertIsInt($userId);
 
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
         $resolver->resolveUser($login, []);
 
@@ -489,7 +557,7 @@ final class SamlUserResolverTest extends TestCase
         // Pre-bind with same NameID
         update_user_meta($userId, '_wppack_saml_nameid', $nameId);
 
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
         $user = $resolver->resolveUser(
             $nameId,
@@ -512,7 +580,7 @@ final class SamlUserResolverTest extends TestCase
 
         self::assertIsInt($userId);
 
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
         // Empty email value should be skipped
         $user = $resolver->resolveUser(
@@ -539,7 +607,7 @@ final class SamlUserResolverTest extends TestCase
 
         self::assertIsInt($userId);
 
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true, autoProvision: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email, autoProvision: true);
 
         // Try to auto-provision with the same login but a different email
         // This should fail because the login already exists (will be found by login lookup)
@@ -564,7 +632,7 @@ final class SamlUserResolverTest extends TestCase
             return ''; // Force empty login which wp_insert_user will reject
         });
 
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true, autoProvision: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email, autoProvision: true);
 
         try {
             $this->expectException(AuthenticationException::class);
@@ -595,7 +663,7 @@ final class SamlUserResolverTest extends TestCase
         // Pre-bind NameID via meta
         update_user_meta($userId, '_wppack_saml_nameid', $nameId);
 
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
         $user = $resolver->resolveUser(
             $nameId,
@@ -622,7 +690,7 @@ final class SamlUserResolverTest extends TestCase
 
         update_user_meta($userId, '_wppack_saml_nameid', $nameId);
 
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
         $user = $resolver->resolveUser(
             $nameId,
@@ -649,7 +717,7 @@ final class SamlUserResolverTest extends TestCase
 
         update_user_meta($userId, '_wppack_saml_nameid', $nameId);
 
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
         $user = $resolver->resolveUser(
             $nameId,
@@ -676,7 +744,7 @@ final class SamlUserResolverTest extends TestCase
 
         update_user_meta($userId, '_wppack_saml_nameid', $nameId);
 
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
         $user = $resolver->resolveUser(
             $nameId,
@@ -702,7 +770,7 @@ final class SamlUserResolverTest extends TestCase
 
         self::assertIsInt($userId);
 
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkExistingUsers: true);
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
         $user = $resolver->resolveUser(
             $login,
@@ -728,7 +796,7 @@ final class SamlUserResolverTest extends TestCase
                 new SamlAttributeMapping('department', 'org_department'),
                 new SamlAttributeMapping('employeeNumber', 'employee_id'),
             ],
-            linkExistingUsers: true,
+            existingUserLinking: ExistingUserLinking::Email,
         );
 
         $user = $resolver->resolveUser($nameId, [
@@ -760,7 +828,7 @@ final class SamlUserResolverTest extends TestCase
             customMappings: [
                 new SamlAttributeMapping('department', 'org_department'),
             ],
-            linkExistingUsers: true,
+            existingUserLinking: ExistingUserLinking::Email,
         );
 
         $user = $resolver->resolveUser($nameId, [
@@ -796,7 +864,7 @@ final class SamlUserResolverTest extends TestCase
             new Sanitizer(),
             autoProvision: true,
             dispatcher: $dispatcher,
-            linkExistingUsers: true,
+            existingUserLinking: ExistingUserLinking::Email,
         );
 
         $user = $resolver->resolveUser($nameId, [
@@ -851,7 +919,7 @@ final class SamlUserResolverTest extends TestCase
             new UserRepository(),
             new Sanitizer(),
             dispatcher: $dispatcher,
-            linkExistingUsers: true,
+            existingUserLinking: ExistingUserLinking::Email,
         );
 
         $user = $resolver->resolveUser($nameId, [

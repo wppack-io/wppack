@@ -378,17 +378,36 @@ $userResolver = new SamlUserResolver(
 `autoProvision: true` を設定すると、SAML 認証成功時にユーザーが存在しない場合、WordPress ユーザーを自動作成します:
 
 1. NameID メタ（`_wppack_saml_nameid`）で検索 — バインド済みユーザーの優先解決
-2. `email` 属性（`sanitize_email()` 済み）でメールアドレス検索 — 初回ログインフォールバック（`linkExistingUsers: true` のときだけ）
-3. NameID（`sanitize_user()` 済み）でログイン名検索 — 初回ログインフォールバック（`linkExistingUsers: true` のときだけ）
+2. `email` 属性（`sanitize_email()` 済み）でメールアドレス検索 — 初回ログインフォールバック（`existingUserLinking: ExistingUserLinking::Email` のときだけ）
+3. NameID（`sanitize_user()` 済み）でログイン名検索 — 初回ログインフォールバック（`existingUserLinking: ExistingUserLinking::Email` のときだけ）
 4. いずれも見つからない場合、`wp_insert_user()` で新規作成
 
 #### NameID バインディング
 
-初回ログイン時、SAML NameID がユーザーメタ（`_wppack_saml_nameid`）に保存されます。以降のログインではメタ検索で直接ユーザーを解決するため、IdP 側でメールアドレスやユーザー名が変更されても正しいアカウントに紐づきます。#### 既存ユーザーの紐付け
+初回ログイン時、SAML NameID がユーザーメタ（`_wppack_saml_nameid`）に保存されます。以降のログインではメタ検索で直接ユーザーを解決するため、IdP 側でメールアドレスやユーザー名が変更されても正しいアカウントに紐づきます。
 
-メールアドレスやログイン名で見つかった既存ユーザー（NameID 未保存）に NameID を結び付けるのは、`linkExistingUsers: true`（プラグインでは `SAML_LINK_EXISTING_USERS`）のときだけです。デフォルトは `false` で、その場合は認証エラーになります。IdP が任意のメールアドレスを属性に載せられる構成では、管理者と同じメールアドレスを名乗るだけでそのアカウントにログインできてしまうためです。IdP がメールアドレスを検証済みで、既存ユーザーを SAML に移行する場合にだけ有効にしてください。
+#### 既存ユーザーの紐付け
+
+ログイン時に、メールアドレスやログイン名で見つかった既存ユーザー（NameID 未保存）に NameID を結び付けるかは、`SamlUserResolver` の `existingUserLinking`（`ExistingUserLinking`）で決めます。
+
+| 値 | 動作 |
+|---|---|
+| `ExistingUserLinking::Never`（既定） | 結び付けず、認証エラーにする。既存ユーザーはログイン後に紐付ける |
+| `ExistingUserLinking::Email` | メールアドレスかログイン名が一致すれば結び付ける |
+
+SAML にはメールアドレスを確認済みかを示す属性がないため、`ExistingUserLinking::VerifiedEmail` は結び付けません。IdP が任意のメールアドレスを属性に載せられる構成では、管理者と同じメールアドレスを名乗るだけでそのアカウントにログインできてしまいます。`Email` は、IdP がメールアドレスとユーザー名を管理していて、既存ユーザーを SAML に移行する場合にだけ使ってください。
 
 別の NameID が保存済みのユーザーは、設定にかかわらず紐付けません。
+
+NameID による検索はネットワーク全体が対象です。マルチサイトで、ほかのサイトだけに所属するユーザーも見つかります。
+
+#### ログイン後の紐付け
+
+ログイン中のユーザーは、自分の WordPress アカウントに SAML アカウントを紐付けられます。`SamlEntryPoint::getLinkUrl($user, $returnTo)` が返す IdP の URL へ送ると、AuthnRequest の ID と一緒にユーザー ID と、そのブラウザに発行した Cookie（`wppack_saml_link`）のハッシュを保存します。戻り先はこのサイトの URL に限り、既定値は `profile.php` です。
+
+その AuthnRequest に応える Response（InResponseTo が一致するもの）が届くと、`SamlAuthenticator` は Cookie が同じブラウザのものかを確かめてから、`SamlUserResolverInterface::linkUser()` を呼びます。別のブラウザに URL を渡して、その人の IdP アカウントを自分のユーザーに紐付けることはできません。IdP 起点の（InResponseTo のない）Response では紐付けません。`SamlUserResolver::linkUser()` は、NameID がほかのユーザーに紐付いているとき、またはそのユーザーに別の NameID が保存済みのとき（先に解除が必要）に認証エラーにします。成功すると戻り先に `saml_linked=1` を、失敗すると `saml_link_error=1` を付けてリダイレクトします。解除はメタ `SamlUserResolver::NAMEID_META_KEY` を削除するだけです。
+
+Cookie はサイトが HTTPS のとき `SameSite=None` です。IdP からの POST で送られる必要があるため、HTTP のサイトではログイン後の紐付けは完了しません。
 
 #### 属性サニタイズ
 
@@ -666,7 +685,7 @@ Google Admin での設定:
 | 強制ログアウト | 署名付きで IdP が発行した LogoutRequest のうち、現在のユーザーの NameID 宛てのものだけでログアウト | `SamlSloController` |
 | NameID 傍受 | NameID の暗号化 | `wantNameIdEncrypted: true` |
 | オープンリダイレクト | 同一オリジンチェック + `wp_validate_redirect()` で RelayState を検証 | `SamlAuthenticator` |
-| アカウント乗っ取り | NameID バインディング。メールアドレス・ログイン名で見つかった既存ユーザーはデフォルトで紐付けない | `SamlUserResolver`（`linkExistingUsers`） |
+| アカウント乗っ取り | NameID バインディング。メールアドレス・ログイン名で見つかった既存ユーザーはデフォルトで紐付けない。ログイン後の紐付けは開始したブラウザでだけ完了 | `SamlUserResolver`（`existingUserLinking`）、`SamlAuthenticator` |
 | XSS / プロフィール改ざん | SAML 属性を `sanitize_text_field()` / `sanitize_email()` でサニタイズ | `SamlUserResolver` |
 | セッション固定 | 認証成功時に既存セッションをクリアしてから再発行 | `SamlAuthenticator` |
 | 情報漏洩 | エラーメッセージを汎用化、詳細はフック経由で通知 | `SamlAuthenticator` |

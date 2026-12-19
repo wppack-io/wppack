@@ -15,6 +15,7 @@ namespace WPPack\Component\Security\Bridge\SAML\UserResolution;
 
 use Psr\EventDispatcher\EventDispatcherInterface;
 use WPPack\Component\Sanitizer\Sanitizer;
+use WPPack\Component\Security\Authentication\ExistingUserLinking;
 use WPPack\Component\Security\Bridge\SAML\Event\SamlUserAttributesMappedEvent;
 use WPPack\Component\Security\Bridge\SAML\Event\SamlUserProvisionedEvent;
 use WPPack\Component\Security\Bridge\SAML\Event\SamlUserProvisionFailedEvent;
@@ -27,10 +28,14 @@ final class SamlUserResolver implements SamlUserResolverInterface
 {
     /**
      * @param list<SamlAttributeMapping> $customMappings Custom SAML attribute → user meta mappings
-     * @param bool $linkExistingUsers Whether a WordPress user not yet bound to a NameID may be bound
-     *                                to one whose email attribute, or sanitized NameID as login,
-     *                                matches. Only safe when the IdP owns those values: anyone who
-     *                                can set them at the IdP could take over the account.
+     * @param ExistingUserLinking $existingUserLinking Whether a login binds the NameID to a WordPress
+     *                                                 user not yet bound to one, found by the email
+     *                                                 attribute or by the sanitized NameID as login.
+     *                                                 SAML has no verified-email flag, so only Email
+     *                                                 links; it is safe only when the IdP owns those
+     *                                                 values: anyone who can set them at the IdP
+     *                                                 could take over the account. Users can link
+     *                                                 after logging in whatever this is.
      */
     public function __construct(
         private readonly UserRepositoryInterface $userRepository,
@@ -42,10 +47,10 @@ final class SamlUserResolver implements SamlUserResolverInterface
         private readonly ?string $displayNameAttribute = 'displayName',
         private readonly array $customMappings = [],
         private readonly ?EventDispatcherInterface $dispatcher = null,
-        private readonly bool $linkExistingUsers = false,
+        private readonly ExistingUserLinking $existingUserLinking = ExistingUserLinking::Never,
     ) {}
 
-    private const SAML_NAMEID_META_KEY = '_wppack_saml_nameid';
+    public const NAMEID_META_KEY = '_wppack_saml_nameid';
 
     /**
      * @param array<string, list<string>> $attributes
@@ -161,7 +166,7 @@ final class SamlUserResolver implements SamlUserResolverInterface
 
         // Store SSO attributes + custom mappings via meta_input (available before user_register fires)
         $userdata['meta_input'] = array_merge($userMeta, [
-            self::SAML_NAMEID_META_KEY => $nameId,
+            self::NAMEID_META_KEY => $nameId,
             '_wppack_sso_source' => 'saml',
             '_wppack_saml_attributes' => json_encode($attributes, \JSON_UNESCAPED_UNICODE),
         ]);
@@ -289,23 +294,53 @@ final class SamlUserResolver implements SamlUserResolverInterface
      */
     private function linkExistingUser(\WP_User $user, string $nameId): void
     {
-        $storedNameId = $this->userRepository->getMeta($user->ID, self::SAML_NAMEID_META_KEY, true);
+        $storedNameId = $this->userRepository->getMeta($user->ID, self::NAMEID_META_KEY, true);
 
         if ($storedNameId !== '' && $storedNameId !== false) {
             throw new AuthenticationException('SAML NameID mismatch for existing user.');
         }
 
-        if (!$this->linkExistingUsers) {
-            throw new AuthenticationException('A WordPress user with this email or login exists, and linking existing users is disabled.');
+        if (!$this->existingUserLinking->allows(emailVerified: false)) {
+            throw new AuthenticationException('A WordPress user with this email or login exists and is not linked to this SAML account: link the account after logging in.');
         }
 
         $this->bindNameId($user, $nameId);
     }
 
+    /**
+     * @param array<string, list<string>> $attributes
+     */
+    public function linkUser(\WP_User $user, string $nameId, array $attributes): \WP_User
+    {
+        $sanitizedNameId = $this->sanitizer->user($nameId, true);
+
+        if ($sanitizedNameId === '') {
+            throw new AuthenticationException('Invalid SAML NameID.');
+        }
+
+        $owner = $this->findByNameId($sanitizedNameId);
+
+        if ($owner instanceof \WP_User && $owner->ID !== $user->ID) {
+            throw new AuthenticationException('This SAML account is linked to another user.');
+        }
+
+        $storedNameId = $this->userRepository->getMeta($user->ID, self::NAMEID_META_KEY, true);
+
+        if (\is_string($storedNameId) && $storedNameId !== '' && $storedNameId !== $sanitizedNameId) {
+            throw new AuthenticationException('This user is linked to another SAML account: unlink it first.');
+        }
+
+        $this->bindNameId($user, $sanitizedNameId);
+
+        return $user;
+    }
+
     private function findByNameId(string $nameId): ?\WP_User
     {
+        // The whole network: a user bound on one site logs in on any.
         $users = $this->userRepository->findAll([
-            'meta_key' => self::SAML_NAMEID_META_KEY,
+            'blog_id' => 0,
+            'meta_key' => self::NAMEID_META_KEY,
             'meta_value' => $nameId,
             'number' => 1,
         ]);
@@ -315,7 +350,7 @@ final class SamlUserResolver implements SamlUserResolverInterface
 
     private function bindNameId(\WP_User $user, string $nameId): void
     {
-        $this->userRepository->updateMeta($user->ID, self::SAML_NAMEID_META_KEY, $nameId);
+        $this->userRepository->updateMeta($user->ID, self::NAMEID_META_KEY, $nameId);
     }
 
     /**

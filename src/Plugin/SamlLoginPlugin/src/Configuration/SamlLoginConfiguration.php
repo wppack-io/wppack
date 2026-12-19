@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\SamlLoginPlugin\Configuration;
 
+use WPPack\Component\Security\Authentication\ExistingUserLinking;
+
 final readonly class SamlLoginConfiguration
 {
     private const NAMEID_FORMAT_MAP = [
@@ -36,7 +38,7 @@ final readonly class SamlLoginConfiguration
         public bool $wantAssertionsSigned = true,
         public bool $allowRepeatAttributeName = false,
         public bool $autoProvision = false,
-        public bool $linkExistingUsers = false,
+        public ExistingUserLinking $linkExistingUsers = ExistingUserLinking::Never,
         public string $emailAttribute = 'email',
         public ?string $firstNameAttribute = 'firstName',
         public ?string $lastNameAttribute = 'lastName',
@@ -104,7 +106,10 @@ final readonly class SamlLoginConfiguration
             wantAssertionsSigned: self::resolveBool('SAML_WANT_ASSERTIONS_SIGNED', $options, true),
             allowRepeatAttributeName: self::resolveBool('SAML_ALLOW_REPEAT_ATTRIBUTE_NAME', $options, false),
             autoProvision: self::resolveBool('SAML_AUTO_PROVISION', $options, false),
-            linkExistingUsers: self::resolveBool('SAML_LINK_EXISTING_USERS', $options, false),
+            linkExistingUsers: self::parseLinking(
+                \defined('SAML_LINK_EXISTING_USERS') ? \constant('SAML_LINK_EXISTING_USERS')
+                    : ($options['linkExistingUsers'] ?? self::getEnv('SAML_LINK_EXISTING_USERS')),
+            ),
             emailAttribute: self::resolveString('SAML_EMAIL_ATTRIBUTE', $options, 'email'),
             firstNameAttribute: self::resolveNullableString('SAML_FIRST_NAME_ATTRIBUTE', $options) ?? 'firstName',
             lastNameAttribute: self::resolveNullableString('SAML_LAST_NAME_ATTRIBUTE', $options) ?? 'lastName',
@@ -131,7 +136,9 @@ final readonly class SamlLoginConfiguration
             wantAssertionsSigned: self::getBool('SAML_WANT_ASSERTIONS_SIGNED', true),
             allowRepeatAttributeName: self::getBool('SAML_ALLOW_REPEAT_ATTRIBUTE_NAME', false),
             autoProvision: self::getBool('SAML_AUTO_PROVISION', false),
-            linkExistingUsers: self::getBool('SAML_LINK_EXISTING_USERS', false),
+            linkExistingUsers: self::parseLinking(
+                \defined('SAML_LINK_EXISTING_USERS') ? \constant('SAML_LINK_EXISTING_USERS') : self::getEnv('SAML_LINK_EXISTING_USERS'),
+            ),
             emailAttribute: self::getEnv('SAML_EMAIL_ATTRIBUTE') ?? 'email',
             firstNameAttribute: self::getEnv('SAML_FIRST_NAME_ATTRIBUTE') ?? 'firstName',
             lastNameAttribute: self::getEnv('SAML_LAST_NAME_ATTRIBUTE') ?? 'lastName',
@@ -267,6 +274,20 @@ final readonly class SamlLoginConfiguration
         }
 
         return self::getBool($envName, $default);
+    }
+
+    /**
+     * 'email' links a login to an existing user found by email or login;
+     * anything else does not. SAML has no verified-email flag, so
+     * 'verified_email' never links. true stands for 'email'.
+     */
+    private static function parseLinking(mixed $value): ExistingUserLinking
+    {
+        if ($value === true || $value === 'email' || $value === '1' || $value === 'true') {
+            return ExistingUserLinking::Email;
+        }
+
+        return ExistingUserLinking::Never;
     }
 
     private static function loadCertificateOrEmpty(): string

@@ -23,6 +23,7 @@ use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
 use WPPack\Component\Security\Bridge\SAML\Configuration\SpSettings;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
 use WPPack\Component\Security\Bridge\SAML\SamlEntryPoint;
+use WPPack\Component\Security\Bridge\SAML\Session\SamlLinkBinding;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 
 #[CoversClass(SamlEntryPoint::class)]
@@ -359,8 +360,37 @@ final class SamlEntryPointTest extends TestCase
         $xml = (string) gzinflate((string) base64_decode((string) $query['SAMLRequest'], true));
         self::assertSame(1, preg_match('/ID="([^"]+)"/', $xml, $matches));
 
-        self::assertTrue($store->consumeRequest($matches[1]), 'remembered');
-        self::assertFalse($store->consumeRequest($matches[1]), 'answered once');
+        self::assertNotNull($store->consumeRequest($matches[1]), 'remembered');
+        self::assertNull($store->consumeRequest($matches[1]), 'answered once');
+    }
+
+    #[Test]
+    public function aLinkUrlRemembersTheUserAndTheBrowser(): void
+    {
+        $store = new SamlMessageStore();
+        $cookies = [];
+        $entryPoint = new SamlEntryPoint(
+            $this->createFactory(),
+            $this->authSession,
+            Request::create(admin_url('admin-post.php')),
+            $store,
+            new SamlLinkBinding(static function (string $name, string $value) use (&$cookies): void {
+                $cookies[$name] = $value;
+            }),
+        );
+        $user = new \WP_User();
+        $user->ID = 42;
+
+        $url = $entryPoint->getLinkUrl($user, 'https://evil.example.net/');
+        parse_str((string) parse_url($url, \PHP_URL_QUERY), $query);
+        $xml = (string) gzinflate((string) base64_decode((string) $query['SAMLRequest'], true));
+        self::assertSame(1, preg_match('/ID="([^"]+)"/', $xml, $matches));
+
+        self::assertSame(admin_url('profile.php'), $query['RelayState'], 'the Response returns to this site only');
+        $remembered = $store->consumeRequest($matches[1]);
+        self::assertSame(42, $remembered?->linkUserId);
+        self::assertArrayHasKey(SamlLinkBinding::COOKIE_NAME, $cookies);
+        self::assertSame(hash('sha256', $cookies[SamlLinkBinding::COOKIE_NAME]), $remembered->browserBinding);
     }
 
     #[Test]

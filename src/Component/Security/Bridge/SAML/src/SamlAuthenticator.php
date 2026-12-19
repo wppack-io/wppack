@@ -34,6 +34,8 @@ use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
 use WPPack\Component\Security\Bridge\SAML\Event\SamlResponseReceivedEvent;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
 use WPPack\Component\Security\Bridge\SAML\Multisite\CrossSiteRedirector;
+use WPPack\Component\Security\Bridge\SAML\Session\RememberedRequest;
+use WPPack\Component\Security\Bridge\SAML\Session\SamlLinkBinding;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlSessionManager;
 use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlUserResolverInterface;
@@ -48,6 +50,9 @@ final class SamlAuthenticator implements AuthenticatorInterface
     private ?string $lastNameId = null;
     private ?string $lastSessionIndex = null;
 
+    /** Whether the Response answers a link a logged-in user started. */
+    private bool $linking = false;
+
     public function __construct(
         private readonly SamlAuthFactory $authFactory,
         private readonly SamlUserResolverInterface $userResolver,
@@ -57,6 +62,7 @@ final class SamlAuthenticator implements AuthenticatorInterface
         private readonly ?SamlSessionManager $sessionManager = null,
         private readonly string $acsPath = '/saml/acs',
         private readonly ?CrossSiteRedirector $crossSiteRedirector = null,
+        private readonly SamlLinkBinding $linkBinding = new SamlLinkBinding(),
     ) {}
 
     public function supports(Request $request): bool
@@ -68,6 +74,7 @@ final class SamlAuthenticator implements AuthenticatorInterface
 
     public function authenticate(Request $request): Passport
     {
+        $this->linking = false;
         $relayState = $request->post->get('RelayState');
 
         if ($this->crossSiteRedirector !== null && $relayState !== null) {
@@ -134,8 +141,9 @@ final class SamlAuthenticator implements AuthenticatorInterface
         $this->validateIssuers($response, $assertion, $config);
         $this->validateAssertionConditions($assertion, $config);
         [$expiresAt, $confirmedInResponseTo] = $this->validateSubjectConfirmation($assertion, $config);
-        $this->validateInResponseTo($response, $confirmedInResponseTo);
+        $remembered = $this->validateInResponseTo($response, $confirmedInResponseTo);
         $this->preventReplay($assertion, $expiresAt);
+        $linkUser = $this->linkUser($request, $remembered);
 
         $nameId = $assertion->getSubject()->getNameID()->getValue();
 
@@ -162,7 +170,9 @@ final class SamlAuthenticator implements AuthenticatorInterface
         return new SelfValidatingPassport(
             new UserBadge(
                 $nameId,
-                static fn(string $identifier): \WP_User => $userResolver->resolveUser($identifier, $attributes),
+                static fn(string $identifier): \WP_User => $linkUser !== null
+                    ? $userResolver->linkUser($linkUser, $identifier, $attributes)
+                    : $userResolver->resolveUser($identifier, $attributes),
             ),
             [new SamlAttributesBadge($nameId, $attributes, $sessionIndex)],
         );
@@ -202,12 +212,23 @@ final class SamlAuthenticator implements AuthenticatorInterface
             $redirect = $fallback;
         }
 
+        if ($this->linking) {
+            $redirect = add_query_arg('saml_linked', '1', $redirect);
+        }
+
         return new RedirectResponse($redirect);
     }
 
     public function onAuthenticationFailure(Request $request, AuthenticationException $exception): Response
     {
         do_action('wppack_saml_authentication_failed', $exception);
+
+        $relayState = $request->post->get('RelayState');
+
+        // A failed link returns to where it started (the profile), not to the login page
+        if ($this->linking && $relayState !== null && $this->isSameOrigin($relayState)) {
+            return new RedirectResponse(add_query_arg('saml_link_error', '1', wp_validate_redirect($relayState, admin_url('profile.php'))));
+        }
 
         return new RedirectResponse(site_url('wp-login.php', 'login') . '?saml_error=true');
     }
@@ -349,7 +370,7 @@ final class SamlAuthenticator implements AuthenticatorInterface
      *
      * A Response that answers no request is IdP-initiated SSO.
      */
-    private function validateInResponseTo(SamlResponse $response, ?string $confirmedInResponseTo): void
+    private function validateInResponseTo(SamlResponse $response, ?string $confirmedInResponseTo): ?RememberedRequest
     {
         /** @var string|null $inResponseTo LightSAML declares string but returns null when unset */
         $inResponseTo = $response->getInResponseTo();
@@ -362,12 +383,42 @@ final class SamlAuthenticator implements AuthenticatorInterface
         $requestId = $confirmedInResponseTo ?? $inResponseTo;
 
         if ($requestId === null) {
-            return;
+            return null;
         }
 
-        if (!$this->messageStore->consumeRequest($requestId)) {
+        $remembered = $this->messageStore->consumeRequest($requestId);
+
+        if ($remembered === null) {
             throw new AuthenticationException('SAML InResponseTo validation failed: response does not match request.');
         }
+
+        return $remembered;
+    }
+
+    /**
+     * The user a link Response links to: the user who started the link, in
+     * the browser that started it. Only a Response to a request the SP sent
+     * links; an unsolicited one logs in.
+     */
+    private function linkUser(Request $request, ?RememberedRequest $remembered): ?\WP_User
+    {
+        if ($remembered === null || !$remembered->isLink()) {
+            return null;
+        }
+
+        $this->linking = true;
+
+        if (!$this->linkBinding->matches($request, $remembered->browserBinding)) {
+            throw new AuthenticationException('The SAML link was started in another browser.');
+        }
+
+        $user = get_userdata((int) $remembered->linkUserId);
+
+        if (!$user instanceof \WP_User) {
+            throw new AuthenticationException('The user who started the SAML link no longer exists.');
+        }
+
+        return $user;
     }
 
     /**

@@ -51,6 +51,8 @@ use WPPack\Component\Security\Bridge\SAML\Configuration\SpSettings;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
 use WPPack\Component\Security\Bridge\SAML\Multisite\CrossSiteRedirector;
 use WPPack\Component\Security\Bridge\SAML\SamlAuthenticator;
+use WPPack\Component\Security\Bridge\SAML\Session\RememberedRequest;
+use WPPack\Component\Security\Bridge\SAML\Session\SamlLinkBinding;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlUserResolverInterface;
 use WPPack\Component\Security\Exception\AuthenticationException;
@@ -275,7 +277,7 @@ final class SamlAuthenticatorTest extends TestCase
             confirmedInResponseTo: $requestId,
         ));
 
-        self::assertFalse($this->messageStore->consumeRequest($requestId), 'the request is answered');
+        self::assertNull($this->messageStore->consumeRequest($requestId), 'the request is answered');
     }
 
     #[Test]
@@ -307,6 +309,71 @@ final class SamlAuthenticatorTest extends TestCase
             $this->messageStore->consumeRequest('_request_a');
             $this->messageStore->consumeRequest('_request_b');
         }
+    }
+
+    private const BROWSER = 'abababababababababababababababababababababababababababababababab';
+
+    private function linkRequest(string $requestId, array $cookies = [SamlLinkBinding::COOKIE_NAME => self::BROWSER]): Request
+    {
+        $this->messageStore->rememberRequest($requestId, new RememberedRequest(1, hash('sha256', self::BROWSER)));
+        $this->configureMockBinding($this->buildSamlResponse(inResponseTo: $requestId, confirmedInResponseTo: $requestId));
+        $this->configureFactoryWithConfiguration();
+
+        return new Request(
+            post: ['SAMLResponse' => 'base64encodedresponse', 'RelayState' => admin_url('profile.php')],
+            cookies: $cookies,
+            server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/saml/acs'],
+        );
+    }
+
+    #[Test]
+    public function aLinkBindsTheAccountToTheUserWhoStartedIt(): void
+    {
+        $request = $this->linkRequest('_link_' . uniqid());
+        $this->userResolver->expects(self::never())->method('resolveUser');
+        $this->userResolver->expects(self::once())->method('linkUser')
+            ->with(self::callback(static fn(\WP_User $u): bool => $u->ID === 1), 'user@example.com')
+            ->willReturnArgument(0);
+        $authenticator = $this->createAuthenticator();
+
+        $user = $authenticator->authenticate($request)->getUser();
+        $response = $authenticator->onAuthenticationSuccess($request, new PostAuthenticationToken($user, ['administrator']));
+
+        self::assertSame(1, $user->ID);
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertSame(add_query_arg('saml_linked', '1', admin_url('profile.php')), $response->url);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>}>
+     */
+    public static function anotherBrowserProvider(): iterable
+    {
+        yield 'no cookie' => [[]];
+        yield 'another cookie' => [[SamlLinkBinding::COOKIE_NAME => str_repeat('cd', 32)]];
+    }
+
+    /**
+     * @param array<string, string> $cookies
+     */
+    #[Test]
+    #[DataProvider('anotherBrowserProvider')]
+    public function aLinkCompletesOnlyInTheBrowserThatStartedIt(array $cookies): void
+    {
+        $request = $this->linkRequest('_link_' . uniqid(), $cookies);
+        $this->userResolver->expects(self::never())->method('linkUser');
+        $authenticator = $this->createAuthenticator();
+
+        try {
+            $authenticator->authenticate($request);
+            self::fail('A link from another browser completed.');
+        } catch (AuthenticationException $e) {
+            self::assertStringContainsString('another browser', $e->getMessage());
+            $response = $authenticator->onAuthenticationFailure($request, $e);
+        }
+
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertSame(add_query_arg('saml_link_error', '1', admin_url('profile.php')), $response->url);
     }
 
     private function configureFactoryWithConfiguration(): void

@@ -1,0 +1,99 @@
+<?php
+
+/*
+ * This file is part of the WPPack package.
+ *
+ * (c) Tsuyoshi Tsurushima
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+declare(strict_types=1);
+
+namespace WPPack\Plugin\SamlLoginPlugin\Tests;
+
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Security\AuthenticationSession;
+use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
+use WPPack\Component\Security\Bridge\SAML\SamlEntryPoint;
+use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
+use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlUserResolver;
+use WPPack\Component\User\UserRepository;
+use WPPack\Plugin\SamlLoginPlugin\SamlAccountLinks;
+
+#[CoversClass(SamlAccountLinks::class)]
+final class SamlAccountLinksTest extends TestCase
+{
+    private int $userId = 0;
+
+    protected function setUp(): void
+    {
+        $userId = wp_insert_user([
+            'user_login' => 'saml_links_' . uniqid(),
+            'user_email' => 'saml_links_' . uniqid() . '@example.com',
+            'user_pass' => wp_generate_password(),
+        ]);
+        self::assertIsInt($userId);
+        $this->userId = $userId;
+        wp_set_current_user($userId);
+    }
+
+    protected function tearDown(): void
+    {
+        wp_set_current_user(0);
+        is_multisite() ? wpmu_delete_user($this->userId) : wp_delete_user($this->userId);
+    }
+
+    private function links(Request $request): SamlAccountLinks
+    {
+        return new SamlAccountLinks(
+            new SamlEntryPoint($this->createMock(SamlAuthFactory::class), new AuthenticationSession(), $request, new SamlMessageStore()),
+            new UserRepository(),
+            $request,
+        );
+    }
+
+    private function render(): string
+    {
+        ob_start();
+        $this->links(Request::create(admin_url('profile.php')))->render(get_userdata($this->userId));
+
+        return (string) ob_get_clean();
+    }
+
+    #[Test]
+    public function anUnlinkedUserIsOfferedALink(): void
+    {
+        $html = $this->render();
+
+        self::assertStringContainsString('Single Sign-On', $html);
+        self::assertStringContainsString('Not linked', $html);
+        self::assertStringContainsString('action=' . SamlAccountLinks::LINK_ACTION . '&#038;_wpnonce=' . wp_create_nonce(SamlAccountLinks::LINK_ACTION), $html);
+    }
+
+    #[Test]
+    public function aLinkedUserIsOfferedAnUnlink(): void
+    {
+        update_user_meta($this->userId, SamlUserResolver::NAMEID_META_KEY, 'linked-nameid');
+
+        $html = $this->render();
+
+        self::assertStringContainsString('action=' . SamlAccountLinks::UNLINK_ACTION . '&#038;_wpnonce=' . wp_create_nonce(SamlAccountLinks::UNLINK_ACTION), $html);
+        self::assertStringNotContainsString('linked-nameid', $html, 'the NameID is not shown');
+    }
+
+    #[Test]
+    public function theResultOfALinkIsShown(): void
+    {
+        ob_start();
+        $this->links(Request::create(admin_url('profile.php?saml_link_error=1')))->renderNotice();
+        $html = (string) ob_get_clean();
+
+        self::assertStringContainsString('notice-error', $html);
+        self::assertStringContainsString('could not be linked', $html);
+    }
+}

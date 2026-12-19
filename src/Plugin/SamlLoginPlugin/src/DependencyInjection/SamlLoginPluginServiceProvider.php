@@ -52,6 +52,7 @@ use WPPack\Component\User\UserRepositoryInterface;
 use WPPack\Plugin\SamlLoginPlugin\Admin\SamlLoginSettingsController;
 use WPPack\Plugin\SamlLoginPlugin\Admin\SamlLoginSettingsPage;
 use WPPack\Plugin\SamlLoginPlugin\Configuration\SamlLoginConfiguration;
+use WPPack\Plugin\SamlLoginPlugin\SamlAccountLinks;
 use WPPack\Plugin\SamlLoginPlugin\SamlLoginForm;
 
 final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
@@ -197,6 +198,12 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
             ->addArgument(new Reference(BlogContextInterface::class));
 
         // Login Form (mixed mode)
+        // Linked SAML account on the user's profile
+        $builder->register(SamlAccountLinks::class)
+            ->addArgument(new Reference(SamlEntryPoint::class))
+            ->addArgument(new Reference(UserRepositoryInterface::class))
+            ->addArgument(new Reference(Request::class));
+
         $builder->register(SamlLoginForm::class)
             ->addArgument(new Reference(SamlEntryPoint::class))
             ->addArgument(new Reference(AuthenticationSession::class))
@@ -263,7 +270,7 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
             lastNameAttribute: $config->lastNameAttribute,
             displayNameAttribute: $config->displayNameAttribute,
             dispatcher: $dispatcher,
-            linkExistingUsers: $config->linkExistingUsers,
+            existingUserLinking: $config->linkExistingUsers,
         );
     }
 
