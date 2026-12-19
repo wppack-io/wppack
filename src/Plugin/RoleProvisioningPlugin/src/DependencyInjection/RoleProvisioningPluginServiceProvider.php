@@ -88,8 +88,7 @@ final class RoleProvisioningPluginServiceProvider implements ServiceProviderInte
         $builder->register(RoleProvisioningSettingsController::class)
             ->addArgument(new Reference(RoleProvider::class))
             ->addArgument(new Reference(BlogContextInterface::class))
-            ->addArgument(new Reference(SiteRepositoryInterface::class))
-            ->addArgument(new Reference(OptionManager::class));
+            ->addArgument(new Reference(SiteRepositoryInterface::class));
 
         // Role Provisioner
         // User Repository

@@ -14,8 +14,9 @@ declare(strict_types=1);
 namespace WPPack\Plugin\RoleProvisioningPlugin\Admin;
 
 use WPPack\Component\HttpFoundation\JsonResponse;
-use WPPack\Component\Option\OptionManager;
+use WPPack\Component\Option\SiteOptionManager;
 use WPPack\Component\Rest\AbstractRestController;
+use WPPack\Component\Rest\Attribute\Permission;
 use WPPack\Component\Rest\Attribute\RestRoute;
 use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
@@ -29,14 +30,24 @@ use WPPack\Plugin\RoleProvisioningPlugin\Provisioning\RoleProvisioner;
 
 #[RestRoute(namespace: 'wppack/v1/role-provisioning')]
 #[IsGranted('manage_options')]
+#[Permission(callback: 'mayChangeNetworkSettings')]
 final class RoleProvisioningSettingsController extends AbstractRestController
 {
     public function __construct(
         private readonly RoleProvider $roleProvider,
         private readonly BlogContextInterface $blogContext = new BlogContext(),
         private readonly SiteRepositoryInterface $siteRepository = new SiteRepository(),
-        private readonly OptionManager $optionManager = new OptionManager(),
+        private readonly SiteOptionManager $siteOptions = new SiteOptionManager(),
     ) {}
+
+    /**
+     * The rules may give a role on any site of the network: on a network only
+     * a user who may manage it changes them, not the administrator of one site.
+     */
+    public function mayChangeNetworkSettings(): bool
+    {
+        return !$this->blogContext->isMultisite() || current_user_can('manage_network_options');
+    }
 
     #[RestRoute(route: '/settings', methods: HttpMethod::GET)]
     public function getSettings(): JsonResponse
@@ -60,7 +71,7 @@ final class RoleProvisioningSettingsController extends AbstractRestController
      */
     private function buildResponse(): array
     {
-        $raw = $this->optionManager->get(RoleProvisioningConfiguration::OPTION_NAME, []);
+        $raw = $this->siteOptions->get(RoleProvisioningConfiguration::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
         return [
@@ -122,7 +133,7 @@ final class RoleProvisioningSettingsController extends AbstractRestController
      */
     private function persistOptions(array $input): void
     {
-        $raw = $this->optionManager->get(RoleProvisioningConfiguration::OPTION_NAME, []);
+        $raw = $this->siteOptions->get(RoleProvisioningConfiguration::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
         // Boolean fields
@@ -137,7 +148,7 @@ final class RoleProvisioningSettingsController extends AbstractRestController
             $saved['rules'] = $this->validateRules($input['rules']);
         }
 
-        $this->optionManager->update(RoleProvisioningConfiguration::OPTION_NAME, $saved);
+        $this->siteOptions->update(RoleProvisioningConfiguration::OPTION_NAME, $saved);
     }
 
     /**

@@ -41,7 +41,10 @@ final readonly class RoleProvisioningConfiguration
      */
     public static function fromOption(): self
     {
-        $raw = get_option(self::OPTION_NAME, []);
+        // A network option: on a network the rules are the network's, which a
+        // site's administrator may not change. A single site keeps them in its
+        // options.
+        $raw = get_site_option(self::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
         return new self(
