@@ -69,11 +69,28 @@ final class SamlAccountLinksTest extends TestCase
     #[Test]
     public function anUnlinkedUserIsOfferedALink(): void
     {
-        $html = $this->render();
+        $_SERVER['HTTPS'] = 'on';
+
+        try {
+            $html = $this->render();
+        } finally {
+            unset($_SERVER['HTTPS']);
+        }
 
         self::assertStringContainsString('Single Sign-On', $html);
         self::assertStringContainsString('Not linked', $html);
         self::assertStringContainsString('action=' . SamlAccountLinks::LINK_ACTION . '&#038;_wpnonce=' . wp_create_nonce(SamlAccountLinks::LINK_ACTION), $html);
+    }
+
+    #[Test]
+    public function onASiteThatIsNotHttpsNoLinkIsOffered(): void
+    {
+        unset($_SERVER['HTTPS']);
+
+        $html = $this->render();
+
+        self::assertStringContainsString('needs an HTTPS site', $html);
+        self::assertStringNotContainsString(SamlAccountLinks::LINK_ACTION, $html);
     }
 
     #[Test]

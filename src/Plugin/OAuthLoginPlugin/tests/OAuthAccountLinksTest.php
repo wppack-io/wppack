@@ -110,6 +110,20 @@ final class OAuthAccountLinksTest extends TestCase
     }
 
     #[Test]
+    public function aVerifiedEmailLinkMayNotComeBack(): void
+    {
+        // Google links by a verified email: not every provider sends one
+        update_user_meta($this->userId, '_wppack_oauth_sub_google', 'g-123');
+
+        ob_start();
+        $this->links(Request::create(admin_url('profile.php')), ssoOnly: true)->render(get_userdata($this->userId));
+        $html = (string) ob_get_clean();
+
+        self::assertStringContainsString('cannot be unlinked', $html);
+        self::assertStringNotContainsString('provider=google', $html);
+    }
+
+    #[Test]
     public function theResultOfALinkIsShown(): void
     {
         ob_start();

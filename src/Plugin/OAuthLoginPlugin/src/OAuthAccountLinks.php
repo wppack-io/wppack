@@ -28,9 +28,9 @@ use WPPack\Plugin\OAuthLoginPlugin\Configuration\ProviderConfiguration;
  * Linking after logging in is how an existing user connects an account that
  * a login does not link by itself (see the provider's link_existing_users).
  *
- * On an SSO-only site, the user's last linked account of a provider whose
- * logins never link existing users is their only way in: unlinking it is
- * refused.
+ * On an SSO-only site, the user's last linked account is their only way
+ * in unless the provider's logins link existing users by any email:
+ * unlinking it is refused.
  */
 final class OAuthAccountLinks
 {
@@ -145,12 +145,13 @@ final class OAuthAccountLinks
 
     /**
      * Whether the user could not log in again without this account: the
-     * site is SSO-only, a login of this provider would not link them again,
-     * and no other provider is linked.
+     * site is SSO-only, a login of this provider would not surely link them
+     * again (verified_email needs a verified-email claim, which many
+     * providers never send), and no other provider is linked.
      */
     private function isOnlyLogin(\WP_User $user, ProviderConfiguration $provider): bool
     {
-        if (!$this->config->ssoOnly || $provider->linkExistingUsers !== ExistingUserLinking::Never) {
+        if (!$this->config->ssoOnly || $provider->linkExistingUsers === ExistingUserLinking::Email) {
             return false;
         }
 

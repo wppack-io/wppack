@@ -53,9 +53,12 @@ final class SamlAccountLinks
         $linked = $this->linkedNameId($user) !== null;
         $action = $linked ? self::UNLINK_ACTION : self::LINK_ACTION;
         $url = wp_nonce_url(add_query_arg('action', $action, admin_url('admin-post.php')), $action);
-        $control = $linked && $this->linkIsTheOnlyLogin
-            ? \sprintf('<p class="description">%s</p>', esc_html__('You log in with this account, so it cannot be unlinked.', 'wppack-saml-login'))
-            : \sprintf(' <a class="button" href="%s">%s</a>', esc_url($url), $linked ? esc_html__('Unlink', 'wppack-saml-login') : esc_html__('Link', 'wppack-saml-login'));
+        $control = match (true) {
+            $linked && $this->linkIsTheOnlyLogin => \sprintf('<p class="description">%s</p>', esc_html__('You log in with this account, so it cannot be unlinked.', 'wppack-saml-login')),
+            // The link is tied to the browser by a Secure cookie
+            !$linked && !is_ssl() => \sprintf('<p class="description">%s</p>', esc_html__('Linking a SAML account needs an HTTPS site.', 'wppack-saml-login')),
+            default => \sprintf(' <a class="button" href="%s">%s</a>', esc_url($url), $linked ? esc_html__('Unlink', 'wppack-saml-login') : esc_html__('Link', 'wppack-saml-login')),
+        };
 
         printf(
             '<h2>%s</h2><table class="form-table" role="presentation"><tbody><tr><th scope="row">%s</th><td>%s%s</td></tr></tbody></table>',
@@ -78,6 +81,10 @@ final class SamlAccountLinks
 
         if ($user->ID === 0) {
             wp_die(esc_html__('You need to log in to link an account.', 'wppack-saml-login'), '', ['response' => 403]);
+        }
+
+        if (!is_ssl()) {
+            wp_die(esc_html__('Linking a SAML account needs an HTTPS site.', 'wppack-saml-login'), '', ['response' => 400]);
         }
 
         // The IdP is another host
