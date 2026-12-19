@@ -13,11 +13,15 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Scim\Repository;
 
+use WPPack\Component\Scim\Exception\InvalidValueException;
+use WPPack\Component\Scim\Exception\ResourceConflictException;
+use WPPack\Component\Scim\Exception\ScimException;
 use WPPack\Component\Scim\Filter\FilterNode;
 use WPPack\Component\Scim\Filter\WpUserQueryAdapter;
 use WPPack\Component\Scim\Schema\ScimConstants;
 use WPPack\Component\Site\BlogSwitcherInterface;
 use WPPack\Component\Site\SiteRepositoryInterface;
+use WPPack\Component\User\Exception\UserException;
 use WPPack\Component\User\UserRepositoryInterface;
 
 readonly class ScimUserRepository
@@ -44,6 +48,7 @@ readonly class ScimUserRepository
     public function findByExternalId(string $externalId): ?\WP_User
     {
         $users = $this->userRepository->findAll([
+            'blog_id' => 0,
             'meta_key' => ScimConstants::META_EXTERNAL_ID,
             'meta_value' => $externalId,
             'number' => 1,
@@ -57,7 +62,10 @@ readonly class ScimUserRepository
      */
     public function findFiltered(?FilterNode $filter, int $startIndex, int $count): array
     {
+        // The whole network: SCIM provisions network users, who need not
+        // belong to the site the request runs on
         $args = [
+            'blog_id' => 0,
             'number' => $count,
             'offset' => max(0, $startIndex - 1),
             'count_total' => true,
@@ -92,7 +100,11 @@ readonly class ScimUserRepository
             $data['user_pass'] = wp_generate_password(32, true, true);
         }
 
-        $userId = $this->userRepository->insert($data);
+        try {
+            $userId = $this->userRepository->insert($data);
+        } catch (UserException $e) {
+            throw self::scimException($e);
+        }
 
         foreach ($meta as $key => $value) {
             $this->userRepository->updateMeta($userId, $key, $value);
@@ -114,7 +126,12 @@ readonly class ScimUserRepository
     {
         if ($data !== []) {
             $data['ID'] = $userId;
-            $this->userRepository->update($data);
+
+            try {
+                $this->userRepository->update($data);
+            } catch (UserException $e) {
+                throw self::scimException($e);
+            }
         }
 
         foreach ($meta as $key => $value) {
@@ -130,9 +147,7 @@ readonly class ScimUserRepository
     {
         $this->userRepository->updateMeta($userId, ScimConstants::META_ACTIVE, '1');
 
-        if ($this->blogSwitcher !== null && function_exists('update_user_status')) {
-            update_user_status($userId, 'deleted', 0);
-        }
+        $this->markDeleted($userId, false);
 
         // Only the sites the user belongs to: set_role() on another site
         // would make the user a member of it.
@@ -159,9 +174,7 @@ readonly class ScimUserRepository
     {
         $this->userRepository->updateMeta($userId, ScimConstants::META_ACTIVE, '0');
 
-        if ($this->blogSwitcher !== null && function_exists('update_user_status')) {
-            update_user_status($userId, 'deleted', 1);
-        }
+        $this->markDeleted($userId, true);
 
         // Only the sites the user belongs to: set_role('') on another site
         // would make the user a member of it, and reactivate() would then
@@ -183,5 +196,35 @@ readonly class ScimUserRepository
     public function delete(int $userId): void
     {
         $this->userRepository->deleteFromNetwork($userId);
+    }
+
+    /**
+     * The network's "deleted" flag of the user, which update_user_status()
+     * (deprecated since WordPress 5.3) used to set.
+     */
+    private function markDeleted(int $userId, bool $deleted): void
+    {
+        if ($this->blogSwitcher === null || !is_multisite()) {
+            return;
+        }
+
+        global $wpdb;
+        $wpdb->update($wpdb->users, ['deleted' => $deleted ? 1 : 0], ['ID' => $userId]);
+        clean_user_cache($userId);
+    }
+
+    /**
+     * A user WordPress refused to save: a login or email another user has
+     * is a conflict (409), anything else an invalid value (400), not a 500.
+     */
+    private static function scimException(UserException $e): ScimException
+    {
+        $codes = $e->getWpErrorCodes();
+
+        if (array_intersect($codes, ['existing_user_login', 'existing_user_email']) !== []) {
+            return new ResourceConflictException($e->getMessage(), $e);
+        }
+
+        return new InvalidValueException($e->getMessage() !== '' ? $e->getMessage() : 'The user could not be saved.', $e);
     }
 }

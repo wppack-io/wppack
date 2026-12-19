@@ -217,7 +217,7 @@ SCIM Group は WordPress のロールに対応します:
 
 | 操作 | HTTP メソッド | エンドポイント | 説明 |
 |------|-------------|---------------|------|
-| 一覧 | GET | `/scim/v2/Groups` | 全ロール一覧 |
+| 一覧 | GET | `/scim/v2/Groups` | ロール一覧。`filter` は `id` と `displayName`（大文字小文字を区別しない、`eq` / `ne` / `co` / `sw` / `ew` / `pr`、`and` / `or`）に対応。ほかの属性は `invalidFilter`（400） |
 | 取得 | GET | `/scim/v2/Groups/{id}` | 単一ロール取得 |
 | 作成 | POST | `/scim/v2/Groups` | ロール作成 |
 | 置換 | PUT | `/scim/v2/Groups/{id}` | ロール更新・メンバー置換 |
@@ -256,6 +256,8 @@ displayName co "Smith" or displayName co "Jones"
 (userName sw "j" or userName sw "k") and active eq true
 ```
 
+ユーザーの検索はネットワーク全体が対象です。マルチサイトで、リクエストを受けたサイトに所属しないユーザーも見つかります。
+
 ### フィルター対応属性
 
 | SCIM 属性 | WP_User_Query 変換先 |
@@ -277,6 +279,18 @@ RFC 7644 §3.5.2 に準拠した 3 種類の PATCH 操作をサポートしま�
 | `add` | 属性の追加または既存値へのマージ | `{"op": "add", "path": "emails", "value": [...]}` |
 | `replace` | 属性の置換 | `{"op": "replace", "path": "name.givenName", "value": "Jane"}` |
 | `remove` | 属性の削除 | `{"op": "remove", "path": "title"}` |
+
+### 値の選択フィルター
+
+複数値の属性は、`path` のフィルターで対象の値を選べます（RFC 7644 §3.5.2）。
+
+| `path` の例 | 動作 |
+|---|---|
+| `emails[type eq "work"].value` | `type` が `work` のメールアドレスの `value` だけを変える |
+| `members[value eq "5"]`（`remove`） | ID 5 のメンバーだけを外す |
+| `emails[type eq "home"].primary`（`remove`） | 一致した値の `primary` だけを消す |
+
+`replace` / `add` でどの値も一致しないとき、フィルターが `attr eq "値"` の 1 つだけなら、その属性を持つ値を追加します（`emails[type eq "work"].value` で work のメールアドレスがない場合など）。それ以外は `noTarget`（400）です。比較は大文字小文字を区別せず、`primary eq true` のような真偽値も比べられます。
 
 ### イミュータブル属性
 
@@ -413,7 +427,7 @@ SCIM はマルチサイト環境を以下のように扱います:
 | `_wppack_scim_active = '0'` | ✅ | ✅ | SCIM 状態管理 |
 | `wp_authenticate_user` フィルター | ✅ | ✅ | ログインブロック |
 | `set_role('')` | 現在サイト | 全サイト | ロール剥奪 |
-| `update_user_status($id, 'deleted', 1)` | — | ✅ | WP ネイティブ無効化 |
+| `wp_users.deleted = 1` | — | ✅ | WP ネイティブ無効化（非推奨の `update_user_status()` と同じ列） |
 
 ## セキュリティ考慮事項
 
@@ -425,6 +439,7 @@ SCIM はマルチサイト環境を以下のように扱います:
 | XSS / インジェクション | WordPress サニタイズ関数による入力検証 | `UserAttributeMapper` |
 | userName 変更 | `MutabilityException` でイミュータブル属性の変更を拒否 | `UserController`, `PatchProcessor` |
 | 不正なフィルター | `InvalidFilterException` でパース失敗を安全にハンドリング | `FilterParser` |
+| 重複・不正なユーザー | 使用中のログイン名・メールアドレスは `uniqueness`（409）、WordPress が保存を拒んだ値は `invalidValue`（400）。500 にしない | `ScimUserRepository` |
 | 無効化ユーザーのログイン | `wp_authenticate_user` フィルターで SCIM 無効化ユーザーのログインをブロック | `ScimUserStatusChecker` |
 
 ## 依存パッケージ

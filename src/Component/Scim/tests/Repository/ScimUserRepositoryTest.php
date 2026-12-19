@@ -16,6 +16,8 @@ namespace WPPack\Component\Scim\Tests\Repository;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\Scim\Exception\InvalidValueException;
+use WPPack\Component\Scim\Exception\ResourceConflictException;
 use WPPack\Component\Scim\Filter\FilterParser;
 use WPPack\Component\Scim\Filter\WpUserQueryAdapter;
 use WPPack\Component\Scim\Repository\ScimUserRepository;
@@ -228,6 +230,48 @@ final class ScimUserRepositoryTest extends TestCase
         $repository->reactivate($userId, 'subscriber');
 
         self::assertSame(['subscriber'], array_values((new \WP_User($userId))->roles));
+    }
+
+    #[Test]
+    public function aLoginOrEmailAnotherUserHasIsAConflict(): void
+    {
+        $existing = get_userdata($this->insertUser('scim_taken'));
+
+        try {
+            $this->repository->create(['user_login' => 'scim_new_' . \uniqid(), 'user_email' => $existing->user_email], []);
+            self::fail('Created a user with a taken email.');
+        } catch (ResourceConflictException $e) {
+            self::assertSame(409, $e->getHttpStatus());
+        }
+
+        $this->expectException(ResourceConflictException::class);
+        $this->repository->create(['user_login' => $existing->user_login, 'user_email' => 'scim_free_' . \uniqid() . '@example.com'], []);
+    }
+
+    #[Test]
+    public function anInvalidUserIsAnInvalidValueNotAServerError(): void
+    {
+        $this->expectException(InvalidValueException::class);
+
+        $this->repository->create(['user_login' => str_repeat('a', 61), 'user_email' => 'scim_long_' . \uniqid() . '@example.com'], []);
+    }
+
+    #[Test]
+    public function aSearchFindsUsersOfTheWholeNetwork(): void
+    {
+        if (!is_multisite()) {
+            self::markTestSkipped('Needs a multisite: run with WP_MULTISITE=1.');
+        }
+
+        // A network user who belongs to no site, not even the one the request runs on
+        $userId = $this->insertUser('scim_network_only', 'ext-' . \uniqid());
+        remove_user_from_blog($userId, get_current_blog_id());
+        $login = get_userdata($userId)->user_login;
+        $externalId = (string) $this->users->getMeta($userId, ScimConstants::META_EXTERNAL_ID, true);
+
+        self::assertSame($userId, $this->repository->findByExternalId($externalId)?->ID);
+        $result = $this->repository->findFiltered((new FilterParser())->parse('userName eq "' . $login . '"'), 1, 10);
+        self::assertSame([$userId], array_map(static fn(\WP_User $u): int => $u->ID, $result['users']));
     }
 
     #[Test]

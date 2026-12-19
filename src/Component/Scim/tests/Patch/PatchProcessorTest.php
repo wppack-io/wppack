@@ -362,4 +362,84 @@ final class PatchProcessorTest extends TestCase
 
         self::assertSame(['nickName' => 'alice'], $result);
     }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function userWithEmails(): array
+    {
+        return [
+            'userName' => 'alice',
+            'emails' => [
+                ['value' => 'alice@work.example', 'type' => 'work', 'primary' => true],
+                ['value' => 'alice@home.example', 'type' => 'home'],
+            ],
+        ];
+    }
+
+    #[Test]
+    public function replaceChangesOnlyTheValuesTheFilterSelects(): void
+    {
+        $patched = $this->processor->apply(self::userWithEmails(), self::request([
+            ['op' => 'replace', 'path' => 'emails[type eq "work"].value', 'value' => 'alice@new.example'],
+        ]));
+
+        self::assertSame('alice@new.example', $patched['emails'][0]['value']);
+        self::assertTrue($patched['emails'][0]['primary']);
+        self::assertSame('alice@home.example', $patched['emails'][1]['value']);
+    }
+
+    #[Test]
+    public function aFilterComparesBooleansAndIgnoresCase(): void
+    {
+        $patched = $this->processor->apply(self::userWithEmails(), self::request([
+            ['op' => 'replace', 'path' => 'emails[primary eq true and type eq "WORK"].value', 'value' => 'alice@new.example'],
+        ]));
+
+        self::assertSame('alice@new.example', $patched['emails'][0]['value']);
+    }
+
+    #[Test]
+    public function replacingAValueThatIsNotThereAddsTheOneTheFilterDescribes(): void
+    {
+        $patched = $this->processor->apply(['userName' => 'bob', 'emails' => []], self::request([
+            ['op' => 'replace', 'path' => 'emails[type eq "work"].value', 'value' => 'bob@work.example'],
+        ]));
+
+        self::assertSame([['type' => 'work', 'value' => 'bob@work.example']], $patched['emails']);
+    }
+
+    #[Test]
+    public function aFilterThatDescribesNoSingleValueHasNoTarget(): void
+    {
+        try {
+            $this->processor->apply(self::userWithEmails(), self::request([
+                ['op' => 'replace', 'path' => 'emails[type ne "work" and type ne "home"].value', 'value' => 'x@example.com'],
+            ]));
+            self::fail('Replaced a value no filter selects.');
+        } catch (InvalidPatchException $e) {
+            self::assertSame('noTarget', $e->getScimType());
+        }
+    }
+
+    #[Test]
+    public function removeDropsOnlyTheValuesTheFilterSelects(): void
+    {
+        $patched = $this->processor->apply(self::userWithEmails(), self::request([
+            ['op' => 'remove', 'path' => 'emails[type eq "home"]'],
+        ]));
+
+        self::assertSame(['alice@work.example'], array_column($patched['emails'], 'value'));
+    }
+
+    #[Test]
+    public function removeWithASubAttributeKeepsTheValue(): void
+    {
+        $patched = $this->processor->apply(self::userWithEmails(), self::request([
+            ['op' => 'remove', 'path' => 'emails[type eq "work"].primary'],
+        ]));
+
+        self::assertSame(['value' => 'alice@work.example', 'type' => 'work'], $patched['emails'][0]);
+        self::assertCount(2, $patched['emails']);
+    }
 }

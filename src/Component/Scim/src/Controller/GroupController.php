@@ -30,6 +30,7 @@ use WPPack\Component\Scim\Exception\InvalidValueException;
 use WPPack\Component\Scim\Exception\ResourceConflictException;
 use WPPack\Component\Scim\Exception\ResourceNotFoundException;
 use WPPack\Component\Scim\Exception\ScimException;
+use WPPack\Component\Scim\Filter\FilterParser;
 use WPPack\Component\Scim\Patch\PatchProcessor;
 use WPPack\Component\Scim\Patch\PatchRequest;
 use WPPack\Component\Scim\Repository\ScimGroupRepository;
@@ -53,6 +54,7 @@ final class GroupController extends AbstractRestController
         private readonly int $maxResults = 100,
         private readonly string $baseUrl = '',
         private readonly bool $allowGroupManagement = true,
+        private readonly FilterParser $filterParser = new FilterParser(),
     ) {}
 
     #[RestRoute(methods: [HttpMethod::GET])]
@@ -62,7 +64,12 @@ final class GroupController extends AbstractRestController
             $startIndex = max(1, $request->query->getInt('startIndex', 1));
             $count = min($this->maxResults, max(1, $request->query->getInt('count', $this->maxResults)));
 
-            $result = $this->groupRepository->findAll($startIndex, $count);
+            // IdPs look a group up by name before creating it: a filter they
+            // send must not be ignored, or every group would seem to exist
+            $filter = $request->query->getString('filter');
+            $filterNode = $filter !== '' ? $this->filterParser->parse($filter) : null;
+
+            $result = $this->groupRepository->findAll($startIndex, $count, $filterNode);
 
             $resources = [];
             foreach ($result['groups'] as $group) {

@@ -220,7 +220,7 @@ final readonly class WpUserQueryAdapter
      */
     private function findUserIdsByField(string $wpField, ?string $value): array
     {
-        $args = $this->equalitySearch($wpField, $value);
+        $args = $this->equalitySearch($wpField, $value) + ['blog_id' => 0];
         $users = $this->userRepository->findAll($args);
 
         return array_map(static fn(\WP_User $user): int => $user->ID, $users);

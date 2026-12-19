@@ -118,7 +118,7 @@ final class WpUserQueryAdapterTest extends TestCase
 
         $this->users->expects(self::once())
             ->method('findAll')
-            ->with(['login' => 'alice'])
+            ->with(['login' => 'alice', 'blog_id' => 0])
             ->willReturn([$alice, $bob]);
 
         self::assertSame(['exclude' => [42, 99]], $this->toArgs('userName ne "alice"'));

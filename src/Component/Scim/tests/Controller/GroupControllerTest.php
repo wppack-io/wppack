@@ -144,6 +144,31 @@ final class GroupControllerTest extends TestCase
     }
 
     #[Test]
+    public function listHonoursAFilterOnDisplayName(): void
+    {
+        // IdPs look a group up by name before creating it
+        $display = 'Filtered Role ' . \uniqid();
+        $create = $this->controller()->create($this->request(body: $this->jsonBody(['displayName' => $display]), method: 'POST'));
+        $roleName = $this->registerRole($this->decode($create)['id']);
+
+        $found = $this->decode($this->controller()->list($this->request(['filter' => 'displayName eq "' . strtoupper($display) . '"'])));
+        $missing = $this->decode($this->controller()->list($this->request(['filter' => 'displayName eq "No Such Group ' . \uniqid() . '"'])));
+
+        self::assertSame(1, $found['totalResults']);
+        self::assertSame($roleName, $found['Resources'][0]['id']);
+        self::assertSame(0, $missing['totalResults']);
+    }
+
+    #[Test]
+    public function aFilterGroupsCannotAnswerIsRefused(): void
+    {
+        $response = $this->controller()->list($this->request(['filter' => 'externalId eq "x"']));
+
+        self::assertSame(400, $response->statusCode);
+        self::assertSame('invalidFilter', $this->decode($response)['scimType']);
+    }
+
+    #[Test]
     public function getReturnsExistingRole(): void
     {
         $name = $this->registerRole('scim_group_get_' . \uniqid());
@@ -321,6 +346,28 @@ final class GroupControllerTest extends TestCase
 
         self::assertSame(200, $response->statusCode);
         self::assertSame('Renamed', $this->decode($response)['displayName']);
+    }
+
+    #[Test]
+    public function patchRemovesOnlyTheMemberTheFilterSelects(): void
+    {
+        $display = 'Patch Filter Role ' . \uniqid();
+        $create = $this->controller()->create($this->request(body: $this->jsonBody(['displayName' => $display]), method: 'POST'));
+        $roleName = $this->registerRole($this->decode($create)['id']);
+        $alice = $this->insertUser('alice_filter');
+        $bob = $this->insertUser('bob_filter');
+        $this->groups->setMembers($roleName, [$alice, $bob]);
+
+        $response = $this->controller()->patch($roleName, $this->request(
+            body: $this->jsonBody([
+                'schemas' => [ScimConstants::PATCH_OP_SCHEMA],
+                'Operations' => [['op' => 'remove', 'path' => 'members[value eq "' . $bob . '"]']],
+            ]),
+            method: 'PATCH',
+        ));
+
+        self::assertSame(200, $response->statusCode);
+        self::assertSame([$alice], array_map(static fn(\WP_User $u): int => $u->ID, $this->groups->getMembersOfRole($roleName)));
     }
 
     #[Test]

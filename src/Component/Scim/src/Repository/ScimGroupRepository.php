@@ -14,7 +14,11 @@ declare(strict_types=1);
 namespace WPPack\Component\Scim\Repository;
 
 use WPPack\Component\Role\RoleProvider;
+use WPPack\Component\Scim\Exception\InvalidFilterException;
 use WPPack\Component\Scim\Exception\InvalidValueException;
+use WPPack\Component\Scim\Filter\ComparisonNode;
+use WPPack\Component\Scim\Filter\FilterNode;
+use WPPack\Component\Scim\Filter\LogicalNode;
 use WPPack\Component\Scim\Schema\ScimConstants;
 use WPPack\Component\Site\BlogSwitcherInterface;
 use WPPack\Component\Site\SiteRepositoryInterface;
@@ -42,9 +46,18 @@ readonly class ScimGroupRepository
     /**
      * @return array{groups: list<array{roleName: string, role: array{name: string, capabilities: array<string, bool>}, members: list<\WP_User>}>, totalResults: int}
      */
-    public function findAll(int $startIndex, int $count): array
+    public function findAll(int $startIndex, int $count, ?FilterNode $filter = null): array
     {
         $allRoles = $this->roleProvider->all();
+
+        if ($filter !== null) {
+            $allRoles = array_filter(
+                $allRoles,
+                fn(array $role, string $roleName): bool => $this->matches($filter, $roleName, $role),
+                \ARRAY_FILTER_USE_BOTH,
+            );
+        }
+
         $totalResults = \count($allRoles);
 
         $roleNames = array_keys($allRoles);
@@ -63,6 +76,49 @@ readonly class ScimGroupRepository
             'groups' => $groups,
             'totalResults' => $totalResults,
         ];
+    }
+
+    /**
+     * Whether a group matches the filter. A group has an id (the role name)
+     * and a displayName (the role's label); both compare case-insensitively.
+     *
+     * @param array<string, mixed> $role
+     */
+    private function matches(FilterNode $filter, string $roleName, array $role): bool
+    {
+        if ($filter instanceof LogicalNode) {
+            return match ($filter->operator) {
+                'and' => $this->matches($filter->left, $roleName, $role) && $this->matches($filter->right, $roleName, $role),
+                'or' => $this->matches($filter->left, $roleName, $role) || $this->matches($filter->right, $roleName, $role),
+                default => throw new InvalidFilterException(\sprintf('Unsupported logical operator "%s".', $filter->operator)),
+            };
+        }
+
+        if (!$filter instanceof ComparisonNode) {
+            throw new InvalidFilterException('Unsupported filter.');
+        }
+
+        $actual = match (strtolower($filter->attributePath)) {
+            'id' => $roleName,
+            'displayname' => \is_string($role['name'] ?? null) ? $role['name'] : '',
+            default => throw new InvalidFilterException(\sprintf('Groups cannot be filtered by "%s".', $filter->attributePath)),
+        };
+
+        if ($filter->operator === 'pr') {
+            return $actual !== '';
+        }
+
+        $actual = mb_strtolower($actual);
+        $expected = mb_strtolower($filter->value ?? '');
+
+        return match ($filter->operator) {
+            'eq' => $actual === $expected,
+            'ne' => $actual !== $expected,
+            'co' => str_contains($actual, $expected),
+            'sw' => str_starts_with($actual, $expected),
+            'ew' => str_ends_with($actual, $expected),
+            default => throw new InvalidFilterException(\sprintf('Operator "%s" is not supported for groups.', $filter->operator)),
+        };
     }
 
     /**
@@ -142,7 +198,9 @@ readonly class ScimGroupRepository
      */
     public function getMembersOfRole(string $roleName): array
     {
+        // The whole network: membership is user meta, which is the network's
         return $this->userRepository->findAll([
+            'blog_id' => 0,
             'meta_key' => ScimConstants::META_GROUP_PREFIX . $roleName,
             'meta_value' => '1',
         ]);

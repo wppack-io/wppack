@@ -15,11 +15,25 @@ namespace WPPack\Component\Scim\Patch;
 
 use WPPack\Component\Scim\Exception\InvalidPatchException;
 use WPPack\Component\Scim\Exception\MutabilityException;
+use WPPack\Component\Scim\Filter\ComparisonNode;
+use WPPack\Component\Scim\Filter\FilterNode;
+use WPPack\Component\Scim\Filter\FilterParser;
+use WPPack\Component\Scim\Filter\LogicalNode;
 
 final class PatchProcessor
 {
     /** @see RFC 7644 Section 3.5.2 — server-managed and immutable attributes */
     private const IMMUTABLE_ATTRIBUTES = ['userName', 'id'];
+
+    /** attribute[filter] or attribute[filter].subAttribute (RFC 7644 §3.5.2) */
+    private const VALUE_PATH = '/^(?<attribute>[^\[\]]+)\[(?<filter>[^\]]+)\](?:\.(?<sub>[A-Za-z0-9_$-]+))?$/';
+
+    private readonly FilterParser $filterParser;
+
+    public function __construct(?FilterParser $filterParser = null)
+    {
+        $this->filterParser = $filterParser ?? new FilterParser();
+    }
 
     /**
      * Apply a list of patch operations to a SCIM resource representation.
@@ -44,6 +58,12 @@ final class PatchProcessor
      */
     private function applyOperation(array $resource, PatchOperation $operation): array
     {
+        if ($operation->path !== null && preg_match(self::VALUE_PATH, $operation->path, $matches) === 1) {
+            $this->checkImmutablePath($operation->path);
+
+            return $this->applyToValuePath($resource, $operation, $matches['attribute'], $matches['filter'], ($matches['sub'] ?? '') !== '' ? $matches['sub'] : null);
+        }
+
         return match ($operation->op) {
             'add' => $this->applyAdd($resource, $operation),
             'replace' => $this->applyReplace($resource, $operation),
@@ -165,6 +185,138 @@ final class PatchProcessor
         }
 
         return PathParser::removeValueAtPath($resource, $segments);
+    }
+
+    /**
+     * An operation on the values of a multi-valued attribute that match a
+     * filter, such as emails[type eq "work"].value or members[value eq "5"].
+     *
+     * @param array<string, mixed> $resource
+     *
+     * @return array<string, mixed>
+     */
+    private function applyToValuePath(array $resource, PatchOperation $operation, string $attribute, string $filterExpression, ?string $sub): array
+    {
+        $segments = PathParser::parse($attribute);
+        $filter = $this->filterParser->parse($filterExpression);
+        $existing = self::getValueAtPath($resource, $segments);
+        $values = \is_array($existing) && array_is_list($existing) ? $existing : [];
+        $matched = false;
+
+        if ($operation->op === 'remove') {
+            $kept = [];
+
+            foreach ($values as $item) {
+                if (!\is_array($item) || !self::matches($filter, $item)) {
+                    $kept[] = $item;
+
+                    continue;
+                }
+
+                if ($sub !== null) {
+                    unset($item[$sub]);
+                    $kept[] = $item;
+                }
+            }
+
+            return PathParser::setValueAtPath($resource, $segments, $kept);
+        }
+
+        if ($operation->op !== 'add' && $operation->op !== 'replace') {
+            throw new InvalidPatchException(sprintf('Unsupported operation: "%s".', $operation->op));
+        }
+
+        if ($operation->value === null) {
+            throw new InvalidPatchException(sprintf('%s operation with a path requires a value.', ucfirst($operation->op)));
+        }
+
+        foreach ($values as $i => $item) {
+            if (!\is_array($item) || !self::matches($filter, $item)) {
+                continue;
+            }
+
+            $values[$i] = self::updatedValue($item, $sub, $operation->value);
+            $matched = true;
+        }
+
+        if (!$matched) {
+            // No value matches: one that the filter describes (type eq "work")
+            // is added, as IdPs expect; anything else has no target
+            if (!$filter instanceof ComparisonNode || $filter->operator !== 'eq' || str_contains($filter->attributePath, '.')) {
+                throw new InvalidPatchException(sprintf('No value matches "%s".', $filterExpression), 'noTarget');
+            }
+
+            $values[] = self::updatedValue([$filter->attributePath => self::filterValue($filter->value)], $sub, $operation->value);
+        }
+
+        return PathParser::setValueAtPath($resource, $segments, $values);
+    }
+
+    /**
+     * @param array<string, mixed> $item
+     *
+     * @return array<string, mixed>
+     */
+    private static function updatedValue(array $item, ?string $sub, mixed $value): array
+    {
+        if ($sub !== null) {
+            $item[$sub] = $value;
+
+            return $item;
+        }
+
+        if (!\is_array($value)) {
+            throw new InvalidPatchException('A value selected by a filter is replaced with an object.');
+        }
+
+        return array_merge($item, $value);
+    }
+
+    /**
+     * @param array<string, mixed> $item
+     */
+    private static function matches(FilterNode $filter, array $item): bool
+    {
+        if ($filter instanceof LogicalNode) {
+            return $filter->operator === 'and'
+                ? self::matches($filter->left, $item) && self::matches($filter->right, $item)
+                : self::matches($filter->left, $item) || self::matches($filter->right, $item);
+        }
+
+        if (!$filter instanceof ComparisonNode) {
+            throw new InvalidPatchException('Unsupported value filter.', 'invalidFilter');
+        }
+
+        $actual = $item[$filter->attributePath] ?? null;
+
+        if ($filter->operator === 'pr') {
+            return $actual !== null && $actual !== '' && $actual !== [];
+        }
+
+        if (\is_array($actual)) {
+            return false;
+        }
+
+        $actual = mb_strtolower(\is_bool($actual) ? ($actual ? 'true' : 'false') : (string) $actual);
+        $expected = mb_strtolower($filter->value ?? '');
+
+        return match ($filter->operator) {
+            'eq' => $actual === $expected,
+            'ne' => $actual !== $expected,
+            'co' => str_contains($actual, $expected),
+            'sw' => str_starts_with($actual, $expected),
+            'ew' => str_ends_with($actual, $expected),
+            default => throw new InvalidPatchException(sprintf('Operator "%s" is not supported in a value filter.', $filter->operator), 'invalidFilter'),
+        };
+    }
+
+    private static function filterValue(?string $value): string|bool
+    {
+        return match ($value) {
+            'true' => true,
+            'false' => false,
+            default => $value ?? '',
+        };
     }
 
     /**
