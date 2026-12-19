@@ -16,7 +16,7 @@ namespace WPPack\Plugin\AmazonMailerPlugin\Tests;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use WPPack\Component\Option\OptionManager;
+use WPPack\Component\Option\SiteOptionManager;
 use WPPack\Plugin\AmazonMailerPlugin\SuppressionList;
 
 #[CoversClass(SuppressionList::class)]
@@ -26,23 +26,23 @@ final class SuppressionListTest extends TestCase
 
     protected function setUp(): void
     {
-        delete_option(self::OPTION_KEY);
+        delete_site_option(self::OPTION_KEY);
     }
 
     protected function tearDown(): void
     {
-        delete_option(self::OPTION_KEY);
+        delete_site_option(self::OPTION_KEY);
     }
 
     #[Test]
     public function addsAddressesToSuppressionList(): void
     {
-        $list = new SuppressionList(new OptionManager());
+        $list = new SuppressionList(new SiteOptionManager());
 
         $list->add(['bounce@example.com', 'invalid@example.com']);
 
         /** @var string $json */
-        $json = get_option(self::OPTION_KEY, '[]');
+        $json = get_site_option(self::OPTION_KEY, '[]');
         /** @var list<string> $stored */
         $stored = json_decode($json, true);
 
@@ -53,14 +53,14 @@ final class SuppressionListTest extends TestCase
     #[Test]
     public function duplicateAddressesAreNotAdded(): void
     {
-        update_option(self::OPTION_KEY, json_encode(['existing@example.com']));
+        update_site_option(self::OPTION_KEY, json_encode(['existing@example.com']));
 
-        $list = new SuppressionList(new OptionManager());
+        $list = new SuppressionList(new SiteOptionManager());
 
         $list->add(['existing@example.com', 'new@example.com']);
 
         /** @var string $json */
-        $json = get_option(self::OPTION_KEY, '[]');
+        $json = get_site_option(self::OPTION_KEY, '[]');
         /** @var list<string> $stored */
         $stored = json_decode($json, true);
 
@@ -72,12 +72,12 @@ final class SuppressionListTest extends TestCase
     #[Test]
     public function addressesAreNormalizedToLowerCase(): void
     {
-        $list = new SuppressionList(new OptionManager());
+        $list = new SuppressionList(new SiteOptionManager());
 
         $list->add(['User@Example.COM']);
 
         /** @var string $json */
-        $json = get_option(self::OPTION_KEY, '[]');
+        $json = get_site_option(self::OPTION_KEY, '[]');
         /** @var list<string> $stored */
         $stored = json_decode($json, true);
 
@@ -87,14 +87,14 @@ final class SuppressionListTest extends TestCase
     #[Test]
     public function doesNotUpdateOptionWhenNoNewAddresses(): void
     {
-        update_option(self::OPTION_KEY, json_encode(['existing@example.com']));
+        update_site_option(self::OPTION_KEY, json_encode(['existing@example.com']));
 
-        $list = new SuppressionList(new OptionManager());
+        $list = new SuppressionList(new SiteOptionManager());
 
         $list->add(['existing@example.com']);
 
         /** @var string $json */
-        $json = get_option(self::OPTION_KEY, '[]');
+        $json = get_site_option(self::OPTION_KEY, '[]');
         /** @var list<string> $stored */
         $stored = json_decode($json, true);
 
@@ -104,12 +104,12 @@ final class SuppressionListTest extends TestCase
     #[Test]
     public function multipleAddressesAllAdded(): void
     {
-        $list = new SuppressionList(new OptionManager());
+        $list = new SuppressionList(new SiteOptionManager());
 
         $list->add(['user1@example.com', 'user2@example.com', 'user3@example.com']);
 
         /** @var string $json */
-        $json = get_option(self::OPTION_KEY, '[]');
+        $json = get_site_option(self::OPTION_KEY, '[]');
         /** @var list<string> $stored */
         $stored = json_decode($json, true);
 
@@ -122,12 +122,12 @@ final class SuppressionListTest extends TestCase
     #[Test]
     public function emptyArrayDoesNotCreateOption(): void
     {
-        $list = new SuppressionList(new OptionManager());
+        $list = new SuppressionList(new SiteOptionManager());
 
         $list->add([]);
 
         /** @var string $json */
-        $json = get_option(self::OPTION_KEY, '[]');
+        $json = get_site_option(self::OPTION_KEY, '[]');
         /** @var list<string> $stored */
         $stored = json_decode($json, true);
 

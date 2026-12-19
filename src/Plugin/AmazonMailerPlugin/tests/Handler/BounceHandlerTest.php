@@ -17,7 +17,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
-use WPPack\Component\Option\OptionManager;
+use WPPack\Component\Option\SiteOptionManager;
 use WPPack\Plugin\AmazonMailerPlugin\Handler\BounceHandler;
 use WPPack\Plugin\AmazonMailerPlugin\Message\SesBounceMessage;
 use WPPack\Plugin\AmazonMailerPlugin\SuppressionList;
@@ -29,18 +29,18 @@ final class BounceHandlerTest extends TestCase
 
     protected function setUp(): void
     {
-        delete_option(self::OPTION_KEY);
+        delete_site_option(self::OPTION_KEY);
     }
 
     protected function tearDown(): void
     {
-        delete_option(self::OPTION_KEY);
+        delete_site_option(self::OPTION_KEY);
     }
 
     #[Test]
     public function permanentBounceAddsToSuppressionList(): void
     {
-        $handler = new BounceHandler(new SuppressionList(new OptionManager()));
+        $handler = new BounceHandler(new SuppressionList(new SiteOptionManager()));
 
         $message = new SesBounceMessage(
             messageId: 'msg-001',
@@ -53,7 +53,7 @@ final class BounceHandlerTest extends TestCase
         $handler($message);
 
         /** @var string $json */
-        $json = get_option(self::OPTION_KEY, '[]');
+        $json = get_site_option(self::OPTION_KEY, '[]');
         /** @var list<string> $list */
         $list = json_decode($json, true);
 
@@ -64,7 +64,7 @@ final class BounceHandlerTest extends TestCase
     #[Test]
     public function transientBounceDoesNotAddToSuppressionList(): void
     {
-        $handler = new BounceHandler(new SuppressionList(new OptionManager()));
+        $handler = new BounceHandler(new SuppressionList(new SiteOptionManager()));
 
         $message = new SesBounceMessage(
             messageId: 'msg-002',
@@ -77,7 +77,7 @@ final class BounceHandlerTest extends TestCase
         $handler($message);
 
         /** @var string $json */
-        $json = get_option(self::OPTION_KEY, '[]');
+        $json = get_site_option(self::OPTION_KEY, '[]');
         /** @var list<string> $list */
         $list = json_decode($json, true);
 
@@ -95,7 +95,7 @@ final class BounceHandlerTest extends TestCase
                     && $context['bounceType'] === 'Permanent';
             }));
 
-        $handler = new BounceHandler(new SuppressionList(new OptionManager()), logger: $logger);
+        $handler = new BounceHandler(new SuppressionList(new SiteOptionManager()), logger: $logger);
 
         $message = new SesBounceMessage(
             messageId: 'msg-005',

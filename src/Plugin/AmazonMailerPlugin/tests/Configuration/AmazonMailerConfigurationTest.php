@@ -32,7 +32,7 @@ final class AmazonMailerConfigurationTest extends TestCase
     {
         putenv('MAILER_DSN');
         unset($_ENV['MAILER_DSN']);
-        delete_option(AmazonMailerConfiguration::OPTION_NAME);
+        delete_site_option(AmazonMailerConfiguration::OPTION_NAME);
     }
 
     #[Test]
@@ -104,7 +104,7 @@ final class AmazonMailerConfigurationTest extends TestCase
             $this->markTestSkipped('MAILER_DSN constant already defined, cannot test wp_options fallback.');
         }
 
-        update_option(AmazonMailerConfiguration::OPTION_NAME, ['dsn' => 'native://default']);
+        update_site_option(AmazonMailerConfiguration::OPTION_NAME, ['dsn' => 'native://default']);
 
         $config = AmazonMailerConfiguration::fromEnvironmentOrOptions();
 
@@ -118,7 +118,7 @@ final class AmazonMailerConfigurationTest extends TestCase
             $this->markTestSkipped('MAILER_DSN constant already defined, cannot test wp_options fallback.');
         }
 
-        update_option(AmazonMailerConfiguration::OPTION_NAME, ['dsn' => 'native://default']);
+        update_site_option(AmazonMailerConfiguration::OPTION_NAME, ['dsn' => 'native://default']);
 
         self::assertTrue(AmazonMailerConfiguration::hasConfiguration());
     }
@@ -130,7 +130,7 @@ final class AmazonMailerConfigurationTest extends TestCase
             $this->markTestSkipped('MAILER_DSN constant already defined, cannot test empty config.');
         }
 
-        delete_option(AmazonMailerConfiguration::OPTION_NAME);
+        delete_site_option(AmazonMailerConfiguration::OPTION_NAME);
 
         self::assertFalse(AmazonMailerConfiguration::hasConfiguration());
     }
@@ -142,7 +142,7 @@ final class AmazonMailerConfigurationTest extends TestCase
             $this->markTestSkipped('MAILER_DSN constant already defined.');
         }
 
-        delete_option(AmazonMailerConfiguration::OPTION_NAME);
+        delete_site_option(AmazonMailerConfiguration::OPTION_NAME);
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('MAILER_DSN is not configured.');
@@ -195,7 +195,7 @@ final class AmazonMailerConfigurationTest extends TestCase
             $this->markTestSkipped('MAILER_DSN constant already defined.');
         }
 
-        update_option(AmazonMailerConfiguration::OPTION_NAME, ['dsn' => '']);
+        update_site_option(AmazonMailerConfiguration::OPTION_NAME, ['dsn' => '']);
 
         self::assertFalse(AmazonMailerConfiguration::hasConfiguration());
     }

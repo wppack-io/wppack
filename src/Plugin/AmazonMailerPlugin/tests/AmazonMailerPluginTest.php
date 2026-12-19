@@ -65,7 +65,7 @@ final class AmazonMailerPluginTest extends TestCase
     #[Test]
     public function registerDelegatesToServiceProvider(): void
     {
-        update_option('wppack_mailer', ['dsn' => 'native://default']);
+        update_site_option('wppack_mailer', ['dsn' => 'native://default']);
 
         $builder = new ContainerBuilder();
 
@@ -162,7 +162,7 @@ final class AmazonMailerPluginTest extends TestCase
     #[Test]
     public function registerSkipsServicesWithoutConfig(): void
     {
-        delete_option(AmazonMailerConfiguration::OPTION_NAME);
+        delete_site_option(AmazonMailerConfiguration::OPTION_NAME);
 
         $builder = new ContainerBuilder();
 

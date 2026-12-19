@@ -26,7 +26,6 @@ use WPPack\Component\Messenger\Handler\HandlerLocator;
 use WPPack\Component\Messenger\MessageBus;
 use WPPack\Component\Messenger\MessageBusInterface;
 use WPPack\Component\Messenger\Middleware\HandleMessageMiddleware;
-use WPPack\Component\Option\OptionManager;
 use WPPack\Component\Rest\RestRegistry;
 use WPPack\Plugin\AmazonMailerPlugin\Admin\AmazonMailerSettingsController;
 use WPPack\Plugin\AmazonMailerPlugin\Admin\AmazonMailerSettingsPage;
@@ -91,12 +90,8 @@ final class AmazonMailerPluginServiceProvider implements ServiceProviderInterfac
         // Message normalizer
         $builder->register(SesNotificationNormalizer::class);
 
-        // Option manager
-        $builder->register(OptionManager::class);
-
         // Suppression list
-        $builder->register(SuppressionList::class)
-            ->addArgument(new Reference(OptionManager::class));
+        $builder->register(SuppressionList::class);
 
         // Message handlers
         $builder->register(BounceHandler::class)

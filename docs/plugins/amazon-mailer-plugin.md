@@ -339,7 +339,7 @@ final readonly class CustomBounceHandler
 
 ## 送信抑制リスト
 
-バウンス/苦情ハンドラは `wp_options` テーブルの `wppack_ses_suppression_list` キーに JSON 配列でメールアドレスを保存します。
+バウンス/苦情ハンドラは `wppack_ses_suppression_list` オプションに JSON 配列でメールアドレスを保存します。マルチサイトではネットワークオプションです（すべてのサイトが同じアカウントで送信するため）。
 
 - **Permanent バウンス**: アドレスを小文字に正規化して追加
 - **苦情**: すべての苦情タイプでアドレスを追加
@@ -347,7 +347,7 @@ final readonly class CustomBounceHandler
 
 ## 設定ページ
 
-管理画面の **設定 > Mail** に設定ページを提供します。WordPress Components（`@wordpress/components`）で構築され、カスタム REST API エンドポイント（`/wppack/v1/mailer/settings`）を使用します。
+管理画面の **設定 > Mail** に設定ページを提供します。マルチサイトでは、設定はネットワーク全体で 1 つ（ネットワークオプション）で、設定ページはネットワーク管理画面に置かれます。以前の版でサイトごとに保存した設定は読まれないため、ネットワーク管理画面で保存し直してください。WordPress Components（`@wordpress/components`）で構築され、カスタム REST API エンドポイント（`/wppack/v1/mailer/settings`）を使用します。
 
 ### 機能
 
@@ -359,6 +359,7 @@ final readonly class CustomBounceHandler
 ### セキュリティ
 
 - `#[IsGranted('manage_options')]` による権限チェック
+- マルチサイトでは `manage_network_options` も必要（`#[Permission(callback: 'mayChangeNetworkSettings')]`）。サイトの管理者は変更できません
 - `MAILER_DSN` が定数/環境変数で設定されている場合は readonly 表示
 - パスワード部分は API レスポンスでマスク（`AmazonMailerConfiguration::MASKED_VALUE`）
 - マスク値がそのまま送信された場合は既存値を保持

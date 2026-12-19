@@ -23,13 +23,18 @@ use WPPack\Component\Mailer\Transport\NativeTransportFactory;
 use WPPack\Component\Mailer\Transport\TransportDefinition;
 use WPPack\Component\Mailer\Transport\TransportFactoryInterface;
 use WPPack\Component\Rest\AbstractRestController;
+use WPPack\Component\Rest\Attribute\Permission;
 use WPPack\Component\Rest\Attribute\RestRoute;
 use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
+use WPPack\Component\Site\BlogContext;
+use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Plugin\AmazonMailerPlugin\Configuration\AmazonMailerConfiguration;
+use WPPack\Plugin\AmazonMailerPlugin\SuppressionList;
 
 #[RestRoute(namespace: 'wppack/v1/mailer')]
 #[IsGranted('manage_options')]
+#[Permission(callback: 'mayChangeNetworkSettings')]
 final class AmazonMailerSettingsController extends AbstractRestController
 {
     /** @var list<class-string<TransportFactoryInterface>> */
@@ -39,6 +44,19 @@ final class AmazonMailerSettingsController extends AbstractRestController
         SendGridTransportFactory::class,
         NativeTransportFactory::class, // SMTP and native always last
     ];
+
+    public function __construct(
+        private readonly BlogContextInterface $blogContext = new BlogContext(),
+    ) {}
+
+    /**
+     * Every site sends through the same account: on a multisite only a
+     * network administrator may change it, not the administrator of one site.
+     */
+    public function mayChangeNetworkSettings(): bool
+    {
+        return !$this->blogContext->isMultisite() || current_user_can('manage_network_options');
+    }
 
     #[RestRoute(route: '/settings', methods: HttpMethod::GET)]
     public function getSettings(): JsonResponse
@@ -83,8 +101,7 @@ final class AmazonMailerSettingsController extends AbstractRestController
      */
     private function buildResponse(): array
     {
-        $raw = get_option(AmazonMailerConfiguration::OPTION_NAME, []);
-        $saved = \is_array($raw) ? $raw : [];
+        $saved = AmazonMailerConfiguration::saved();
 
         $source = 'default';
         $dsn = '';
@@ -122,7 +139,7 @@ final class AmazonMailerSettingsController extends AbstractRestController
         ];
 
         // Suppression list
-        $suppressionRaw = get_option('wppack_ses_suppression_list', '[]');
+        $suppressionRaw = get_site_option(SuppressionList::OPTION_KEY, '[]');
         $suppression = json_decode(\is_string($suppressionRaw) ? $suppressionRaw : '[]', true);
 
         // Detect AWS region from environment
@@ -236,8 +253,7 @@ final class AmazonMailerSettingsController extends AbstractRestController
             return;
         }
 
-        $raw = get_option(AmazonMailerConfiguration::OPTION_NAME, []);
-        $saved = \is_array($raw) ? $raw : [];
+        $saved = AmazonMailerConfiguration::saved();
 
         $provider = isset($input['provider']) && \is_string($input['provider']) ? $input['provider'] : '';
         $fields = isset($input['fields']) && \is_array($input['fields']) ? $input['fields'] : [];
@@ -274,7 +290,7 @@ final class AmazonMailerSettingsController extends AbstractRestController
         $saved['provider'] = $provider;
         $saved['fields'] = $fields;
 
-        update_option(AmazonMailerConfiguration::OPTION_NAME, $saved);
+        update_site_option(AmazonMailerConfiguration::OPTION_NAME, $saved);
     }
 
     private function findDefinition(string $scheme): ?TransportDefinition

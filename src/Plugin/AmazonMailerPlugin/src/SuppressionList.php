@@ -13,14 +13,18 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\AmazonMailerPlugin;
 
-use WPPack\Component\Option\OptionManager;
+use WPPack\Component\Option\SiteOptionManager;
 
+/**
+ * The addresses that bounced or complained. On a multisite the list is the
+ * network's, as every site sends through the same account.
+ */
 final readonly class SuppressionList
 {
-    private const OPTION_KEY = 'wppack_ses_suppression_list';
+    public const OPTION_KEY = 'wppack_ses_suppression_list';
 
     public function __construct(
-        private OptionManager $option,
+        private SiteOptionManager $option = new SiteOptionManager(),
     ) {}
 
     /**

@@ -17,7 +17,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
-use WPPack\Component\Option\OptionManager;
+use WPPack\Component\Option\SiteOptionManager;
 use WPPack\Plugin\AmazonMailerPlugin\Handler\ComplaintHandler;
 use WPPack\Plugin\AmazonMailerPlugin\Message\SesComplaintMessage;
 use WPPack\Plugin\AmazonMailerPlugin\SuppressionList;
@@ -29,18 +29,18 @@ final class ComplaintHandlerTest extends TestCase
 
     protected function setUp(): void
     {
-        delete_option(self::OPTION_KEY);
+        delete_site_option(self::OPTION_KEY);
     }
 
     protected function tearDown(): void
     {
-        delete_option(self::OPTION_KEY);
+        delete_site_option(self::OPTION_KEY);
     }
 
     #[Test]
     public function complaintAddsToSuppressionList(): void
     {
-        $handler = new ComplaintHandler(new SuppressionList(new OptionManager()));
+        $handler = new ComplaintHandler(new SuppressionList(new SiteOptionManager()));
 
         $message = new SesComplaintMessage(
             messageId: 'msg-001',
@@ -52,7 +52,7 @@ final class ComplaintHandlerTest extends TestCase
         $handler($message);
 
         /** @var string $json */
-        $json = get_option(self::OPTION_KEY, '[]');
+        $json = get_site_option(self::OPTION_KEY, '[]');
         /** @var list<string> $list */
         $list = json_decode($json, true);
 
@@ -70,7 +70,7 @@ final class ComplaintHandlerTest extends TestCase
                     && $context['feedbackType'] === 'abuse';
             }));
 
-        $handler = new ComplaintHandler(new SuppressionList(new OptionManager()), logger: $logger);
+        $handler = new ComplaintHandler(new SuppressionList(new SiteOptionManager()), logger: $logger);
 
         $message = new SesComplaintMessage(
             messageId: 'msg-004',

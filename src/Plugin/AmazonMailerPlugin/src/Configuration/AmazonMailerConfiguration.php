@@ -49,8 +49,7 @@ final readonly class AmazonMailerConfiguration
             return new self(dsn: $dsn);
         }
 
-        $raw = get_option(self::OPTION_NAME, []);
-        $saved = \is_array($raw) ? $raw : [];
+        $saved = self::saved();
 
         if (isset($saved['dsn']) && $saved['dsn'] !== '') {
             return new self(dsn: (string) $saved['dsn']);
@@ -69,10 +68,27 @@ final readonly class AmazonMailerConfiguration
             return true;
         }
 
-        $raw = get_option(self::OPTION_NAME, []);
-        $saved = \is_array($raw) ? $raw : [];
+        $saved = self::saved();
 
         return isset($saved['dsn']) && $saved['dsn'] !== '';
+    }
+
+    /**
+     * The settings saved on the settings page. On a multisite they are the
+     * network's: every site sends through the same account.
+     *
+     * @return array<string, mixed>
+     */
+    public static function saved(): array
+    {
+        $raw = get_site_option(self::OPTION_NAME, []);
+
+        if (!\is_array($raw)) {
+            return [];
+        }
+
+        /** @var array<string, mixed> $raw */
+        return $raw;
     }
 
     private static function getEnv(string $name): ?string

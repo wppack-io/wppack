@@ -17,6 +17,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Rest\AbstractRestController;
+use WPPack\Component\Rest\Attribute\Permission;
+use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Plugin\AmazonMailerPlugin\Admin\AmazonMailerSettingsController;
 use WPPack\Plugin\AmazonMailerPlugin\Configuration\AmazonMailerConfiguration;
 
@@ -27,14 +29,14 @@ final class AmazonMailerSettingsControllerTest extends TestCase
 
     protected function setUp(): void
     {
-        delete_option(AmazonMailerConfiguration::OPTION_NAME);
+        delete_site_option(AmazonMailerConfiguration::OPTION_NAME);
         $this->controller = new AmazonMailerSettingsController();
     }
 
     protected function tearDown(): void
     {
-        delete_option(AmazonMailerConfiguration::OPTION_NAME);
-        delete_option('wppack_ses_suppression_list');
+        delete_site_option(AmazonMailerConfiguration::OPTION_NAME);
+        delete_site_option('wppack_ses_suppression_list');
     }
 
     #[Test]
@@ -77,7 +79,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
     #[Test]
     public function getSettingsReturnsOptionSourceWithMaskedPassword(): void
     {
-        update_option(AmazonMailerConfiguration::OPTION_NAME, [
+        update_site_option(AmazonMailerConfiguration::OPTION_NAME, [
             'dsn' => 'ses+api://KEY:SECRET@default?region=us-east-1',
             'provider' => 'ses+api',
             'fields' => ['accessKey' => 'KEY', 'secretKey' => 'SECRET', 'region' => 'us-east-1'],
@@ -134,7 +136,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
     #[Test]
     public function getSettingsReturnsSuppression(): void
     {
-        update_option('wppack_ses_suppression_list', json_encode([
+        update_site_option('wppack_ses_suppression_list', json_encode([
             ['email' => 'bounced@example.com', 'reason' => 'bounce'],
         ]));
 
@@ -161,7 +163,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
 
         self::assertSame(200, $response->statusCode);
 
-        $saved = get_option(AmazonMailerConfiguration::OPTION_NAME);
+        $saved = get_site_option(AmazonMailerConfiguration::OPTION_NAME);
         self::assertSame('ses+api://KEY:SECRET@default?region=us-east-1', $saved['dsn']);
         self::assertSame('dsn', $saved['provider']);
     }
@@ -169,7 +171,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
     #[Test]
     public function saveSettingsSkipsMaskedDsn(): void
     {
-        update_option(AmazonMailerConfiguration::OPTION_NAME, [
+        update_site_option(AmazonMailerConfiguration::OPTION_NAME, [
             'dsn' => 'original-dsn',
             'provider' => 'dsn',
             'fields' => ['dsn' => 'original-dsn'],
@@ -184,7 +186,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(AmazonMailerConfiguration::OPTION_NAME);
+        $saved = get_site_option(AmazonMailerConfiguration::OPTION_NAME);
         self::assertSame('original-dsn', $saved['dsn']);
     }
 
@@ -200,7 +202,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(AmazonMailerConfiguration::OPTION_NAME);
+        $saved = get_site_option(AmazonMailerConfiguration::OPTION_NAME);
         self::assertStringStartsWith('native://', $saved['dsn']);
     }
 
@@ -245,7 +247,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(AmazonMailerConfiguration::OPTION_NAME);
+        $saved = get_site_option(AmazonMailerConfiguration::OPTION_NAME);
         self::assertStringStartsWith('ses+api://', $saved['dsn']);
         self::assertStringContainsString('ap-northeast-1', $saved['dsn']);
     }
@@ -253,7 +255,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
     #[Test]
     public function saveSettingsRestoresMaskedPasswordInFields(): void
     {
-        update_option(AmazonMailerConfiguration::OPTION_NAME, [
+        update_site_option(AmazonMailerConfiguration::OPTION_NAME, [
             'dsn' => 'ses+api://KEY:SECRET@default?region=us-east-1',
             'provider' => 'ses+api',
             'fields' => ['accessKey' => 'KEY', 'secretKey' => 'SECRET', 'region' => 'us-east-1'],
@@ -268,14 +270,14 @@ final class AmazonMailerSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(AmazonMailerConfiguration::OPTION_NAME);
+        $saved = get_site_option(AmazonMailerConfiguration::OPTION_NAME);
         self::assertSame('SECRET', $saved['fields']['secretKey']);
     }
 
     #[Test]
     public function getSettingsMasksSecretsOfSavedFields(): void
     {
-        update_option(AmazonMailerConfiguration::OPTION_NAME, [
+        update_site_option(AmazonMailerConfiguration::OPTION_NAME, [
             'dsn' => 'ses+api://KEY:SECRET@default?region=us-east-1',
             'provider' => 'ses+api',
             'fields' => ['accessKey' => 'KEY', 'secretKey' => 'SECRET', 'region' => 'us-east-1'],
@@ -304,7 +306,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(AmazonMailerConfiguration::OPTION_NAME);
+        $saved = get_site_option(AmazonMailerConfiguration::OPTION_NAME);
         self::assertSame('unknown-transport', $saved['provider']);
     }
 
@@ -326,7 +328,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
         $this->controller->saveSettings($request);
 
         // persistOptions returns early, so no option is saved
-        $saved = get_option(AmazonMailerConfiguration::OPTION_NAME, []);
+        $saved = get_site_option(AmazonMailerConfiguration::OPTION_NAME, []);
         self::assertEmpty($saved);
     }
 
@@ -342,7 +344,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(AmazonMailerConfiguration::OPTION_NAME);
+        $saved = get_site_option(AmazonMailerConfiguration::OPTION_NAME);
         self::assertSame('', $saved['provider']);
     }
 
@@ -370,7 +372,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(AmazonMailerConfiguration::OPTION_NAME);
+        $saved = get_site_option(AmazonMailerConfiguration::OPTION_NAME);
         self::assertStringStartsWith('smtp://', $saved['dsn']);
         self::assertStringContainsString('smtp.example.com', $saved['dsn']);
     }
@@ -378,7 +380,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
     #[Test]
     public function getSettingsMasksSecretsInTheQueryOfTheDsn(): void
     {
-        update_option(AmazonMailerConfiguration::OPTION_NAME, ['dsn' => 'ses+api://default?region=us-east-1&token=s3cret']);
+        update_site_option(AmazonMailerConfiguration::OPTION_NAME, ['dsn' => 'ses+api://default?region=us-east-1&token=s3cret']);
 
         $response = $this->controller->getSettings();
 
@@ -387,5 +389,50 @@ final class AmazonMailerSettingsControllerTest extends TestCase
 
         self::assertSame(AmazonMailerConfiguration::MASKED_VALUE, $data['dsn']);
         self::assertStringNotContainsString('s3cret', $response->content);
+    }
+
+    #[Test]
+    public function routesAskForTheNetworkCheck(): void
+    {
+        $permission = (new \ReflectionClass(AmazonMailerSettingsController::class))->getAttributes(Permission::class)[0]->newInstance();
+
+        self::assertSame('mayChangeNetworkSettings', $permission->callback);
+    }
+
+    #[Test]
+    public function onANetworkASiteAdministratorMayNotChangeTheSettings(): void
+    {
+        $userId = wp_insert_user([
+            'user_login' => 'site-admin-' . uniqid(),
+            'user_pass' => wp_generate_password(),
+            'user_email' => uniqid() . '@example.com',
+            'role' => 'administrator',
+        ]);
+        self::assertIsInt($userId);
+        $previous = get_current_user_id();
+        wp_set_current_user($userId);
+
+        try {
+            self::assertTrue($this->controllerOn(multisite: false)->mayChangeNetworkSettings());
+            self::assertFalse($this->controllerOn(multisite: true)->mayChangeNetworkSettings());
+
+            (new \WP_User($userId))->add_cap('manage_network_options');
+            // The current user is cached by ID: load it again.
+            wp_set_current_user(0);
+            wp_set_current_user($userId);
+            self::assertTrue($this->controllerOn(multisite: true)->mayChangeNetworkSettings());
+        } finally {
+            wp_set_current_user($previous);
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+            wp_delete_user($userId);
+        }
+    }
+
+    private function controllerOn(bool $multisite): AmazonMailerSettingsController
+    {
+        $blogContext = $this->createStub(BlogContextInterface::class);
+        $blogContext->method('isMultisite')->willReturn($multisite);
+
+        return new AmazonMailerSettingsController($blogContext);
     }
 }
