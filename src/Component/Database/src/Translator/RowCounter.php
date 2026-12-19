@@ -30,6 +30,17 @@ final class RowCounter
 
     public static function rewrite(string $sql): string
     {
+        if (!str_contains($sql, ':=')) {
+            return $sql;
+        }
+
+        // A string, a quoted name or a comment that looks like a counter is
+        // left as it is.
+        return LiteralMasker::apply($sql, self::counted(...));
+    }
+
+    private static function counted(string $sql): string
+    {
         // SELECT @n := 0, before an UPDATE that counts: the value.
         if (preg_match("/^\\s*SELECT\\s+@\\w+\\s*:=\\s*(-?\\d+|'[^'\\\\]*')\\s*;?\\s*$/i", $sql, $m)) {
             return 'SELECT ' . $m[1];

@@ -35,14 +35,26 @@ final class TreeWalker
             return $sql;
         }
 
+        // A string, a quoted name or a comment is hidden: one can hold `@`,
+        // `ORDER` or a parenthesis.
+        return LiteralMasker::apply($sql, self::walked(...));
+    }
+
+    /**
+     * @param array<string, string> $masks
+     */
+    private static function walked(string $sql, array $masks): string
+    {
         $name = self::NAME;
         $column = "(?:$name\\s*\\.\\s*)?$name";
         $pattern = "/^\\s*SELECT\\s+(?<columns>.+?)\\s+FROM\\s+(?<table>\\((?:[^()']++|'[^']*'|(?&table))*\\)|$name)\\s*(?:AS\\s+)?(?<alias>$name)\\s*,"
-            . "\\s*\\(\\s*SELECT\\s+(?<init>@(?<var>\\w+)\\s*:=\\s*(?<start>\\d+|'[\\d,\\s]*'|\\?))\\s*\\)\\s*(?:AS\\s+)?$name"
+            . "\\s*\\(\\s*SELECT\\s+(?<init>@(?<var>\\w+)\\s*:=\\s*(?<start>\\d+|'\\w+'|\\?))\\s*\\)\\s*(?:AS\\s+)?$name"
             . "\\s+WHERE\\s+FIND_IN_SET\\s*\\(\\s*(?<parent>$column)\\s*,\\s*@\\k<var>\\s*\\)"
-            . "\\s+AND\\s+LENGTH\\s*\\(\\s*@\\k<var>\\s*:=\\s*CONCAT\\s*\\(\\s*@\\k<var>\\s*,\\s*','\\s*,\\s*(?<id>$column)\\s*\\)\\s*\\)"
+            . "\\s+AND\\s+LENGTH\\s*\\(\\s*@\\k<var>\\s*:=\\s*CONCAT\\s*\\(\\s*@\\k<var>\\s*,\\s*(?<comma>'\\w+')\\s*,\\s*(?<id>$column)\\s*\\)\\s*\\)"
             . "(?<rest>[^@]*)$/is";
-        if (preg_match($pattern, $sql, $m) !== 1) {
+        if (preg_match($pattern, $sql, $m) !== 1
+            || ($masks[$m['comma']] ?? null) !== "','"
+            || (str_starts_with($m['start'], "'") && preg_match("/^'[\\d,\\s]*'$/", $masks[$m['start']] ?? '') !== 1)) {
             return $sql;
         }
 
