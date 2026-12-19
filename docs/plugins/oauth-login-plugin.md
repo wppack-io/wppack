@@ -257,9 +257,11 @@ redirect_uri = get_home_url(main_site_id, '/oauth/{provider}/callback')
 
 1. サブサイトの `/oauth/{provider}/authorize` で認可リクエストを開始（`return_to` に元の URL を含む）
 2. IdP がメインサイトの `/oauth/{provider}/callback` にコールバック
-3. `CrossSiteRedirector` がワンタイムトークンを Transient に保存
+3. `CrossSiteRedirector` がワンタイムトークンをネットワーク共有のサイトトランジェントに保存
 4. サブサイトの `/oauth/{provider}/verify` に自動フォーム POST でリダイレクト
-5. `VerifyController` がトークンを検証し、サブサイトでセッションを確立
+5. `VerifyController` がトークンとサブサイトのバインディング Cookie を検証し、サブサイトでセッションを確立
+
+state もネットワーク共有のサイトトランジェントに保存するため、サブサイトで始めたログインのコールバックをメインサイトで受け取れます。
 
 ## ユーザープロビジョニング
 
@@ -393,7 +395,8 @@ define('OAUTH_PROVIDERS', [
 ## セキュリティ考慮事項
 
 - **PKCE（Proof Key for Code Exchange）**: すべてのプロバイダーで Authorization Code Flow with PKCE を使用。認可コードの横取り攻撃を防止
-- **state パラメータ検証**: CSRF 攻撃を防止するため、state パラメータの生成・検証を実施。state は Transient に保存され、コールバック時に照合
+- **state パラメータ検証**: CSRF 攻撃を防止するため、state パラメータの生成・検証を実施。state はサイトトランジェントに保存され、コールバック時に照合
+- **ブラウザバインディング**: ログインを始めたブラウザに `wppack_oauth_binding` Cookie を発行し、コールバックは同じ Cookie を持つブラウザでだけ完了します。他人が始めたログインのコールバック URL を開かされても、そのアカウントでログインしません（ログイン CSRF 対策）
 - **HTTPS 強制**: 本番環境では HTTPS を使用すること。OAuth の redirect_uri は IdP 側でも HTTPS を要求するのが一般的
 - **`#[\SensitiveParameter]`**: `client_secret` は `#[\SensitiveParameter]` 属性でスタックトレースからの漏洩を防止
 - **hostedDomain 検証**: Google プロバイダーで `hosted_domain` を設定すると、指定ドメインのアカウントのみ認証を許可。ID トークンの `hd` クレームをサーバー側で検証

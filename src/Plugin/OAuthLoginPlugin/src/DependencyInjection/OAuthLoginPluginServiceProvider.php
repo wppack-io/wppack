@@ -50,6 +50,7 @@ use WPPack\Component\Site\BlogContext;
 use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Component\Site\SiteRepository;
 use WPPack\Component\Site\SiteRepositoryInterface;
+use WPPack\Component\Transient\SiteTransientManager;
 use WPPack\Component\Transient\TransientManager;
 use WPPack\Component\User\UserRepositoryInterface;
 use WPPack\Plugin\OAuthLoginPlugin\Admin\OAuthLoginSettingsController;
@@ -100,6 +101,11 @@ final class OAuthLoginPluginServiceProvider implements ServiceProviderInterface
             $builder->register(TransientManager::class);
         }
 
+        // Site Transient Manager (network-wide login state)
+        if (!$builder->hasDefinition(SiteTransientManager::class)) {
+            $builder->register(SiteTransientManager::class);
+        }
+
         // Admin Page Registry
         if (!$builder->hasDefinition(AdminPageRegistry::class)) {
             $builder->register(AdminPageRegistry::class);
@@ -140,7 +146,7 @@ final class OAuthLoginPluginServiceProvider implements ServiceProviderInterface
 
         // Shared services
         $builder->register(OAuthStateStore::class)
-            ->addArgument(new Reference(TransientManager::class));
+            ->addArgument(new Reference(SiteTransientManager::class));
 
         $builder->register(TokenExchanger::class)
             ->addArgument(new Reference(HttpClient::class));
@@ -238,7 +244,7 @@ final class OAuthLoginPluginServiceProvider implements ServiceProviderInterface
             ->addArgument(new Reference(IdTokenValidator::class))
             ->addArgument(new Reference(JwksProvider::class))
             ->addArgument(new Reference(HttpClient::class))
-            ->addArgument(new Reference(TransientManager::class))
+            ->addArgument(new Reference(SiteTransientManager::class))
             ->addArgument(new Reference(SiteRepositoryInterface::class))
             ->addTag('security.authenticator');
     }
@@ -385,7 +391,7 @@ final class OAuthLoginPluginServiceProvider implements ServiceProviderInterface
         IdTokenValidator $idTokenValidator,
         JwksProvider $jwksProvider,
         HttpClient $httpClient,
-        TransientManager $transientManager,
+        SiteTransientManager $transientManager,
         SiteRepositoryInterface $siteRepository,
     ): OAuthAuthenticator {
         $crossSiteRedirector = $blogContext->isMultisite()

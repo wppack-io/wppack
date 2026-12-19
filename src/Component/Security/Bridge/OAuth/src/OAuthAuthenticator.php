@@ -14,7 +14,9 @@ declare(strict_types=1);
 namespace WPPack\Component\Security\Bridge\OAuth;
 
 use Psr\EventDispatcher\EventDispatcherInterface;
+use WPPack\Component\HttpClient\Exception\ExceptionInterface as HttpClientException;
 use WPPack\Component\HttpClient\HttpClient;
+use WPPack\Component\HttpFoundation\ParameterBag;
 use WPPack\Component\HttpFoundation\RedirectResponse;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\HttpFoundation\Response;
@@ -29,6 +31,7 @@ use WPPack\Component\Security\Bridge\OAuth\Configuration\OAuthConfiguration;
 use WPPack\Component\Security\Bridge\OAuth\Event\OAuthResponseReceivedEvent;
 use WPPack\Component\Security\Bridge\OAuth\Multisite\CrossSiteRedirector;
 use WPPack\Component\Security\Bridge\OAuth\Provider\ProviderInterface;
+use WPPack\Component\Security\Bridge\OAuth\State\BrowserBinding;
 use WPPack\Component\Security\Bridge\OAuth\State\OAuthStateStore;
 use WPPack\Component\Security\Bridge\OAuth\Token\IdTokenValidator;
 use WPPack\Component\Security\Bridge\OAuth\Token\JwksProvider;
@@ -40,6 +43,11 @@ use WPPack\Component\User\UserRepositoryInterface;
 
 final class OAuthAuthenticator implements AuthenticatorInterface
 {
+    /**
+     * Where the login being handled returns to: the URL kept with its state.
+     */
+    private ?string $returnTo = null;
+
     public function __construct(
         private readonly ProviderInterface $provider,
         private readonly OAuthConfiguration $configuration,
@@ -55,13 +63,16 @@ final class OAuthAuthenticator implements AuthenticatorInterface
         private readonly ?CrossSiteRedirector $crossSiteRedirector = null,
         private readonly ?HttpClient $httpClient = null,
         private readonly string $verifyPath = '/oauth/verify',
+        private readonly BrowserBinding $browserBinding = new BrowserBinding(),
     ) {}
 
     public function supports(Request $request): bool
     {
-        // Pattern 1: IdP callback — success (code + state) or error (error + state)
-        if ($request->isMethod('GET') && $request->query->has('state')) {
-            if ($request->query->has('code') || $request->query->has('error')) {
+        // Pattern 1: IdP callback — success (code + state) or error (error + state),
+        // in the query or, with response_mode=form_post (Apple), in the body
+        $params = self::callbackParameters($request);
+        if ($params !== null && $params->has('state')) {
+            if ($params->has('code') || $params->has('error')) {
                 return $request->getPathInfo() === $this->callbackPath;
             }
         }
@@ -76,23 +87,35 @@ final class OAuthAuthenticator implements AuthenticatorInterface
 
     public function authenticate(Request $request): Passport
     {
-        // Handle error response from IdP
-        if ($request->query->has('error')) {
-            $error = $request->query->get('error', '');
-            $desc = $request->query->get('error_description', '');
-
-            do_action('wppack_oauth_authentication_error', $error, $desc);
-
-            throw new AuthenticationException('OAuth authentication failed.');
-        }
+        $this->returnTo = null;
 
         // Pattern 2: Cross-site token verification
         if ($request->isMethod('POST') && $request->post->has('_wppack_oauth_token')) {
             return $this->handleCrossSiteVerification($request);
         }
 
-        // Pattern 1: Normal OAuth callback
-        return $this->handleOAuthCallback($request);
+        $params = self::callbackParameters($request) ?? $request->query;
+
+        // Handle error response from IdP
+        if ($params->has('error')) {
+            $error = $params->getString('error');
+            $desc = $params->getString('error_description');
+
+            do_action('wppack_oauth_authentication_error', $error, $desc);
+
+            throw new AuthenticationException('OAuth authentication failed.');
+        }
+
+        // Pattern 1: Normal OAuth callback. The token endpoint, the JWKS, the
+        // ID token, the userinfo endpoint or the cross-site redirect may fail
+        // with a runtime error: that is a failed login, not a fatal error.
+        try {
+            return $this->handleOAuthCallback($request, $params);
+        } catch (AuthenticationException $e) {
+            throw $e;
+        } catch (\RuntimeException|HttpClientException $e) {
+            throw new AuthenticationException('OAuth authentication failed.', previous: $e);
+        }
     }
 
     public function createToken(Passport $passport): TokenInterface
@@ -116,8 +139,9 @@ final class OAuthAuthenticator implements AuthenticatorInterface
     {
         $user = $token->getUser();
 
-        // For cross-site: use returnTo from POST
-        $returnTo = $request->post->getString('returnTo');
+        // The callback returns to the URL kept with its state; a cross-site
+        // login to the returnTo posted with its token
+        $returnTo = $this->returnTo ?? $request->post->getString('returnTo');
         $fallback = admin_url();
 
         if ($returnTo !== '' && $this->isSameOrigin($returnTo)) {
@@ -133,20 +157,30 @@ final class OAuthAuthenticator implements AuthenticatorInterface
     {
         do_action('wppack_oauth_authentication_failed', $exception);
 
-        $loginUrl = wp_login_url();
-
-        return new RedirectResponse($loginUrl . '?oauth_error=1');
+        return new RedirectResponse(add_query_arg('oauth_error', '1', wp_login_url()));
     }
 
-    private function handleOAuthCallback(Request $request): Passport
+    private function handleOAuthCallback(Request $request, ParameterBag $params): Passport
     {
-        $code = $request->query->get('code', '');
-        $state = $request->query->get('state', '');
+        $code = $params->getString('code');
+        $state = $params->getString('state');
 
         // Retrieve and validate state
         $storedState = $this->stateStore->retrieve($state);
 
         if ($storedState === null) {
+            throw new AuthenticationException('OAuth authentication failed.');
+        }
+
+        // The login completes in the browser that started it: here, or, when
+        // it started on another site of the network, there (the binding goes
+        // with the cross-site token).
+        $returnTo = $storedState->getReturnTo();
+        $crossSite = $this->crossSiteRedirector !== null
+            && $returnTo !== null
+            && $this->crossSiteRedirector->needsRedirect($returnTo);
+
+        if (!$crossSite && !$this->browserBinding->matches($request, $storedState->getBrowserBinding())) {
             throw new AuthenticationException('OAuth authentication failed.');
         }
 
@@ -217,15 +251,12 @@ final class OAuthAuthenticator implements AuthenticatorInterface
         // Provider-specific claim validation (e.g., Google hosted domain)
         $this->provider->validateClaims($claims);
 
-        // Check if cross-site redirect needed
-        $returnTo = $storedState->getReturnTo();
-
-        if ($this->crossSiteRedirector !== null && $returnTo !== null) {
-            if ($this->crossSiteRedirector->needsRedirect($returnTo)) {
-                $user = $this->userResolver->resolveUser($subject, $claims);
-                $this->crossSiteRedirector->redirect($returnTo, $user->ID, $returnTo);
-            }
+        if ($crossSite) {
+            $user = $this->userResolver->resolveUser($subject, $claims);
+            $this->crossSiteRedirector->redirect($returnTo, $user->ID, $returnTo, (string) $storedState->getBrowserBinding());
         }
+
+        $this->returnTo = $returnTo;
 
         // Dispatch event
         $this->dispatcher->dispatch(new OAuthResponseReceivedEvent($subject, $claims, $tokenSet));
@@ -249,8 +280,8 @@ final class OAuthAuthenticator implements AuthenticatorInterface
             throw new AuthenticationException('OAuth authentication failed.');
         }
 
-        $token = $request->post->get('_wppack_oauth_token', '');
-        $userId = $this->crossSiteRedirector->verifyToken($token);
+        $token = $request->post->getString('_wppack_oauth_token');
+        $userId = $this->crossSiteRedirector->verifyToken($token, $request);
 
         if ($userId === null) {
             throw new AuthenticationException('OAuth authentication failed.');
@@ -268,6 +299,19 @@ final class OAuthAuthenticator implements AuthenticatorInterface
                 static fn(): \WP_User => $user,
             ),
         );
+    }
+
+    /**
+     * The parameters an IdP callback carries: the query of a GET, the body
+     * of a POST (response_mode=form_post). Null for other methods.
+     */
+    private static function callbackParameters(Request $request): ?ParameterBag
+    {
+        return match (true) {
+            $request->isMethod('GET') => $request->query,
+            $request->isMethod('POST') && !$request->post->has('_wppack_oauth_token') => $request->post,
+            default => null,
+        };
     }
 
     private function isSameOrigin(string $url): bool

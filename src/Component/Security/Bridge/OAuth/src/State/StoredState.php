@@ -20,6 +20,7 @@ final readonly class StoredState
         private ?string $codeVerifier = null,
         private ?string $returnTo = null,
         private int $createdAt = 0,
+        private ?string $browserBinding = null,
     ) {}
 
     public function getNonce(): string
@@ -37,6 +38,14 @@ final readonly class StoredState
         return $this->returnTo;
     }
 
+    /**
+     * The hash of the binding cookie of the browser that started the login.
+     */
+    public function getBrowserBinding(): ?string
+    {
+        return $this->browserBinding;
+    }
+
     public function getCreatedAt(): int
     {
         return $this->createdAt;
@@ -51,12 +60,14 @@ final readonly class StoredState
         string $nonce,
         ?string $codeVerifier = null,
         ?string $returnTo = null,
+        ?string $browserBinding = null,
     ): self {
         return new self(
             nonce: $nonce,
             codeVerifier: $codeVerifier,
             returnTo: $returnTo,
             createdAt: time(),
+            browserBinding: $browserBinding,
         );
     }
 }

@@ -41,7 +41,7 @@ final class OAuthAuthorizeControllerTest extends TestCase
                 redirectUri: 'https://example.com/oauth/callback',
                 pkceEnabled: false,
             ),
-            new OAuthStateStore(new TransientManager()),
+            new OAuthStateStore(),
             new AuthenticationSession(),
             $request,
         );

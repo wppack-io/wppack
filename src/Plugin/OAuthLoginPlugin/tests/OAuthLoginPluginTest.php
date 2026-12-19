@@ -340,7 +340,7 @@ final class OAuthLoginPluginTest extends TestCase
             redirectUri: 'https://example.test/callback',
         );
         $provider = new \WPPack\Component\Security\Bridge\OAuth\Provider\GoogleProvider($oauthConfig);
-        $transients = new \WPPack\Component\Transient\TransientManager();
+        $transients = new \WPPack\Component\Transient\SiteTransientManager();
         $stateStore = new \WPPack\Component\Security\Bridge\OAuth\State\OAuthStateStore($transients);
         $entryPoint = new \WPPack\Component\Security\Bridge\OAuth\OAuthEntryPoint(
             $provider,
@@ -413,7 +413,7 @@ final class OAuthLoginPluginTest extends TestCase
             redirectUri: 'https://example.test/callback',
         );
         $provider = new \WPPack\Component\Security\Bridge\OAuth\Provider\GoogleProvider($oauthConfig);
-        $transients = new \WPPack\Component\Transient\TransientManager();
+        $transients = new \WPPack\Component\Transient\SiteTransientManager();
         $stateStore = new \WPPack\Component\Security\Bridge\OAuth\State\OAuthStateStore($transients);
         $entryPoint = new \WPPack\Component\Security\Bridge\OAuth\OAuthEntryPoint(
             $provider,
@@ -447,9 +447,8 @@ final class OAuthLoginPluginTest extends TestCase
         $plugin->boot($container);
 
         // ssoOnly + single provider + entry point available →
-        // entryPoint->register() attaches login_init / login_url.
+        // entryPoint->register() attaches login_init.
         self::assertNotFalse(has_action('login_init'));
-        self::assertNotFalse(has_filter('login_url'));
 
         remove_all_actions('admin_menu');
 

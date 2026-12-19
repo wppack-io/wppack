@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Component\Security\Bridge\OAuth\Tests;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\HttpFoundation\Request;
@@ -21,6 +22,7 @@ use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\OAuth\Configuration\OAuthConfiguration;
 use WPPack\Component\Security\Bridge\OAuth\OAuthEntryPoint;
 use WPPack\Component\Security\Bridge\OAuth\Provider\ProviderInterface;
+use WPPack\Component\Security\Bridge\OAuth\State\BrowserBinding;
 use WPPack\Component\Security\Bridge\OAuth\State\OAuthStateStore;
 use WPPack\Component\Transient\TransientManager;
 
@@ -57,14 +59,32 @@ final class OAuthEntryPointTest extends TestCase
         ?OAuthConfiguration $configuration = null,
         ?OAuthStateStore $stateStore = null,
         ?Request $request = null,
+        ?BrowserBinding $browserBinding = null,
     ): OAuthEntryPoint {
         return new OAuthEntryPoint(
             $provider ?? $this->createMock(ProviderInterface::class),
             $configuration ?? $this->createConfiguration(),
-            $stateStore ?? new OAuthStateStore(new TransientManager()),
+            $stateStore ?? new OAuthStateStore(),
             $this->authSession,
             $request ?? Request::create('https://example.com/wp-login.php'),
+            $browserBinding ?? new BrowserBinding(static function (): void {}),
         );
+    }
+
+    /**
+     * A provider that hands the state of each authorization URL to $state.
+     */
+    private function capturingProvider(?string &$state): ProviderInterface
+    {
+        $provider = $this->createMock(ProviderInterface::class);
+        $provider->method('getAuthorizationUrl')
+            ->willReturnCallback(static function (string $s) use (&$state): string {
+                $state = $s;
+
+                return 'https://idp.example.com/authorize';
+            });
+
+        return $provider;
     }
 
     #[Test]
@@ -118,52 +138,104 @@ final class OAuthEntryPointTest extends TestCase
     }
 
     #[Test]
-    public function registerAddsLoginUrlFilter(): void
+    public function registerLeavesLoginLinksOnTheLoginPage(): void
     {
         $provider = $this->createMock(ProviderInterface::class);
-        $provider->method('getAuthorizationUrl')
-            ->willReturn('https://idp.example.com/authorize?client_id=test&state=abc');
+        $provider->expects(self::never())->method('getAuthorizationUrl');
 
-        $entryPoint = $this->createEntryPoint(provider: $provider);
+        $this->createEntryPoint(provider: $provider)->register();
 
-        $entryPoint->register();
-
-        $result = apply_filters('login_url', 'https://example.com/wp-login.php', '', false);
-
-        self::assertSame('https://idp.example.com/authorize?client_id=test&state=abc', $result);
+        self::assertSame(
+            'https://example.com/wp-login.php',
+            apply_filters('login_url', 'https://example.com/wp-login.php', '', false),
+        );
     }
 
     #[Test]
-    public function registerAddsLoginUrlFilterWithRedirect(): void
+    public function aFailedLoginShowsItsErrorInsteadOfStartingAnother(): void
     {
-        $provider = $this->createMock(ProviderInterface::class);
-        $provider->method('getAuthorizationUrl')
-            ->willReturn('https://idp.example.com/authorize');
+        $redirected = false;
+        add_filter('wp_redirect', function (string $location) use (&$redirected): string {
+            $redirected = true;
 
-        $entryPoint = $this->createEntryPoint(provider: $provider);
+            throw new \RuntimeException('redirect intercepted');
+        });
 
-        $entryPoint->register();
+        $this->createEntryPoint(request: Request::create('https://example.com/wp-login.php?oauth_error=1'))->register();
 
-        $result = apply_filters('login_url', 'https://example.com/wp-login.php', 'https://example.com/wp-admin/', false);
+        do_action('login_init');
+        remove_all_filters('wp_redirect');
 
-        self::assertSame('https://idp.example.com/authorize', $result);
+        self::assertFalse($redirected);
     }
 
     #[Test]
-    public function registerAddsLoginUrlFilterWithEmptyRedirect(): void
+    public function getLoginUrlBindsTheStateToThisBrowser(): void
     {
-        $provider = $this->createMock(ProviderInterface::class);
-        $provider->method('getAuthorizationUrl')
-            ->willReturn('https://idp.example.com/authorize');
+        $cookies = [];
+        $binding = new BrowserBinding(static function (string $name, string $value) use (&$cookies): void {
+            $cookies[$name] = $value;
+        });
+        $stateStore = new OAuthStateStore();
+        $state = null;
 
-        $entryPoint = $this->createEntryPoint(provider: $provider);
+        $this->createEntryPoint(provider: $this->capturingProvider($state), stateStore: $stateStore, browserBinding: $binding)->getLoginUrl();
 
-        $entryPoint->register();
+        self::assertArrayHasKey(BrowserBinding::COOKIE_NAME, $cookies);
+        self::assertIsString($state);
+        self::assertSame(hash('sha256', $cookies[BrowserBinding::COOKIE_NAME]), $stateStore->retrieve($state)?->getBrowserBinding());
+    }
 
-        // Empty redirect string should result in null returnTo
-        $result = apply_filters('login_url', 'https://example.com/wp-login.php', '', false);
+    #[Test]
+    public function aBrowserWithABindingCookieKeepsIt(): void
+    {
+        $cookie = str_repeat('0f', 32);
+        $written = false;
+        $binding = new BrowserBinding(static function () use (&$written): void {
+            $written = true;
+        });
+        $stateStore = new OAuthStateStore();
+        $state = null;
 
-        self::assertSame('https://idp.example.com/authorize', $result);
+        $this->createEntryPoint(
+            provider: $this->capturingProvider($state),
+            stateStore: $stateStore,
+            request: new Request(cookies: [BrowserBinding::COOKIE_NAME => $cookie]),
+            browserBinding: $binding,
+        )->getLoginUrl();
+
+        // Another tab's login still completes
+        self::assertFalse($written);
+        self::assertIsString($state);
+        self::assertSame(hash('sha256', $cookie), $stateStore->retrieve($state)?->getBrowserBinding());
+    }
+
+    /**
+     * @return iterable<string, array{?string, string}>
+     */
+    public static function returnToProvider(): iterable
+    {
+        yield 'none' => [null, 'admin'];
+        yield 'this host' => ['home:/wp-admin/edit.php', 'home:/wp-admin/edit.php'];
+        yield 'a path' => ['/wp-admin/edit.php', 'home:/wp-admin/edit.php'];
+        yield 'another host' => ['https://other.example.com/wp-admin/', 'admin'];
+        yield 'protocol-relative' => ['//other.example.com/', 'admin'];
+    }
+
+    #[Test]
+    #[DataProvider('returnToProvider')]
+    public function aLoginReturnsToThisHost(?string $returnTo, string $expected): void
+    {
+        $stateStore = new OAuthStateStore();
+        $state = null;
+
+        $resolve = static fn(string $url): string => str_starts_with($url, 'home:') ? home_url(substr($url, 5)) : $url;
+
+        $this->createEntryPoint(provider: $this->capturingProvider($state), stateStore: $stateStore)
+            ->getLoginUrl($returnTo !== null ? $resolve($returnTo) : null);
+
+        self::assertIsString($state);
+        self::assertSame($expected === 'admin' ? admin_url() : $resolve($expected), $stateStore->retrieve($state)?->getReturnTo());
     }
 
     #[Test]
@@ -173,7 +245,7 @@ final class OAuthEntryPointTest extends TestCase
         $provider->method('getAuthorizationUrl')
             ->willReturn('https://idp.example.com/authorize');
 
-        $stateStore = new OAuthStateStore(new TransientManager());
+        $stateStore = new OAuthStateStore();
 
         $entryPoint = $this->createEntryPoint(provider: $provider, stateStore: $stateStore);
 
@@ -327,7 +399,7 @@ final class OAuthEntryPointTest extends TestCase
         $provider->method('getAuthorizationUrl')
             ->willReturn('https://idp.example.com/authorize');
 
-        $stateStore = new OAuthStateStore(new TransientManager());
+        $stateStore = new OAuthStateStore();
 
         $entryPoint = $this->createEntryPoint(
             provider: $provider,

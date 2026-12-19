@@ -298,14 +298,16 @@ $class = ProviderRegistry::providerClass('google'); // GoogleProvider::class
 [ユーザーがログインボタンをクリック]
     ↓
 OAuthEntryPoint::start()
-    ↓ state, nonce, PKCE code_verifier 生成 → transient に保存
+    ↓ state, nonce, PKCE code_verifier 生成 → サイトトランジェントに保存
+    ↓ ブラウザにバインディング Cookie を発行し、そのハッシュを state と一緒に保存
     ↓ IdP の authorization endpoint にリダイレクト
 [IdP でユーザー認証]
-    ↓ ?code=xxx&state=yyy で callback URL にリダイレクト
-OAuthAuthenticator::supports() → true（GET + code + state）
+    ↓ ?code=xxx&state=yyy で callback URL にリダイレクト（form_post なら POST）
+OAuthAuthenticator::supports() → true（GET / POST + code + state）
     ↓
 OAuthAuthenticator::authenticate()
-    ↓ state 検証（transient から取得、ワンタイム）
+    ↓ state 検証（サイトトランジェントから取得、ワンタイム）
+    ↓ バインディング Cookie が state のハッシュと一致するか検証（ログイン CSRF 対策）
     ↓ code → token 交換（TokenExchanger）
     ↓ ID Token 検証（IdTokenValidator + JwksProvider）
     ↓ OAuthResponseReceivedEvent ディスパッチ
@@ -317,8 +319,10 @@ OAuthAuthenticator::createToken()
 OAuthAuthenticator::onAuthenticationSuccess()
     ↓ wp_clear_auth_cookie() で既存セッションクリア
     ↓ wp_set_auth_cookie() でセッション確立
-    ↓ returnTo にリダイレクト
+    ↓ state に保存した returnTo にリダイレクト
 ```
+
+token endpoint・JWKS・ID トークン・UserInfo・クロスサイトリダイレクトの実行時エラーは、致命的エラーではなく認証失敗（`AuthenticationException`）として扱います。
 
 ### マルチサイト（クロスサイト SSO）
 
@@ -326,18 +330,18 @@ OAuthAuthenticator::onAuthenticationSuccess()
 [ユーザーが sub.example.com でログインクリック]
     ↓
 OAuthEntryPoint::start(returnTo: 'https://sub.example.com/wp-admin/')
-    ↓ state に returnTo を保存
+    ↓ state に returnTo とバインディング Cookie のハッシュを保存（ネットワーク共有のサイトトランジェント）
     ↓ IdP にリダイレクト（callback URL = main.example.com/oauth/callback）
 [IdP で認証]
     ↓ main.example.com でコールバック受信
 OAuthAuthenticator::authenticate()
     ↓ 通常の認証フロー実行
     ↓ CrossSiteRedirector::needsRedirect(returnTo) → true
-    ↓ ワンタイムトークン生成（HMAC 署名 + transient 保存）
+    ↓ ワンタイムトークン生成（HMAC 署名 + サイトトランジェント保存、バインディングのハッシュ付き）
     ↓ auto-submit フォームで sub.example.com/oauth/verify に POST
 OAuthAuthenticator（sub.example.com）
     ↓ supports() → true（POST + _wppack_oauth_token）
-    ↓ トークン検証 → user 取得 → wp_set_auth_cookie()
+    ↓ トークン検証 + sub.example.com のバインディング Cookie を照合 → user 取得 → wp_set_auth_cookie()
     ↓ returnTo にリダイレクト
 ```
 
@@ -377,10 +381,13 @@ $entryPoint->register();
 
 | フック | 説明 |
 |--------|------|
-| `login_url` フィルター | `wp-login.php` の URL を IdP 認可 URL に差し替え |
 | `login_init` アクション | `wp-login.php` への GET アクセスを IdP にリダイレクト |
 
-`$_GET['action']` がある場合（`logout`, `lostpassword` 等）はリダイレクトをスキップし、WordPress 標準フローを維持します。
+`$_GET['action']` がある場合（`logout`, `lostpassword` 等）はリダイレクトをスキップし、WordPress 標準フローを維持します。`?oauth_error` がある場合もリダイレクトせず、失敗したログインのエラーを表示します。
+
+`login_url` フィルターは登録しません。ページ上のログインリンクを描画するたびに認可リクエストを発行すると、state の保存とバインディング Cookie の発行がページ描画のたびに起きるためです。ログインリンクは `wp-login.php` を指したままで、アクセス時に `login_init` で IdP にリダイレクトします。
+
+`getLoginUrl()` の `returnTo` は、このサイトのホストの URL（またはパス）だけを受け付け、それ以外は `admin_url()` にします。マルチサイトでは、ログインを始めたサイト（バインディング Cookie があるサイト）でログインを完了させるためです。
 
 ### OAuthAuthenticator
 
@@ -406,10 +413,16 @@ $authenticator = new OAuthAuthenticator(
 );
 ```
 
-- `supports()`: GET + `code` + `state` パラメータで `callbackPath` に一致、または POST + `_wppack_oauth_token` で `verifyPath` に一致
-- `authenticate()`: state 検証 → code→token 交換 → ID Token 検証 → ユーザー解決
-- `onAuthenticationSuccess()`: セッション確立 + リダイレクト
+- `supports()`: GET（クエリ）または POST（`response_mode=form_post`、Apple）の `code` + `state` パラメータで `callbackPath` に一致、または POST + `_wppack_oauth_token` で `verifyPath` に一致
+- `authenticate()`: state 検証 → ブラウザバインディング検証 → code→token 交換 → ID Token 検証 → ユーザー解決
+- `onAuthenticationSuccess()`: セッション確立 + state に保存した returnTo へリダイレクト
 - `onAuthenticationFailure()`: `wp-login.php?oauth_error=1` にリダイレクト
+
+### BrowserBinding
+
+認可リクエストを開始したブラウザに結び付けます。state だけでは「このサイトが発行したリクエストである」ことしか示せず、攻撃者が自分で開始したログインのコールバック URL を被害者に開かせると、被害者が攻撃者のアカウントでログインしてしまいます（ログイン CSRF）。
+
+ログイン開始時にランダムな値の Cookie（`wppack_oauth_binding`、HttpOnly、セッション Cookie）を発行し、そのハッシュを state と一緒に保存します。コールバック（クロスサイトの場合は verify）では、同じ Cookie が届いた場合だけログインを完了します。既に Cookie があるブラウザでは値を再利用するため、複数のタブで開始したログインも完了します。HTTPS のサイトでは `SameSite=None` です。Apple の form_post コールバックや、マルチサイトのメインサイトからサブサイトへの POST でも Cookie を送るためです。
 
 ### OAuthLogoutHandler
 
@@ -552,8 +565,10 @@ $authenticator = new OAuthAuthenticator(
 
 SAML Bridge の `CrossSiteRedirector` と同じパターンですが、SAMLResponse の代わりに HMAC 署名付きワンタイムトークンを使用します:
 
-- `redirect()`: ワンタイムトークン生成（`wp_hash()` + transient 保存）→ auto-submit フォーム
-- `verifyToken()`: transient からトークン取得・削除（ワンタイム）→ HMAC 検証 → user ID 返却
+- `redirect()`: ワンタイムトークン生成（`wp_hash()` + サイトトランジェント保存、ログインのバインディングのハッシュ付き）→ auto-submit フォーム
+- `verifyToken($token, $request)`: サイトトランジェントからトークン取得・削除（ワンタイム）→ HMAC 検証 → リクエストのバインディング Cookie を照合 → user ID 返却
+
+トークンはメインサイトが発行し、サブサイトが検証するため、ネットワーク共有のサイトトランジェント（`SiteTransientManager`）に保存します。
 - `isHostAllowed()`: `allowedHosts` + multisite `get_sites()` チェック
 
 > [!NOTE]
@@ -716,7 +731,8 @@ GitHub Settings での設定:
 | 脅威 | 対策 | 実装箇所 |
 |------|------|----------|
 | 認可コード横取り | PKCE (S256) | `PkceGenerator` |
-| CSRF | state パラメータ（ワンタイム transient） | `OAuthStateStore` |
+| CSRF | state パラメータ（ワンタイム、サイトトランジェント） | `OAuthStateStore` |
+| ログイン CSRF | state をブラウザのバインディング Cookie に結び付ける | `BrowserBinding` |
 | トークン偽造 | ID Token の署名検証（JWKS） | `IdTokenValidator` |
 | リプレイ攻撃 | nonce 検証 + state ワンタイム消費 | `OAuthAuthenticator` |
 | オープンリダイレクト | 同一オリジンチェック + `wp_validate_redirect()` | `OAuthAuthenticator` |

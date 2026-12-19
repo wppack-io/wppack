@@ -18,7 +18,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Security\Bridge\OAuth\State\OAuthStateStore;
 use WPPack\Component\Security\Bridge\OAuth\State\StoredState;
-use WPPack\Component\Transient\TransientManager;
+use WPPack\Component\Transient\SiteTransientManager;
 
 #[CoversClass(OAuthStateStore::class)]
 final class OAuthStateStoreTest extends TestCase
@@ -26,7 +26,7 @@ final class OAuthStateStoreTest extends TestCase
     #[Test]
     public function storeAndRetrieve(): void
     {
-        $store = new OAuthStateStore(new TransientManager());
+        $store = new OAuthStateStore(new SiteTransientManager());
         $state = bin2hex(random_bytes(16));
         $storedState = StoredState::create('test-nonce', 'test-verifier', 'https://example.com/return');
 
@@ -42,7 +42,7 @@ final class OAuthStateStoreTest extends TestCase
     #[Test]
     public function retrieveIsOneTimeUse(): void
     {
-        $store = new OAuthStateStore(new TransientManager());
+        $store = new OAuthStateStore(new SiteTransientManager());
         $state = bin2hex(random_bytes(16));
         $storedState = StoredState::create('test-nonce', null, null);
 
@@ -60,7 +60,7 @@ final class OAuthStateStoreTest extends TestCase
     #[Test]
     public function retrieveReturnsNullForNonExistentState(): void
     {
-        $store = new OAuthStateStore(new TransientManager());
+        $store = new OAuthStateStore(new SiteTransientManager());
 
         self::assertNull($store->retrieve('non-existent-state'));
     }
@@ -68,7 +68,7 @@ final class OAuthStateStoreTest extends TestCase
     #[Test]
     public function retrieveReturnsNullForExpiredState(): void
     {
-        $store = new OAuthStateStore(new TransientManager());
+        $store = new OAuthStateStore(new SiteTransientManager());
         $state = bin2hex(random_bytes(16));
 
         // Create a state with a very old timestamp

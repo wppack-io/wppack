@@ -18,6 +18,7 @@ use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\OAuth\Configuration\OAuthConfiguration;
 use WPPack\Component\Security\Bridge\OAuth\Pkce\PkceGenerator;
 use WPPack\Component\Security\Bridge\OAuth\Provider\ProviderInterface;
+use WPPack\Component\Security\Bridge\OAuth\State\BrowserBinding;
 use WPPack\Component\Security\Bridge\OAuth\State\OAuthStateStore;
 use WPPack\Component\Security\Bridge\OAuth\State\StoredState;
 
@@ -29,6 +30,7 @@ final class OAuthEntryPoint
         private readonly OAuthStateStore $stateStore,
         private readonly AuthenticationSession $authSession,
         private readonly Request $request,
+        private readonly BrowserBinding $browserBinding = new BrowserBinding(),
     ) {}
 
     /**
@@ -48,20 +50,25 @@ final class OAuthEntryPoint
     /**
      * Register WordPress hooks for SSO-only configuration.
      *
-     * Replaces wp-login.php with IdP login:
-     * - login_url filter: returns IdP authorization URL
-     * - login_init action: redirects GET requests to IdP (skips ?action= for logout/lostpassword)
+     * Replaces wp-login.php with IdP login: login_init redirects GET requests
+     * to the IdP (skips ?action= for logout/lostpassword, and ?oauth_error so
+     * a failed login shows its error instead of starting another).
+     *
+     * There is no login_url filter: every login link on a page would start an
+     * authorization request, store its state and set the binding cookie just
+     * to render the page. Login links keep pointing at wp-login.php, which
+     * redirects here when visited.
      */
     public function register(): void
     {
-        add_filter('login_url', function (string $loginUrl, string $redirect): string {
-            return $this->getLoginUrl($redirect !== '' ? $redirect : null);
-        }, 10, 2);
-
         add_action('login_init', function (): void {
             // Interim-login (session expired modal): skip redirect, let WP show
             // the login form with SSO buttons opening in a new tab.
             if ($this->request->query->has('interim-login')) {
+                return;
+            }
+
+            if ($this->request->query->has('oauth_error')) {
                 return;
             }
 
@@ -79,8 +86,18 @@ final class OAuthEntryPoint
         });
     }
 
+    /**
+     * The IdP authorization URL for a new login. Stores its state, bound to
+     * this browser, and sets the binding cookie when the browser has none.
+     *
+     * The return URL must be on this site's host, where the binding cookie
+     * is: on a multisite the login completes here after the callback at the
+     * main site. Any other URL becomes this site's admin URL.
+     */
     public function getLoginUrl(?string $returnTo = null): string
     {
+        $returnTo = ($returnTo !== null ? self::onThisHost($returnTo) : null) ?? admin_url();
+
         $state = bin2hex(random_bytes(32));
         $nonce = bin2hex(random_bytes(32));
 
@@ -93,9 +110,36 @@ final class OAuthEntryPoint
             $codeChallenge = $pkce['code_challenge'];
         }
 
-        $storedState = StoredState::create($nonce, $codeVerifier, $returnTo);
+        $storedState = StoredState::create($nonce, $codeVerifier, $returnTo, $this->browserBinding->bind($this->request));
         $this->stateStore->store($state, $storedState);
 
         return $this->provider->getAuthorizationUrl($state, $nonce, $codeChallenge);
+    }
+
+    /**
+     * The URL, absolute, when it is on this site's host; null otherwise.
+     */
+    private static function onThisHost(string $url): ?string
+    {
+        $home = parse_url(home_url());
+        if (!\is_array($home) || !isset($home['scheme'], $home['host'])) {
+            return null;
+        }
+        $origin = $home['scheme'] . '://' . $home['host'] . (isset($home['port']) ? ':' . $home['port'] : '');
+
+        // A path on this host
+        if (str_starts_with($url, '/') && !str_starts_with($url, '//')) {
+            return $origin . $url;
+        }
+
+        $parts = parse_url($url);
+        if (!\is_array($parts) || !isset($parts['host'])) {
+            return null;
+        }
+
+        $sameHost = strcasecmp($parts['host'], $home['host']) === 0
+            && ($parts['port'] ?? null) === ($home['port'] ?? null);
+
+        return $sameHost ? $url : null;
     }
 }

@@ -35,6 +35,6 @@ final class OAuthCallbackController
             return new RedirectResponse(admin_url());
         }
 
-        return new RedirectResponse(wp_login_url() . '?oauth_error=1');
+        return new RedirectResponse(add_query_arg('oauth_error', '1', wp_login_url()));
     }
 }

@@ -13,10 +13,20 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Security\Bridge\OAuth\Multisite;
 
+use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Security\Bridge\OAuth\State\BrowserBinding;
 use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Component\Site\SiteRepositoryInterface;
-use WPPack\Component\Transient\TransientManager;
+use WPPack\Component\Transient\SiteTransientManager;
 
+/**
+ * Completes a login on the site where it started, when the IdP callback
+ * arrived at another one (the main site).
+ *
+ * Tokens are kept for the network, since the main site issues them and the
+ * other site verifies them, and they carry the browser binding of the
+ * login: only the browser that started it can use the token.
+ */
 final class CrossSiteRedirector
 {
     private const TOKEN_TTL = 120;
@@ -28,9 +38,10 @@ final class CrossSiteRedirector
     public function __construct(
         private readonly BlogContextInterface $blogContext,
         private readonly SiteRepositoryInterface $siteRepository,
-        private readonly TransientManager $transientManager,
+        private readonly SiteTransientManager $transientManager,
         private readonly array $allowedHosts = [],
         private readonly string $verifyPath = '/oauth/verify',
+        private readonly BrowserBinding $browserBinding = new BrowserBinding(),
     ) {}
 
     public function needsRedirect(string $targetUrl): bool
@@ -53,9 +64,11 @@ final class CrossSiteRedirector
     /**
      * Generate HMAC-signed one-time token, store in transient, output auto-submit form.
      *
+     * @param string $browserBinding The binding hash of the login's state
+     *
      * @return never
      */
-    public function redirect(string $targetUrl, int $userId, string $returnTo): never
+    public function redirect(string $targetUrl, int $userId, string $returnTo, string $browserBinding): never
     {
         $targetHost = parse_url($targetUrl, \PHP_URL_HOST);
 
@@ -70,7 +83,7 @@ final class CrossSiteRedirector
         $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
         $timestamp = time();
 
-        $payload = $userId . '|' . $timestamp . '|' . $token;
+        $payload = $userId . '|' . $timestamp . '|' . $browserBinding . '|' . $token;
         $hmac = wp_hash($payload);
 
         $this->transientManager->set(
@@ -79,6 +92,7 @@ final class CrossSiteRedirector
                 'user_id' => $userId,
                 'hmac' => $hmac,
                 'created_at' => $timestamp,
+                'browser_binding' => $browserBinding,
             ],
             self::TOKEN_TTL,
         );
@@ -93,14 +107,18 @@ final class CrossSiteRedirector
     }
 
     /**
-     * Verify a cross-site token. One-time use (deleted after verification).
+     * Verify a cross-site token. One-time use (deleted when read).
+     *
+     * @param Request $request The request presenting it: it must come from
+     *                         the browser that started the login
      *
      * @return int|null User ID or null if invalid
      */
-    public function verifyToken(string $token): ?int
+    public function verifyToken(string $token, Request $request): ?int
     {
         $key = self::TRANSIENT_PREFIX . hash('sha256', $token);
         $data = $this->transientManager->get($key);
+        $this->transientManager->delete($key);
 
         if (!\is_array($data)) {
             return null;
@@ -109,25 +127,24 @@ final class CrossSiteRedirector
         $userId = (int) ($data['user_id'] ?? 0);
         $storedHmac = (string) ($data['hmac'] ?? '');
         $createdAt = (int) ($data['created_at'] ?? 0);
+        $browserBinding = (string) ($data['browser_binding'] ?? '');
 
         // Check expiry
         if ((time() - $createdAt) > self::TOKEN_TTL) {
-            $this->transientManager->delete($key);
             return null;
         }
 
         // Verify HMAC
-        $payload = $userId . '|' . $createdAt . '|' . $token;
+        $payload = $userId . '|' . $createdAt . '|' . $browserBinding . '|' . $token;
         $expectedHmac = wp_hash($payload);
 
         if (!hash_equals($expectedHmac, $storedHmac)) {
-            $this->transientManager->delete($key);
-
             return null;
         }
 
-        // One-time use: delete after successful verification
-        $this->transientManager->delete($key);
+        if (!$this->browserBinding->matches($request, $browserBinding)) {
+            return null;
+        }
 
         return $userId > 0 ? $userId : null;
     }

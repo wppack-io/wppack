@@ -16,12 +16,14 @@ namespace WPPack\Component\Security\Bridge\OAuth\Tests\Multisite;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\Bridge\OAuth\Multisite\CrossSiteRedirector;
+use WPPack\Component\Security\Bridge\OAuth\State\BrowserBinding;
 use WPPack\Component\Site\BlogContext;
 use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Component\Site\SiteRepository;
 use WPPack\Component\Site\SiteRepositoryInterface;
-use WPPack\Component\Transient\TransientManager;
+use WPPack\Component\Transient\SiteTransientManager;
 
 #[CoversClass(CrossSiteRedirector::class)]
 final class CrossSiteRedirectorTest extends TestCase
@@ -127,7 +129,7 @@ final class CrossSiteRedirectorTest extends TestCase
     #[Test]
     public function needsRedirectReturnsFalseForSameHost(): void
     {
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
         self::assertFalse($redirector->needsRedirect(site_url('/some-path')));
     }
@@ -135,7 +137,7 @@ final class CrossSiteRedirectorTest extends TestCase
     #[Test]
     public function needsRedirectReturnsFalseForInvalidUrl(): void
     {
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
         self::assertFalse($redirector->needsRedirect('not-a-url'));
     }
@@ -143,7 +145,7 @@ final class CrossSiteRedirectorTest extends TestCase
     #[Test]
     public function needsRedirectReturnsTrueForDifferentHost(): void
     {
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
         self::assertTrue($redirector->needsRedirect('https://different.example.com/path'));
     }
@@ -151,45 +153,45 @@ final class CrossSiteRedirectorTest extends TestCase
     #[Test]
     public function redirectThrowsForInvalidTargetUrl(): void
     {
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('Invalid target URL');
 
-        $redirector->redirect('not-a-valid-url', 1, '/return');
+        $redirector->redirect('not-a-valid-url', 1, '/return', self::binding());
     }
 
     #[Test]
     public function redirectThrowsForDisallowedHost(): void
     {
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('is not allowed');
 
-        $redirector->redirect('https://evil.example.com/path', 1, '/return');
+        $redirector->redirect('https://evil.example.com/path', 1, '/return', self::binding());
     }
 
     #[Test]
     public function redirectThrowsForLocalDomain(): void
     {
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('is not allowed');
 
-        $redirector->redirect('https://evil.local/path', 1, '/return');
+        $redirector->redirect('https://evil.local/path', 1, '/return', self::binding());
     }
 
     #[Test]
     public function redirectThrowsForLocalhostDomain(): void
     {
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('is not allowed');
 
-        $redirector->redirect('https://evil.localhost/path', 1, '/return');
+        $redirector->redirect('https://evil.localhost/path', 1, '/return', self::binding());
     }
 
     #[Test]
@@ -198,7 +200,7 @@ final class CrossSiteRedirectorTest extends TestCase
         $redirector = new CrossSiteRedirector(
             new BlogContext(),
             new SiteRepository(),
-            new TransientManager(),
+            new SiteTransientManager(),
             allowedHosts: ['myapp.local'],
             verifyPath: '/oauth/verify',
         );
@@ -211,7 +213,7 @@ final class CrossSiteRedirectorTest extends TestCase
     #[Test]
     public function resolveVerifyUrlEnforcesHttps(): void
     {
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager(), verifyPath: '/oauth/verify');
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager(), verifyPath: '/oauth/verify');
 
         $method = new \ReflectionMethod($redirector, 'resolveVerifyUrl');
 
@@ -223,7 +225,7 @@ final class CrossSiteRedirectorTest extends TestCase
     #[Test]
     public function resolveVerifyUrlPreservesPort(): void
     {
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager(), verifyPath: '/oauth/verify');
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager(), verifyPath: '/oauth/verify');
 
         $method = new \ReflectionMethod($redirector, 'resolveVerifyUrl');
 
@@ -231,12 +233,68 @@ final class CrossSiteRedirectorTest extends TestCase
         self::assertSame('https://example.com:8443/oauth/verify', $result);
     }
 
+    private const BROWSER = 'abababababababababababababababababababababababababababababababab';
+
+    private static function binding(): string
+    {
+        return hash('sha256', self::BROWSER);
+    }
+
+    /**
+     * A request from the browser that started the login.
+     */
+    private static function browser(string $cookie = self::BROWSER): Request
+    {
+        return new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => $cookie],
+            server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/oauth/verify'],
+        );
+    }
+
+    private static function storeToken(string $token, int $userId = 42): void
+    {
+        $timestamp = time();
+        set_site_transient(
+            '_wppack_oauth_xsite_' . hash('sha256', $token),
+            [
+                'user_id' => $userId,
+                'hmac' => wp_hash($userId . '|' . $timestamp . '|' . self::binding() . '|' . $token),
+                'created_at' => $timestamp,
+                'browser_binding' => self::binding(),
+            ],
+            120,
+        );
+    }
+
+    #[Test]
+    public function aTokenIsValidOnlyInTheBrowserThatStartedTheLogin(): void
+    {
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
+
+        self::storeToken('token-other-browser');
+        self::assertNull($redirector->verifyToken('token-other-browser', self::browser(str_repeat('cd', 32))));
+
+        self::storeToken('token-no-cookie');
+        self::assertNull($redirector->verifyToken('token-no-cookie', new Request()));
+    }
+
+    #[Test]
+    public function aRejectedTokenCannotBeRetried(): void
+    {
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
+
+        self::storeToken('token-retried');
+
+        self::assertNull($redirector->verifyToken('token-retried', new Request()));
+        self::assertNull($redirector->verifyToken('token-retried', self::browser()));
+    }
+
     #[Test]
     public function verifyTokenReturnsNullForInvalidToken(): void
     {
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
-        self::assertNull($redirector->verifyToken('invalid-token'));
+        self::assertNull($redirector->verifyToken('invalid-token', self::browser()));
     }
 
     #[Test]
@@ -245,22 +303,23 @@ final class CrossSiteRedirectorTest extends TestCase
         $token = 'test-valid-token-abc123';
         $userId = 42;
         $timestamp = time();
-        $payload = $userId . '|' . $timestamp . '|' . $token;
+        $payload = $userId . '|' . $timestamp . '|' . self::binding() . '|' . $token;
         $hmac = wp_hash($payload);
 
-        set_transient(
+        set_site_transient(
             '_wppack_oauth_xsite_' . hash('sha256', $token),
             [
                 'user_id' => $userId,
                 'hmac' => $hmac,
                 'created_at' => $timestamp,
+                'browser_binding' => self::binding(),
             ],
             120,
         );
 
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
-        self::assertSame($userId, $redirector->verifyToken($token));
+        self::assertSame($userId, $redirector->verifyToken($token, self::browser()));
     }
 
     #[Test]
@@ -269,25 +328,26 @@ final class CrossSiteRedirectorTest extends TestCase
         $token = 'test-expired-token-abc123';
         $userId = 42;
         $timestamp = time() - 121;
-        $payload = $userId . '|' . $timestamp . '|' . $token;
+        $payload = $userId . '|' . $timestamp . '|' . self::binding() . '|' . $token;
         $hmac = wp_hash($payload);
 
         $key = '_wppack_oauth_xsite_' . hash('sha256', $token);
 
-        set_transient(
+        set_site_transient(
             $key,
             [
                 'user_id' => $userId,
                 'hmac' => $hmac,
                 'created_at' => $timestamp,
+                'browser_binding' => self::binding(),
             ],
             300,
         );
 
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
-        self::assertNull($redirector->verifyToken($token));
-        self::assertFalse(get_transient($key));
+        self::assertNull($redirector->verifyToken($token, self::browser()));
+        self::assertFalse(get_site_transient($key));
     }
 
     #[Test]
@@ -296,23 +356,24 @@ final class CrossSiteRedirectorTest extends TestCase
         $token = 'test-onetime-token-abc123';
         $userId = 42;
         $timestamp = time();
-        $payload = $userId . '|' . $timestamp . '|' . $token;
+        $payload = $userId . '|' . $timestamp . '|' . self::binding() . '|' . $token;
         $hmac = wp_hash($payload);
 
-        set_transient(
+        set_site_transient(
             '_wppack_oauth_xsite_' . hash('sha256', $token),
             [
                 'user_id' => $userId,
                 'hmac' => $hmac,
                 'created_at' => $timestamp,
+                'browser_binding' => self::binding(),
             ],
             120,
         );
 
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
-        self::assertSame($userId, $redirector->verifyToken($token));
-        self::assertNull($redirector->verifyToken($token));
+        self::assertSame($userId, $redirector->verifyToken($token, self::browser()));
+        self::assertNull($redirector->verifyToken($token, self::browser()));
     }
 
     #[Test]
@@ -322,19 +383,20 @@ final class CrossSiteRedirectorTest extends TestCase
         $userId = 42;
         $timestamp = time();
 
-        set_transient(
+        set_site_transient(
             '_wppack_oauth_xsite_' . hash('sha256', $token),
             [
                 'user_id' => $userId,
                 'hmac' => 'tampered-invalid-hmac-value',
                 'created_at' => $timestamp,
+                'browser_binding' => self::binding(),
             ],
             120,
         );
 
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
-        self::assertNull($redirector->verifyToken($token));
+        self::assertNull($redirector->verifyToken($token, self::browser()));
     }
 
     #[Test]
@@ -344,7 +406,7 @@ final class CrossSiteRedirectorTest extends TestCase
             self::markTestSkipped('This test requires a non-multisite installation.');
         }
 
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
         self::assertNull($redirector->resolveBlogId('https://sub.example.com'));
     }
@@ -352,7 +414,7 @@ final class CrossSiteRedirectorTest extends TestCase
     #[Test]
     public function resolveBlogIdReturnsNullForInvalidUrl(): void
     {
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
         self::assertNull($redirector->resolveBlogId('not-a-url'));
     }
@@ -360,7 +422,7 @@ final class CrossSiteRedirectorTest extends TestCase
     #[Test]
     public function buildAutoSubmitFormContainsFormElements(): void
     {
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
         $method = new \ReflectionMethod($redirector, 'buildAutoSubmitForm');
 
@@ -383,7 +445,7 @@ final class CrossSiteRedirectorTest extends TestCase
     #[Test]
     public function buildAutoSubmitFormEscapesHtmlEntities(): void
     {
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
         $method = new \ReflectionMethod($redirector, 'buildAutoSubmitForm');
 
@@ -404,7 +466,7 @@ final class CrossSiteRedirectorTest extends TestCase
     #[Test]
     public function customVerifyPath(): void
     {
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager(), verifyPath: '/custom/verify/path');
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager(), verifyPath: '/custom/verify/path');
 
         $method = new \ReflectionMethod($redirector, 'resolveVerifyUrl');
 
@@ -418,28 +480,29 @@ final class CrossSiteRedirectorTest extends TestCase
         $token = 'test-zero-user-token';
         $userId = 0;
         $timestamp = time();
-        $payload = $userId . '|' . $timestamp . '|' . $token;
+        $payload = $userId . '|' . $timestamp . '|' . self::binding() . '|' . $token;
         $hmac = wp_hash($payload);
 
-        set_transient(
+        set_site_transient(
             '_wppack_oauth_xsite_' . hash('sha256', $token),
             [
                 'user_id' => $userId,
                 'hmac' => $hmac,
                 'created_at' => $timestamp,
+                'browser_binding' => self::binding(),
             ],
             120,
         );
 
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
-        self::assertNull($redirector->verifyToken($token));
+        self::assertNull($redirector->verifyToken($token, self::browser()));
     }
 
     #[Test]
     public function needsRedirectReturnsFalseForUrlWithoutHost(): void
     {
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
         self::assertFalse($redirector->needsRedirect('/relative/path'));
     }
@@ -447,28 +510,28 @@ final class CrossSiteRedirectorTest extends TestCase
     #[Test]
     public function verifyTokenReturnsNullForMissingTransientData(): void
     {
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
         // Token with no corresponding transient
-        self::assertNull($redirector->verifyToken('completely-nonexistent-token'));
+        self::assertNull($redirector->verifyToken('completely-nonexistent-token', self::browser()));
     }
 
     #[Test]
     public function verifyTokenReturnsNullForNonArrayTransient(): void
     {
         $token = 'test-non-array-token';
-        set_transient(
+        set_site_transient(
             '_wppack_oauth_xsite_' . hash('sha256', $token),
             'string-value',
             120,
         );
 
-        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new TransientManager());
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager());
 
-        self::assertNull($redirector->verifyToken($token));
+        self::assertNull($redirector->verifyToken($token, self::browser()));
 
         // Clean up
-        delete_transient('_wppack_oauth_xsite_' . hash('sha256', $token));
+        delete_site_transient('_wppack_oauth_xsite_' . hash('sha256', $token));
     }
 
     #[Test]
@@ -484,7 +547,7 @@ final class CrossSiteRedirectorTest extends TestCase
         $redirector = new CrossSiteRedirector(
             $this->multisiteContext(),
             $repo,
-            new TransientManager(),
+            new SiteTransientManager(),
         );
 
         self::assertSame(11, $redirector->resolveBlogId('https://sub.example.com/app'));
@@ -500,7 +563,7 @@ final class CrossSiteRedirectorTest extends TestCase
         $redirector = new CrossSiteRedirector(
             $this->multisiteContext(),
             $this->fixtureSiteRepository(),
-            new TransientManager(),
+            new SiteTransientManager(),
         );
 
         self::assertNull($redirector->resolveBlogId('https://sub.example.com/unknown'));
@@ -512,7 +575,7 @@ final class CrossSiteRedirectorTest extends TestCase
         $redirector = new CrossSiteRedirector(
             $this->multisiteContext(),
             $this->fixtureSiteRepository(),
-            new TransientManager(),
+            new SiteTransientManager(),
         );
 
         self::assertNull($redirector->resolveBlogId('/relative/path'));
@@ -524,7 +587,7 @@ final class CrossSiteRedirectorTest extends TestCase
         $redirector = new CrossSiteRedirector(
             $this->multisiteContext(),
             $this->fixtureSiteRepository(domains: ['a.example.com', 'b.example.com']),
-            new TransientManager(),
+            new SiteTransientManager(),
         );
 
         $method = new \ReflectionMethod($redirector, 'isHostAllowed');

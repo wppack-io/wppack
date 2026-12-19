@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Component\Security\Bridge\OAuth\Tests;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\EventDispatcher\EventDispatcherInterface;
@@ -28,6 +29,7 @@ use WPPack\Component\Security\Bridge\OAuth\Configuration\OAuthConfiguration;
 use WPPack\Component\Security\Bridge\OAuth\Multisite\CrossSiteRedirector;
 use WPPack\Component\Security\Bridge\OAuth\OAuthAuthenticator;
 use WPPack\Component\Security\Bridge\OAuth\Provider\ProviderInterface;
+use WPPack\Component\Security\Bridge\OAuth\State\BrowserBinding;
 use WPPack\Component\Security\Bridge\OAuth\State\OAuthStateStore;
 use WPPack\Component\Security\Bridge\OAuth\State\StoredState;
 use WPPack\Component\Security\Bridge\OAuth\Token\IdTokenValidator;
@@ -38,6 +40,7 @@ use WPPack\Component\Security\Bridge\OAuth\UserResolution\OAuthUserResolverInter
 use WPPack\Component\Security\Exception\AuthenticationException;
 use WPPack\Component\Site\BlogContext;
 use WPPack\Component\Site\SiteRepository;
+use WPPack\Component\Transient\SiteTransientManager;
 use WPPack\Component\Transient\TransientManager;
 use WPPack\Component\User\UserRepository;
 
@@ -55,7 +58,7 @@ final class OAuthAuthenticatorTest extends TestCase
     protected function setUp(): void
     {
         $this->provider = $this->createMock(ProviderInterface::class);
-        $this->stateStore = new OAuthStateStore(new TransientManager());
+        $this->stateStore = new OAuthStateStore();
         $this->userResolver = $this->createMock(OAuthUserResolverInterface::class);
         $this->eventDispatcher = $this->createMock(EventDispatcherInterface::class);
 
@@ -79,6 +82,13 @@ final class OAuthAuthenticatorTest extends TestCase
         }
 
         return $response;
+    }
+
+    private const BROWSER = 'abababababababababababababababababababababababababababababababab';
+
+    private static function binding(): string
+    {
+        return hash('sha256', self::BROWSER);
     }
 
     private function createConfiguration(): OAuthConfiguration
@@ -118,7 +128,7 @@ final class OAuthAuthenticatorTest extends TestCase
 
     private function storeState(string $stateKey, ?string $codeVerifier = null, ?string $returnTo = null): StoredState
     {
-        $state = StoredState::create('test-nonce', $codeVerifier, $returnTo);
+        $state = StoredState::create('test-nonce', $codeVerifier, $returnTo, self::binding());
         $this->stateStore->store($stateKey, $state);
 
         return $state;
@@ -130,6 +140,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['code' => 'auth-code', 'state' => 'random-state'],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
@@ -143,6 +154,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             post: ['_wppack_oauth_token' => 'cross-site-token'],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/oauth/verify'],
         );
@@ -156,6 +168,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['code' => 'auth-code', 'state' => 'random-state'],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/login'],
         );
@@ -169,6 +182,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['state' => 'random-state'],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
@@ -182,6 +196,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['code' => 'auth-code'],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
@@ -198,6 +213,7 @@ final class OAuthAuthenticatorTest extends TestCase
         );
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['code' => 'auth-code', 'state' => 'random-state'],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/wp/oauth/callback'],
         );
@@ -211,6 +227,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['error' => 'access_denied', 'error_description' => 'User denied'],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
@@ -227,6 +244,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['error' => 'invalid_grant', 'error_description' => 'Authorization code expired'],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
@@ -246,6 +264,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['code' => 'auth-code', 'state' => 'invalid-state'],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
@@ -262,6 +281,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             post: ['_wppack_oauth_token' => 'some-token'],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/oauth/verify'],
         );
@@ -295,6 +315,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
 
@@ -318,6 +339,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
 
@@ -338,15 +360,16 @@ final class OAuthAuthenticatorTest extends TestCase
 
         $token = 'test-crosssite-auth-token';
         $timestamp = time();
-        $payload = $user->ID . '|' . $timestamp . '|' . $token;
+        $payload = $user->ID . '|' . $timestamp . '|' . self::binding() . '|' . $token;
         $hmac = wp_hash($payload);
 
-        set_transient(
+        set_site_transient(
             '_wppack_oauth_xsite_' . hash('sha256', $token),
             [
                 'user_id' => $user->ID,
                 'hmac' => $hmac,
                 'created_at' => $timestamp,
+                'browser_binding' => self::binding(),
             ],
             120,
         );
@@ -354,7 +377,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $crossSiteRedirector = new CrossSiteRedirector(
             new BlogContext(),
             new SiteRepository(),
-            new TransientManager(),
+            new SiteTransientManager(),
             allowedHosts: ['example.com'],
             verifyPath: '/oauth/verify',
         );
@@ -364,6 +387,7 @@ final class OAuthAuthenticatorTest extends TestCase
         );
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             post: ['_wppack_oauth_token' => $token],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/oauth/verify'],
         );
@@ -380,6 +404,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             post: ['other_param' => 'value'],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/oauth/verify'],
         );
@@ -393,6 +418,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['code' => 'auth-code', 'state' => 'random-state'],
             server: ['REQUEST_METHOD' => 'DELETE', 'REQUEST_URI' => '/oauth/callback'],
         );
@@ -406,6 +432,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['code' => '', 'state' => 'some-state'],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
@@ -422,6 +449,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['code' => 'auth-code', 'state' => ''],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
@@ -444,6 +472,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             post: ['returnTo' => 'https://evil.example.com/phishing'],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/oauth/verify'],
         );
@@ -529,6 +558,7 @@ final class OAuthAuthenticatorTest extends TestCase
         }, 10, 3);
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['code' => 'auth-code', 'state' => $stateKey],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
@@ -539,6 +569,128 @@ final class OAuthAuthenticatorTest extends TestCase
         self::assertTrue($passport->hasBadge(OAuthTokenBadge::class));
 
         remove_all_filters('pre_http_request');
+    }
+
+    /**
+     * A non-OIDC provider (GitHub-like) whose token and userinfo endpoints
+     * answer through pre_http_request; $tokenStatus is the token endpoint's.
+     */
+    private function userInfoFlow(int $tokenStatus = 200): void
+    {
+        $user = $this->createMock(\WP_User::class);
+        $user->ID = 42;
+        $user->roles = ['subscriber'];
+
+        $this->provider->method('getTokenEndpoint')->willReturn('https://github.com/login/oauth/access_token');
+        $this->provider->method('supportsOidc')->willReturn(false);
+        $this->provider->method('getUserInfoEndpoint')->willReturn('https://api.github.com/user');
+        $this->provider->method('normalizeUserInfo')->willReturnCallback(
+            static fn(array $data): array => ['sub' => (string) $data['id']],
+        );
+        $this->userResolver->method('resolveUser')->willReturn($user);
+
+        remove_filter('pre_http_request', [$this, 'mockHttpResponse'], 10);
+        add_filter('pre_http_request', static function ($response, $parsedArgs, $url) use ($tokenStatus) {
+            $token = str_contains((string) $url, 'access_token');
+
+            return [
+                'response' => ['code' => $token ? $tokenStatus : 200, 'message' => ''],
+                'headers' => ['content-type' => 'application/json'],
+                'body' => (string) json_encode($token ? ['access_token' => 'gho', 'token_type' => 'Bearer'] : ['id' => 12345]),
+            ];
+        }, 10, 3);
+    }
+
+    /**
+     * @param array<string, string> $cookies
+     */
+    private static function callbackRequest(string $state, array $cookies = [BrowserBinding::COOKIE_NAME => self::BROWSER], string $method = 'GET'): Request
+    {
+        $params = ['code' => 'auth-code', 'state' => $state];
+
+        return new Request(
+            query: $method === 'GET' ? $params : [],
+            post: $method === 'POST' ? $params : [],
+            cookies: $cookies,
+            server: ['REQUEST_METHOD' => $method, 'REQUEST_URI' => '/oauth/callback'],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>}>
+     */
+    public static function anotherBrowserProvider(): iterable
+    {
+        yield 'no binding cookie' => [[]];
+        yield 'another binding cookie' => [[BrowserBinding::COOKIE_NAME => str_repeat('cd', 32)]];
+        yield 'a malformed cookie' => [[BrowserBinding::COOKIE_NAME => 'x']];
+    }
+
+    #[Test]
+    #[DataProvider('anotherBrowserProvider')]
+    public function aCallbackCompletesOnlyInTheBrowserThatStartedTheLogin(array $cookies): void
+    {
+        $this->storeState('state-other-browser');
+        $this->userInfoFlow();
+
+        try {
+            $this->createAuthenticator(httpClient: new HttpClient())->authenticate(self::callbackRequest('state-other-browser', $cookies));
+            self::fail('Login CSRF: the callback was accepted in another browser.');
+        } catch (AuthenticationException) {
+            $this->addToAssertionCount(1);
+        } finally {
+            remove_all_filters('pre_http_request');
+        }
+    }
+
+    #[Test]
+    public function aFormPostCallbackIsSupported(): void
+    {
+        $this->storeState('state-form-post');
+        $this->userInfoFlow();
+        $authenticator = $this->createAuthenticator(httpClient: new HttpClient());
+        $request = self::callbackRequest('state-form-post', method: 'POST');
+
+        try {
+            self::assertTrue($authenticator->supports($request));
+            self::assertInstanceOf(SelfValidatingPassport::class, $authenticator->authenticate($request));
+        } finally {
+            remove_all_filters('pre_http_request');
+        }
+    }
+
+    #[Test]
+    public function aFailingTokenEndpointFailsTheLogin(): void
+    {
+        $this->storeState('state-token-500');
+        $this->userInfoFlow(tokenStatus: 500);
+
+        try {
+            $this->expectException(AuthenticationException::class);
+            $this->createAuthenticator(httpClient: new HttpClient())->authenticate(self::callbackRequest('state-token-500'));
+        } finally {
+            remove_all_filters('pre_http_request');
+        }
+    }
+
+    #[Test]
+    public function aLoginReturnsToTheUrlKeptWithItsState(): void
+    {
+        $returnTo = home_url('/wp-admin/edit.php');
+        $this->storeState('state-return-to', returnTo: $returnTo);
+        $this->userInfoFlow();
+        $authenticator = $this->createAuthenticator(httpClient: new HttpClient());
+        $request = self::callbackRequest('state-return-to');
+
+        try {
+            $passport = $authenticator->authenticate($request);
+            $response = $authenticator->onAuthenticationSuccess($request, new PostAuthenticationToken($passport->getUser(), ['subscriber']));
+        } finally {
+            remove_all_filters('pre_http_request');
+        }
+
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertSame($returnTo, $response->url);
     }
 
     #[Test]
@@ -603,7 +755,7 @@ final class OAuthAuthenticatorTest extends TestCase
         // We need to override the stored state nonce to match
         // Store state with the correct nonce
         $stateKey2 = 'test-state-oidc-real';
-        $state = StoredState::create($nonce, null, null);
+        $state = StoredState::create($nonce, null, null, self::binding());
         $this->stateStore->store($stateKey2, $state);
 
         // Mock token exchange (returns id_token)
@@ -623,6 +775,7 @@ final class OAuthAuthenticatorTest extends TestCase
         );
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['code' => 'auth-code', 'state' => $stateKey2],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
@@ -664,6 +817,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['code' => 'auth-code', 'state' => $stateKey],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
@@ -699,6 +853,7 @@ final class OAuthAuthenticatorTest extends TestCase
         );
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['code' => 'auth-code', 'state' => $stateKey],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
@@ -732,6 +887,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['code' => 'auth-code', 'state' => $stateKey],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
@@ -748,7 +904,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $crossSiteRedirector = new CrossSiteRedirector(
             new BlogContext(),
             new SiteRepository(),
-            new TransientManager(),
+            new SiteTransientManager(),
             allowedHosts: ['example.com'],
             verifyPath: '/oauth/verify',
         );
@@ -758,6 +914,7 @@ final class OAuthAuthenticatorTest extends TestCase
         );
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             post: ['_wppack_oauth_token' => 'invalid-token-xyz'],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/oauth/verify'],
         );
@@ -777,12 +934,13 @@ final class OAuthAuthenticatorTest extends TestCase
         $payload = $userId . '|' . $timestamp . '|' . $token;
         $hmac = wp_hash($payload);
 
-        set_transient(
+        set_site_transient(
             '_wppack_oauth_xsite_' . hash('sha256', $token),
             [
                 'user_id' => $userId,
                 'hmac' => $hmac,
                 'created_at' => $timestamp,
+                'browser_binding' => self::binding(),
             ],
             120,
         );
@@ -790,7 +948,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $crossSiteRedirector = new CrossSiteRedirector(
             new BlogContext(),
             new SiteRepository(),
-            new TransientManager(),
+            new SiteTransientManager(),
             allowedHosts: ['example.com'],
             verifyPath: '/oauth/verify',
         );
@@ -800,6 +958,7 @@ final class OAuthAuthenticatorTest extends TestCase
         );
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             post: ['_wppack_oauth_token' => $token],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/oauth/verify'],
         );
@@ -824,6 +983,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $siteUrl = home_url('/custom-page');
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             post: ['returnTo' => $siteUrl],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/oauth/verify'],
         );
@@ -846,6 +1006,7 @@ final class OAuthAuthenticatorTest extends TestCase
 
         // returnTo with no host
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             post: ['returnTo' => '/relative/path'],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/oauth/verify'],
         );
@@ -882,6 +1043,7 @@ final class OAuthAuthenticatorTest extends TestCase
         );
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['code' => 'auth-code', 'state' => $stateKey],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
@@ -917,6 +1079,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['code' => 'auth-code', 'state' => $stateKey],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
@@ -933,6 +1096,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['error' => 'server_error'],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
@@ -988,7 +1152,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $crossSiteRedirector = new CrossSiteRedirector(
             new BlogContext(),
             new SiteRepository(),
-            new TransientManager(),
+            new SiteTransientManager(),
             allowedHosts: ['example.com'],
             verifyPath: '/oauth/verify',
         );
@@ -999,6 +1163,7 @@ final class OAuthAuthenticatorTest extends TestCase
         );
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             query: ['code' => 'auth-code', 'state' => $stateKey],
             server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/oauth/callback'],
         );
@@ -1016,6 +1181,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator();
 
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             post: ['_wppack_oauth_token' => 'some-token'],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/wrong/path'],
         );
@@ -1036,6 +1202,7 @@ final class OAuthAuthenticatorTest extends TestCase
 
         // No returnTo in POST
         $request = new Request(
+            cookies: [BrowserBinding::COOKIE_NAME => self::BROWSER],
             post: [],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/oauth/verify'],
         );
