@@ -15,6 +15,7 @@ namespace WPPack\Component\Security\Bridge\Passkey\Ceremony;
 
 use Webauthn\AttestationStatement\AttestationStatementSupportManager;
 use Webauthn\AuthenticatorSelectionCriteria;
+use Webauthn\CeremonyStep\CeremonyStepManagerFactory;
 use Webauthn\Denormalizer\WebauthnSerializerFactory;
 use Webauthn\PublicKeyCredentialCreationOptions;
 use Webauthn\PublicKeyCredentialDescriptor;
@@ -131,6 +132,27 @@ final class CeremonyManager
     }
 
     /**
+     * The ceremony steps for $rpId. Only a localhost RP ID accepts an http
+     * origin, as browsers treat localhost as a secure context: for any other
+     * host, an http origin is refused.
+     */
+    public function createCeremonyStepManagerFactory(string $rpId): CeremonyStepManagerFactory
+    {
+        $factory = new CeremonyStepManagerFactory();
+
+        if (self::isLocalhost($rpId)) {
+            $factory->setSecuredRelyingPartyId([$rpId]);
+        }
+
+        return $factory;
+    }
+
+    public static function isLocalhost(string $rpId): bool
+    {
+        return $rpId === 'localhost' || str_ends_with($rpId, '.localhost');
+    }
+
+    /**
      * Retrieve and consume stored ceremony data by key.
      *
      * @return array{options: string, optionsClass: class-string, userId?: int, type: string}|null
@@ -142,7 +164,11 @@ final class CeremonyManager
             return null;
         }
 
-        $this->transients->delete($challengeKey);
+        // Only the request that deletes the challenge uses it: two requests
+        // with the same challenge could both have read it
+        if (!$this->transients->delete($challengeKey)) {
+            return null;
+        }
 
         $options = $data['options'] ?? null;
         $optionsClass = $data['optionsClass'] ?? null;

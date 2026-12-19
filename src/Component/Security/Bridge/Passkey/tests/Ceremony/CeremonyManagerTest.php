@@ -14,8 +14,10 @@ declare(strict_types=1);
 namespace WPPack\Component\Security\Bridge\Passkey\Tests\Ceremony;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Webauthn\CeremonyStep\CeremonyStepManagerFactory;
 use Webauthn\PublicKeyCredentialCreationOptions;
 use Webauthn\PublicKeyCredentialRequestOptions;
 use WPPack\Component\Security\Bridge\Passkey\Ceremony\CeremonyManager;
@@ -155,6 +157,45 @@ final class CeremonyManagerTest extends TestCase
         self::assertIsArray($consumed);
         self::assertSame('registration', $consumed['type']);
         self::assertFalse(get_transient($result['challengeKey']), 'challenge is single-use');
+    }
+
+    #[Test]
+    public function aChallengeAnotherRequestConsumedFirstIsNotUsed(): void
+    {
+        $ceremony = $this->ceremony();
+        $key = $ceremony->createAuthenticationOptions()['challengeKey'];
+
+        // Another request deletes the challenge between this one's read and delete
+        $race = static function () use ($key): void {
+            delete_option('_transient_' . $key);
+            wp_cache_delete($key, 'transient');
+        };
+        add_action('delete_transient_' . $key, $race);
+
+        try {
+            self::assertNull($ceremony->consumeChallenge($key));
+        } finally {
+            remove_action('delete_transient_' . $key, $race);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function rpIdProvider(): iterable
+    {
+        yield 'localhost' => ['localhost', true];
+        yield 'a .localhost name' => ['wp.localhost', true];
+        yield 'a domain' => ['example.com', false];
+        yield 'a domain ending in localhost' => ['notlocalhost', false];
+    }
+
+    #[Test]
+    #[DataProvider('rpIdProvider')]
+    public function onlyLocalhostAcceptsAnHttpOrigin(string $rpId, bool $localhost): void
+    {
+        self::assertSame($localhost, CeremonyManager::isLocalhost($rpId));
+        self::assertInstanceOf(CeremonyStepManagerFactory::class, $this->ceremony()->createCeremonyStepManagerFactory($rpId));
     }
 
     #[Test]

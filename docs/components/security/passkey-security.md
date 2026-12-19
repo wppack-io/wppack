@@ -34,8 +34,11 @@ $options = $ceremonyManager->createRegistrationOptions($user);
 // 認証オプション生成（ログインページ向け）
 $options = $ceremonyManager->createAuthenticationOptions();
 
-// チャレンジの消費（検証時に使用）
-$data = $ceremonyManager->consumeChallenge();
+// チャレンジの消費（検証時に使用）。1 回だけ使え、使えないときは null
+$data = $ceremonyManager->consumeChallenge($challengeKey);
+
+// 検証のセレモニーステップ（localhost の RP ID だけ http のオリジンを受け付ける）
+$factory = $ceremonyManager->createCeremonyStepManagerFactory($rpId);
 ```
 
 主な設定:
@@ -88,6 +91,13 @@ $name = AaguidResolver::resolve('unknown-aaguid');
 | `AuthenticationController` | `wppack/v1/passkey` | Assertion セレモニー（パブリック） |
 | `RegistrationController` | `wppack/v1/passkey` | Attestation セレモニー（要ログイン） |
 | `CredentialController` | `wppack/v1/passkey` | クレデンシャル CRUD（要ログイン） |
+
+### セキュリティ上の動作
+
+- **チャレンジは 1 回だけ**: `consumeChallenge()` は、チャレンジのトランジェントを自分で削除できたリクエストにだけデータを返します。同じチャレンジで同時に届いた 2 つのリクエストの片方は、`Invalid or expired challenge.` になります
+- **http のオリジン**: `localhost` と `*.localhost` の RP ID だけが http のオリジンを受け付けます（ブラウザが安全なコンテキストとして扱うため）。それ以外の RP ID では https のオリジンだけを受け付けます
+- **登録**: 登録のチャレンジは、それを作ったログイン中のユーザーにしか使えません。保存の直前に、ユーザーあたりの上限数（`maxCredentialsPerUser`）を改めて確認します
+- **ログイン**: パスキーの検証に通ったあと、`wp_signon()` と同じ `authenticate` フィルターでログインを確認し（スパムユーザーなどは 403）、`wp_login` アクションを実行します
 
 ## データモデル
 

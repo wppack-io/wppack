@@ -18,7 +18,6 @@ use Symfony\Component\Uid\Uuid;
 use Webauthn\AttestationStatement\AttestationStatementSupportManager;
 use Webauthn\AuthenticatorAssertionResponse;
 use Webauthn\AuthenticatorAssertionResponseValidator;
-use Webauthn\CeremonyStep\CeremonyStepManagerFactory;
 use Webauthn\CredentialRecord;
 use Webauthn\Denormalizer\WebauthnSerializerFactory;
 use Webauthn\PublicKeyCredential;
@@ -126,8 +125,7 @@ final class AuthenticationController extends AbstractRestController
 
             $rpId = $this->resolveRpId();
 
-            $ceFactory = new CeremonyStepManagerFactory();
-            $ceFactory->setSecuredRelyingPartyId([$rpId]);
+            $ceFactory = $this->ceremony->createCeremonyStepManagerFactory($rpId);
 
             $validator = AuthenticatorAssertionResponseValidator::create($ceFactory->requestCeremony());
             $updatedRecord = $validator->check(
@@ -146,7 +144,13 @@ final class AuthenticationController extends AbstractRestController
                 return $this->json(['error' => 'User not found.'], 400);
             }
 
-            $this->authenticationSession->login($user->ID, secure: is_ssl());
+            // The checks wp_signon() runs: a spam or otherwise blocked user does not log in
+            $error = $this->authenticationSession->checkLogin($user);
+            if ($error !== null) {
+                return $this->json(['error' => 'Passkey authentication failed.'], 403);
+            }
+
+            $this->authenticationSession->completeLogin($user, secure: is_ssl());
 
             return $this->json([
                 'success' => true,

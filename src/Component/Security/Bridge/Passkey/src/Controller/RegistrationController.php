@@ -17,7 +17,6 @@ use Psr\Log\LoggerInterface;
 use Webauthn\AttestationStatement\AttestationStatementSupportManager;
 use Webauthn\AuthenticatorAttestationResponse;
 use Webauthn\AuthenticatorAttestationResponseValidator;
-use Webauthn\CeremonyStep\CeremonyStepManagerFactory;
 use Webauthn\Denormalizer\WebauthnSerializerFactory;
 use Webauthn\PublicKeyCredential;
 use WPPack\Component\HttpFoundation\JsonResponse;
@@ -91,6 +90,17 @@ final class RegistrationController extends AbstractRestController
             return $this->json(['error' => 'Invalid or expired challenge.'], 400);
         }
 
+        // The challenge was made for the logged-in user: a passkey is saved
+        // for the user it was registered for, not for whoever completes it
+        if (($challengeData['userId'] ?? null) !== $user->ID) {
+            return $this->json(['error' => 'Invalid or expired challenge.'], 400);
+        }
+
+        // Checked again: several challenges may be open at once
+        if (\count($this->repository->findByUserId($user->ID)) >= $this->config->maxCredentialsPerUser) {
+            return $this->json(['error' => 'Maximum number of passkeys reached.'], 400);
+        }
+
         /** @var \Webauthn\PublicKeyCredentialCreationOptions $creationOptions */
         $creationOptions = $this->ceremony->deserializeOptions(
             $challengeData['options'],
@@ -112,8 +122,7 @@ final class RegistrationController extends AbstractRestController
 
             $rpId = $this->resolveRpId();
 
-            $ceFactory = new CeremonyStepManagerFactory();
-            $ceFactory->setSecuredRelyingPartyId([$rpId]);
+            $ceFactory = $this->ceremony->createCeremonyStepManagerFactory($rpId);
 
             $validator = AuthenticatorAttestationResponseValidator::create($ceFactory->creationCeremony());
             $source = $validator->check(

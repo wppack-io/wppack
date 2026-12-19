@@ -197,6 +197,47 @@ final class RegistrationControllerTest extends TestCase
     }
 
     #[Test]
+    public function aChallengeMadeForAnotherUserRegistersNothing(): void
+    {
+        $repo = new InMemoryCredentialRepository();
+        $controller = $this->controller(repo: $repo);
+        $challengeKey = $this->decode($controller->options($this->request()))['challengeKey'];
+        $other = (int) wp_insert_user([
+            'user_login' => 'pk_other_' . uniqid(),
+            'user_email' => 'pk_other_' . uniqid() . '@example.com',
+            'user_pass' => wp_generate_password(),
+        ]);
+        wp_set_current_user($other);
+
+        try {
+            $response = $controller->verify($this->request(['challengeKey' => $challengeKey]));
+        } finally {
+            wp_set_current_user($this->userId);
+            wp_delete_user($other);
+        }
+
+        self::assertSame(400, $response->statusCode);
+        self::assertSame('Invalid or expired challenge.', $this->decode($response)['error']);
+        self::assertSame([], $repo->findByUserId($other));
+    }
+
+    #[Test]
+    public function theLimitIsCheckedAgainWhenAPasskeyIsSaved(): void
+    {
+        // Two challenges opened while the user had room for one more passkey
+        $repo = new InMemoryCredentialRepository();
+        $config = new PasskeyConfiguration(rpId: 'example.test', maxCredentialsPerUser: 1);
+        $controller = $this->controller($config, $repo);
+        $challengeKey = $this->decode($controller->options($this->request()))['challengeKey'];
+        $repo->save($this->credential(1, $this->userId));
+
+        $response = $controller->verify($this->request(['challengeKey' => $challengeKey]));
+
+        self::assertSame(400, $response->statusCode);
+        self::assertSame('Maximum number of passkeys reached.', $this->decode($response)['error']);
+    }
+
+    #[Test]
     public function isLoggedInReflectsCurrentUser(): void
     {
         self::assertTrue($this->controller()->isLoggedIn($this->request()));
