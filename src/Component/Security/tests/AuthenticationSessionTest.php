@@ -93,6 +93,55 @@ final class AuthenticationSessionTest extends TestCase
     }
 
     #[Test]
+    public function aCallbackThatChecksTheLoginFormCanBeLeftOut(): void
+    {
+        $user = new \WP_User();
+        $user->ID = 42;
+        $user->user_login = 'check_login_captcha';
+        // As a CAPTCHA plugin does: no form response, no login
+        $captcha = static fn(mixed $u): mixed => new \WP_Error('captcha', 'Solve the CAPTCHA.');
+        $skip = static fn(array $callbacks): array => [...$callbacks, $captcha];
+        add_filter('authenticate', $captcha, 25, 3);
+        add_filter(AuthenticationSession::SKIPPED_CALLBACKS_FILTER, $skip);
+
+        try {
+            self::assertNull($this->authSession->checkLogin($user));
+
+            // Only for the check: the filter is as it was
+            self::assertSame(25, has_filter('authenticate', $captcha));
+            self::assertSame(3, $GLOBALS['wp_filter']['authenticate']->callbacks[25][_wp_filter_build_unique_id('authenticate', $captcha, 25)]['accepted_args']);
+        } finally {
+            remove_filter(AuthenticationSession::SKIPPED_CALLBACKS_FILTER, $skip);
+            remove_filter('authenticate', $captcha, 25);
+        }
+    }
+
+    #[Test]
+    public function otherCallbacksStillRunWhenSomeAreLeftOut(): void
+    {
+        $user = new \WP_User();
+        $user->ID = 42;
+        $user->user_login = 'check_login_lockout';
+        $captcha = static fn(mixed $u): mixed => new \WP_Error('captcha', 'Solve the CAPTCHA.');
+        $lockout = static fn(mixed $u): mixed => $u instanceof \WP_User ? new \WP_Error('locked_out', 'Locked out.') : $u;
+        $skip = static fn(array $callbacks): array => [$captcha];
+        add_filter('authenticate', $captcha, 25);
+        add_filter('authenticate', $lockout, 30);
+        add_filter(AuthenticationSession::SKIPPED_CALLBACKS_FILTER, $skip);
+
+        try {
+            $error = $this->authSession->checkLogin($user);
+        } finally {
+            remove_filter(AuthenticationSession::SKIPPED_CALLBACKS_FILTER, $skip);
+            remove_filter('authenticate', $captcha, 25);
+            remove_filter('authenticate', $lockout, 30);
+        }
+
+        self::assertInstanceOf(\WP_Error::class, $error);
+        self::assertSame('locked_out', $error->get_error_code());
+    }
+
+    #[Test]
     public function checkLoginRefusesAFilterThatSwapsTheUser(): void
     {
         $user = new \WP_User();

@@ -161,6 +161,17 @@ WordPress 標準の `wp-login.php` を使う場合（`FormLoginAuthenticator`）
 - トークン作成後、`AuthenticationSession::checkLogin()` で `authenticate` フィルターを適用します。マルチサイトのスパム判定（`wp_authenticate_spam_check`）や、ユーザーをロック・ブロックするプラグインが拒否した場合は認証失敗です
 - セッション確立は `AuthenticationSession::completeLogin()` で行い、Cookie 設定後に `wp_login` アクションを発火します（監査ログ、二要素認証プラグインなど）
 
+CAPTCHA やログインフォームのトークンを確かめるプラグインは、フォームの値が無いログインを拒否するので、SSO やパスキーのログインがすべて失敗します。そのコールバックは `wppack_security_check_login_skipped_callbacks` フィルター（`AuthenticationSession::SKIPPED_CALLBACKS_FILTER`）で、このチェックから外せます。外すのはチェックの間だけで、`wp-login.php` のログインではそのまま動きます。パスキーのログインも同じチェックを通ります。
+
+```php
+add_filter('wppack_security_check_login_skipped_callbacks', function (array $callbacks, WP_User $user): array {
+    // 例: CAPTCHA プラグインの authenticate コールバック
+    $callbacks[] = [My_Captcha_Plugin::instance(), 'verify_login'];
+
+    return $callbacks;
+}, 10, 2);
+```
+
 `authenticate` フィルターの中（`wp_signon()` 経由）で動く場合は、これらを `wp_signon()` 自身が行うため重複して実行しません。
 
 認証の途中（パスポートの作成、ユーザーの読み込み、トークンの作成）で起きた `RuntimeException` は、`AuthenticationManager` が `AuthenticationException`（元の例外を `getPrevious()` で参照可能）に変えて、ログインの失敗として扱います。ユーザーを保存できない、IdP に接続できないといった実行時の失敗で、ログイン画面が致命的エラーにならないようにするためです。`LogicException` や `\Error`（型エラーなど）はバグなので、変えずにそのまま投げます。
