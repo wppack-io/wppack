@@ -134,7 +134,13 @@ readonly class ScimUserRepository
             update_user_status($userId, 'deleted', 0);
         }
 
+        // Only the sites the user belongs to: set_role() on another site
+        // would make the user a member of it.
         $this->forEachSite(function () use ($userId, $defaultRole): void {
+            if (!is_user_member_of_blog($userId)) {
+                return;
+            }
+
             $user = $this->userRepository->find($userId);
             if ($user !== null && $user->roles === []) {
                 $user->set_role($defaultRole);
@@ -157,7 +163,14 @@ readonly class ScimUserRepository
             update_user_status($userId, 'deleted', 1);
         }
 
+        // Only the sites the user belongs to: set_role('') on another site
+        // would make the user a member of it, and reactivate() would then
+        // give the user the default role there.
         $this->forEachSite(function () use ($userId): void {
+            if (!is_user_member_of_blog($userId)) {
+                return;
+            }
+
             $user = $this->userRepository->find($userId);
             $user?->set_role('');
         });

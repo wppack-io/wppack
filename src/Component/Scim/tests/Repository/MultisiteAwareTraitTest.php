@@ -56,13 +56,18 @@ final class MultisiteAwareTraitTest extends TestCase
     #[Test]
     public function multisiteIteratesEachSite(): void
     {
+        self::requireMultisite();
+
         $siteA = new \stdClass();
         $siteA->blog_id = 1;
         $siteB = new \stdClass();
         $siteB->blog_id = 2;
 
         $repository = $this->createMock(SiteRepositoryInterface::class);
-        $repository->method('findAll')->willReturn([$siteA, $siteB]);
+        // Every site: get_sites() returns 100 unless told otherwise.
+        $repository->expects(self::once())->method('findAll')
+            ->with(['number' => 0])
+            ->willReturn([$siteA, $siteB]);
 
         $switcher = $this->createMock(BlogSwitcherInterface::class);
         $switcher->expects(self::exactly(2))
@@ -85,6 +90,8 @@ final class MultisiteAwareTraitTest extends TestCase
     #[Test]
     public function multisiteWithZeroSitesDoesNotInvokeCallback(): void
     {
+        self::requireMultisite();
+
         $repository = $this->createMock(SiteRepositoryInterface::class);
         $repository->method('findAll')->willReturn([]);
         $switcher = $this->createMock(BlogSwitcherInterface::class);
@@ -95,6 +102,28 @@ final class MultisiteAwareTraitTest extends TestCase
         });
 
         self::assertSame(0, $calls);
+    }
+
+    #[Test]
+    public function singleSiteRunsCallbackOnceWhenWiredForTheNetwork(): void
+    {
+        if (is_multisite()) {
+            self::markTestSkipped('get_sites() exists on a multisite.');
+        }
+
+        // The SCIM plugin always passes both; get_sites() does not exist on a
+        // single site, so the sites cannot be listed.
+        $repository = $this->createMock(SiteRepositoryInterface::class);
+        $repository->expects(self::never())->method('findAll');
+        $switcher = $this->createMock(BlogSwitcherInterface::class);
+        $switcher->expects(self::never())->method('runInBlog');
+
+        $calls = 0;
+        $this->harness($switcher, $repository)->run(function () use (&$calls): void {
+            $calls++;
+        });
+
+        self::assertSame(1, $calls);
     }
 
     #[Test]
@@ -124,5 +153,12 @@ final class MultisiteAwareTraitTest extends TestCase
         });
 
         self::assertSame(1, $calls);
+    }
+
+    private static function requireMultisite(): void
+    {
+        if (!is_multisite()) {
+            self::markTestSkipped('Needs a multisite: run with WP_MULTISITE=1.');
+        }
     }
 }

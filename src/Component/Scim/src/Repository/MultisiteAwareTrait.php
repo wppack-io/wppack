@@ -15,14 +15,21 @@ namespace WPPack\Component\Scim\Repository;
 
 trait MultisiteAwareTrait
 {
+    /**
+     * Runs the callback in every site of the network, or once in the current
+     * site on a single site (get_sites() only exists on a multisite).
+     */
     private function forEachSite(callable $callback): void
     {
-        if ($this->blogSwitcher !== null && $this->siteRepository !== null) {
-            foreach ($this->siteRepository->findAll() as $site) {
-                $this->blogSwitcher->runInBlog((int) $site->blog_id, $callback);
-            }
-        } else {
+        if ($this->blogSwitcher === null || $this->siteRepository === null || !is_multisite()) {
             $callback();
+
+            return;
+        }
+
+        // get_sites() returns 100 sites unless told otherwise.
+        foreach ($this->siteRepository->findAll(['number' => 0]) as $site) {
+            $this->blogSwitcher->runInBlog((int) $site->blog_id, $callback);
         }
     }
 }

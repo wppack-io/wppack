@@ -20,6 +20,8 @@ use WPPack\Component\Role\RoleProvider;
 use WPPack\Component\Scim\Exception\InvalidValueException;
 use WPPack\Component\Scim\Repository\ScimGroupRepository;
 use WPPack\Component\Scim\Schema\ScimConstants;
+use WPPack\Component\Site\BlogSwitcher;
+use WPPack\Component\Site\SiteRepository;
 use WPPack\Component\User\UserRepository;
 
 #[CoversClass(ScimGroupRepository::class)]
@@ -114,6 +116,20 @@ final class ScimGroupRepositoryTest extends TestCase
     }
 
     // ── create / update / delete ────────────────────────────────────
+
+    #[Test]
+    public function createAddsRoleWhenWiredForTheNetwork(): void
+    {
+        // As the SCIM plugin wires it: on a single site there is no
+        // get_sites(), and the role must still be added once.
+        $repository = new ScimGroupRepository($this->users, $this->roles, new BlogSwitcher(), new SiteRepository());
+        $name = 'scim_create_network_role_' . \uniqid();
+        $this->createdRoles[] = $name;
+
+        $repository->create($name, 'Network Role', ['read' => true]);
+
+        self::assertNotNull($repository->findByName($name));
+    }
 
     #[Test]
     public function createAddsRole(): void

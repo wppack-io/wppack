@@ -20,6 +20,8 @@ use WPPack\Component\Scim\Filter\FilterParser;
 use WPPack\Component\Scim\Filter\WpUserQueryAdapter;
 use WPPack\Component\Scim\Repository\ScimUserRepository;
 use WPPack\Component\Scim\Schema\ScimConstants;
+use WPPack\Component\Site\BlogSwitcher;
+use WPPack\Component\Site\SiteRepository;
 use WPPack\Component\User\UserRepository;
 
 #[CoversClass(ScimUserRepository::class)]
@@ -34,6 +36,16 @@ final class ScimUserRepositoryTest extends TestCase
         $this->repository = new ScimUserRepository(
             $this->users,
             new WpUserQueryAdapter($this->users),
+        );
+    }
+
+    private function networkRepository(): ScimUserRepository
+    {
+        return new ScimUserRepository(
+            $this->users,
+            new WpUserQueryAdapter($this->users),
+            new BlogSwitcher(),
+            new SiteRepository(),
         );
     }
 
@@ -198,6 +210,49 @@ final class ScimUserRepositoryTest extends TestCase
         self::assertFalse($this->repository->isActive($userId));
         $reloaded = new \WP_User($userId);
         self::assertSame([], $reloaded->roles);
+    }
+
+    #[Test]
+    public function deactivateClearsRolesWhenWiredForTheNetwork(): void
+    {
+        // As the SCIM plugin wires it: on a single site there is no
+        // get_sites(), and the role must still be cleared.
+        $repository = $this->networkRepository();
+        $userId = $this->insertUser('scim_deactivate_network');
+        (new \WP_User($userId))->set_role('editor');
+
+        $repository->deactivate($userId);
+
+        self::assertSame([], (new \WP_User($userId))->roles);
+
+        $repository->reactivate($userId, 'subscriber');
+
+        self::assertSame(['subscriber'], array_values((new \WP_User($userId))->roles));
+    }
+
+    #[Test]
+    public function deactivateLeavesTheSitesTheUserIsNotAMemberOf(): void
+    {
+        if (!is_multisite()) {
+            self::markTestSkipped('Needs a multisite: run with WP_MULTISITE=1.');
+        }
+
+        $siteId = wp_insert_site(['domain' => 'scim-' . \uniqid() . '.example.org', 'path' => '/']);
+        self::assertIsInt($siteId);
+
+        try {
+            $repository = $this->networkRepository();
+            $userId = $this->insertUser('scim_deactivate_member');
+            (new \WP_User($userId))->set_role('editor');
+
+            $repository->deactivate($userId);
+            $repository->reactivate($userId, 'subscriber');
+
+            self::assertFalse(is_user_member_of_blog($userId, $siteId), 'not made a member of another site');
+            self::assertTrue(is_user_member_of_blog($userId));
+        } finally {
+            wp_delete_site($siteId);
+        }
     }
 
     #[Test]
