@@ -100,7 +100,7 @@ src/Plugin/AmazonMailerPlugin/
 | wppack/dependency-injection | DI コンテナ |
 | wppack/kernel | プラグインブートストラップ（PluginInterface） |
 | wppack/hook | WordPress フック統合 |
-| wppack/option | WordPress options ラッパー（`OptionManager`、送信抑制リスト保存） |
+| wppack/option | WordPress options ラッパー（`SiteOptionManager`、送信抑制リスト保存） |
 | wppack/messenger | メッセージバス（バウンス/苦情ハンドラ） |
 
 ## 名前空間
@@ -188,7 +188,7 @@ DI サービスプロバイダ。以下のサービスを登録します:
 - `Mailer` — メーラー
 - `SesNotificationNormalizer` — SNS JSON パーサー
 - `OptionManager` — WordPress options ラッパー
-- `SuppressionList` — 送信抑制リスト（`OptionManager` を注入）
+- `SuppressionList` — 送信抑制リスト（`SiteOptionManager` を使う）
 - `BounceHandler` / `ComplaintHandler` — メッセージハンドラ（`SuppressionList` を注入、`messenger.message_handler` タグ）
 
 ### Message\SesBounceMessage / SesComplaintMessage
@@ -253,7 +253,7 @@ final readonly class SesNotificationNormalizer
 
 ### Handler\BounceHandler
 
-バウンス通知を処理し、バウンスしたメールアドレスを記録します。Permanent バウンスの場合は `wp_options` テーブルの送信抑制リスト（`wppack_ses_suppression_list`）に追加します。
+バウンス通知を処理し、バウンスしたメールアドレスを記録します。Permanent バウンスの場合は送信抑制リスト（ネットワークオプション `wppack_ses_suppression_list`）に追加します。
 
 ```php
 namespace WPPack\Plugin\AmazonMailerPlugin\Handler;
@@ -344,6 +344,8 @@ final readonly class CustomBounceHandler
 - **Permanent バウンス**: アドレスを小文字に正規化して追加
 - **苦情**: すべての苦情タイプでアドレスを追加
 - **Transient バウンス**: ログに記録するのみ（抑制リストには追加しない）
+
+このリストは記録用で、プラグインは送信前にこのリストを確認しません。載っているアドレスにも `wp_mail()` は送信を試みます。送信を止めたい場合は、SES のアカウント単位の抑制リスト（アカウントレベルのサプレッションリスト）を有効にしてください。SES はそこに載っているアドレスへの配信を落とします。
 
 ## 設定ページ
 
