@@ -69,6 +69,36 @@ final class AuroraDSQLWpdbIntegrationTest extends TestCase
         \wp_cache_flush();
     }
 
+    #[Test]
+    public function onUpdateCurrentTimestamp(): void
+    {
+        $wpdb = $this->testWpdb;
+        $wpdb->query('DROP TABLE IF EXISTS wpt_d_u');
+
+        try {
+            if ($wpdb->query("CREATE TABLE wpt_d_u (id int NOT NULL, n int, changed timestamp NOT NULL DEFAULT '2000-01-01 00:00:00' ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY (id))") === false) {
+                // Aurora DSQL has triggers since 2026-12-18; the proxy that
+                // stands in for it may not.
+                if (str_contains($wpdb->last_error, 'CREATE TRIGGER not supported')) {
+                    self::markTestSkipped('The DSQL proxy refuses CREATE TRIGGER.');
+                }
+
+                self::fail($wpdb->last_error);
+            }
+
+            $read = static fn(): string => (string) $wpdb->get_var('SELECT changed FROM wpt_d_u');
+            self::assertNotFalse($wpdb->query('INSERT INTO wpt_d_u (id, n) VALUES (1, 1)'), $wpdb->last_error);
+            self::assertNotFalse($wpdb->query('UPDATE wpt_d_u SET n = 1'), $wpdb->last_error);
+            self::assertSame('2000-01-01 00:00:00', $read(), 'nothing changed');
+            self::assertNotFalse($wpdb->query("UPDATE wpt_d_u SET n = 2, changed = '2001-01-01 00:00:00'"), $wpdb->last_error);
+            self::assertSame('2001-01-01 00:00:00', $read(), 'the column was set');
+            self::assertNotFalse($wpdb->query('UPDATE wpt_d_u SET n = 3'), $wpdb->last_error);
+            self::assertMatchesRegularExpression('/^20[2-9]\d-\d\d-\d\d \d\d:\d\d:\d\d$/', $read());
+        } finally {
+            $wpdb->query('DROP TABLE IF EXISTS wpt_d_u');
+        }
+    }
+
     protected function unsupportedTopics(): array
     {
         return ['locks (The Events Calendar, MainWP, Duplicator)'];

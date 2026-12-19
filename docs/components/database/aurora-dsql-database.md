@@ -70,7 +70,7 @@ define('DATABASE_DSN', 'dsql://admin@host/postgres?tokenDurationSecs=600&occMaxR
 
 ## 制限事項
 
-2026-12-16 時点の [AWS ドキュメント](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html)で確認した内容です。「変更」の列に印がないものは、AWS に申請しても引き上げられません。
+2026-12-18 時点の [AWS ドキュメント](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html)で確認した内容です。「変更」の列に印がないものは、AWS に申請しても引き上げられません。
 
 ### トランザクション
 
@@ -115,7 +115,6 @@ define('DATABASE_DSN', 'dsql://admin@host/postgres?tokenDurationSecs=600&occMaxR
 |------|------------|
 | 照合順序 | `C` だけ。`ORDER BY` は文字コードの順になり、大文字は小文字より前に並ぶ |
 | タイムゾーン | システムのタイムゾーンは UTC |
-| `ON UPDATE CURRENT_TIMESTAMP` | 使えない。トリガーもないため、`UPDATE` で値を設定する |
 | 一時テーブル、`GET_LOCK()` | 使えない |
 | 既存のカラム | 型の変更、`NOT NULL` の追加、主キーの変更、主キーのカラムの削除はできない |
 | PL/pgSQL | `EXCEPTION` ブロックと、明示的なカーソルは使えない |

@@ -732,7 +732,7 @@ PostgreSQL のサブセット。`AuroraDSQLQueryTranslator` はスキーマ操�
 | 式のインデックス `KEY k ((lower(c)))` | `CREATE INDEX ASYNC … ((lower(c)))`。関数は immutable でなければならない |
 | `RENAME TABLE a TO b, c TO d` | テーブルごとに `ALTER TABLE … RENAME TO`。インデックスの名前も変える |
 | `CREATE VIEW` の `ALGORITHM` / `DEFINER` | 外す。`SQL SECURITY INVOKER` は `WITH (security_invoker = true)` |
-| `ON UPDATE CURRENT_TIMESTAMP` | 付かない。`UPDATE` 文で値を設定する |
+| `ON UPDATE CURRENT_TIMESTAMP` | PostgreSQL と同じく PL/pgSQL のトリガーを作る（DSQL は 2026-12-18 からトリガーに対応） |
 | `TRUNCATE TABLE t` | `DELETE FROM "t"` の後、identity を 1 に戻す |
 | `LOCK IN SHARE MODE` / `FOR SHARE` | `FOR UPDATE` |
 | `NOWAIT` / `SKIP LOCKED` | 外す。DSQL はロックを待たず、衝突は `COMMIT` で報告される |
@@ -765,7 +765,7 @@ PostgreSQL のサブセット。`AuroraDSQLQueryTranslator` はスキーマ操�
 | 入力 | 理由 |
 |------|------|
 | `CREATE TEMPORARY TABLE …` | 一時テーブルがない。永続テーブルに読み替えると意図と変わる |
-| `CREATE TRIGGER …` | トリガがない |
+| MySQL の本体を持つ `CREATE TRIGGER …` | 本体は変換できない。PostgreSQL 用に書いたもの（`EXECUTE FUNCTION`）はそのまま実行する |
 | MySQL の本体を持つ `CREATE FUNCTION` / `CREATE PROCEDURE` | 本体は変換できない。PostgreSQL 用に書いたもの（`LANGUAGE sql` / `plpgsql`）はそのまま実行する |
 | `GET_LOCK()` / `RELEASE_LOCK()` など | アドバイザリロックがない |
 | `CREATE TABLE … AS SELECT` | 未対応。作成してから `INSERT … SELECT` する |

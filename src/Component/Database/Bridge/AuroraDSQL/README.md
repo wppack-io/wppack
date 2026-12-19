@@ -85,7 +85,7 @@ DDL statement per transaction.
 | `KEY k ((lower(c)))` | `CREATE INDEX ASYNC … ((lower(c)))`; the functions must be immutable |
 | `RENAME TABLE a TO b, c TO d` | one `ALTER TABLE … RENAME TO` for each, and the indexes are renamed along |
 | `ALGORITHM` / `DEFINER` of a view | left out; `SQL SECURITY INVOKER` becomes `WITH (security_invoker = true)` |
-| `ON UPDATE CURRENT_TIMESTAMP` | left out, set the column in the `UPDATE` |
+| `ON UPDATE CURRENT_TIMESTAMP` | a PL/pgSQL trigger, as on PostgreSQL |
 | `TRUNCATE TABLE t` | `DELETE FROM "t"`, then the identity restarts at 1 |
 | `LOCK IN SHARE MODE` / `FOR SHARE` | `FOR UPDATE` |
 | `NOWAIT` / `SKIP LOCKED` | left out: DSQL never waits for a lock, and reports a conflict at `COMMIT` |
@@ -120,11 +120,12 @@ Things to know when you use it:
 - Only `admin` creates objects in the `public` schema. Give other users a
   schema of their own and name it with `?schema=`.
 
-As of 2026-12-16. All limits are in the [AWS documentation](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html).
+As of 2026-12-18. All limits are in the [AWS documentation](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html).
 
 Refused with `UnsupportedFeatureException`: temporary tables, triggers,
 functions and procedures with a MySQL body (those written for PostgreSQL,
-`LANGUAGE sql` or `plpgsql`, run as they are), `GET_LOCK()` and its relatives,
+`LANGUAGE sql` or `plpgsql`, and triggers that `EXECUTE FUNCTION`, run as they
+are), `GET_LOCK()` and its relatives,
 `CREATE TABLE … AS SELECT`, a new type for a column, a primary key,
 `AUTO_INCREMENT` or generated column added to an existing table, a key of more
 than 8 columns, and a `CREATE TABLE` with a definition that cannot be parsed. No

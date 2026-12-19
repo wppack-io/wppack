@@ -211,14 +211,22 @@ final class AuroraDSQLQueryTranslatorTest extends TestCase
     }
 
     #[Test]
-    public function createTriggerIsRejected(): void
+    public function aTriggerWrittenForPostgreSQLRunsAsWritten(): void
+    {
+        $sql = 'CREATE TRIGGER trg_update BEFORE UPDATE ON t FOR EACH ROW EXECUTE FUNCTION fn()';
+
+        self::assertSame([$sql], (new AuroraDSQLQueryTranslator())->translate($sql));
+    }
+
+    #[Test]
+    public function aTriggerWithAMySQLBodyIsRejected(): void
     {
         $translator = new AuroraDSQLQueryTranslator();
 
         $this->expectException(UnsupportedFeatureException::class);
         $this->expectExceptionMessageMatches('/trigger/i');
 
-        $translator->translate('CREATE TRIGGER trg_update BEFORE UPDATE ON t FOR EACH ROW EXECUTE FUNCTION fn()');
+        $translator->translate('CREATE TRIGGER trg_update BEFORE UPDATE ON t FOR EACH ROW SET NEW.changed = NOW()');
     }
 
     #[Test]
@@ -247,29 +255,16 @@ final class AuroraDSQLQueryTranslatorTest extends TestCase
     }
 
     #[Test]
-    public function onUpdateCurrentTimestampTriggerArtifactIsDropped(): void
+    public function onUpdateCurrentTimestampIsKeptByATrigger(): void
     {
-        $translator = new AuroraDSQLQueryTranslator();
-
-        // The PostgreSQL translator emits CREATE FUNCTION + CREATE TRIGGER
-        // for MySQL "ON UPDATE CURRENT_TIMESTAMP". DSQL can't run either,
-        // but the CREATE TABLE itself is still valid (with the DEFAULT
-        // CURRENT_TIMESTAMP handled by PG). We silently drop the trigger
-        // artifact so existing WordPress DDL keeps flowing; updated_at
-        // maintenance on UPDATE becomes the application's responsibility.
-        $result = $translator->translate(
+        $result = (new AuroraDSQLQueryTranslator())->translate(
             'CREATE TABLE wp_posts (id BIGINT, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)',
         );
 
-        self::assertNotEmpty($result);
-        foreach ($result as $stmt) {
-            self::assertDoesNotMatchRegularExpression(
-                '/^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|TRIGGER)\b/i',
-                $stmt,
-                "Trigger / function artifact should be filtered: {$stmt}",
-            );
-        }
+        self::assertCount(3, $result);
         self::assertStringStartsWith('CREATE TABLE', $result[0]);
+        self::assertMatchesRegularExpression('/^CREATE OR REPLACE FUNCTION "_wppack_wp_posts_updated_at_update"\(\) RETURNS TRIGGER AS .* LANGUAGE plpgsql$/', $result[1]);
+        self::assertSame('CREATE OR REPLACE TRIGGER "_wppack_wp_posts_updated_at_update" BEFORE UPDATE ON "wp_posts" FOR EACH ROW EXECUTE FUNCTION "_wppack_wp_posts_updated_at_update"()', $result[2]);
     }
 
     // ── Keys of more than 8 columns ──

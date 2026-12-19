@@ -94,7 +94,8 @@ final class AuroraDSQLQueryTranslator implements QueryTranslatorInterface
             preg_match('/^(?:CREATE\s+(?:LOCAL\s+|GLOBAL\s+)?TEMP(?:ORARY)?|DROP\s+TEMPORARY)\s+TABLE\b/i', $sql) === 1
                 => 'Aurora DSQL has no temporary tables.',
             preg_match('/^CREATE\s+(?:DEFINER\s*=\s*\S+\s+)?(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\b/i', $sql) === 1
-                => 'Aurora DSQL has no triggers.',
+                && !PostgreSQLQueryTranslator::isNative($sql)
+                => 'Triggers run as written for PostgreSQL (EXECUTE FUNCTION of a plpgsql function); MySQL trigger bodies are not translated.',
             preg_match('/^CREATE\s+(?:DEFINER\s*=\s*\S+\s+)?(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b/i', $sql) === 1
                 && !PostgreSQLQueryTranslator::isNative($sql)
                 => 'Functions and procedures run as written for PostgreSQL (LANGUAGE sql or plpgsql); MySQL bodies are not translated.',
