@@ -319,10 +319,16 @@ final class PreSignedUrlController
      *   "key": "2024/01/a1b2c3d4e5f6a7b8-photo.jpg",
      *   "expires_in": 3600,
      *   "method": "POST",
+     *   "content_type": "image/jpeg",
      *   "fields": { "key": "wp-content/uploads/2024/01/...", "Content-Type": "image/jpeg",
      *               "x-amz-algorithm": "AWS4-HMAC-SHA256", "x-amz-credential": "...",
      *               "x-amz-date": "...", "Policy": "...", "X-Amz-Signature": "..." }
      * }
+     *
+     * The extension of filename must be one the current user may upload
+     * (wp_check_filetype()); otherwise 400. content_type is the type
+     * WordPress gives the extension, not the one the browser sent, and S3
+     * stores the file with it.
      */
     public function __invoke(Request $request): JsonResponse;
 }
@@ -685,7 +691,7 @@ const response = await fetch('/wp-json/wppack/v1/s3/presigned-url', {
     }),
 });
 
-const { url, key, method, fields } = await response.json();
+const { url, key, method, fields, content_type } = await response.json();
 
 // 2. S3 に直接アップロード（fields をすべて送り、ファイルは最後に "file" として送る）
 if (method === 'POST') {
@@ -694,7 +700,7 @@ if (method === 'POST') {
     form.append('file', file);
     await fetch(url, { method: 'POST', body: form });
 } else {
-    await fetch(url, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
+    await fetch(url, { method: 'PUT', headers: { 'Content-Type': content_type }, body: file });
 }
 
 // 3. Attachment を同期登録

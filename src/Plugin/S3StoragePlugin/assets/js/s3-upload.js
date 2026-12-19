@@ -121,7 +121,7 @@
             }
 
             xhr.open('PUT', presigned.url, true);
-            xhr.setRequestHeader('Content-Type', nativeFile.type || 'application/octet-stream');
+            xhr.setRequestHeader('Content-Type', presigned.content_type || nativeFile.type || 'application/octet-stream');
             xhr.send(nativeFile);
         });
     }

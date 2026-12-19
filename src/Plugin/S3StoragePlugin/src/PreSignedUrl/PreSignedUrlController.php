@@ -50,6 +50,16 @@ final class PreSignedUrlController extends AbstractRestController
 
         $contentLength = (int) $contentLength;
 
+        // As WordPress checks an upload: the extension must be one the current
+        // user may upload. The type is the one WordPress gives the extension,
+        // not the browser's, which varies by system; S3 stores it.
+        $type = wp_check_filetype(basename($filename))['type'];
+        if (!\is_string($type) || $type === '') {
+            return $this->json(['error' => sprintf('The file type of "%s" is not allowed.', basename($filename))], 400);
+        }
+
+        $contentType = $type;
+
         if (!$this->policy->isAllowedType($contentType)) {
             return $this->json(['error' => sprintf('Content type "%s" is not allowed.', $contentType)], 400);
         }
@@ -71,6 +81,7 @@ final class PreSignedUrlController extends AbstractRestController
             'key' => $result->key,
             'expires_in' => $result->expiresIn,
             'method' => $result->method,
+            'content_type' => $contentType,
             'fields' => (object) $result->fields,
         ]);
     }

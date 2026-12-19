@@ -106,6 +106,43 @@ final class PreSignedUrlControllerTest extends TestCase
     }
 
     #[Test]
+    public function refusesAnExtensionTheUserMayNotUpload(): void
+    {
+        $controller = $this->createController();
+
+        // Declared as an image, but named as a page.
+        $response = $controller->__invoke(new Request(
+            content: '{"filename":"evil.html","content_type":"image/jpeg","content_length":"1024"}',
+        ));
+
+        self::assertSame(400, $response->statusCode);
+    }
+
+    #[Test]
+    public function refusesAFileWithoutAnExtension(): void
+    {
+        $response = $this->createController()->__invoke(new Request(
+            content: '{"filename":"README","content_type":"text/plain","content_length":"1024"}',
+        ));
+
+        self::assertSame(400, $response->statusCode);
+    }
+
+    #[Test]
+    public function theContentTypeIsTheOneWordPressGivesTheExtension(): void
+    {
+        $response = $this->createController()->__invoke(new Request(
+            content: '{"filename":"archive.zip","content_type":"application/x-zip-compressed","content_length":"1024"}',
+        ));
+
+        self::assertSame(200, $response->statusCode);
+        $data = json_decode($response->content, true);
+        self::assertIsArray($data);
+        self::assertSame('application/zip', $data['content_type']);
+        self::assertSame('application/zip', $data['fields']['Content-Type']);
+    }
+
+    #[Test]
     public function returnsErrorWhenContentTypeNotAllowed(): void
     {
         $policy = new UploadPolicy(allowedMimeTypes: ['image/jpeg']);
