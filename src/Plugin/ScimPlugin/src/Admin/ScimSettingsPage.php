@@ -24,7 +24,7 @@ use WPPack\Component\Role\Attribute\IsGranted;
     menuLabel: 'SCIM',
     parent: 'options-general.php',
     position: 300,
-    scope: AdminScope::Network,
+    scope: AdminScope::Auto,
     textDomain: 'wppack-scim',
 )]
 #[IsGranted('manage_options')]

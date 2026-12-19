@@ -296,7 +296,7 @@ define('SCIM_BEARER_TOKEN', 'your-onelogin-provisioning-token');
 ### セキュリティ
 
 - `#[IsGranted('manage_options')]` による権限チェック。マルチサイトでは加えて `manage_network_options` が必要
-- 設定はネットワークオプション（`get_site_option` / `update_site_option`）に保存し、すべてのサイトで同じ設定を使います。マルチサイトで設定を変更できるのは `manage_network_options` 権限を持つユーザー（スーパー管理者）だけで、サイトの管理者（`manage_options`）は変更できません。サイトの管理者が自分のサイトにBearer トークンを設定し、ネットワーク全体のユーザーをプロビジョニングすることを防ぐためです。シングルサイトでは、これまでどおり `wp_options` に保存し、`manage_options` で変更できます。
+- 設定はネットワークオプション（`get_site_option` / `update_site_option`）に保存し、すべてのサイトで同じ設定を使います。マルチサイトで設定を変更できるのは `manage_network_options` 権限を持つユーザー（スーパー管理者）だけで、サイトの管理者（`manage_options`）は変更できません。サイトの管理者が自分のサイトにBearer トークンを設定し、ネットワーク全体のユーザーをプロビジョニングすることを防ぐためです。設定画面は、プラグインをネットワークで有効にしたかサイトごとに有効にしたかに関係なく、ネットワーク管理画面に置きます。シングルサイトでは、これまでどおり `wp_options` に保存し、サイトの管理画面から `manage_options` で変更できます。
 - PHP 定数/環境変数で設定されている項目は readonly 表示
 - Bearer トークンは API レスポンスでマスク（`ScimConfiguration::MASKED_VALUE`）
 - マスク値がそのまま送信された場合は既存値を保持

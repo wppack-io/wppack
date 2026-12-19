@@ -110,7 +110,9 @@ final class SamlLoginPlugin extends AbstractPlugin
 
             /** @var AdminPageRegistry $adminRegistry */
             $adminRegistry = $container->get(AdminPageRegistry::class);
-            $adminRegistry->register($settingsPage, $this->isNetworkActivated());
+            // The settings are the network's: on a network they are changed in the
+            // network admin, however the plugin is activated.
+            $adminRegistry->register($settingsPage, is_multisite());
         }
 
         // REST API Settings Endpoint

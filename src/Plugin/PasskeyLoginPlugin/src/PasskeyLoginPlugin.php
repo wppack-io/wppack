@@ -73,7 +73,9 @@ final class PasskeyLoginPlugin extends AbstractPlugin
         /** @var PasskeyLoginSettingsPage $settingsPage */
         $settingsPage = $container->get(PasskeyLoginSettingsPage::class);
         $settingsPage->setPluginFile($this->getFile());
-        $pageRegistry->register($settingsPage, $this->isNetworkActivated());
+        // The settings are the network's: on a network they are changed in the
+        // network admin, however the plugin is activated.
+        $pageRegistry->register($settingsPage, is_multisite());
 
         /** @var RestRegistry $restRegistry */
         $restRegistry = $container->get(RestRegistry::class);
