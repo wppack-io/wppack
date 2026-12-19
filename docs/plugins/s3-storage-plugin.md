@@ -138,12 +138,12 @@ WordPress コア / プラグイン
     │
     ├─ get_attached_file($id)
     │     → Media: AttachmentSubscriber
-    │     → s3://bucket/uploads/2024/01/photo.jpg
+    │     → s3://bucket/2024/01/photo.jpg
     │
     ├─ file_exists() / file_get_contents() / fopen()
-    │     → Storage: StorageStreamWrapper (s3:// プロトコル)
-    │     → Storage: S3StorageAdapter
-    │     → Amazon S3
+    │     → Storage: StorageStreamWrapper (s3:// プロトコル、ルート名はバケット名)
+    │     → Storage: S3StorageAdapter（アップロードパスを付ける）
+    │     → Amazon S3（キー: uploads/2024/01/photo.jpg）
     │
     └─ wp_get_attachment_url($id)
           → Media: AttachmentSubscriber
@@ -255,7 +255,7 @@ final class RegisterAttachmentController extends AbstractRestController
     /**
      * POST /wp-json/wppack/v1/s3/register-attachment
      *
-     * Request: { "key": "uploads/2024/01/abc123def-photo.jpg" }
+     * Request: { "key": "2024/01/abc123def-photo.jpg" }
      * Response: wp_prepare_attachment_for_js() 形式（201 Created）
      *
      * Errors:
@@ -725,8 +725,9 @@ const attachment = await regResponse.json();
 use WPPack\Component\Storage\Adapter\StorageAdapterInterface;
 
 $adapter = $container->get(StorageAdapterInterface::class);
+// アダプタのルートはアップロードパス: S3 のキーは uploads/2024/01/document.pdf
 $adapter->write(
-    path: 'uploads/2024/01/document.pdf',
+    path: '2024/01/document.pdf',
     contents: file_get_contents($localPath),
     metadata: ['Content-Type' => 'application/pdf'],
 );
@@ -741,7 +742,8 @@ $resolver = $container->get(UrlResolver::class);
 
 // CDN_URL が設定されていれば CDN URL を返す
 // 未設定の場合は S3 直接 URL を返す
-$url = $resolver->resolve('uploads/2024/01/photo.jpg');
+// キーはアップロードパスからの相対パス。URL にはアダプタがアップロードパスを入れる
+$url = $resolver->resolve('2024/01/photo.jpg');
 // => https://cdn.example.com/uploads/2024/01/photo.jpg
 ```
 

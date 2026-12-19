@@ -38,7 +38,6 @@ final class MigrateCommandTest extends TestCase
         $this->config = new StorageConfiguration(
             protocol: 's3',
             bucket: 'my-bucket',
-            prefix: 'uploads',
         );
         $this->command = new MigrateCommand($this->adapter, $this->config);
 
@@ -80,7 +79,7 @@ final class MigrateCommandTest extends TestCase
 
         self::assertSame(0, $exitCode);
         $outputText = $buffer->getBuffer();
-        self::assertStringContainsString('s3://my-bucket/uploads', $outputText);
+        self::assertStringContainsString('s3://my-bucket', $outputText);
         self::assertStringContainsString('Migration completed successfully', $outputText);
     }
 
@@ -132,7 +131,7 @@ final class MigrateCommandTest extends TestCase
         $exitCode = $this->command->run($input, $output);
 
         self::assertSame(0, $exitCode);
-        self::assertTrue($this->adapter->fileExists('uploads/' . $relPath . '/test-image.jpg'));
+        self::assertTrue($this->adapter->fileExists($relPath . '/test-image.jpg'));
         self::assertStringContainsString('Migrated: 1', $buffer->getBuffer());
 
         // Cleanup local file
@@ -165,7 +164,7 @@ final class MigrateCommandTest extends TestCase
         $exitCode = $this->command->run($input, $output);
 
         self::assertSame(0, $exitCode);
-        self::assertFalse($this->adapter->fileExists('uploads/' . $relPath . '/dry-run.jpg'));
+        self::assertFalse($this->adapter->fileExists($relPath . '/dry-run.jpg'));
         $outputText = $buffer->getBuffer();
         self::assertStringContainsString('Dry run mode enabled', $outputText);
         self::assertStringContainsString('[DRY RUN]', $outputText);
@@ -185,7 +184,7 @@ final class MigrateCommandTest extends TestCase
         file_put_contents($localFile, 'local content');
 
         // Pre-populate the storage with the file
-        $this->adapter->write('uploads/' . $relPath . '/already-there.jpg', 'existing content');
+        $this->adapter->write($relPath . '/already-there.jpg', 'existing content');
 
         $attachmentId = wp_insert_attachment([
             'post_title' => 'Already There',
@@ -203,7 +202,7 @@ final class MigrateCommandTest extends TestCase
 
         self::assertSame(0, $exitCode);
         // Original content should remain unchanged (not overwritten)
-        self::assertSame('existing content', $this->adapter->read('uploads/' . $relPath . '/already-there.jpg'));
+        self::assertSame('existing content', $this->adapter->read($relPath . '/already-there.jpg'));
         self::assertStringContainsString('Skipped: 1', $buffer->getBuffer());
 
         @unlink($localFile);
@@ -248,7 +247,7 @@ final class MigrateCommandTest extends TestCase
         $exitCode = $this->command->run($input, $output);
 
         self::assertSame(0, $exitCode);
-        self::assertFalse($this->adapter->fileExists('uploads/2024/04/missing-file.jpg'));
+        self::assertFalse($this->adapter->fileExists('2024/04/missing-file.jpg'));
     }
 
     #[Test]
@@ -285,9 +284,9 @@ final class MigrateCommandTest extends TestCase
         $exitCode = $this->command->run($input, $output);
 
         self::assertSame(0, $exitCode);
-        self::assertTrue($this->adapter->fileExists('uploads/' . $relPath . '/photo.jpg'));
-        self::assertTrue($this->adapter->fileExists('uploads/' . $relPath . '/photo-150x150.jpg'));
-        self::assertTrue($this->adapter->fileExists('uploads/' . $relPath . '/photo-300x200.jpg'));
+        self::assertTrue($this->adapter->fileExists($relPath . '/photo.jpg'));
+        self::assertTrue($this->adapter->fileExists($relPath . '/photo-150x150.jpg'));
+        self::assertTrue($this->adapter->fileExists($relPath . '/photo-300x200.jpg'));
         self::assertStringContainsString('Migrated: 3', $buffer->getBuffer());
 
         @unlink($fullDir . '/photo.jpg');
@@ -326,7 +325,7 @@ final class MigrateCommandTest extends TestCase
 
         self::assertSame(0, $exitCode);
         for ($i = 1; $i <= 3; $i++) {
-            self::assertTrue($this->adapter->fileExists('uploads/' . $relPath . "/batch-{$i}.jpg"));
+            self::assertTrue($this->adapter->fileExists($relPath . "/batch-{$i}.jpg"));
             @unlink($fullDir . "/batch-{$i}.jpg");
         }
     }

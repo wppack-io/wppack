@@ -16,17 +16,22 @@ namespace WPPack\Component\Media\Storage\Subscriber;
 use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
 use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Media\Storage\StorageConfiguration;
+use WPPack\Component\Media\Storage\StorageLocator;
 use WPPack\Component\Media\Storage\UrlResolver;
 use WPPack\Component\Site\BlogContext;
 use WPPack\Component\Site\BlogContextInterface;
 
 final readonly class UploadDirSubscriber
 {
+    private StorageLocator $locator;
+
     public function __construct(
-        private StorageConfiguration $config,
+        StorageConfiguration $config,
         private UrlResolver $urlResolver,
-        private BlogContextInterface $blogContext = new BlogContext(),
-    ) {}
+        BlogContextInterface $blogContext = new BlogContext(),
+    ) {
+        $this->locator = new StorageLocator($config, $blogContext);
+    }
 
     /**
      * Rewrite upload directory paths and URLs to use object storage.
@@ -37,26 +42,28 @@ final readonly class UploadDirSubscriber
         /** @var array<string, string> $dirs */
         $dirs = $event->filterValue;
 
-        $basePath = sprintf('%s://%s/%s', $this->config->protocol, $this->config->bucket, $this->config->prefix);
-        $baseUrl = $this->urlResolver->resolve($this->config->prefix);
-
-        // Preserve multisite subdirectory (e.g., /sites/2/)
-        $siteSubdir = '';
-        if ($this->blogContext->isMultisite()) {
-            $blogId = $this->blogContext->getCurrentBlogId();
-            if ($blogId !== $this->blogContext->getMainSiteId()) {
-                $siteSubdir = '/sites/' . $blogId;
-            }
-        }
+        // Uploads of another site of a network are under sites/{id}, as
+        // WordPress keeps them.
+        $siteDirectory = $this->locator->siteDirectory();
 
         // subdir contains date-based subdirectory (e.g., /2024/01)
         $subdir = $dirs['subdir'] ?? '';
 
-        $dirs['path'] = $basePath . $siteSubdir . $subdir;
-        $dirs['url'] = $baseUrl . $siteSubdir . $subdir;
-        $dirs['basedir'] = $basePath . $siteSubdir;
-        $dirs['baseurl'] = $baseUrl . $siteSubdir;
+        $dirs['path'] = $this->locator->path($siteDirectory . $subdir);
+        $dirs['url'] = $this->url($siteDirectory . $subdir);
+        $dirs['basedir'] = $this->locator->path($siteDirectory);
+        $dirs['baseurl'] = $this->url($siteDirectory);
 
         $event->filterValue = $dirs;
+    }
+
+    /**
+     * The URL of a directory, without a trailing slash.
+     */
+    private function url(string $key): string
+    {
+        $url = $this->urlResolver->resolve(ltrim($key, '/'));
+
+        return str_ends_with($url, '/') && !str_ends_with($url, '://') ? substr($url, 0, -1) : $url;
     }
 }

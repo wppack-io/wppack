@@ -18,6 +18,7 @@ use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
 use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Media\Storage\PrivateAttachmentChecker;
 use WPPack\Component\Media\Storage\StorageConfiguration;
+use WPPack\Component\Media\Storage\StorageLocator;
 use WPPack\Component\Storage\Adapter\StorageAdapterInterface;
 use WPPack\Component\Storage\Visibility;
 
@@ -28,12 +29,17 @@ use WPPack\Component\Storage\Visibility;
  */
 final readonly class PrivateAttachmentAclSubscriber
 {
+    private StorageLocator $locator;
+
     public function __construct(
-        private StorageConfiguration $config,
+        StorageConfiguration $config,
         private StorageAdapterInterface $adapter,
         private PrivateAttachmentChecker $checker,
         private ?LoggerInterface $logger = null,
-    ) {}
+        ?StorageLocator $locator = null,
+    ) {
+        $this->locator = $locator ?? new StorageLocator($config);
+    }
 
     /**
      * Set visibility on the main file and all thumbnails for private attachments.
@@ -60,7 +66,7 @@ final readonly class PrivateAttachmentAclSubscriber
         $visibility = Visibility::PRIVATE;
 
         // Set visibility on main file
-        $mainKey = $this->config->prefix . '/' . ltrim($file, '/');
+        $mainKey = $this->locator->uploadKey($file);
         $this->setVisibilitySafe($mainKey, $visibility);
 
         // Set visibility on all thumbnails

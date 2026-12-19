@@ -15,11 +15,11 @@ WordPress コアのアップロード処理
     ├─ upload_dir フィルタ
     │     → UploadDirSubscriber
     │     → path/basedir を stream wrapper パスに書き換え
-    │     → 例: s3://my-bucket/uploads/2024/01
+    │     → 例: s3://my-bucket/2024/01
     │
     ├─ file_put_contents() / fopen() + fwrite()
-    │     → StorageStreamWrapper (s3:// プロトコル)
-    │     → StorageAdapterInterface
+    │     → StorageStreamWrapper (s3:// プロトコル、ルート名はバケット名)
+    │     → StorageAdapterInterface（キー: 2024/01/photo.jpg）
     │     → オブジェクトストレージ
     │
     ├─ wp_get_attachment_url()
@@ -48,12 +48,12 @@ use WPPack\Component\Media\Storage\Subscriber\UploadDirSubscriber;
 
 | キー | 書き換え前 | 書き換え後 |
 |------|-----------|-----------|
-| `path` | `/var/www/html/wp-content/uploads/2024/01` | `s3://my-bucket/uploads/2024/01` |
-| `basedir` | `/var/www/html/wp-content/uploads` | `s3://my-bucket/uploads` |
+| `path` | `/var/www/html/wp-content/uploads/2024/01` | `s3://my-bucket/2024/01` |
+| `basedir` | `/var/www/html/wp-content/uploads` | `s3://my-bucket` |
 | `url` | `https://example.com/wp-content/uploads/2024/01` | `https://cdn.example.com/uploads/2024/01` |
 | `baseurl` | `https://example.com/wp-content/uploads` | `https://cdn.example.com/uploads` |
 
-`subdir`（日付ベースのサブディレクトリ: `/2024/01`）は WordPress コアの設定をそのまま維持します。
+`subdir`（日付ベースのサブディレクトリ: `/2024/01`）は WordPress コアの設定をそのまま維持します。URL はアダプタ（または `UrlResolver` の CDN URL）が返すもので、上の例はアダプタのルートが `uploads` の場合です。
 
 ### AttachmentSubscriber
 
@@ -125,10 +125,32 @@ use WPPack\Component\Media\Storage\StorageConfiguration;
 
 $config = new StorageConfiguration(
     protocol: 's3',           // stream wrapper のプロトコル
-    bucket: 'my-bucket',      // バケット名
-    prefix: 'uploads',        // キープレフィックス
-    cdnUrl: 'https://cdn.example.com',  // CDN URL（オプション）
+    bucket: 'my-bucket',      // バケット名（stream wrapper のルート名）
+    cdnUrl: 'https://cdn.example.com',  // CDN URL（オプション、dns-prefetch に使う）
 );
+```
+
+### キーとパス
+
+ストレージのキーは、アダプタのルートからの相対パスです。`wp-content/uploads` のようなプレフィックスはアダプタが持ちます（例: DSN `s3://my-bucket.s3.ap-northeast-1.amazonaws.com/wp-content/uploads`）。Media コンポーネントはプレフィックスを付けません。
+
+stream wrapper のパスは、バケット名をルート名として先頭に置きます。そのため、プロトコルは次のようにバケット名をルート名にして登録します。
+
+```php
+StorageStreamWrapper::register('s3', $adapter, 'my-bucket');
+
+// s3://my-bucket/2024/01/photo.jpg → アダプタのキー 2024/01/photo.jpg
+```
+
+キーとパスの変換は `StorageLocator` が行います。
+
+```php
+use WPPack\Component\Media\Storage\StorageLocator;
+
+$locator = new StorageLocator($config);
+$locator->path('2024/01/photo.jpg');           // => s3://my-bucket/2024/01/photo.jpg
+$locator->key('s3://my-bucket/2024/01/photo.jpg'); // => 2024/01/photo.jpg
+$locator->uploadKey('2024/01/photo.jpg');      // サイト 2 では => sites/2/2024/01/photo.jpg
 ```
 
 プロバイダ固有の設定クラス（例: `S3StorageConfiguration`）から `toStorageConfiguration()` で変換できます:
@@ -147,34 +169,34 @@ $storageConfig = $s3Config->toStorageConfiguration();
 
 ## UrlResolver
 
-ストレージキーを公開 URL に変換するリゾルバです。CDN URL が設定されている場合はそちらを優先します。
+ストレージキーを公開 URL に変換するリゾルバです。CDN URL が設定されている場合はそちらを優先します。CDN URL は、アダプタのルートを指す URL です。
 
 ```php
 use WPPack\Component\Media\Storage\UrlResolver;
 
 $resolver = new UrlResolver(
     adapter: $storageAdapter,
-    cdnUrl: 'https://cdn.example.com',
+    cdnUrl: 'https://cdn.example.com/uploads',
 );
 
 // CDN URL が設定されていれば:
-$resolver->resolve('uploads/2024/01/photo.jpg');
+$resolver->resolve('2024/01/photo.jpg');
 // => https://cdn.example.com/uploads/2024/01/photo.jpg
 
 // CDN URL が null の場合:
-$resolver->resolve('uploads/2024/01/photo.jpg');
-// => $adapter->publicUrl('uploads/2024/01/photo.jpg')
+$resolver->resolve('2024/01/photo.jpg');
+// => $adapter->publicUrl('2024/01/photo.jpg')
 ```
 
 ## マルチサイト対応
 
-マルチサイト環境では、`UploadDirSubscriber` がブログ ID に基づいてサブディレクトリを自動的に付与します。
+マルチサイト環境では、ブログ ID に基づいてサブディレクトリを自動的に付与します。`UploadDirSubscriber` のパスと URL のほか、アタッチメントの URL・削除・署名付き URL・移行コマンドのキーも同じです。
 
-| ブログ ID | パス |
-|-----------|------|
-| 1（メインサイト） | `s3://my-bucket/uploads/2024/01/photo.jpg` |
-| 2 | `s3://my-bucket/uploads/sites/2/2024/01/photo.jpg` |
-| 3 | `s3://my-bucket/uploads/sites/3/2024/01/photo.jpg` |
+| ブログ ID | パス | キー |
+|-----------|------|------|
+| 1（メインサイト） | `s3://my-bucket/2024/01/photo.jpg` | `2024/01/photo.jpg` |
+| 2 | `s3://my-bucket/sites/2/2024/01/photo.jpg` | `sites/2/2024/01/photo.jpg` |
+| 3 | `s3://my-bucket/sites/3/2024/01/photo.jpg` | `sites/3/2024/01/photo.jpg` |
 
 WordPress のマルチサイトデフォルトのパス構造（`/sites/{blog_id}/`）をそのまま踏襲します。メインサイト（blog_id = 1）にはサブディレクトリは付与されません。
 

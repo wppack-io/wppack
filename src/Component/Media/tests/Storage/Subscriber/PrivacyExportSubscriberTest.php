@@ -34,7 +34,6 @@ final class PrivacyExportSubscriberTest extends TestCase
         $this->config = new StorageConfiguration(
             protocol: 's3',
             bucket: 'my-bucket',
-            prefix: 'uploads',
         );
         $this->subscriber = new PrivacyExportSubscriber($this->config, $this->adapter);
     }
@@ -100,16 +99,9 @@ final class PrivacyExportSubscriberTest extends TestCase
         $createdEvent = new WordPressEvent('wp_privacy_personal_data_export_file_created', [$exportFilename]);
         $this->subscriber->onExportFileCreated($createdEvent);
 
-        // The file should have been uploaded to storage
-        $found = false;
-        foreach ($this->adapter->listContents('uploads', true) as $item) {
-            if (str_contains($item->path, $exportFilename)) {
-                $found = true;
-                self::assertSame('zip-contents', $this->adapter->read($item->path));
-                break;
-            }
-        }
-        self::assertTrue($found, 'Export file should be uploaded to storage');
+        // The exports directory is not in the storage here: the file goes
+        // to the default one.
+        self::assertSame('zip-contents', $this->adapter->read('wp-personal-data-exports/' . $exportFilename));
 
         // Local temp file and directory should be cleaned up
         self::assertFileDoesNotExist($localTempDir . $exportFilename);

@@ -34,7 +34,6 @@ final class SideloadSubscriberTest extends TestCase
         $this->config = new StorageConfiguration(
             protocol: 's3',
             bucket: 'my-bucket',
-            prefix: 'uploads',
         );
         $this->subscriber = new SideloadSubscriber($this->config, $this->adapter);
     }
@@ -58,7 +57,7 @@ final class SideloadSubscriberTest extends TestCase
         $result = $event->filterValue;
 
         // tmp_name should be rewritten to stream wrapper path
-        self::assertStringStartsWith('s3://my-bucket/uploads/', $result['tmp_name']);
+        self::assertStringStartsWith('s3://my-bucket/', $result['tmp_name']);
         self::assertStringContainsString('photo.jpg', $result['tmp_name']);
 
         // File should exist in storage

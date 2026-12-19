@@ -15,6 +15,10 @@ namespace WPPack\Component\Media\Storage;
 
 use WPPack\Component\Storage\Adapter\StorageAdapterInterface;
 
+/**
+ * Gives the public URL of a key. A CDN URL, when given, is the URL of the
+ * adapter's root; without one the adapter gives the URL.
+ */
 final readonly class UrlResolver
 {
     public function __construct(

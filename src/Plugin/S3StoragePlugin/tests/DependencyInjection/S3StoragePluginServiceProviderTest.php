@@ -18,10 +18,13 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use WPPack\Component\Asset\AssetManager;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
 use WPPack\Component\DependencyInjection\Reference;
 use WPPack\Component\DependencyInjection\ServiceProviderInterface;
+use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Media\AttachmentManager;
 use WPPack\Component\Media\AttachmentManagerInterface;
 use WPPack\Component\Media\Storage\StorageConfiguration;
@@ -450,17 +453,62 @@ final class S3StoragePluginServiceProviderTest extends TestCase
         $config = $this->createConfig();
         $adapter = S3StoragePluginServiceProvider::createS3StorageAdapter($s3Client, $config);
 
-        // Unregister if already registered from a previous test
-        if (\in_array('s3', stream_get_wrappers(), true)) {
-            stream_wrapper_unregister('s3');
-        }
-
-        S3StoragePluginServiceProvider::registerStreamWrapper($adapter);
+        S3StoragePluginServiceProvider::registerStreamWrapper($adapter, $config);
 
         self::assertContains('s3', stream_get_wrappers());
 
         // Clean up
         StorageStreamWrapper::unregister('s3');
+    }
+
+    #[Test]
+    public function uploadsAreWrittenUnderTheUploadsPathOnce(): void
+    {
+        $requests = [];
+        $http = new MockHttpClient(static function (string $method, string $url) use (&$requests): MockResponse {
+            $requests[] = $method . ' ' . $url;
+
+            return new MockResponse('', ['http_code' => 200]);
+        });
+        $s3Client = new S3Client([
+            'region' => 'us-east-1',
+            'endpoint' => 'http://s3.test',
+            'pathStyleEndpoint' => true,
+            'accessKeyId' => 'key',
+            'accessKeySecret' => 'secret',
+        ], null, $http);
+        $config = $this->createConfig(uploadsPath: 'wp-content/uploads', cdnUrl: 'https://cdn.example.com');
+        $adapter = S3StoragePluginServiceProvider::createS3StorageAdapter($s3Client, $config);
+        S3StoragePluginServiceProvider::registerStreamWrapper($adapter, $config);
+
+        try {
+            $subscriber = new UploadDirSubscriber(
+                $config->toStorageConfiguration(),
+                S3StoragePluginServiceProvider::createUrlResolver($adapter),
+            );
+            $event = new WordPressEvent('upload_dir', [[
+                'path' => '/var/www/html/wp-content/uploads/2026/12',
+                'url' => 'https://example.com/wp-content/uploads/2026/12',
+                'subdir' => '/2026/12',
+                'basedir' => '/var/www/html/wp-content/uploads',
+                'baseurl' => 'https://example.com/wp-content/uploads',
+                'error' => false,
+            ]]);
+            $subscriber->filterUploadDir($event);
+
+            /** @var array<string, string> $dirs */
+            $dirs = $event->filterValue;
+            self::assertSame('s3://test-bucket/2026/12', $dirs['path']);
+            self::assertSame('s3://test-bucket', $dirs['basedir']);
+            self::assertSame('https://cdn.example.com/wp-content/uploads/2026/12', $dirs['url']);
+            self::assertSame('https://cdn.example.com/wp-content/uploads', $dirs['baseurl']);
+
+            file_put_contents($dirs['path'] . '/a.txt', 'data');
+
+            self::assertContains('PUT http://s3.test/test-bucket/wp-content/uploads/2026/12/a.txt', $requests);
+        } finally {
+            StorageStreamWrapper::unregister('s3');
+        }
     }
 
     #[Test]
@@ -470,7 +518,7 @@ final class S3StoragePluginServiceProviderTest extends TestCase
         $config = $this->createConfig(cdnUrl: 'https://cdn.example.com');
         $adapter = S3StoragePluginServiceProvider::createS3StorageAdapter($s3Client, $config);
 
-        $resolver = S3StoragePluginServiceProvider::createUrlResolver($adapter, $config);
+        $resolver = S3StoragePluginServiceProvider::createUrlResolver($adapter);
 
         self::assertInstanceOf(UrlResolver::class, $resolver);
     }
@@ -482,7 +530,7 @@ final class S3StoragePluginServiceProviderTest extends TestCase
         $config = $this->createConfig();
         $adapter = S3StoragePluginServiceProvider::createS3StorageAdapter($s3Client, $config);
 
-        $resolver = S3StoragePluginServiceProvider::createUrlResolver($adapter, $config);
+        $resolver = S3StoragePluginServiceProvider::createUrlResolver($adapter);
 
         self::assertInstanceOf(UrlResolver::class, $resolver);
     }

@@ -38,7 +38,6 @@ final class PrivateAttachmentSubscriberTest extends TestCase
         $this->config = new StorageConfiguration(
             protocol: 's3',
             bucket: 'my-bucket',
-            prefix: 'uploads',
         );
         $this->checker = new PrivateAttachmentChecker();
 

@@ -19,6 +19,7 @@ use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Media\Storage\PrivateAttachmentChecker;
 use WPPack\Component\Media\Storage\SignedUrlCache;
 use WPPack\Component\Media\Storage\StorageConfiguration;
+use WPPack\Component\Media\Storage\StorageLocator;
 use WPPack\Component\Storage\Adapter\StorageAdapterInterface;
 
 final readonly class PrivateAttachmentSubscriber
@@ -29,13 +30,18 @@ final readonly class PrivateAttachmentSubscriber
     /** Cache TTL buffer: 1 hour shorter than expiration */
     private const CACHE_TTL_BUFFER_SECONDS = 3600;
 
+    private StorageLocator $locator;
+
     public function __construct(
-        private StorageConfiguration $config,
+        StorageConfiguration $config,
         private StorageAdapterInterface $adapter,
         private PrivateAttachmentChecker $checker,
         private SignedUrlCache $cache,
         private ?LoggerInterface $logger = null,
-    ) {}
+        ?StorageLocator $locator = null,
+    ) {
+        $this->locator = $locator ?? new StorageLocator($config);
+    }
 
     /**
      * Convert attachment URL to signed URL for private attachments.
@@ -57,7 +63,7 @@ final readonly class PrivateAttachmentSubscriber
             return;
         }
 
-        $key = $this->config->prefix . '/' . ltrim($file, '/');
+        $key = $this->locator->uploadKey($file);
         $signedUrl = $this->getSignedUrl($key);
 
         if ($signedUrl !== null) {
@@ -180,9 +186,9 @@ final readonly class PrivateAttachmentSubscriber
         $filename = basename((string) parse_url($url, \PHP_URL_PATH));
 
         if ($baseDir !== '.' && $baseDir !== '') {
-            return $this->config->prefix . '/' . $baseDir . '/' . $filename;
+            return $this->locator->uploadKey($baseDir . '/' . $filename);
         }
 
-        return $this->config->prefix . '/' . $filename;
+        return $this->locator->uploadKey($filename);
     }
 }

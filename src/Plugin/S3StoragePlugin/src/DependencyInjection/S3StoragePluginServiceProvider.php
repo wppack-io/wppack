@@ -142,13 +142,13 @@ final class S3StoragePluginServiceProvider implements ServiceProviderInterface
         $builder->register(StorageStreamWrapper::class . '.registrar')
             ->setClass(StorageStreamWrapper::class)
             ->setFactory([self::class, 'registerStreamWrapper'])
-            ->addArgument(new Reference(S3StorageAdapter::class));
+            ->addArgument(new Reference(S3StorageAdapter::class))
+            ->addArgument(new Reference(S3StorageConfiguration::class));
 
         // URL Resolver
         $builder->register(UrlResolver::class)
             ->setFactory([self::class, 'createUrlResolver'])
-            ->addArgument(new Reference(S3StorageAdapter::class))
-            ->addArgument(new Reference(S3StorageConfiguration::class));
+            ->addArgument(new Reference(S3StorageAdapter::class));
 
         // Media Storage Subscribers
         $builder->register(UploadDirSubscriber::class)
@@ -330,16 +330,22 @@ final class S3StoragePluginServiceProvider implements ServiceProviderInterface
         );
     }
 
-    public static function registerStreamWrapper(S3StorageAdapter $adapter): void
+    /**
+     * Paths name the bucket first ("s3://my-bucket/2024/01/a.jpg"); the
+     * adapter, rooted at the uploads path, is given the rest.
+     */
+    public static function registerStreamWrapper(S3StorageAdapter $adapter, S3StorageConfiguration $config): void
     {
-        StorageStreamWrapper::register('s3', $adapter);
+        StorageStreamWrapper::register('s3', $adapter, $config->bucket);
     }
 
-    public static function createUrlResolver(
-        S3StorageAdapter $adapter,
-        S3StorageConfiguration $config,
-    ): UrlResolver {
-        return new UrlResolver($adapter, $config->cdnUrl);
+    /**
+     * The adapter gives the URLs, of the CDN when there is one: it puts the
+     * uploads path in them.
+     */
+    public static function createUrlResolver(S3StorageAdapter $adapter): UrlResolver
+    {
+        return new UrlResolver($adapter);
     }
 
     public static function createAttachmentRegistrar(

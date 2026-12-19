@@ -31,7 +31,6 @@ final class StorageConfigurationTest extends TestCase
 
         self::assertSame('s3', $config->protocol);
         self::assertSame('my-bucket', $config->bucket);
-        self::assertSame('uploads', $config->prefix);
         self::assertNull($config->cdnUrl);
     }
 
@@ -41,26 +40,12 @@ final class StorageConfigurationTest extends TestCase
         $config = new StorageConfiguration(
             protocol: 'gcs',
             bucket: 'my-gcs-bucket',
-            prefix: 'wp-uploads',
             cdnUrl: 'https://cdn.example.com',
         );
 
         self::assertSame('gcs', $config->protocol);
         self::assertSame('my-gcs-bucket', $config->bucket);
-        self::assertSame('wp-uploads', $config->prefix);
         self::assertSame('https://cdn.example.com', $config->cdnUrl);
-    }
-
-    #[Test]
-    public function constructWithCustomPrefix(): void
-    {
-        $config = new StorageConfiguration(
-            protocol: 'azure',
-            bucket: 'my-container',
-            prefix: 'media/files',
-        );
-
-        self::assertSame('media/files', $config->prefix);
     }
 
     #[Test]

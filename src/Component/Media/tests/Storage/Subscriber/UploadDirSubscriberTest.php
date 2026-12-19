@@ -19,6 +19,7 @@ use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Media\Storage\StorageConfiguration;
 use WPPack\Component\Media\Storage\Subscriber\UploadDirSubscriber;
 use WPPack\Component\Media\Storage\UrlResolver;
+use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Component\Storage\Test\InMemoryStorageAdapter;
 
 final class UploadDirSubscriberTest extends TestCase
@@ -30,7 +31,6 @@ final class UploadDirSubscriberTest extends TestCase
         $config = new StorageConfiguration(
             protocol: 's3',
             bucket: 'my-bucket',
-            prefix: 'uploads',
         );
         $resolver = new UrlResolver($adapter);
         $subscriber = new UploadDirSubscriber($config, $resolver);
@@ -46,8 +46,8 @@ final class UploadDirSubscriberTest extends TestCase
         $event = new WordPressEvent('upload_dir', [$dirs]);
         $subscriber->filterUploadDir($event);
 
-        self::assertSame('s3://my-bucket/uploads/2024/01', $event->filterValue['path']);
-        self::assertSame('s3://my-bucket/uploads', $event->filterValue['basedir']);
+        self::assertSame('s3://my-bucket/2024/01', $event->filterValue['path']);
+        self::assertSame('s3://my-bucket', $event->filterValue['basedir']);
     }
 
     #[Test]
@@ -57,10 +57,9 @@ final class UploadDirSubscriberTest extends TestCase
         $config = new StorageConfiguration(
             protocol: 's3',
             bucket: 'my-bucket',
-            prefix: 'uploads',
             cdnUrl: 'https://cdn.example.com',
         );
-        $resolver = new UrlResolver($adapter, 'https://cdn.example.com');
+        $resolver = new UrlResolver($adapter, 'https://cdn.example.com/uploads');
         $subscriber = new UploadDirSubscriber($config, $resolver);
 
         $dirs = [
@@ -85,7 +84,6 @@ final class UploadDirSubscriberTest extends TestCase
         $config = new StorageConfiguration(
             protocol: 'gcs',
             bucket: 'my-gcs-bucket',
-            prefix: 'wp-uploads',
         );
         $resolver = new UrlResolver($adapter);
         $subscriber = new UploadDirSubscriber($config, $resolver);
@@ -101,8 +99,8 @@ final class UploadDirSubscriberTest extends TestCase
         $event = new WordPressEvent('upload_dir', [$dirs]);
         $subscriber->filterUploadDir($event);
 
-        self::assertSame('gcs://my-gcs-bucket/wp-uploads', $event->filterValue['path']);
-        self::assertSame('gcs://my-gcs-bucket/wp-uploads', $event->filterValue['basedir']);
+        self::assertSame('gcs://my-gcs-bucket', $event->filterValue['path']);
+        self::assertSame('gcs://my-gcs-bucket', $event->filterValue['basedir']);
     }
 
     #[Test]
@@ -112,9 +110,8 @@ final class UploadDirSubscriberTest extends TestCase
         $config = new StorageConfiguration(
             protocol: 'azure',
             bucket: 'my-container',
-            prefix: 'media',
         );
-        $resolver = new UrlResolver($adapter, 'https://cdn.azure.com');
+        $resolver = new UrlResolver($adapter, 'https://cdn.azure.com/media');
         $subscriber = new UploadDirSubscriber($config, $resolver);
 
         $dirs = [
@@ -128,9 +125,9 @@ final class UploadDirSubscriberTest extends TestCase
         $event = new WordPressEvent('upload_dir', [$dirs]);
         $subscriber->filterUploadDir($event);
 
-        self::assertSame('azure://my-container/media/2025/03', $event->filterValue['path']);
+        self::assertSame('azure://my-container/2025/03', $event->filterValue['path']);
         self::assertSame('https://cdn.azure.com/media/2025/03', $event->filterValue['url']);
-        self::assertSame('azure://my-container/media', $event->filterValue['basedir']);
+        self::assertSame('azure://my-container', $event->filterValue['basedir']);
         self::assertSame('https://cdn.azure.com/media', $event->filterValue['baseurl']);
     }
 
@@ -141,7 +138,6 @@ final class UploadDirSubscriberTest extends TestCase
         $config = new StorageConfiguration(
             protocol: 's3',
             bucket: 'my-bucket',
-            prefix: 'uploads',
         );
         $resolver = new UrlResolver($adapter);
         $subscriber = new UploadDirSubscriber($config, $resolver);
@@ -158,7 +154,36 @@ final class UploadDirSubscriberTest extends TestCase
         $subscriber->filterUploadDir($event);
 
         // InMemoryStorageAdapter returns 'memory://' prefix for publicUrl
-        self::assertSame('memory://uploads/2024/01', $event->filterValue['url']);
-        self::assertSame('memory://uploads', $event->filterValue['baseurl']);
+        self::assertSame('memory://2024/01', $event->filterValue['url']);
+        self::assertSame('memory://', $event->filterValue['baseurl']);
+    }
+
+    #[Test]
+    public function uploadsOfAnotherSiteAreUnderItsDirectory(): void
+    {
+        $blogContext = $this->createStub(BlogContextInterface::class);
+        $blogContext->method('isMultisite')->willReturn(true);
+        $blogContext->method('getCurrentBlogId')->willReturn(2);
+        $blogContext->method('getMainSiteId')->willReturn(1);
+
+        $subscriber = new UploadDirSubscriber(
+            new StorageConfiguration(protocol: 's3', bucket: 'my-bucket'),
+            new UrlResolver(new InMemoryStorageAdapter(), 'https://cdn.example.com/uploads'),
+            $blogContext,
+        );
+
+        $event = new WordPressEvent('upload_dir', [[
+            'path' => '/var/www/html/wp-content/uploads/sites/2/2024/01',
+            'url' => 'https://example.com/wp-content/uploads/sites/2/2024/01',
+            'subdir' => '/2024/01',
+            'basedir' => '/var/www/html/wp-content/uploads/sites/2',
+            'baseurl' => 'https://example.com/wp-content/uploads/sites/2',
+        ]]);
+        $subscriber->filterUploadDir($event);
+
+        self::assertSame('s3://my-bucket/sites/2/2024/01', $event->filterValue['path']);
+        self::assertSame('s3://my-bucket/sites/2', $event->filterValue['basedir']);
+        self::assertSame('https://cdn.example.com/uploads/sites/2/2024/01', $event->filterValue['url']);
+        self::assertSame('https://cdn.example.com/uploads/sites/2', $event->filterValue['baseurl']);
     }
 }

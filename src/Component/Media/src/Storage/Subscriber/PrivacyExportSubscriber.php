@@ -17,6 +17,7 @@ use Psr\Log\LoggerInterface;
 use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
 use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Media\Storage\StorageConfiguration;
+use WPPack\Component\Media\Storage\StorageLocator;
 use WPPack\Component\Storage\Adapter\StorageAdapterInterface;
 
 /**
@@ -35,11 +36,16 @@ final class PrivacyExportSubscriber
 
     private ?string $localTempDir = null;
 
+    private readonly StorageLocator $locator;
+
     public function __construct(
-        private readonly StorageConfiguration $config,
+        StorageConfiguration $config,
         private readonly StorageAdapterInterface $adapter,
         private readonly ?LoggerInterface $logger = null,
-    ) {}
+        ?StorageLocator $locator = null,
+    ) {
+        $this->locator = $locator ?? new StorageLocator($config);
+    }
 
     /**
      * Before WordPress writes the export file, redirect wp_privacy_exports_dir to local temp.
@@ -95,9 +101,9 @@ final class PrivacyExportSubscriber
             $files = [];
         }
 
-        // Get the exports directory relative path from WordPress
-        $exportsDir = wp_privacy_exports_dir();
-        $basedir = wp_upload_dir()['basedir'];
+        // The exports directory, as WordPress gives it: in the storage once
+        // the redirect is gone.
+        $exportsDir = rtrim(wp_privacy_exports_dir(), '/');
 
         foreach ($files as $localFile) {
             if (!is_file($localFile)) {
@@ -106,14 +112,8 @@ final class PrivacyExportSubscriber
 
             $filename = basename($localFile);
 
-            // Determine relative path within uploads using directory comparison
-            if (str_starts_with($exportsDir, $basedir)) {
-                $relativePath = ltrim(substr($exportsDir, \strlen($basedir)), '/');
-            } else {
-                $relativePath = 'wp-personal-data-exports/';
-            }
-
-            $key = $this->config->prefix . '/' . $relativePath . $filename;
+            $key = $this->locator->key($exportsDir . '/' . $filename)
+                ?? $this->locator->uploadKey('wp-personal-data-exports/' . $filename);
 
             $contents = @file_get_contents($localFile);
             if ($contents !== false) {

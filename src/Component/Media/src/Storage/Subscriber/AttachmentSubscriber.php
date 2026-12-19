@@ -16,16 +16,22 @@ namespace WPPack\Component\Media\Storage\Subscriber;
 use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
 use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Media\Storage\StorageConfiguration;
+use WPPack\Component\Media\Storage\StorageLocator;
 use WPPack\Component\Media\Storage\UrlResolver;
 use WPPack\Component\Storage\Adapter\StorageAdapterInterface;
 
 final readonly class AttachmentSubscriber
 {
+    private StorageLocator $locator;
+
     public function __construct(
         private StorageConfiguration $config,
         private UrlResolver $urlResolver,
         private StorageAdapterInterface $adapter,
-    ) {}
+        ?StorageLocator $locator = null,
+    ) {
+        $this->locator = $locator ?? new StorageLocator($config);
+    }
 
     /**
      * Convert WordPress attachment URL to CDN/storage URL.
@@ -41,7 +47,7 @@ final readonly class AttachmentSubscriber
             return;
         }
 
-        $key = $this->config->prefix . '/' . ltrim($file, '/');
+        $key = $this->locator->uploadKey($file);
 
         $event->filterValue = $this->urlResolver->resolve($key);
     }
@@ -65,21 +71,13 @@ final readonly class AttachmentSubscriber
         // Get the relative path from post meta (stored as relative to uploads dir)
         $relativePath = get_post_meta($attachmentId, '_wp_attached_file', true);
         if (\is_string($relativePath) && $relativePath !== '') {
-            $event->filterValue = sprintf(
-                '%s://%s/%s/%s',
-                $this->config->protocol,
-                $this->config->bucket,
-                $this->config->prefix,
-                ltrim($relativePath, '/'),
-            );
+            $event->filterValue = $this->locator->path($this->locator->uploadKey($relativePath));
 
             return;
         }
 
         // Fallback: treat the file path as relative
-        $key = ltrim($file, '/');
-
-        $event->filterValue = sprintf('%s://%s/%s/%s', $this->config->protocol, $this->config->bucket, $this->config->prefix, $key);
+        $event->filterValue = $this->locator->path($this->locator->uploadKey($file));
     }
 
     /**
@@ -97,7 +95,7 @@ final readonly class AttachmentSubscriber
         }
 
         $keysToDelete = [];
-        $key = $this->config->prefix . '/' . ltrim($file, '/');
+        $key = $this->locator->uploadKey($file);
         $keysToDelete[] = $key;
 
         // Delete thumbnails
@@ -135,7 +133,7 @@ final readonly class AttachmentSubscriber
             return;
         }
 
-        $key = $this->config->prefix . '/' . ltrim($file, '/');
+        $key = $this->locator->uploadKey($file);
 
         if ($this->adapter->fileExists($key)) {
             $objectMetadata = $this->adapter->metadata($key);
@@ -205,15 +203,15 @@ final readonly class AttachmentSubscriber
             return;
         }
 
-        // Extract the storage key prefix from the stream wrapper path
-        $pattern = sprintf('#^%s://%s/(.+)$#', preg_quote($this->config->protocol, '#'), preg_quote($this->config->bucket, '#'));
-        if (!preg_match($pattern, rtrim($dir, '/'), $matches)) {
+        // The key of the directory in the storage
+        $key = $this->locator->key(rtrim($dir, '/'));
+        if ($key === null || $key === '') {
             $event->filterValue = $event->filterValue ?? [];
 
             return;
         }
 
-        $prefix = $matches[1] . '/';
+        $prefix = $key . '/';
         $result = [];
 
         foreach ($this->adapter->listContents($prefix, false) as $object) {

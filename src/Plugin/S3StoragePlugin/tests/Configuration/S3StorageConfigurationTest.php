@@ -347,7 +347,6 @@ final class S3StorageConfigurationTest extends TestCase
         self::assertInstanceOf(StorageConfiguration::class, $storageConfig);
         self::assertSame('s3', $storageConfig->protocol);
         self::assertSame('test-bucket', $storageConfig->bucket);
-        self::assertSame('wp-uploads', $storageConfig->prefix);
         self::assertSame('https://cdn.example.com', $storageConfig->cdnUrl);
     }
 
@@ -364,7 +363,6 @@ final class S3StorageConfigurationTest extends TestCase
 
         self::assertSame('s3', $storageConfig->protocol);
         self::assertSame('test-bucket', $storageConfig->bucket);
-        self::assertSame('wp-content/uploads', $storageConfig->prefix);
         self::assertNull($storageConfig->cdnUrl);
     }
 

@@ -151,7 +151,6 @@ final readonly class S3StorageConfiguration
         return new StorageConfiguration(
             protocol: 's3',
             bucket: $this->bucket,
-            prefix: $this->uploadsPath,
             cdnUrl: $this->cdnUrl,
         );
     }

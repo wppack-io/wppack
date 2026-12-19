@@ -20,6 +20,7 @@ use WPPack\Component\Console\Input\InputInterface;
 use WPPack\Component\Console\Input\InputOption;
 use WPPack\Component\Console\Output\OutputStyle;
 use WPPack\Component\Media\Storage\StorageConfiguration;
+use WPPack\Component\Media\Storage\StorageLocator;
 use WPPack\Component\Storage\Adapter\StorageAdapterInterface;
 
 #[AsCommand(
@@ -28,10 +29,15 @@ use WPPack\Component\Storage\Adapter\StorageAdapterInterface;
 )]
 final class MigrateCommand extends AbstractCommand
 {
+    private readonly StorageLocator $locator;
+
     public function __construct(
         private readonly StorageAdapterInterface $adapter,
-        private readonly StorageConfiguration $config,
-    ) {}
+        StorageConfiguration $config,
+        ?StorageLocator $locator = null,
+    ) {
+        $this->locator = $locator ?? new StorageLocator($config);
+    }
 
     protected function configure(InputDefinition $definition): void
     {
@@ -58,12 +64,7 @@ final class MigrateCommand extends AbstractCommand
             $output->warning('Dry run mode enabled. No files will be copied.');
         }
 
-        $output->info(sprintf(
-            'Migrating uploads to %s://%s/%s',
-            $this->config->protocol,
-            $this->config->bucket,
-            $this->config->prefix,
-        ));
+        $output->info(sprintf('Migrating uploads to %s', $this->locator->path($this->locator->siteDirectory())));
 
         $uploadDir = wp_upload_dir();
         if ($uploadDir['error'] !== false) {
@@ -176,7 +177,7 @@ final class MigrateCommand extends AbstractCommand
 
         // Original file
         $localPath = $baseDir . '/' . $attachedFile;
-        $storageKey = $this->config->prefix . '/' . $attachedFile;
+        $storageKey = $this->locator->uploadKey($attachedFile);
         $files[$localPath] = $storageKey;
 
         // Thumbnails
@@ -187,7 +188,7 @@ final class MigrateCommand extends AbstractCommand
             foreach ($metadata['sizes'] as $size) {
                 if (isset($size['file']) && \is_string($size['file'])) {
                     $thumbPath = $directory . '/' . $size['file'];
-                    $files[$baseDir . '/' . $thumbPath] = $this->config->prefix . '/' . $thumbPath;
+                    $files[$baseDir . '/' . $thumbPath] = $this->locator->uploadKey($thumbPath);
                 }
             }
         }

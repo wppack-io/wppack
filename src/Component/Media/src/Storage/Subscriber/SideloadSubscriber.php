@@ -17,15 +17,21 @@ use Psr\Log\LoggerInterface;
 use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
 use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Media\Storage\StorageConfiguration;
+use WPPack\Component\Media\Storage\StorageLocator;
 use WPPack\Component\Storage\Adapter\StorageAdapterInterface;
 
 final readonly class SideloadSubscriber
 {
+    private StorageLocator $locator;
+
     public function __construct(
-        private StorageConfiguration $config,
+        StorageConfiguration $config,
         private StorageAdapterInterface $adapter,
         private ?LoggerInterface $logger = null,
-    ) {}
+        ?StorageLocator $locator = null,
+    ) {
+        $this->locator = $locator ?? new StorageLocator($config);
+    }
 
     /**
      * Move sideloaded files from system temp to storage before WordPress renames them.
@@ -50,7 +56,7 @@ final readonly class SideloadSubscriber
 
         // Generate a storage key based on the filename
         $filename = $file['name'] ?? basename($tmpName);
-        $key = $this->config->prefix . '/tmp/' . wp_unique_id('sideload_') . '_' . $filename;
+        $key = 'tmp/' . wp_unique_id('sideload_') . '_' . $filename;
 
         // Upload to storage via adapter
         $contents = @file_get_contents($tmpName);
@@ -66,12 +72,7 @@ final readonly class SideloadSubscriber
         @unlink($tmpName);
 
         // Rewrite tmp_name to stream wrapper path
-        $file['tmp_name'] = sprintf(
-            '%s://%s/%s',
-            $this->config->protocol,
-            $this->config->bucket,
-            $key,
-        );
+        $file['tmp_name'] = $this->locator->path($key);
 
         $event->filterValue = $file;
     }

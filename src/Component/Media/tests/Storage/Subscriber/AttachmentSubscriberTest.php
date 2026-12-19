@@ -17,8 +17,10 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Media\Storage\StorageConfiguration;
+use WPPack\Component\Media\Storage\StorageLocator;
 use WPPack\Component\Media\Storage\Subscriber\AttachmentSubscriber;
 use WPPack\Component\Media\Storage\UrlResolver;
+use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Component\Storage\Test\InMemoryStorageAdapter;
 
 final class AttachmentSubscriberTest extends TestCase
@@ -34,10 +36,9 @@ final class AttachmentSubscriberTest extends TestCase
         $this->config = new StorageConfiguration(
             protocol: 's3',
             bucket: 'my-bucket',
-            prefix: 'uploads',
             cdnUrl: 'https://cdn.example.com',
         );
-        $this->resolver = new UrlResolver($this->adapter, 'https://cdn.example.com');
+        $this->resolver = new UrlResolver($this->adapter, 'https://cdn.example.com/uploads');
         $this->subscriber = new AttachmentSubscriber($this->config, $this->resolver, $this->adapter);
     }
 
@@ -57,13 +58,13 @@ final class AttachmentSubscriberTest extends TestCase
         $this->subscriber->filterGetAttachedFile($event);
 
         // With WordPress, the method retrieves the relative path from post meta
-        self::assertStringStartsWith('s3://my-bucket/uploads/', $event->filterValue);
+        self::assertStringStartsWith('s3://my-bucket/', $event->filterValue);
     }
 
     #[Test]
     public function filterGetAttachedFilePreservesExistingStreamWrapperPath(): void
     {
-        $path = 's3://my-bucket/uploads/2024/01/image.jpg';
+        $path = 's3://my-bucket/2024/01/image.jpg';
         $event = new WordPressEvent('get_attached_file', [$path, 1]);
         $this->subscriber->filterGetAttachedFile($event);
 
@@ -76,13 +77,13 @@ final class AttachmentSubscriberTest extends TestCase
         $event = new WordPressEvent('get_attached_file', ['2024/01/image.jpg', 1]);
         $this->subscriber->filterGetAttachedFile($event);
 
-        self::assertSame('s3://my-bucket/uploads/2024/01/image.jpg', $event->filterValue);
+        self::assertSame('s3://my-bucket/2024/01/image.jpg', $event->filterValue);
     }
 
     #[Test]
     public function setFilesizeInMetaRetrievesSizeFromStorage(): void
     {
-        $this->adapter->write('uploads/2024/01/image.jpg', str_repeat('x', 12345));
+        $this->adapter->write('2024/01/image.jpg', str_repeat('x', 12345));
 
         // This test would require WordPress to retrieve post meta
         $metadata = ['file' => '2024/01/image.jpg'];
@@ -106,7 +107,7 @@ final class AttachmentSubscriberTest extends TestCase
     {
         $meta = ['aperture' => '2.8', 'credit' => 'test'];
 
-        $event = new WordPressEvent('wp_read_image_metadata', [$meta, 's3://my-bucket/uploads/2024/01/image.jpg']);
+        $event = new WordPressEvent('wp_read_image_metadata', [$meta, 's3://my-bucket/2024/01/image.jpg']);
         $this->subscriber->filterReadImageMetadata($event);
 
         self::assertFalse($event->filterValue);
@@ -174,7 +175,6 @@ final class AttachmentSubscriberTest extends TestCase
         $config = new StorageConfiguration(
             protocol: 's3',
             bucket: 'my-bucket',
-            prefix: 'uploads',
         );
         $resolver = new UrlResolver($this->adapter);
         $subscriber = new AttachmentSubscriber($config, $resolver, $this->adapter);
@@ -189,13 +189,13 @@ final class AttachmentSubscriberTest extends TestCase
     #[Test]
     public function filterUniqueFilenameFileListReturnsFilesFromStorage(): void
     {
-        $this->adapter->write('uploads/2024/01/image.jpg', 'content');
-        $this->adapter->write('uploads/2024/01/photo.png', 'content');
-        $this->adapter->write('uploads/2024/01/document.pdf', 'content');
+        $this->adapter->write('2024/01/image.jpg', 'content');
+        $this->adapter->write('2024/01/photo.png', 'content');
+        $this->adapter->write('2024/01/document.pdf', 'content');
 
         $event = new WordPressEvent('pre_wp_unique_filename_file_list', [
             null,
-            's3://my-bucket/uploads/2024/01',
+            's3://my-bucket/2024/01',
             'image.jpg',
         ]);
         $this->subscriber->filterUniqueFilenameFileList($event);
@@ -235,9 +235,9 @@ final class AttachmentSubscriberTest extends TestCase
     public function onDeleteAttachmentDeletesFileAndThumbnails(): void
     {
         // Create an attachment with metadata
-        $this->adapter->write('uploads/2024/01/image.jpg', 'original image content');
-        $this->adapter->write('uploads/2024/01/image-150x150.jpg', 'thumbnail');
-        $this->adapter->write('uploads/2024/01/image-300x200.jpg', 'medium');
+        $this->adapter->write('2024/01/image.jpg', 'original image content');
+        $this->adapter->write('2024/01/image-150x150.jpg', 'thumbnail');
+        $this->adapter->write('2024/01/image-300x200.jpg', 'medium');
 
         $attachmentId = wp_insert_attachment([
             'post_title' => 'Test Image',
@@ -257,9 +257,9 @@ final class AttachmentSubscriberTest extends TestCase
         $event = new WordPressEvent('delete_attachment', [$attachmentId]);
         $this->subscriber->onDeleteAttachment($event);
 
-        self::assertFalse($this->adapter->fileExists('uploads/2024/01/image.jpg'));
-        self::assertFalse($this->adapter->fileExists('uploads/2024/01/image-150x150.jpg'));
-        self::assertFalse($this->adapter->fileExists('uploads/2024/01/image-300x200.jpg'));
+        self::assertFalse($this->adapter->fileExists('2024/01/image.jpg'));
+        self::assertFalse($this->adapter->fileExists('2024/01/image-150x150.jpg'));
+        self::assertFalse($this->adapter->fileExists('2024/01/image-300x200.jpg'));
     }
 
     #[Test]
@@ -280,7 +280,7 @@ final class AttachmentSubscriberTest extends TestCase
     #[Test]
     public function onDeleteAttachmentHandlesNoThumbnails(): void
     {
-        $this->adapter->write('uploads/document.pdf', 'pdf content');
+        $this->adapter->write('document.pdf', 'pdf content');
 
         $attachmentId = wp_insert_attachment([
             'post_title' => 'PDF',
@@ -294,7 +294,7 @@ final class AttachmentSubscriberTest extends TestCase
         $event = new WordPressEvent('delete_attachment', [$attachmentId]);
         $this->subscriber->onDeleteAttachment($event);
 
-        self::assertFalse($this->adapter->fileExists('uploads/document.pdf'));
+        self::assertFalse($this->adapter->fileExists('document.pdf'));
     }
 
     #[Test]
@@ -344,13 +344,13 @@ final class AttachmentSubscriberTest extends TestCase
         $event = new WordPressEvent('get_attached_file', ['/var/www/html/wp-content/uploads/2024/06/banner.png', $attachmentId]);
         $this->subscriber->filterGetAttachedFile($event);
 
-        self::assertSame('s3://my-bucket/uploads/2024/06/banner.png', $event->filterValue);
+        self::assertSame('s3://my-bucket/2024/06/banner.png', $event->filterValue);
     }
 
     #[Test]
     public function setFilesizeInMetaFetchesSizeFromStorage(): void
     {
-        $this->adapter->write('uploads/2024/01/sized.jpg', str_repeat('x', 54321));
+        $this->adapter->write('2024/01/sized.jpg', str_repeat('x', 54321));
 
         $attachmentId = wp_insert_attachment([
             'post_title' => 'Sized',
@@ -405,5 +405,39 @@ final class AttachmentSubscriberTest extends TestCase
         $event = new WordPressEvent('wp_read_image_metadata', [false, 's3://bucket/file.jpg']);
         $this->subscriber->filterReadImageMetadata($event);
         self::assertFalse($event->filterValue);
+    }
+
+    #[Test]
+    public function anAttachmentOfAnotherSiteIsUnderItsDirectory(): void
+    {
+        $blogContext = $this->createStub(BlogContextInterface::class);
+        $blogContext->method('isMultisite')->willReturn(true);
+        $blogContext->method('getCurrentBlogId')->willReturn(2);
+        $blogContext->method('getMainSiteId')->willReturn(1);
+        $subscriber = new AttachmentSubscriber(
+            $this->config,
+            $this->resolver,
+            $this->adapter,
+            new StorageLocator($this->config, $blogContext),
+        );
+
+        $attachmentId = wp_insert_attachment([
+            'post_title' => 'Site 2',
+            'post_mime_type' => 'image/jpeg',
+            'post_status' => 'inherit',
+        ], '2024/01/site.jpg');
+        update_post_meta($attachmentId, '_wp_attached_file', '2024/01/site.jpg');
+
+        $url = new WordPressEvent('wp_get_attachment_url', ['https://example.com/old.jpg', $attachmentId]);
+        $subscriber->filterAttachmentUrl($url);
+        self::assertSame('https://cdn.example.com/uploads/sites/2/2024/01/site.jpg', $url->filterValue);
+
+        $file = new WordPressEvent('get_attached_file', ['/var/www/html/wp-content/uploads/sites/2/2024/01/site.jpg', $attachmentId]);
+        $subscriber->filterGetAttachedFile($file);
+        self::assertSame('s3://my-bucket/sites/2/2024/01/site.jpg', $file->filterValue);
+
+        $this->adapter->write('sites/2/2024/01/site.jpg', 'content');
+        $subscriber->onDeleteAttachment(new WordPressEvent('delete_attachment', [$attachmentId]));
+        self::assertFalse($this->adapter->fileExists('sites/2/2024/01/site.jpg'));
     }
 }
