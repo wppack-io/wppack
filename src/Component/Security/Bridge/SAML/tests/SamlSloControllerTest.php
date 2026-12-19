@@ -93,12 +93,14 @@ final class SamlSloControllerTest extends TestCase
     /**
      * The IdP's LogoutRequest for the given NameID, signed with its key.
      */
-    private function idpLogoutRequest(string $nameId = 'user@example.com', bool $signed = true): void
+    private function idpLogoutRequest(?string $nameId = 'user@example.com', bool $signed = true): void
     {
         $logoutRequest = new LogoutRequest();
         $logoutRequest->setID('_idp_logout_' . uniqid());
         $logoutRequest->setIssuer(new Issuer('https://idp.example.com'));
-        $logoutRequest->setNameID(new NameID($nameId));
+        if ($nameId !== null) {
+            $logoutRequest->setNameID(new NameID($nameId));
+        }
 
         if ($signed) {
             $signature = $this->createMock(AbstractSignatureReader::class);
@@ -159,6 +161,23 @@ final class SamlSloControllerTest extends TestCase
         self::assertSame(400, $response->statusCode);
         self::assertSame($userId, get_current_user_id(), 'still logged in');
         self::assertSame('user@example.com', $this->sessionManager->getNameId($userId));
+    }
+
+    #[Test]
+    public function aLogoutRequestWithoutAPlainNameIdNamesNoOne(): void
+    {
+        // An EncryptedID: no NameID this SP can read
+        $userId = $this->loggedInSamlUser('slo_encrypted_');
+        $this->idpLogoutRequest(nameId: null);
+        $request = new Request(
+            query: ['SAMLRequest' => 'encoded-request'],
+            server: ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/saml/slo'],
+        );
+
+        $response = $this->controller($request)();
+
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertSame($userId, get_current_user_id(), 'still logged in');
     }
 
     #[Test]

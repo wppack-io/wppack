@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Security\Bridge\SAML;
 
+use LightSaml\Model\Assertion\NameID;
+use LightSaml\Model\Protocol\LogoutRequest;
 use WPPack\Component\HttpFoundation\RedirectResponse;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\HttpFoundation\Response;
@@ -62,7 +64,7 @@ final class SamlSloController
         $userId = $this->authSession->getCurrentUserId();
         $nameId = $userId > 0 ? $this->sessionManager->getNameId($userId) : null;
 
-        if ($nameId !== null && $logoutRequest->getNameID()->getValue() === $nameId) {
+        if ($nameId !== null && self::nameIdOf($logoutRequest) === $nameId) {
             // Cleared first: the logout must not send a LogoutRequest back.
             $this->sessionManager->clear($userId);
             $this->authSession->logout();
@@ -114,4 +116,16 @@ final class SamlSloController
         return home_url();
     }
 
+
+    /**
+     * The request's NameID, or null when it has no plain one (an
+     * EncryptedID): LightSAML documents a NameID, but returns null then.
+     */
+    private static function nameIdOf(LogoutRequest $logoutRequest): ?string
+    {
+        /** @var NameID|null $nameId */
+        $nameId = $logoutRequest->getNameID();
+
+        return $nameId?->getValue();
+    }
 }

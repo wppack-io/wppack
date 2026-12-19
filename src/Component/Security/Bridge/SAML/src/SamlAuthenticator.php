@@ -16,6 +16,7 @@ namespace WPPack\Component\Security\Bridge\SAML;
 use LightSaml\Context\Profile\MessageContext;
 use LightSaml\Helper;
 use LightSaml\Model\Assertion\Assertion;
+use LightSaml\Model\Assertion\NameID;
 use LightSaml\Model\Protocol\Response as SamlResponse;
 use LightSaml\Model\XmlDSig\AbstractSignatureReader;
 use LightSaml\SamlConstants;
@@ -153,7 +154,11 @@ final class SamlAuthenticator implements AuthenticatorInterface
 
         $linkUser = $this->linkUser($request, $remembered);
 
-        $nameId = $assertion->getSubject()->getNameID()->getValue();
+        // LightSAML documents a NameID, but returns null for an EncryptedID,
+        // which this SP does not decrypt
+        /** @var NameID|null $subjectNameId */
+        $subjectNameId = $assertion->getSubject()->getNameID();
+        $nameId = $subjectNameId?->getValue() ?? '';
 
         if ($nameId === '') {
             throw new AuthenticationException('No NameID in SAML response.');
