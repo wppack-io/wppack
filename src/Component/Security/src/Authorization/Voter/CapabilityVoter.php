@@ -20,13 +20,30 @@ use WPPack\Component\Security\Authentication\Token\TokenInterface;
  * Grants a WordPress capability the token's user has.
  *
  * An attribute that is not a capability (no role has it, the user does not
- * have it, and there is no subject to check it against) is not this voter's
- * to deny: it abstains, so that another voter may decide it. The access
+ * have it, WordPress does not map it as a meta capability, it is not a
+ * network capability, and there is no subject to check it against) is not
+ * this voter's to deny: it abstains, so that another voter may decide it. The access
  * decision manager denies when every voter abstains, unless configured
  * otherwise.
  */
 final class CapabilityVoter implements VoterInterface
 {
+    /**
+     * Capabilities only a super admin has: no role lists them.
+     */
+    private const NETWORK_CAPABILITIES = [
+        'create_sites',
+        'delete_sites',
+        'manage_network',
+        'manage_network_options',
+        'manage_network_plugins',
+        'manage_network_themes',
+        'manage_network_users',
+        'manage_sites',
+        'setup_network',
+        'upgrade_network',
+    ];
+
     public function vote(TokenInterface $token, string $attribute, mixed $subject = null): int
     {
         // Let RoleVoter handle role checks
@@ -58,6 +75,15 @@ final class CapabilityVoter implements VoterInterface
 
     private static function isKnownCapability(string $attribute, ?\WP_User $user): bool
     {
+        if (\in_array($attribute, self::NETWORK_CAPABILITIES, true)) {
+            return true;
+        }
+
+        // A meta capability (edit_user, delete_user, ...) maps to others
+        if (map_meta_cap($attribute, $user !== null ? $user->ID : 0) !== [$attribute]) {
+            return true;
+        }
+
         if ($user !== null && \array_key_exists($attribute, $user->allcaps)) {
             return true;
         }

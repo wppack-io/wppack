@@ -337,7 +337,7 @@ interface VoterInterface
 
 | Voter | 説明 | 属性形式 |
 |---|---|---|
-| `CapabilityVoter` | `user_can()` ラッパー。ケイパビリティでない属性（どのロールにもユーザーにもなく、サブジェクトもない）は棄権し、ほかの Voter に任せる | `'edit_posts'`, `'manage_options'` |
+| `CapabilityVoter` | `user_can()` ラッパー。ケイパビリティでない属性（どのロールにもユーザーにもなく、メタケイパビリティでもネットワークのケイパビリティ（`manage_network` など）でもなく、サブジェクトもない）は棄権し、ほかの Voter に任せる | `'edit_posts'`, `'manage_options'` |
 | `RoleVoter` | ロールベースチェック | `'ROLE_ADMINISTRATOR'`, `'ROLE_EDITOR'` |
 
 ### AccessDecisionManager

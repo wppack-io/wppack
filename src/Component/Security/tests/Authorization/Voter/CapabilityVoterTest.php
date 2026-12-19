@@ -196,6 +196,29 @@ final class CapabilityVoterTest extends TestCase
     }
 
     #[Test]
+    public function networkAndMetaCapabilitiesAreDeniedToUsersWithoutThem(): void
+    {
+        $editor = wp_insert_user([
+            'user_login' => 'cap_voter_' . uniqid(),
+            'user_email' => 'cap_voter_' . uniqid() . '@example.com',
+            'user_pass' => wp_generate_password(),
+            'role' => 'editor',
+        ]);
+        self::assertIsInt($editor);
+        $token = new PostAuthenticationToken(get_userdata($editor), ['editor']);
+
+        try {
+            // No role lists them, but they are WordPress's to decide
+            self::assertSame(VoterInterface::ACCESS_DENIED, $this->voter->vote($token, 'manage_network'));
+            self::assertSame(VoterInterface::ACCESS_DENIED, $this->voter->vote($token, 'upgrade_network'));
+            self::assertSame(VoterInterface::ACCESS_DENIED, $this->voter->vote($token, 'delete_users'));
+            self::assertSame(VoterInterface::ACCESS_DENIED, $this->voter->vote($token, 'promote_user'));
+        } finally {
+            is_multisite() ? wpmu_delete_user($editor) : wp_delete_user($editor);
+        }
+    }
+
+    #[Test]
     public function deniedForSubjectBasedCapabilityCheckOnOthersPost(): void
     {
         $subscriberId = wp_create_user('cap_voter_subscriber_' . uniqid(), 'password123', 'cap_sub_' . uniqid() . '@example.com');
