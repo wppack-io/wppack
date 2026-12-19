@@ -17,8 +17,9 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Security\Authentication\BrowserBinding;
 use WPPack\Component\Security\Bridge\OAuth\Multisite\CrossSiteRedirector;
-use WPPack\Component\Security\Bridge\OAuth\State\BrowserBinding;
+use WPPack\Component\Security\Bridge\OAuth\OAuthEntryPoint;
 use WPPack\Component\Site\BlogContext;
 use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Component\Site\SiteRepository;
@@ -246,7 +247,7 @@ final class CrossSiteRedirectorTest extends TestCase
     private static function browser(string $cookie = self::BROWSER): Request
     {
         return new Request(
-            cookies: [BrowserBinding::COOKIE_NAME => $cookie],
+            cookies: [OAuthEntryPoint::BINDING_COOKIE_NAME => $cookie],
             server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/oauth/verify'],
         );
     }

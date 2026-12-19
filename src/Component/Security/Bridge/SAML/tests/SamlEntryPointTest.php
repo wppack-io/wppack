@@ -17,13 +17,13 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Security\Authentication\BrowserBinding;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\SAML\Configuration\IdpSettings;
 use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
 use WPPack\Component\Security\Bridge\SAML\Configuration\SpSettings;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
 use WPPack\Component\Security\Bridge\SAML\SamlEntryPoint;
-use WPPack\Component\Security\Bridge\SAML\Session\SamlBrowserBinding;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 
 #[CoversClass(SamlEntryPoint::class)]
@@ -374,7 +374,7 @@ final class SamlEntryPointTest extends TestCase
             $this->authSession,
             Request::create(admin_url('admin-post.php')),
             $store,
-            new SamlBrowserBinding(static function (string $name, string $value) use (&$cookies): void {
+            new BrowserBinding(SamlEntryPoint::BINDING_COOKIE_NAME, static function (string $name, string $value) use (&$cookies): void {
                 $cookies[$name] = $value;
             }, secure: true),
         );
@@ -389,8 +389,8 @@ final class SamlEntryPointTest extends TestCase
         self::assertSame(admin_url('profile.php'), $query['RelayState'], 'the Response returns to this site only');
         $remembered = $store->consumeRequest($matches[1]);
         self::assertSame(42, $remembered?->linkUserId);
-        self::assertArrayHasKey(SamlBrowserBinding::COOKIE_NAME, $cookies);
-        self::assertSame(hash('sha256', $cookies[SamlBrowserBinding::COOKIE_NAME]), $remembered->browserBinding);
+        self::assertArrayHasKey(SamlEntryPoint::BINDING_COOKIE_NAME, $cookies);
+        self::assertSame(hash('sha256', $cookies[SamlEntryPoint::BINDING_COOKIE_NAME]), $remembered->browserBinding);
     }
 
     #[Test]

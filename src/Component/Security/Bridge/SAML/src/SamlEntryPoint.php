@@ -20,21 +20,24 @@ use LightSaml\Model\Assertion\Issuer;
 use LightSaml\Model\Protocol\AuthnRequest;
 use LightSaml\SamlConstants;
 use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Security\Authentication\BrowserBinding;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
 use WPPack\Component\Security\Bridge\SAML\Session\RememberedRequest;
-use WPPack\Component\Security\Bridge\SAML\Session\SamlBrowserBinding;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 
 final class SamlEntryPoint
 {
+    /** The cookie that ties a login or link to the browser that started it. */
+    public const BINDING_COOKIE_NAME = 'wppack_saml_binding';
+
     public function __construct(
         private readonly SamlAuthFactory $authFactory,
         private readonly AuthenticationSession $authSession,
         private readonly Request $request,
         private readonly SamlMessageStore $messageStore,
-        private readonly SamlBrowserBinding $browserBinding = new SamlBrowserBinding(),
+        private readonly BrowserBinding $browserBinding = new BrowserBinding(SamlEntryPoint::BINDING_COOKIE_NAME),
     ) {}
 
     /**
@@ -171,7 +174,7 @@ final class SamlEntryPoint
         // The Response must answer this request (InResponseTo), in this browser
         $this->messageStore->rememberRequest(
             $authnRequest->getID(),
-            new RememberedRequest($linkUserId, $this->browserBinding->bind($this->request)),
+            new RememberedRequest($linkUserId, $this->browserBinding->bindCrossSite($this->request)),
         );
 
         return $authnRequest;

@@ -24,6 +24,7 @@ use WPPack\Component\HttpFoundation\RedirectResponse;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\HttpFoundation\Response;
 use WPPack\Component\Security\Authentication\AuthenticatorInterface;
+use WPPack\Component\Security\Authentication\BrowserBinding;
 use WPPack\Component\Security\Authentication\Passport\Badge\UserBadge;
 use WPPack\Component\Security\Authentication\Passport\Passport;
 use WPPack\Component\Security\Authentication\Passport\SelfValidatingPassport;
@@ -36,7 +37,6 @@ use WPPack\Component\Security\Bridge\SAML\Exception\UnsolicitedResponseException
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
 use WPPack\Component\Security\Bridge\SAML\Multisite\CrossSiteRedirector;
 use WPPack\Component\Security\Bridge\SAML\Session\RememberedRequest;
-use WPPack\Component\Security\Bridge\SAML\Session\SamlBrowserBinding;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlSessionManager;
 use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlUserResolverInterface;
@@ -63,7 +63,7 @@ final class SamlAuthenticator implements AuthenticatorInterface
         private readonly ?SamlSessionManager $sessionManager = null,
         private readonly string $acsPath = '/saml/acs',
         private readonly ?CrossSiteRedirector $crossSiteRedirector = null,
-        private readonly SamlBrowserBinding $browserBinding = new SamlBrowserBinding(),
+        private readonly BrowserBinding $browserBinding = new BrowserBinding(SamlEntryPoint::BINDING_COOKIE_NAME),
         private readonly ?SamlEntryPoint $entryPoint = null,
     ) {}
 

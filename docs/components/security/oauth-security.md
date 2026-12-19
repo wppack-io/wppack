@@ -426,7 +426,7 @@ $authenticator = new OAuthAuthenticator(
 
 ### BrowserBinding
 
-認可リクエストを開始したブラウザに結び付けます。state だけでは「このサイトが発行したリクエストである」ことしか示せず、攻撃者が自分で開始したログインのコールバック URL を被害者に開かせると、被害者が攻撃者のアカウントでログインしてしまいます（ログイン CSRF）。
+Security コンポーネントの `WPPack\Component\Security\Authentication\BrowserBinding` を使い、認可リクエストを開始したブラウザに結び付けます（SAML ブリッジと共通、Cookie 名は `OAuthEntryPoint::BINDING_COOKIE_NAME`）。state だけでは「このサイトが発行したリクエストである」ことしか示せず、攻撃者が自分で開始したログインのコールバック URL を被害者に開かせると、被害者が攻撃者のアカウントでログインしてしまいます（ログイン CSRF）。
 
 ログイン開始時にランダムな値の Cookie（`wppack_oauth_binding`、HttpOnly、セッション Cookie）を発行し、そのハッシュを state と一緒に保存します。コールバック（クロスサイトの場合は verify）では、同じ Cookie が届いた場合だけログインを完了します。既に Cookie があるブラウザでは値を再利用するため、複数のタブで開始したログインも完了します。HTTPS のサイトでは `SameSite=None` です。Apple の form_post コールバックや、マルチサイトのメインサイトからサブサイトへの POST でも Cookie を送るためです。
 

@@ -21,6 +21,7 @@ use WPPack\Component\HttpFoundation\RedirectResponse;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\HttpFoundation\Response;
 use WPPack\Component\Security\Authentication\AuthenticatorInterface;
+use WPPack\Component\Security\Authentication\BrowserBinding;
 use WPPack\Component\Security\Authentication\Passport\Badge\UserBadge;
 use WPPack\Component\Security\Authentication\Passport\Passport;
 use WPPack\Component\Security\Authentication\Passport\SelfValidatingPassport;
@@ -31,7 +32,6 @@ use WPPack\Component\Security\Bridge\OAuth\Configuration\OAuthConfiguration;
 use WPPack\Component\Security\Bridge\OAuth\Event\OAuthResponseReceivedEvent;
 use WPPack\Component\Security\Bridge\OAuth\Multisite\CrossSiteRedirector;
 use WPPack\Component\Security\Bridge\OAuth\Provider\ProviderInterface;
-use WPPack\Component\Security\Bridge\OAuth\State\BrowserBinding;
 use WPPack\Component\Security\Bridge\OAuth\State\OAuthStateStore;
 use WPPack\Component\Security\Bridge\OAuth\Token\IdTokenValidator;
 use WPPack\Component\Security\Bridge\OAuth\Token\JwksProvider;
@@ -69,7 +69,7 @@ final class OAuthAuthenticator implements AuthenticatorInterface
         private readonly ?CrossSiteRedirector $crossSiteRedirector = null,
         private readonly ?HttpClient $httpClient = null,
         private readonly string $verifyPath = '/oauth/verify',
-        private readonly BrowserBinding $browserBinding = new BrowserBinding(),
+        private readonly BrowserBinding $browserBinding = new BrowserBinding(OAuthEntryPoint::BINDING_COOKIE_NAME),
     ) {}
 
     public function supports(Request $request): bool

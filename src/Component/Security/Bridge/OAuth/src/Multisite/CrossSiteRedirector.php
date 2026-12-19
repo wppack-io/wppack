@@ -14,7 +14,8 @@ declare(strict_types=1);
 namespace WPPack\Component\Security\Bridge\OAuth\Multisite;
 
 use WPPack\Component\HttpFoundation\Request;
-use WPPack\Component\Security\Bridge\OAuth\State\BrowserBinding;
+use WPPack\Component\Security\Authentication\BrowserBinding;
+use WPPack\Component\Security\Bridge\OAuth\OAuthEntryPoint;
 use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Component\Site\SiteRepositoryInterface;
 use WPPack\Component\Transient\SiteTransientManager;
@@ -41,7 +42,7 @@ final class CrossSiteRedirector
         private readonly SiteTransientManager $transientManager,
         private readonly array $allowedHosts = [],
         private readonly string $verifyPath = '/oauth/verify',
-        private readonly BrowserBinding $browserBinding = new BrowserBinding(),
+        private readonly BrowserBinding $browserBinding = new BrowserBinding(OAuthEntryPoint::BINDING_COOKIE_NAME),
     ) {}
 
     public function needsRedirect(string $targetUrl): bool

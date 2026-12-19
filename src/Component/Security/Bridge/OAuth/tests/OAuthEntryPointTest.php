@@ -18,11 +18,11 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Security\Authentication\BrowserBinding;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\OAuth\Configuration\OAuthConfiguration;
 use WPPack\Component\Security\Bridge\OAuth\OAuthEntryPoint;
 use WPPack\Component\Security\Bridge\OAuth\Provider\ProviderInterface;
-use WPPack\Component\Security\Bridge\OAuth\State\BrowserBinding;
 use WPPack\Component\Security\Bridge\OAuth\State\OAuthStateStore;
 use WPPack\Component\Transient\TransientManager;
 
@@ -67,7 +67,7 @@ final class OAuthEntryPointTest extends TestCase
             $stateStore ?? new OAuthStateStore(),
             $this->authSession,
             $request ?? Request::create('https://example.com/wp-login.php'),
-            $browserBinding ?? new BrowserBinding(static function (): void {}),
+            $browserBinding ?? new BrowserBinding(OAuthEntryPoint::BINDING_COOKIE_NAME, static function (): void {}),
         );
     }
 
@@ -173,7 +173,7 @@ final class OAuthEntryPointTest extends TestCase
     public function getLoginUrlBindsTheStateToThisBrowser(): void
     {
         $cookies = [];
-        $binding = new BrowserBinding(static function (string $name, string $value) use (&$cookies): void {
+        $binding = new BrowserBinding(OAuthEntryPoint::BINDING_COOKIE_NAME, static function (string $name, string $value) use (&$cookies): void {
             $cookies[$name] = $value;
         });
         $stateStore = new OAuthStateStore();
@@ -181,9 +181,9 @@ final class OAuthEntryPointTest extends TestCase
 
         $this->createEntryPoint(provider: $this->capturingProvider($state), stateStore: $stateStore, browserBinding: $binding)->getLoginUrl();
 
-        self::assertArrayHasKey(BrowserBinding::COOKIE_NAME, $cookies);
+        self::assertArrayHasKey(OAuthEntryPoint::BINDING_COOKIE_NAME, $cookies);
         self::assertIsString($state);
-        self::assertSame(hash('sha256', $cookies[BrowserBinding::COOKIE_NAME]), $stateStore->retrieve($state)?->getBrowserBinding());
+        self::assertSame(hash('sha256', $cookies[OAuthEntryPoint::BINDING_COOKIE_NAME]), $stateStore->retrieve($state)?->getBrowserBinding());
     }
 
     #[Test]
@@ -191,7 +191,7 @@ final class OAuthEntryPointTest extends TestCase
     {
         $cookie = str_repeat('0f', 32);
         $written = false;
-        $binding = new BrowserBinding(static function () use (&$written): void {
+        $binding = new BrowserBinding(OAuthEntryPoint::BINDING_COOKIE_NAME, static function () use (&$written): void {
             $written = true;
         });
         $stateStore = new OAuthStateStore();
@@ -200,7 +200,7 @@ final class OAuthEntryPointTest extends TestCase
         $this->createEntryPoint(
             provider: $this->capturingProvider($state),
             stateStore: $stateStore,
-            request: new Request(cookies: [BrowserBinding::COOKIE_NAME => $cookie]),
+            request: new Request(cookies: [OAuthEntryPoint::BINDING_COOKIE_NAME => $cookie]),
             browserBinding: $binding,
         )->getLoginUrl();
 

@@ -14,23 +14,26 @@ declare(strict_types=1);
 namespace WPPack\Component\Security\Bridge\OAuth;
 
 use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Security\Authentication\BrowserBinding;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\OAuth\Configuration\OAuthConfiguration;
 use WPPack\Component\Security\Bridge\OAuth\Pkce\PkceGenerator;
 use WPPack\Component\Security\Bridge\OAuth\Provider\ProviderInterface;
-use WPPack\Component\Security\Bridge\OAuth\State\BrowserBinding;
 use WPPack\Component\Security\Bridge\OAuth\State\OAuthStateStore;
 use WPPack\Component\Security\Bridge\OAuth\State\StoredState;
 
 final class OAuthEntryPoint
 {
+    /** The cookie that ties a login to the browser that started it. */
+    public const BINDING_COOKIE_NAME = 'wppack_oauth_binding';
+
     public function __construct(
         private readonly ProviderInterface $provider,
         private readonly OAuthConfiguration $configuration,
         private readonly OAuthStateStore $stateStore,
         private readonly AuthenticationSession $authSession,
         private readonly Request $request,
-        private readonly BrowserBinding $browserBinding = new BrowserBinding(),
+        private readonly BrowserBinding $browserBinding = new BrowserBinding(OAuthEntryPoint::BINDING_COOKIE_NAME),
     ) {}
 
     /**

@@ -224,6 +224,8 @@ $loginUrl = $entryPoint->getLoginUrl(returnTo: admin_url());
 
 AuthnRequest の ID は、それを始めたブラウザの Cookie のハッシュと一緒に保存します。Response は、InResponseTo の要求を始めたブラウザから届いたときだけ受け付けます。自分の IdP アカウントでログインを始めて Response を手元に残し、別のブラウザから送らせて、その人を自分のアカウントでログインさせる攻撃（login CSRF）を防ぐためです。Cookie は `SameSite=None; Secure` です。IdP からのクロスサイトの POST で送られるのは、この Cookie だけだからです。HTTPS でないサイトではこの Cookie を使えないので、通常のログインはブラウザに結び付けずに受け付けます（login CSRF は防げません。本番は HTTPS にしてください）。
 
+結び付けには Security コンポーネントの `WPPack\Component\Security\Authentication\BrowserBinding` を使います（OAuth ブリッジと共通、Cookie 名は `SamlEntryPoint::BINDING_COOKIE_NAME`）。
+
 IdP 起点の Response（InResponseTo のないもの）は、検証はしますがログインには使いません。IdP 起点の Response はどのブラウザから始まったかを確かめられず、同じ攻撃を防げないためです。`SamlAuthenticator` に `entryPoint` を渡すと、その場で SP 起点のログインを始め直します（`UnsolicitedResponseException` を受けた `onAuthenticationFailure()` が IdP へリダイレクト）。利用者は IdP にログイン済みなので、IdP はすぐに新しい Response を返し、IdP のアプリ一覧からのログインはそのまま使えます。RelayState がこのサイトの URL なら、それを戻り先にします。`entryPoint` を渡さない場合、IdP 起点の Response はログインエラーになります。
 
 #### SSO 専用構成（register）
@@ -687,7 +689,7 @@ Google Admin での設定:
 | 脅威 | 対策 | 設定 |
 |------|------|------|
 | リプレイ攻撃 | Assertion ID を有効期限まで記録し、2 回目のログインを拒否。InResponseTo はこの SP が発行したリクエストの ID であることを確認し、1 回だけ受け付ける | `SamlAuthenticator` / `SamlMessageStore` |
-| ログイン CSRF | Response はその要求を始めたブラウザ（Cookie `wppack_saml_binding`）でだけ受け付ける。IdP 起点の Response ではログインさせず、SP 起点のログインを始め直す | `SamlAuthenticator` / `SamlBrowserBinding` |
+| ログイン CSRF | Response はその要求を始めたブラウザ（Cookie `wppack_saml_binding`）でだけ受け付ける。IdP 起点の Response ではログインさせず、SP 起点のログインを始め直す | `SamlAuthenticator` / `BrowserBinding` |
 | 署名偽造 | Response または Assertion の署名を常に必須とし、IdP の証明書で検証 | `SamlAuthenticator` |
 | 別 SP 向けアサーションの流用 | Destination・SubjectConfirmation の Recipient が ACS URL、AudienceRestriction が SP の EntityID、Issuer が IdP の EntityID であることを検証 | `SamlAuthenticator` |
 | 強制ログアウト | 署名付きで IdP が発行した LogoutRequest のうち、現在のユーザーの NameID 宛てのものだけでログアウト | `SamlSloController` |
