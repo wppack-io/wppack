@@ -247,6 +247,43 @@ final class AuthenticationSessionTest extends TestCase
     }
 
     #[Test]
+    public function aCallbackMayChangeTheHookWhileSomeAreLeftOut(): void
+    {
+        $userId = (int) wp_insert_user([
+            'user_login' => 'complete_login_' . uniqid(),
+            'user_email' => 'complete_login_' . uniqid() . '@example.com',
+            'user_pass' => wp_generate_password(),
+        ]);
+        $user = get_userdata($userId);
+        self::assertInstanceOf(\WP_User::class, $user);
+        $skipped = static function (): void {};
+        $later = static function (): void {};
+        $once = static function () use (&$once, $later): void {
+            // Runs once, and leaves another callback for later logins
+            remove_action('wp_login', $once);
+            add_action('wp_login', $later);
+        };
+        $skip = static fn(array $callbacks, string $hook): array => $hook === 'wp_login' ? [$skipped] : $callbacks;
+        add_action('wp_login', $skipped, 20, 2);
+        add_action('wp_login', $once);
+        add_filter(AuthenticationSession::SKIPPED_CALLBACKS_FILTER, $skip, 10, 2);
+
+        try {
+            $this->authSession->completeLogin($user);
+
+            self::assertFalse(has_action('wp_login', $once));
+            self::assertSame(10, has_action('wp_login', $later));
+            self::assertSame(20, has_action('wp_login', $skipped));
+        } finally {
+            remove_filter(AuthenticationSession::SKIPPED_CALLBACKS_FILTER, $skip);
+            remove_action('wp_login', $skipped, 20);
+            remove_action('wp_login', $once);
+            remove_action('wp_login', $later);
+            is_multisite() ? wpmu_delete_user($userId) : wp_delete_user($userId);
+        }
+    }
+
+    #[Test]
     public function logoutCallsWpLogout(): void
     {
         $logoutFired = false;

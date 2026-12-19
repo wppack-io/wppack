@@ -57,9 +57,9 @@ final class AuthenticationSession
     }
 
     /**
-     * Runs $run with the skipped callbacks off the hook, on a copy of it:
-     * the hook is as it was afterwards, priorities and accepted arguments
-     * included.
+     * Runs $run with the skipped callbacks off the hook, then puts them back
+     * at their priorities with their accepted arguments. Anything else that
+     * changes the hook meanwhile stays changed.
      *
      * @template T
      *
@@ -78,24 +78,31 @@ final class AuthenticationSession
             return $run();
         }
 
-        $wp_filter[$hookName] = clone $hook;
+        /** @var list<array{callable, int, int}> $removed */
+        $removed = [];
 
-        try {
-            foreach ($skipped as $callback) {
-                if (!\is_callable($callback, true)) {
-                    continue;
-                }
-
-                $priority = has_filter($hookName, $callback);
-
-                if (\is_int($priority)) {
-                    remove_filter($hookName, $callback, $priority);
-                }
+        foreach ($skipped as $callback) {
+            if (!\is_callable($callback, true)) {
+                continue;
             }
 
+            $priority = has_filter($hookName, $callback);
+
+            if (!\is_int($priority)) {
+                continue;
+            }
+
+            $acceptedArgs = (int) ($hook->callbacks[$priority][_wp_filter_build_unique_id($hookName, $callback, $priority)]['accepted_args'] ?? 1);
+            remove_filter($hookName, $callback, $priority);
+            $removed[] = [$callback, $priority, $acceptedArgs];
+        }
+
+        try {
             return $run();
         } finally {
-            $wp_filter[$hookName] = $hook;
+            foreach ($removed as [$callback, $priority, $acceptedArgs]) {
+                add_filter($hookName, $callback, $priority, $acceptedArgs);
+            }
         }
     }
 
