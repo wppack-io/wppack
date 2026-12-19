@@ -103,6 +103,8 @@ final class DiscordProvider implements ProviderInterface
 
         if (isset($data['email'])) {
             $normalized['email'] = $data['email'];
+            // Discord's "verified": whether the user verified that email
+            $normalized['email_verified'] = ($data['verified'] ?? false) === true;
         }
 
         if (isset($data['id'], $data['avatar'])) {

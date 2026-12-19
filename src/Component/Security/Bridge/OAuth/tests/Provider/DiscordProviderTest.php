@@ -120,6 +120,19 @@ final class DiscordProviderTest extends TestCase
         self::assertSame('Alice Example', $result['name']);
         self::assertSame('alice@example.com', $result['email']);
         self::assertSame('https://cdn.discordapp.com/avatars/123/abc.png', $result['picture']);
+        self::assertFalse($result['email_verified'], 'no "verified" flag');
+    }
+
+    #[Test]
+    public function normalizeUserInfoPassesOnTheVerifiedEmailFlag(): void
+    {
+        $provider = new DiscordProvider($this->configuration);
+
+        $verified = $provider->normalizeUserInfo(['id' => '1', 'email' => 'a@example.com', 'verified' => true]);
+        $unverified = $provider->normalizeUserInfo(['id' => '1', 'email' => 'a@example.com', 'verified' => false]);
+
+        self::assertTrue($verified['email_verified']);
+        self::assertFalse($unverified['email_verified']);
     }
 
     #[Test]

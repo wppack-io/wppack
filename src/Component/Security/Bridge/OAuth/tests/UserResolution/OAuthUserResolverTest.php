@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Component\Security\Bridge\OAuth\Tests\UserResolution;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Sanitizer\Sanitizer;
@@ -43,12 +44,102 @@ final class OAuthUserResolverTest extends TestCase
 
         $user = $resolver->resolveUser(
             $subject,
-            ['email' => $createdUser->user_email],
+            ['email' => $createdUser->user_email, 'email_verified' => true],
         );
 
         self::assertInstanceOf(\WP_User::class, $user);
         self::assertSame($userId, $user->ID);
         self::assertSame($subject, get_user_meta($userId, '_wppack_oauth_sub_google', true));
+    }
+
+    /**
+     * @return iterable<string, array{mixed}>
+     */
+    public static function unverifiedEmailProvider(): iterable
+    {
+        yield 'no email_verified claim' => [null];
+        yield 'email_verified false' => [false];
+        yield 'email_verified "false"' => ['false'];
+        yield 'email_verified 1' => [1];
+    }
+
+    #[Test]
+    #[DataProvider('unverifiedEmailProvider')]
+    public function anExistingUserIsNotLinkedByAnUnverifiedEmail(mixed $emailVerified): void
+    {
+        $email = 'oauth-unverified-' . uniqid() . '@example.com';
+        $userId = wp_insert_user([
+            'user_login' => 'oauth_unverified_' . uniqid(),
+            'user_email' => $email,
+            'user_pass' => wp_generate_password(),
+        ]);
+        self::assertIsInt($userId);
+
+        $claims = ['email' => $email];
+        if ($emailVerified !== null) {
+            $claims['email_verified'] = $emailVerified;
+        }
+
+        $resolver = new OAuthUserResolver('google', new UserRepository(), new Sanitizer(), autoProvision: true);
+
+        try {
+            $resolver->resolveUser('oauth-sub-' . uniqid(), $claims);
+            self::fail('An unverified email must not link the account.');
+        } catch (AuthenticationException $e) {
+            self::assertStringContainsString('has not verified the email', $e->getMessage());
+        }
+
+        self::assertSame('', get_user_meta($userId, '_wppack_oauth_sub_google', true));
+    }
+
+    #[Test]
+    public function cognitosStringTrueCountsAsVerified(): void
+    {
+        $email = 'oauth-cognito-' . uniqid() . '@example.com';
+        $userId = wp_insert_user([
+            'user_login' => 'oauth_cognito_' . uniqid(),
+            'user_email' => $email,
+            'user_pass' => wp_generate_password(),
+        ]);
+        self::assertIsInt($userId);
+
+        $resolver = new OAuthUserResolver('cognito', new UserRepository(), new Sanitizer());
+
+        $user = $resolver->resolveUser('cognito-sub-' . uniqid(), ['email' => $email, 'email_verified' => 'true']);
+
+        self::assertSame($userId, $user->ID);
+    }
+
+    #[Test]
+    public function aUserBoundOnAnotherSiteIsFoundBySubject(): void
+    {
+        if (!is_multisite()) {
+            self::markTestSkipped('Multisite only.');
+        }
+
+        $subject = 'oauth-network-' . uniqid();
+        $userId = wp_insert_user([
+            'user_login' => 'oauth_network_' . uniqid(),
+            'user_email' => 'oauth-network-' . uniqid() . '@example.com',
+            'user_pass' => wp_generate_password(),
+        ]);
+        self::assertIsInt($userId);
+        update_user_meta($userId, '_wppack_oauth_sub_google', $subject);
+
+        // A member of another site only
+        $siteId = wp_insert_site(['domain' => 'oauth-network-' . uniqid() . '.example.com', 'path' => '/']);
+        self::assertIsInt($siteId);
+        remove_user_from_blog($userId, get_current_blog_id());
+        add_user_to_blog($siteId, $userId, 'subscriber');
+
+        try {
+            $resolver = new OAuthUserResolver('google', new UserRepository(), new Sanitizer());
+
+            self::assertSame($userId, $resolver->resolveUser($subject, [])->ID);
+        } finally {
+            wp_delete_site($siteId);
+            wpmu_delete_user($userId);
+        }
     }
 
     #[Test]
@@ -103,7 +194,7 @@ final class OAuthUserResolverTest extends TestCase
     }
 
     #[Test]
-    public function resolveUserByLogin(): void
+    public function anExistingUserWithTheSubjectAsLoginIsNotLinked(): void
     {
         $login = 'oauth_test_login_' . uniqid();
         $userId = wp_insert_user([
@@ -114,13 +205,16 @@ final class OAuthUserResolverTest extends TestCase
 
         self::assertIsInt($userId);
 
-        $resolver = new OAuthUserResolver('google', new UserRepository(), new Sanitizer());
+        $resolver = new OAuthUserResolver('google', new UserRepository(), new Sanitizer(), autoProvision: true);
 
-        $user = $resolver->resolveUser($login, []);
+        try {
+            $resolver->resolveUser($login, []);
+            self::fail('A matching login must not link the account.');
+        } catch (AuthenticationException $e) {
+            self::assertStringContainsString('not linked to this OAuth account', $e->getMessage());
+        }
 
-        self::assertInstanceOf(\WP_User::class, $user);
-        self::assertSame($userId, $user->ID);
-        self::assertSame($login, get_user_meta($userId, '_wppack_oauth_sub_google', true));
+        self::assertSame('', get_user_meta($userId, '_wppack_oauth_sub_google', true));
     }
 
     #[Test]
@@ -252,10 +346,10 @@ final class OAuthUserResolverTest extends TestCase
     #[Test]
     public function differentProviderNamesCreateDifferentMetaKeys(): void
     {
-        $login = 'oauth_multi_' . uniqid();
+        $email = 'oauth-multi-' . uniqid() . '@example.com';
         $userId = wp_insert_user([
-            'user_login' => $login,
-            'user_email' => 'oauth-multi-' . uniqid() . '@example.com',
+            'user_login' => 'oauth_multi_' . uniqid(),
+            'user_email' => $email,
             'user_pass' => wp_generate_password(),
         ]);
 
@@ -267,12 +361,9 @@ final class OAuthUserResolverTest extends TestCase
         $googleResolver = new OAuthUserResolver('google', new UserRepository(), new Sanitizer());
         $azureResolver = new OAuthUserResolver('azure', new UserRepository(), new Sanitizer());
 
-        // Resolve with Google first
-        $googleResolver->resolveUser($login, []);
-
-        // Bind both subjects manually
-        update_user_meta($userId, '_wppack_oauth_sub_google', $googleSubject);
-        update_user_meta($userId, '_wppack_oauth_sub_azure', $azureSubject);
+        $claims = ['email' => $email, 'email_verified' => true];
+        $googleResolver->resolveUser($googleSubject, $claims);
+        $azureResolver->resolveUser($azureSubject, $claims);
 
         // Verify both meta keys exist independently
         self::assertSame($googleSubject, get_user_meta($userId, '_wppack_oauth_sub_google', true));
@@ -357,7 +448,9 @@ final class OAuthUserResolverTest extends TestCase
 
         $resolver = new OAuthUserResolver('google', new UserRepository(), new Sanitizer());
 
-        // Invalid email format should be skipped, resolver falls through to login lookup
+        update_user_meta($userId, '_wppack_oauth_sub_google', $login);
+
+        // An invalid email is skipped: it neither finds nor is stored
         $user = $resolver->resolveUser(
             $login,
             ['email' => 'not-an-email'],
@@ -392,27 +485,6 @@ final class OAuthUserResolverTest extends TestCase
         self::assertStringNotContainsString('<b>', $refreshed->last_name);
     }
 
-
-    #[Test]
-    public function resolveUserByLoginBindsSubject(): void
-    {
-        $login = 'oauth_login_bind_' . uniqid();
-        $userId = wp_insert_user([
-            'user_login' => $login,
-            'user_email' => 'oauth-loginbind-' . uniqid() . '@example.com',
-            'user_pass' => wp_generate_password(),
-        ]);
-
-        self::assertIsInt($userId);
-
-        $resolver = new OAuthUserResolver('google', new UserRepository(), new Sanitizer());
-
-        // Resolve by login (no email or bound subject)
-        $user = $resolver->resolveUser($login, []);
-
-        self::assertInstanceOf(\WP_User::class, $user);
-        self::assertSame($login, get_user_meta($userId, '_wppack_oauth_sub_google', true));
-    }
 
     #[Test]
     public function getClaimValueReturnsNullForBooleanValue(): void

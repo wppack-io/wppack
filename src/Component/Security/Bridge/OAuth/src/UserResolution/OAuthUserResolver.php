@@ -58,7 +58,9 @@ final class OAuthUserResolver implements OAuthUserResolverInterface
             return $user;
         }
 
-        // 2. Try to find by email
+        // 2. An existing user with this email: link only when the provider
+        // has verified the email, else anyone who can put an address in
+        // their IdP profile could sign in as its WordPress owner.
         $email = $this->getClaimValue($claims, $this->emailClaim);
 
         if ($email !== null) {
@@ -73,25 +75,17 @@ final class OAuthUserResolver implements OAuthUserResolverInterface
             $user = $this->userRepository->findByEmail($email);
 
             if ($user instanceof \WP_User) {
-                if (!$this->isSubjectBound($user, $sanitizedSubject)) {
-                    throw new AuthenticationException('OAuth subject mismatch for existing user.');
-                }
-
-                $this->bindSubject($user, $sanitizedSubject);
+                $this->linkExistingUser($user, $sanitizedSubject, $claims);
                 $this->syncUserAttributes($user, $claims);
 
                 return $user;
             }
         }
 
-        // 3. Try by login
-        $user = $this->userRepository->findByLogin($sanitizedSubject);
-
-        if ($user instanceof \WP_User) {
-            $this->bindSubject($user, $sanitizedSubject);
-            $this->syncUserAttributes($user, $claims);
-
-            return $user;
+        // 3. An existing user whose login equals the subject is not linked:
+        // the subject says nothing about who owns that account.
+        if ($this->userRepository->findByLogin($sanitizedSubject) instanceof \WP_User) {
+            throw new AuthenticationException('A WordPress user with this login exists and is not linked to this OAuth account.');
         }
 
         // 4. Provision if registration is enabled
@@ -110,9 +104,14 @@ final class OAuthUserResolver implements OAuthUserResolverInterface
         return self::SUBJECT_META_KEY_PREFIX . $this->providerName;
     }
 
+    /**
+     * The user bound to the subject, on any site of the network: the
+     * callback runs on the main site, and the user may belong to another.
+     */
     private function findBySubject(string $subject): ?\WP_User
     {
         $users = $this->userRepository->findAll([
+            'blog_id' => 0,
             'meta_key' => $this->getSubjectMetaKey(),
             'meta_value' => $subject,
             'number' => 1,
@@ -121,15 +120,32 @@ final class OAuthUserResolver implements OAuthUserResolverInterface
         return $users[0] ?? null;
     }
 
-    private function isSubjectBound(\WP_User $user, string $subject): bool
+    /**
+     * @param array<string, mixed> $claims
+     */
+    private function linkExistingUser(\WP_User $user, string $subject, array $claims): void
     {
         $storedSubject = $this->userRepository->getMeta($user->ID, $this->getSubjectMetaKey(), true);
 
-        if ($storedSubject === '' || $storedSubject === false) {
-            return true; // Not yet bound, OK to bind
+        if ($storedSubject !== '' && $storedSubject !== false) {
+            // Bound to the same subject the search above would have found
+            // it; any other subject is another account.
+            throw new AuthenticationException('OAuth subject mismatch for existing user.');
         }
 
-        return $storedSubject === $subject;
+        if (!self::isEmailVerified($claims['email_verified'] ?? null)) {
+            throw new AuthenticationException('A WordPress user with this email exists, and the provider has not verified the email.');
+        }
+
+        $this->bindSubject($user, $subject);
+    }
+
+    /**
+     * OIDC sends a boolean; some providers (Cognito) send the string "true".
+     */
+    private static function isEmailVerified(mixed $value): bool
+    {
+        return $value === true || $value === 'true';
     }
 
     private function bindSubject(\WP_User $user, string $subject): void
@@ -253,7 +269,11 @@ final class OAuthUserResolver implements OAuthUserResolverInterface
         }
 
         if ($needsUpdate) {
-            $this->userRepository->update($userdata);
+            try {
+                $this->userRepository->update($userdata);
+            } catch (UserException $e) {
+                throw new AuthenticationException('Could not update the user from the OAuth claims.', previous: $e);
+            }
         }
 
         // Always update SSO claims and provider on every login

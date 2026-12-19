@@ -515,15 +515,19 @@ $userResolver = new OAuthUserResolver(
 
 初回ログイン時、OAuth サブジェクト ID がユーザーメタ（`_wppack_oauth_sub_{providerName}`）に保存されます。プロバイダー名ごとに異なるメタキーを使用するため、複数の IdP を安全に併用できます。
 
-メールアドレスで既存ユーザーが見つかった場合、保存済みサブジェクト ID との一致を検証し、アカウント乗っ取りを防止します。
+メールアドレスで見つかった既存ユーザーにサブジェクト ID を結び付けるのは、`email_verified` クレームが `true`（Cognito の文字列 `"true"` を含む）のときだけです。IdP のプロフィールに任意のメールアドレスを書ける利用者が、そのアドレスを持つ WordPress ユーザー（管理者を含む）としてログインできないようにするためです。`email_verified` を返さないプロバイダー（GitHub など）では、既存ユーザーとの紐付けは行いません。Discord はメールアドレスの `verified` を `email_verified` として渡します。別のサブジェクト ID が保存済みのユーザーは紐付けません。
+
+サブジェクト ID がログイン名と一致する既存ユーザーも紐付けません。サブジェクト ID は、そのアカウントの持ち主を示すものではないためです。
+
+サブジェクト ID による検索はネットワーク全体が対象です。マルチサイトではコールバックがメインサイトで動くため、ほかのサイトだけに所属するユーザーもここで見つかります。
 
 ### JIT プロビジョニング
 
 `autoProvision: true` で、認証成功時にユーザーが存在しない場合に自動作成:
 
 1. サブジェクト ID でメタ検索
-2. `email` クレーム（`sanitize_email()` 済み）でメールアドレス検索
-3. サブジェクト ID（`sanitize_user()` 済み）でログイン名検索
+2. `email` クレーム（`sanitize_email()` 済み）でメールアドレス検索。見つかったユーザーは `email_verified` が `true` のときだけ紐付け、そうでなければ認証エラー
+3. サブジェクト ID（`sanitize_user()` 済み）と同じログイン名のユーザーがいれば認証エラー
 4. いずれも見つからない場合、`wp_insert_user()` で新規作成
 
 ## マルチサイト対応
@@ -716,7 +720,7 @@ GitHub Settings での設定:
 | トークン偽造 | ID Token の署名検証（JWKS） | `IdTokenValidator` |
 | リプレイ攻撃 | nonce 検証 + state ワンタイム消費 | `OAuthAuthenticator` |
 | オープンリダイレクト | 同一オリジンチェック + `wp_validate_redirect()` | `OAuthAuthenticator` |
-| アカウント乗っ取り | サブジェクト ID バインディング | `OAuthUserResolver` |
+| アカウント乗っ取り | サブジェクト ID バインディング。既存ユーザーとの紐付けは検証済みメールアドレスだけ | `OAuthUserResolver` |
 | XSS / プロフィール改ざん | クレームのサニタイズ（`sanitize_text_field()` / `sanitize_email()`） | `OAuthUserResolver` |
 | セッション固定 | 認証成功時に既存セッションクリア→再発行 | `OAuthAuthenticator` |
 | 情報漏洩（エラーメッセージ） | 全コンポーネントでエラーメッセージ汎用化 | `JwksProvider`, `OidcDiscovery`, `IdTokenValidator`, `TokenExchanger`, `TokenRefresher` |
