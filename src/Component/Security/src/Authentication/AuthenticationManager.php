@@ -15,6 +15,7 @@ namespace WPPack\Component\Security\Authentication;
 
 use Psr\EventDispatcher\EventDispatcherInterface;
 use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Security\Authentication\Token\PostAuthenticationToken;
 use WPPack\Component\Security\Authentication\Token\TokenInterface;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Event\AuthenticationFailureEvent;
@@ -144,9 +145,31 @@ final class AuthenticationManager implements AuthenticationManagerInterface
         return $userId;
     }
 
+    /**
+     * The token of the login this manager handled, or, for a user WordPress
+     * logged in itself (auth cookie, application password), a token for the
+     * current user: core resolves those in determine_current_user before
+     * any authenticator here runs.
+     */
     public function getToken(): ?TokenInterface
     {
-        return $this->token;
+        if ($this->token !== null) {
+            return $this->token;
+        }
+
+        // Resolving the current user inside determine_current_user would recurse
+        if (!\function_exists('wp_get_current_user') || doing_filter('determine_current_user')) {
+            return null;
+        }
+
+        $user = $this->authSession->getCurrentUser();
+
+        if ($user->ID === 0) {
+            return null;
+        }
+
+        // Not kept: the current user can change during the request
+        return new PostAuthenticationToken($user, array_values($user->roles));
     }
 
     /**

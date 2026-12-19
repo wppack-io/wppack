@@ -26,6 +26,12 @@ use WPPack\Component\Security\Exception\AuthenticationException;
 use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Component\User\UserRepositoryInterface;
 
+/**
+ * Logs in from WordPress's auth cookies, with the cookie WordPress itself
+ * uses: the auth (or secure_auth) cookie in the admin, whose path is the
+ * admin, and the logged_in cookie elsewhere. A logged_in cookie, which the
+ * browser sends to the whole site, never opens the admin.
+ */
 final class CookieAuthenticator implements StatelessAuthenticatorInterface
 {
     public function __construct(
@@ -36,12 +42,14 @@ final class CookieAuthenticator implements StatelessAuthenticatorInterface
 
     public function supports(Request $request): bool
     {
-        return $request->cookies->has(\LOGGED_IN_COOKIE); // @phpstan-ignore constant.notFound
+        return $request->cookies->has(self::cookie()[0]);
     }
 
     public function authenticate(Request $request): Passport
     {
-        $userId = $this->authSession->validateAuthCookie('', 'logged_in');
+        [$name, $scheme] = self::cookie();
+        $cookie = $request->cookies->getString($name);
+        $userId = $cookie !== '' ? $this->authSession->validateAuthCookie($cookie, $scheme) : false;
 
         if ($userId === false) {
             throw new AuthenticationException('Invalid authentication cookie.');
@@ -60,6 +68,22 @@ final class CookieAuthenticator implements StatelessAuthenticatorInterface
                 return $user;
             }),
         );
+    }
+
+    /**
+     * The cookie WordPress logs in with here, and its scheme.
+     *
+     * @return array{string, string}
+     */
+    private static function cookie(): array
+    {
+        if (is_blog_admin() || is_network_admin()) {
+            return is_ssl()
+                ? [\SECURE_AUTH_COOKIE, 'secure_auth'] // @phpstan-ignore constant.notFound
+                : [\AUTH_COOKIE, 'auth']; // @phpstan-ignore constant.notFound
+        }
+
+        return [\LOGGED_IN_COOKIE, 'logged_in']; // @phpstan-ignore constant.notFound
     }
 
     public function createToken(Passport $passport): TokenInterface

@@ -16,7 +16,10 @@ namespace WPPack\Component\Security\Tests\Authorization\Voter;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Security\Authentication\Token\NullToken;
+use WPPack\Component\Security\Authentication\Token\PostAuthenticationToken;
 use WPPack\Component\Security\Authentication\Token\ServiceToken;
+use WPPack\Component\Security\Authentication\Token\TokenInterface;
+use WPPack\Component\Security\Authorization\Voter\AccessDecisionManager;
 use WPPack\Component\Security\Authorization\Voter\CapabilityVoter;
 use WPPack\Component\Security\Authorization\Voter\VoterInterface;
 
@@ -129,11 +132,67 @@ final class CapabilityVoterTest extends TestCase
     }
 
     #[Test]
-    public function deniedForServiceTokenWithEmptyCapabilities(): void
+    public function aServiceTokenWithoutTheAttributeLeavesItToOtherVoters(): void
     {
         $token = new ServiceToken('scim-service');
 
-        self::assertSame(VoterInterface::ACCESS_DENIED, $this->voter->vote($token, 'scim_provision'));
+        // scim_provision is no role's capability: another voter may grant it
+        self::assertSame(VoterInterface::ACCESS_ABSTAIN, $this->voter->vote($token, 'scim_provision'));
+        self::assertFalse((new AccessDecisionManager([$this->voter]))->decide($token, 'scim_provision'), 'denied when no voter grants it');
+    }
+
+    #[Test]
+    public function anAttributeThatIsNoCapabilityIsLeftToOtherVoters(): void
+    {
+        // Not a super admin: on a network, WordPress grants a super admin any capability
+        $admin = wp_insert_user([
+            'user_login' => 'cap_voter_admin_' . uniqid(),
+            'user_email' => 'cap_voter_admin_' . uniqid() . '@example.com',
+            'user_pass' => wp_generate_password(),
+            'role' => 'administrator',
+        ]);
+        self::assertIsInt($admin);
+        $token = new PostAuthenticationToken(get_userdata($admin), ['administrator']);
+        $customVoter = new class implements VoterInterface {
+            public function vote(TokenInterface $token, string $attribute, mixed $subject = null): int
+            {
+                return $attribute === 'VIEW_REPORTS' ? self::ACCESS_GRANTED : self::ACCESS_ABSTAIN;
+            }
+        };
+
+        try {
+            self::assertSame(VoterInterface::ACCESS_ABSTAIN, $this->voter->vote($token, 'VIEW_REPORTS'));
+            self::assertSame(VoterInterface::ACCESS_ABSTAIN, $this->voter->vote(new NullToken(), 'VIEW_REPORTS'));
+            self::assertTrue((new AccessDecisionManager([$this->voter, $customVoter]))->decide($token, 'VIEW_REPORTS'));
+        } finally {
+            is_multisite() ? wpmu_delete_user($admin) : wp_delete_user($admin);
+        }
+    }
+
+    #[Test]
+    public function aCapabilityTheUserLacksIsDeniedWhateverOtherVotersSay(): void
+    {
+        $subscriber = wp_insert_user([
+            'user_login' => 'cap_voter_' . uniqid(),
+            'user_email' => 'cap_voter_' . uniqid() . '@example.com',
+            'user_pass' => wp_generate_password(),
+            'role' => 'subscriber',
+        ]);
+        self::assertIsInt($subscriber);
+        $token = new PostAuthenticationToken(get_userdata($subscriber), ['subscriber']);
+        $grantAll = new class implements VoterInterface {
+            public function vote(TokenInterface $token, string $attribute, mixed $subject = null): int
+            {
+                return self::ACCESS_GRANTED;
+            }
+        };
+
+        try {
+            self::assertSame(VoterInterface::ACCESS_DENIED, $this->voter->vote($token, 'manage_options'));
+            self::assertFalse((new AccessDecisionManager([$this->voter, $grantAll]))->decide($token, 'manage_options'));
+        } finally {
+            is_multisite() ? wpmu_delete_user($subscriber) : wp_delete_user($subscriber);
+        }
     }
 
     #[Test]

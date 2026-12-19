@@ -142,7 +142,7 @@ $passport = new SelfValidatingPassport(
 | Authenticator | 説明 | フィルター |
 |---|---|---|
 | `FormLoginAuthenticator` | `wp-login.php` フォーム認証 | `authenticate` |
-| `CookieAuthenticator` | Cookie ベースセッション認証 | `determine_current_user` |
+| `CookieAuthenticator` | Cookie ベースセッション認証。管理画面では auth（HTTPS では secure_auth）Cookie、それ以外では logged_in Cookie で認証する（WordPress と同じ） | `determine_current_user` |
 | `ApplicationPasswordAuthenticator` | REST API Application Password | `determine_current_user` |
 
 ### レスポンス制御と WordPress デフォルトフロー
@@ -335,16 +335,18 @@ interface VoterInterface
 
 | Voter | 説明 | 属性形式 |
 |---|---|---|
-| `CapabilityVoter` | `user_can()` ラッパー | `'edit_posts'`, `'manage_options'` |
+| `CapabilityVoter` | `user_can()` ラッパー。ケイパビリティでない属性（どのロールにもユーザーにもなく、サブジェクトもない）は棄権し、ほかの Voter に任せる | `'edit_posts'`, `'manage_options'` |
 | `RoleVoter` | ロールベースチェック | `'ROLE_ADMINISTRATOR'`, `'ROLE_EDITOR'` |
 
 ### AccessDecisionManager
 
-デフォルトの **affirmative** ストラテジー:
+**unanimous** ストラテジー（拒否が 1 つでもあれば拒否）:
 
 - いずれかの Voter が `ACCESS_DENIED` → 即時拒否
 - いずれかの Voter が `ACCESS_GRANTED` → 許可
 - 全 Voter が `ACCESS_ABSTAIN` → 拒否（`allowIfAllAbstain` で変更可能）
+
+独自の属性（`'VIEW_REPORTS'` など）はカスタム Voter が許可できます。`CapabilityVoter` はその属性を棄権するためです。ユーザーが持たない WordPress のケイパビリティは `CapabilityVoter` が拒否するので、ほかの Voter が許可しても拒否されます。
 
 ### カスタム Voter
 
@@ -447,9 +449,11 @@ Security コンポーネントは WordPress マルチサイト環境をサポー
 認証トークンは認証が行われたブログ ID を保持します:
 
 ```php
-$token = $security->getToken();
+$token = $authenticationManager->getToken();
 $blogId = $token->getBlogId(); // int（認証時のブログ ID）or null（シングルサイト）
 ```
+
+`getToken()` は、マネージャーが処理したログインがなくても、WordPress 自身がログインさせたユーザー（auth Cookie、Application Password など、コアが `determine_current_user` で先に解決したもの）のトークンを返します。そのため `$security->getUser()` や `isGranted()` は、Cookie でログインしているユーザーにも効きます。
 
 組み込み Authenticator（`FormLoginAuthenticator`、`CookieAuthenticator`、`ApplicationPasswordAuthenticator`）は `get_current_blog_id()` を使用してトークンにブログ ID を自動設定します。カスタム Authenticator でも同様に設定できます:
 

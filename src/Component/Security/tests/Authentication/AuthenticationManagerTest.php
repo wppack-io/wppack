@@ -29,10 +29,14 @@ use WPPack\Component\Security\Authentication\Token\PostAuthenticationToken;
 use WPPack\Component\Security\Authentication\Token\ServiceToken;
 use WPPack\Component\Security\Authentication\Token\TokenInterface;
 use WPPack\Component\Security\AuthenticationSession;
+use WPPack\Component\Security\Authorization\AuthorizationChecker;
+use WPPack\Component\Security\Authorization\Voter\AccessDecisionManager;
+use WPPack\Component\Security\Authorization\Voter\CapabilityVoter;
 use WPPack\Component\Security\Event\AuthenticationFailureEvent;
 use WPPack\Component\Security\Event\AuthenticationSuccessEvent;
 use WPPack\Component\Security\Event\CheckPassportEvent;
 use WPPack\Component\Security\Exception\AuthenticationException;
+use WPPack\Component\Security\Security;
 
 final class AuthenticationManagerTest extends TestCase
 {
@@ -70,6 +74,32 @@ final class AuthenticationManagerTest extends TestCase
     public function getTokenReturnsNullInitially(): void
     {
         self::assertNull($this->manager->getToken());
+    }
+
+    #[Test]
+    public function aUserWordPressLoggedInGetsAToken(): void
+    {
+        // An auth cookie is resolved by core in determine_current_user,
+        // before any authenticator of the manager runs
+        wp_set_current_user(1);
+
+        try {
+            $token = $this->manager->getToken();
+            $security = new Security(
+                new AuthorizationChecker(new AccessDecisionManager([new CapabilityVoter()]), $this->manager),
+                $this->manager,
+            );
+
+            self::assertInstanceOf(PostAuthenticationToken::class, $token);
+            self::assertSame(1, $token->getUser()?->ID);
+            self::assertContains('administrator', $token->getRoles());
+            self::assertSame(1, $security->getUser()?->ID);
+            self::assertTrue($security->isGranted('manage_options'));
+        } finally {
+            wp_set_current_user(0);
+        }
+
+        self::assertNull($this->manager->getToken(), 'no token after logging out');
     }
 
     #[Test]

@@ -116,6 +116,45 @@ final class CookieAuthenticatorTest extends TestCase
     }
 
     #[Test]
+    public function theAdminNeedsTheAuthCookieNotTheLoggedInCookie(): void
+    {
+        $userId = wp_insert_user([
+            'user_login' => 'cookie_admin_' . uniqid(),
+            'user_email' => 'cookie_admin_' . uniqid() . '@example.com',
+            'user_pass' => wp_generate_password(),
+        ]);
+        self::assertIsInt($userId);
+        $previousScreen = $GLOBALS['current_screen'] ?? null;
+        $GLOBALS['current_screen'] = \WP_Screen::get(is_multisite() ? 'dashboard-network' : 'dashboard');
+
+        try {
+            $loggedIn = new Request(
+                cookies: [LOGGED_IN_COOKIE => wp_generate_auth_cookie($userId, time() + DAY_IN_SECONDS, 'logged_in')],
+                server: ['REQUEST_METHOD' => 'GET'],
+            );
+            self::assertFalse($this->authenticator->supports($loggedIn), 'a logged_in cookie does not open the admin');
+
+            $auth = new Request(
+                cookies: [AUTH_COOKIE => wp_generate_auth_cookie($userId, time() + DAY_IN_SECONDS, 'auth')],
+                server: ['REQUEST_METHOD' => 'GET'],
+            );
+            self::assertTrue($this->authenticator->supports($auth));
+            self::assertSame($userId, $this->authenticator->authenticate($auth)->getUser()->ID);
+
+            // A logged_in cookie under the auth cookie's name is not one
+            $swapped = new Request(
+                cookies: [AUTH_COOKIE => $loggedIn->cookies->getString(LOGGED_IN_COOKIE)],
+                server: ['REQUEST_METHOD' => 'GET'],
+            );
+            $this->expectException(AuthenticationException::class);
+            $this->authenticator->authenticate($swapped);
+        } finally {
+            $GLOBALS['current_screen'] = $previousScreen;
+            (new UserRepository())->deleteFromNetwork($userId);
+        }
+    }
+
+    #[Test]
     public function createTokenReturnsPostAuthenticationToken(): void
     {
         $userId = wp_insert_user([
