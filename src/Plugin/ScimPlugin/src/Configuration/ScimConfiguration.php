@@ -54,7 +54,10 @@ final readonly class ScimConfiguration
      */
     public static function fromEnvironmentOrOptions(): self
     {
-        $raw = get_option(self::OPTION_NAME, []);
+        // A network option: on a network the settings are the network's, which
+        // a site's administrator may not change. A single site keeps them in
+        // its options.
+        $raw = get_site_option(self::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
         $token = self::resolveString('SCIM_BEARER_TOKEN', $saved['bearerToken'] ?? '', '');
@@ -86,7 +89,10 @@ final readonly class ScimConfiguration
             return true;
         }
 
-        $raw = get_option(self::OPTION_NAME, []);
+        // A network option: on a network the settings are the network's, which
+        // a site's administrator may not change. A single site keeps them in
+        // its options.
+        $raw = get_site_option(self::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
         return isset($saved['bearerToken']) && $saved['bearerToken'] !== '';
