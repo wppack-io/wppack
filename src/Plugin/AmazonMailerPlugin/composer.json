@@ -5,15 +5,23 @@
   "license": "MIT",
   "require": {
     "php": "^8.2",
+    "wppack/admin": "^1.0",
     "wppack/amazon-mailer": "^1.0",
     "wppack/dependency-injection": "^1.0",
     "wppack/dsn": "^1.0",
     "wppack/hook": "^1.0",
+    "wppack/http-foundation": "^1.0",
     "wppack/kernel": "^1.0",
     "wppack/mailer": "^1.0",
     "wppack/messenger": "^1.0",
     "wppack/option": "^1.0",
+    "wppack/rest": "^1.0",
+    "wppack/role": "^1.0",
     "wppack/site": "^1.0"
+  },
+  "suggest": {
+    "wppack/azure-mailer": "Azure Communication Services transport on the settings page",
+    "wppack/sendgrid-mailer": "SendGrid transport on the settings page"
   },
   "autoload": {
     "psr-4": {
