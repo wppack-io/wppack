@@ -1258,13 +1258,6 @@ final class WPPackWpdb extends \wpdb
     }
 
     /**
-     * Detect queries that produce a new auto-increment / sequence value,
-     * i.e. the only ones for which lastInsertId() is meaningful. Gating
-     * the post-query lastInsertId() call on this check avoids PostgreSQL's
-     * SELECT lastval() raising 'undefined' — inside a transaction that
-     * error silently aborts everything the caller ran afterwards.
-     */
-    /**
      * A row as wpdb returns it: every value a string, NULL kept.
      *
      * wpdb reads results over MySQL's text protocol, so an INT column comes
@@ -1289,6 +1282,13 @@ final class WPPackWpdb extends \wpdb
         return $row;
     }
 
+    /**
+     * Detect queries that produce a new auto-increment / sequence value,
+     * i.e. the only ones for which lastInsertId() is meaningful. Gating
+     * the post-query lastInsertId() call on this check avoids PostgreSQL's
+     * SELECT lastval() raising 'undefined' — inside a transaction that
+     * error silently aborts everything the caller ran afterwards.
+     */
     private static function isRowWriter(string $sql): bool
     {
         $trimmed = ltrim($sql);
