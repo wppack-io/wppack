@@ -42,6 +42,7 @@ use RobRichards\XMLSecLibs\XMLSecurityKey;
 use WPPack\Component\HttpFoundation\RedirectResponse;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\Authentication\BrowserBinding;
+use WPPack\Component\Security\Authentication\Passport\Badge\AccountLinkBadge;
 use WPPack\Component\Security\Authentication\Passport\Badge\UserBadge;
 use WPPack\Component\Security\Authentication\Passport\SelfValidatingPassport;
 use WPPack\Component\Security\Authentication\Token\PostAuthenticationToken;
@@ -464,10 +465,12 @@ final class SamlAuthenticatorTest extends TestCase
             ->willReturnArgument(0);
         $authenticator = $this->createAuthenticator();
 
-        $user = $authenticator->authenticate($request)->getUser();
+        $passport = $authenticator->authenticate($request);
+        $user = $passport->getUser();
         $response = $authenticator->onAuthenticationSuccess($request, new PostAuthenticationToken($user, ['administrator']));
 
         self::assertSame(1, $user->ID);
+        self::assertTrue($passport->hasBadge(AccountLinkBadge::class), 'a link is not a login');
         self::assertInstanceOf(RedirectResponse::class, $response);
         self::assertSame(add_query_arg('saml_linked', '1', admin_url('profile.php')), $response->url);
     }

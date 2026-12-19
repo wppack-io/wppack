@@ -65,11 +65,13 @@ final class CrossSiteRedirector
     /**
      * Generate HMAC-signed one-time token, store in transient, output auto-submit form.
      *
-     * @param string $browserBinding The binding hash of the login's state
+     * @param string                                                 $browserBinding The binding hash of the login's state
+     * @param array{subject: string, claims: array<string, mixed>}|null $link           For a link, what to link to the user once the
+     *                                                                                  browser that started it presents the token
      *
      * @return never
      */
-    public function redirect(string $targetUrl, int $userId, string $returnTo, string $browserBinding): never
+    public function redirect(string $targetUrl, int $userId, string $returnTo, string $browserBinding, ?array $link = null): never
     {
         $targetHost = parse_url($targetUrl, \PHP_URL_HOST);
 
@@ -84,8 +86,7 @@ final class CrossSiteRedirector
         $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
         $timestamp = time();
 
-        $payload = $userId . '|' . $timestamp . '|' . $browserBinding . '|' . $token;
-        $hmac = wp_hash($payload);
+        $hmac = wp_hash(self::payload($userId, $timestamp, $browserBinding, $token, $link));
 
         $this->transientManager->set(
             self::TRANSIENT_PREFIX . hash('sha256', $token),
@@ -94,6 +95,7 @@ final class CrossSiteRedirector
                 'hmac' => $hmac,
                 'created_at' => $timestamp,
                 'browser_binding' => $browserBinding,
+                'link' => $link,
             ],
             self::TOKEN_TTL,
         );
@@ -117,11 +119,24 @@ final class CrossSiteRedirector
      */
     public function verifyToken(string $token, Request $request): ?int
     {
+        return $this->verify($token, $request)?->userId;
+    }
+
+    /**
+     * Verify a cross-site token, as verifyToken() does, and return what it
+     * carries: the user, and for a link what to link to them.
+     *
+     * @param Request $request The request presenting it: it must come from
+     *                         the browser that started the login
+     */
+    public function verify(string $token, Request $request): ?CrossSiteLogin
+    {
         $key = self::TRANSIENT_PREFIX . hash('sha256', $token);
         $data = $this->transientManager->get($key);
-        $this->transientManager->delete($key);
 
-        if (!\is_array($data)) {
+        // Of two requests presenting it at the same time, only the one that
+        // deleted it goes on
+        if (!\is_array($data) || !$this->transientManager->delete($key)) {
             return null;
         }
 
@@ -129,6 +144,7 @@ final class CrossSiteRedirector
         $storedHmac = (string) ($data['hmac'] ?? '');
         $createdAt = (int) ($data['created_at'] ?? 0);
         $browserBinding = (string) ($data['browser_binding'] ?? '');
+        $link = self::link($data['link'] ?? null);
 
         // Check expiry
         if ((time() - $createdAt) > self::TOKEN_TTL) {
@@ -136,8 +152,7 @@ final class CrossSiteRedirector
         }
 
         // Verify HMAC
-        $payload = $userId . '|' . $createdAt . '|' . $browserBinding . '|' . $token;
-        $expectedHmac = wp_hash($payload);
+        $expectedHmac = wp_hash(self::payload($userId, $createdAt, $browserBinding, $token, $link));
 
         if (!hash_equals($expectedHmac, $storedHmac)) {
             return null;
@@ -147,7 +162,36 @@ final class CrossSiteRedirector
             return null;
         }
 
-        return $userId > 0 ? $userId : null;
+        if ($userId <= 0) {
+            return null;
+        }
+
+        return new CrossSiteLogin($userId, $link['subject'] ?? null, $link['claims'] ?? []);
+    }
+
+    /**
+     * @param array{subject: string, claims: array<string, mixed>}|null $link
+     */
+    private static function payload(int $userId, int $createdAt, string $browserBinding, string $token, ?array $link): string
+    {
+        $payload = $userId . '|' . $createdAt . '|' . $browserBinding . '|' . $token;
+
+        return $link !== null ? $payload . '|' . (string) json_encode($link) : $payload;
+    }
+
+    /**
+     * @return array{subject: string, claims: array<string, mixed>}|null
+     */
+    private static function link(mixed $link): ?array
+    {
+        if (!\is_array($link) || !\is_string($link['subject'] ?? null) || $link['subject'] === '' || !\is_array($link['claims'] ?? null)) {
+            return null;
+        }
+
+        /** @var array<string, mixed> $claims */
+        $claims = $link['claims'];
+
+        return ['subject' => $link['subject'], 'claims' => $claims];
     }
 
     public function resolveBlogId(string $url): ?int

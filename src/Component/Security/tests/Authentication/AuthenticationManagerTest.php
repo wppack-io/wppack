@@ -20,6 +20,7 @@ use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\HttpFoundation\Response;
 use WPPack\Component\Security\Authentication\AuthenticationManager;
 use WPPack\Component\Security\Authentication\AuthenticatorInterface;
+use WPPack\Component\Security\Authentication\Passport\Badge\AccountLinkBadge;
 use WPPack\Component\Security\Authentication\Passport\Badge\CredentialsBadge;
 use WPPack\Component\Security\Authentication\Passport\Badge\UserBadge;
 use WPPack\Component\Security\Authentication\Passport\Passport;
@@ -174,6 +175,65 @@ final class AuthenticationManagerTest extends TestCase
 
         self::assertInstanceOf(\WP_Error::class, $result);
         self::assertNull($this->manager->getToken());
+    }
+
+    #[Test]
+    public function aLinkIsNotALogin(): void
+    {
+        $user = new \WP_User();
+        $user->ID = 42;
+        $user->user_login = 'testuser';
+        $user->roles = ['subscriber'];
+        $authenticator = new class ($user) implements AuthenticatorInterface {
+            public bool $succeeded = false;
+
+            public function __construct(private readonly \WP_User $user) {}
+
+            public function supports(Request $request): bool
+            {
+                return true;
+            }
+
+            public function authenticate(Request $request): Passport
+            {
+                return new SelfValidatingPassport(new UserBadge('subject', fn() => $this->user), [new AccountLinkBadge()]);
+            }
+
+            public function createToken(Passport $passport): TokenInterface
+            {
+                return new PostAuthenticationToken($passport->getUser(), ['subscriber']);
+            }
+
+            public function onAuthenticationSuccess(Request $request, TokenInterface $token): ?Response
+            {
+                $this->succeeded = true;
+
+                return null;
+            }
+
+            public function onAuthenticationFailure(Request $request, AuthenticationException $exception): ?Response
+            {
+                return null;
+            }
+        };
+        $this->manager->addAuthenticator($authenticator);
+        $loggedIn = 0;
+        $countLogin = static function () use (&$loggedIn): void {
+            ++$loggedIn;
+        };
+        add_action('wp_login', $countLogin);
+
+        try {
+            $result = $this->manager->handleAuthentication(null, '', '');
+        } finally {
+            remove_action('wp_login', $countLogin);
+        }
+
+        self::assertInstanceOf(\WP_User::class, $result);
+        self::assertTrue($authenticator->succeeded, 'the authenticator still answers (its redirect)');
+        self::assertSame(0, $loggedIn);
+        self::assertNull($this->manager->getToken());
+        self::assertSame([], array_values(array_filter($this->dispatcher->events, static fn(object $e): bool => $e instanceof AuthenticationSuccessEvent)));
     }
 
     #[Test]

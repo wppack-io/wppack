@@ -22,6 +22,7 @@ use WPPack\Component\HttpClient\HttpClient;
 use WPPack\Component\HttpFoundation\RedirectResponse;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\Authentication\BrowserBinding;
+use WPPack\Component\Security\Authentication\Passport\Badge\AccountLinkBadge;
 use WPPack\Component\Security\Authentication\Passport\Badge\UserBadge;
 use WPPack\Component\Security\Authentication\Passport\SelfValidatingPassport;
 use WPPack\Component\Security\Authentication\Token\PostAuthenticationToken;
@@ -718,6 +719,7 @@ final class OAuthAuthenticatorTest extends TestCase
         }
 
         self::assertSame(1, $user->ID);
+        self::assertTrue($passport->hasBadge(AccountLinkBadge::class), 'a link is not a login');
         self::assertInstanceOf(RedirectResponse::class, $response);
         self::assertSame(add_query_arg('oauth_linked', '1', $returnTo), $response->url);
     }
@@ -1019,6 +1021,76 @@ final class OAuthAuthenticatorTest extends TestCase
         $this->expectExceptionMessage('OAuth authentication failed.');
 
         $authenticator->authenticate($request);
+    }
+
+    /**
+     * A link that started on another site of the network is saved there,
+     * once the browser that started it presents the cross-site token.
+     */
+    private function storeCrossSiteLink(string $token): void
+    {
+        $timestamp = time();
+        $link = ['subject' => 'subject-1', 'claims' => ['email' => 'user@example.com']];
+
+        set_site_transient('_wppack_oauth_xsite_' . hash('sha256', $token), [
+            'user_id' => 1,
+            'hmac' => wp_hash('1|' . $timestamp . '|' . self::binding() . '|' . $token . '|' . json_encode($link)),
+            'created_at' => $timestamp,
+            'browser_binding' => self::binding(),
+            'link' => $link,
+        ], 120);
+    }
+
+    private function crossSiteAuthenticator(): OAuthAuthenticator
+    {
+        return $this->createAuthenticator(crossSiteRedirector: new CrossSiteRedirector(
+            new BlogContext(),
+            new SiteRepository(),
+            new SiteTransientManager(),
+            allowedHosts: ['example.com'],
+            verifyPath: '/oauth/verify',
+        ));
+    }
+
+    #[Test]
+    public function aCrossSiteLinkIsSavedWhereTheBrowserIsChecked(): void
+    {
+        $this->storeCrossSiteLink('xsite-link');
+        $this->userResolver->expects(self::never())->method('resolveUser');
+        $this->userResolver->expects(self::once())->method('linkUser')
+            ->with(self::callback(static fn(\WP_User $u): bool => $u->ID === 1), 'subject-1', ['email' => 'user@example.com'])
+            ->willReturnArgument(0);
+        $authenticator = $this->crossSiteAuthenticator();
+        $request = new Request(
+            cookies: [OAuthEntryPoint::BINDING_COOKIE_NAME => self::BROWSER],
+            post: ['_wppack_oauth_token' => 'xsite-link', 'returnTo' => admin_url('profile.php')],
+            server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/oauth/verify'],
+        );
+
+        $passport = $authenticator->authenticate($request);
+        $user = $passport->getUser();
+        $response = $authenticator->onAuthenticationSuccess($request, new PostAuthenticationToken($user, ['administrator']));
+
+        self::assertSame(1, $user->ID);
+        self::assertTrue($passport->hasBadge(AccountLinkBadge::class));
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertSame(add_query_arg('oauth_linked', '1', admin_url('profile.php')), $response->url);
+    }
+
+    #[Test]
+    public function aCrossSiteLinkFromAnotherBrowserLinksNothing(): void
+    {
+        $this->storeCrossSiteLink('xsite-link-other');
+        $this->userResolver->expects(self::never())->method('linkUser');
+        $authenticator = $this->crossSiteAuthenticator();
+
+        $this->expectException(AuthenticationException::class);
+
+        $authenticator->authenticate(new Request(
+            cookies: [OAuthEntryPoint::BINDING_COOKIE_NAME => str_repeat('cd', 32)],
+            post: ['_wppack_oauth_token' => 'xsite-link-other'],
+            server: ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/oauth/verify'],
+        ));
     }
 
     #[Test]

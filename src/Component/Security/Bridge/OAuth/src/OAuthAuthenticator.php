@@ -22,6 +22,7 @@ use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\HttpFoundation\Response;
 use WPPack\Component\Security\Authentication\AuthenticatorInterface;
 use WPPack\Component\Security\Authentication\BrowserBinding;
+use WPPack\Component\Security\Authentication\Passport\Badge\AccountLinkBadge;
 use WPPack\Component\Security\Authentication\Passport\Badge\UserBadge;
 use WPPack\Component\Security\Authentication\Passport\Passport;
 use WPPack\Component\Security\Authentication\Passport\SelfValidatingPassport;
@@ -281,10 +282,18 @@ final class OAuthAuthenticator implements AuthenticatorInterface
             ? $userResolver->linkUser($linkUser, $identifier, $claims)
             : $userResolver->resolveUser($identifier, $claims);
 
+        // The browser is checked on the site the login started on: a link
+        // is saved there, once it has been
         if ($crossSite) {
+            if ($linkUser !== null) {
+                $this->crossSiteRedirector->redirect($returnTo, $linkUser->ID, $returnTo, (string) $storedState->getBrowserBinding(), [
+                    'subject' => $subject,
+                    'claims' => $claims,
+                ]);
+            }
+
             $user = $resolve($subject);
-            $target = $linkUser !== null ? add_query_arg('oauth_linked', '1', $returnTo) : $returnTo;
-            $this->crossSiteRedirector->redirect($returnTo, $user->ID, $target, (string) $storedState->getBrowserBinding());
+            $this->crossSiteRedirector->redirect($returnTo, $user->ID, $returnTo, (string) $storedState->getBrowserBinding());
         }
 
         $this->returnTo = $returnTo;
@@ -296,7 +305,9 @@ final class OAuthAuthenticator implements AuthenticatorInterface
 
         return new SelfValidatingPassport(
             new UserBadge($subject, $resolve),
-            [new OAuthTokenBadge($subject, $claims, $tokenSet)],
+            $linkUser !== null
+                ? [new OAuthTokenBadge($subject, $claims, $tokenSet), new AccountLinkBadge()]
+                : [new OAuthTokenBadge($subject, $claims, $tokenSet)],
         );
     }
 
@@ -307,16 +318,29 @@ final class OAuthAuthenticator implements AuthenticatorInterface
         }
 
         $token = $request->post->getString('_wppack_oauth_token');
-        $userId = $this->crossSiteRedirector->verifyToken($token, $request);
+        $login = $this->crossSiteRedirector->verify($token, $request);
 
-        if ($userId === null) {
+        if ($login === null) {
             throw new AuthenticationException('OAuth authentication failed.');
         }
 
-        $user = $this->userRepository->find($userId);
+        $user = $this->userRepository->find($login->userId);
 
         if ($user === null) {
             throw new AuthenticationException('OAuth authentication failed.');
+        }
+
+        if ($login->isLink()) {
+            $this->linking = true;
+            $this->returnTo = $request->post->getString('returnTo');
+            $userResolver = $this->userResolver;
+            $subject = (string) $login->linkSubject;
+            $claims = $login->linkClaims;
+
+            return new SelfValidatingPassport(
+                new UserBadge($subject, static fn(string $identifier): \WP_User => $userResolver->linkUser($user, $identifier, $claims)),
+                [new AccountLinkBadge()],
+            );
         }
 
         return new SelfValidatingPassport(

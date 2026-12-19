@@ -548,7 +548,7 @@ $userResolver = new OAuthUserResolver(
 
 ログイン中のユーザーは、自分の WordPress アカウントに OAuth アカウントを紐付けられます。認可エンドポイントを `?link=1&_wpnonce=…` で開くと、`OAuthAuthorizeController` はログイン中であることと nonce（アクション `OAuthAuthorizeController::LINK_NONCE_ACTION`）を確認し、ユーザー ID を state と一緒に保存します。どちらかが欠けると 403 を返します。戻り先の既定値は `profile.php` です。
 
-コールバックでは、`OAuthAuthenticator` が state のユーザーに対して `OAuthUserResolverInterface::linkUser()` を呼びます。`OAuthUserResolver::linkUser()` は、サブジェクト ID がほかのユーザーに紐付いているとき、またはそのユーザーに別のサブジェクト ID が保存済みのとき（先に解除が必要）に認証エラーにします。成功すると戻り先に `oauth_linked=1` を、失敗すると `oauth_link_error=1` を付けてリダイレクトします。紐付けの解除はメタ `OAuthUserResolver::subjectMetaKey($providerName)` を削除するだけです。
+コールバックでは、`OAuthAuthenticator` が state のユーザーに対して `OAuthUserResolverInterface::linkUser()` を呼びます。`OAuthUserResolver::linkUser()` は、サブジェクト ID がほかのユーザーに紐付いているとき、またはそのユーザーに別のサブジェクト ID が保存済みのとき（先に解除が必要）に認証エラーにします。紐付けはログインではありません。Passport に `AccountLinkBadge` が付き、`AuthenticationManager` は認証 Cookie の発行も `wp_login` も行いません（ブラウザのログイン状態は変わりません）。マルチサイトでほかのサイトから始めた紐付けは、メインサイトでは保存せず、サブジェクト ID とクレームをクロスサイトトークンに載せます。開始したサイトの verify で、同じブラウザから届いたことを確かめてから保存します。成功すると戻り先に `oauth_linked=1` を、失敗すると `oauth_link_error=1` を付けてリダイレクトします。紐付けの解除はメタ `OAuthUserResolver::subjectMetaKey($providerName)` を削除するだけです。
 
 サブジェクト ID がログイン名と一致する既存ユーザーも紐付けません。サブジェクト ID は、そのアカウントの持ち主を示すものではないためです。
 

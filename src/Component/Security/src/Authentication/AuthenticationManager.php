@@ -15,6 +15,8 @@ namespace WPPack\Component\Security\Authentication;
 
 use Psr\EventDispatcher\EventDispatcherInterface;
 use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Security\Authentication\Passport\Badge\AccountLinkBadge;
+use WPPack\Component\Security\Authentication\Passport\Passport;
 use WPPack\Component\Security\Authentication\Token\PostAuthenticationToken;
 use WPPack\Component\Security\Authentication\Token\TokenInterface;
 use WPPack\Component\Security\AuthenticationSession;
@@ -64,7 +66,15 @@ final class AuthenticationManager implements AuthenticationManagerInterface
             }
 
             try {
-                $token = $this->authenticateWith($authenticator);
+                [$passport, $token] = $this->authenticateWith($authenticator);
+
+                // A link is not a login: the browser stays as it was
+                if ($passport->hasBadge(AccountLinkBadge::class)) {
+                    $authenticator->onAuthenticationSuccess($this->request, $token)?->send();
+
+                    return $token->getUser();
+                }
+
                 $this->ensureWordPressAllowsLogin($token);
                 $this->token = $token;
 
@@ -111,7 +121,7 @@ final class AuthenticationManager implements AuthenticationManagerInterface
             }
 
             try {
-                $token = $this->authenticateWith($authenticator);
+                [, $token] = $this->authenticateWith($authenticator);
                 $this->token = $token;
 
                 $this->dispatcher->dispatch(new AuthenticationSuccessEvent($token));
@@ -171,14 +181,17 @@ final class AuthenticationManager implements AuthenticationManagerInterface
      * with the error as its previous exception. A LogicException or an
      * \Error is a bug and is not caught.
      */
-    private function authenticateWith(AuthenticatorInterface $authenticator): TokenInterface
+    /**
+     * @return array{Passport, TokenInterface}
+     */
+    private function authenticateWith(AuthenticatorInterface $authenticator): array
     {
         try {
             $passport = $authenticator->authenticate($this->request);
             $this->dispatcher->dispatch(new CheckPassportEvent($authenticator, $passport));
             $passport->ensureAllBadgesResolved();
 
-            return $authenticator->createToken($passport);
+            return [$passport, $authenticator->createToken($passport)];
         } catch (AuthenticationException $e) {
             throw $e;
         } catch (\RuntimeException $e) {
