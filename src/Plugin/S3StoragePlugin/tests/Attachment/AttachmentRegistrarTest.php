@@ -556,6 +556,29 @@ final class AttachmentRegistrarTest extends TestCase
     }
 
     #[Test]
+    public function aLockThatAnotherProcessTookOverIsNotReleased(): void
+    {
+        $path = '2026/12/outlived-' . uniqid() . '.jpg';
+
+        $attachment = $this->createMock(AttachmentManagerInterface::class);
+        $attachment->method('findByMeta')->willReturn(null);
+        $attachment->method('insert')->willReturnCallback(static function () use ($path): int {
+            // This process outlived the expiry, and another one took the lock over.
+            global $wpdb;
+            $wpdb->update($wpdb->options, ['option_value' => '9999999999:other'], ['option_name' => self::lockOption($path)]);
+
+            return 4444;
+        });
+
+        try {
+            self::assertSame(4444, $this->lockedRegistrar($attachment)->register('wp-content/uploads/' . $path));
+            self::assertSame('9999999999:other', self::lockValue($path), 'the lock of the other process is left alone');
+        } finally {
+            delete_option(self::lockOption($path));
+        }
+    }
+
+    #[Test]
     public function thumbnailsAreRequestedOnlyByTheRegistrationThatInserted(): void
     {
         $bus = $this->createMock(MessageBusInterface::class);

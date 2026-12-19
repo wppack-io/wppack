@@ -52,7 +52,7 @@ class RegistrationLock
         $option = self::OPTION_PREFIX . md5($name);
         $deadline = microtime(true) + $this->waitFor / 1000;
 
-        while (!$this->acquire($option)) {
+        while (($held = $this->acquire($option)) === null) {
             if (microtime(true) >= $deadline) {
                 throw new RegistrationLockTimeoutException(sprintf('Timed out waiting for the lock "%s".', $name));
             }
@@ -63,41 +63,50 @@ class RegistrationLock
         try {
             return $callback();
         } finally {
-            $this->wpdb()->delete($this->wpdb()->options, ['option_name' => $option]);
+            // Only the lock this process holds: when it outlived its expiry,
+            // another process may hold it now.
+            $this->wpdb()->delete($this->wpdb()->options, ['option_name' => $option, 'option_value' => $held]);
         }
     }
 
-    private function acquire(string $option): bool
+    /**
+     * @return string|null the value of the lock row this process now holds,
+     *                     `{time}:{token}`; null when another process holds it
+     */
+    private function acquire(string $option): ?string
     {
         $wpdb = $this->wpdb();
         $now = time();
+        $value = $now . ':' . bin2hex(random_bytes(8));
 
         $inserted = $wpdb->query($this->prepare(
             "INSERT IGNORE INTO `{$wpdb->options}` (`option_name`, `option_value`, `autoload`) VALUES (%s, %s, 'off')",
             $option,
-            (string) $now,
+            $value,
         ));
 
         if ($inserted === 1) {
-            return true;
+            return $value;
         }
 
-        $since = $wpdb->get_var($this->prepare(
+        $current = $wpdb->get_var($this->prepare(
             "SELECT `option_value` FROM `{$wpdb->options}` WHERE `option_name` = %s",
             $option,
         ));
 
-        if (!is_numeric($since) || (int) $since > $now - $this->expiresAfter) {
-            return false;
+        if (!\is_string($current) || preg_match('/^(\d+)(?::|$)/', $current, $m) !== 1 || (int) $m[1] > $now - $this->expiresAfter) {
+            return null;
         }
 
         // Expired: only one of the processes that saw the same value takes it over.
-        return $wpdb->query($this->prepare(
+        $taken = $wpdb->query($this->prepare(
             "UPDATE `{$wpdb->options}` SET `option_value` = %s WHERE `option_name` = %s AND `option_value` = %s",
-            (string) $now,
+            $value,
             $option,
-            (string) $since,
-        )) === 1;
+            $current,
+        ));
+
+        return $taken === 1 ? $value : null;
     }
 
     private function prepare(string $query, string ...$args): string
