@@ -17,6 +17,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Rest\AbstractRestController;
+use WPPack\Component\Rest\Attribute\Permission;
+use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Plugin\S3StoragePlugin\Admin\S3StorageSettingsController;
 use WPPack\Plugin\S3StoragePlugin\Configuration\S3StorageConfiguration;
 
@@ -32,7 +34,7 @@ final class S3StorageSettingsControllerTest extends TestCase
 
     protected function tearDown(): void
     {
-        delete_option(S3StorageConfiguration::OPTION_NAME);
+        delete_site_option(S3StorageConfiguration::OPTION_NAME);
 
         putenv('STORAGE_DSN');
         putenv('WPPACK_STORAGE_UPLOADS_PATH');
@@ -74,7 +76,7 @@ final class S3StorageSettingsControllerTest extends TestCase
         self::assertSame(200, $response->statusCode);
         self::assertSame(
             ['enabled' => true, 'infectedAction' => 'delete', 'quarantinePrefix' => 'held/'],
-            get_option(S3StorageConfiguration::OPTION_NAME)['malwareScan'],
+            get_site_option(S3StorageConfiguration::OPTION_NAME)['malwareScan'],
         );
         self::assertIsArray($response->data);
         self::assertTrue($response->data['malwareScan']['enabled']);
@@ -92,7 +94,7 @@ final class S3StorageSettingsControllerTest extends TestCase
                 'malwareScan' => ['enabled' => true, 'quarantinePrefix' => 'media/quarantine'],
             ])->data,
         );
-        self::assertFalse(get_option(S3StorageConfiguration::OPTION_NAME));
+        self::assertFalse(get_site_option(S3StorageConfiguration::OPTION_NAME));
 
         // Off, the prefix is not checked.
         self::assertSame(200, $this->save([
@@ -104,13 +106,13 @@ final class S3StorageSettingsControllerTest extends TestCase
     #[Test]
     public function saveSettingsKeepsMalwareScanSetByEnvironment(): void
     {
-        update_option(S3StorageConfiguration::OPTION_NAME, ['malwareScan' => ['enabled' => false]]);
+        update_site_option(S3StorageConfiguration::OPTION_NAME, ['malwareScan' => ['enabled' => false]]);
         putenv('WPPACK_STORAGE_MALWARE_SCAN=1');
 
         $response = $this->save(['malwareScan' => ['enabled' => false, 'infectedAction' => 'delete']]);
 
         self::assertSame(200, $response->statusCode);
-        $saved = get_option(S3StorageConfiguration::OPTION_NAME)['malwareScan'];
+        $saved = get_site_option(S3StorageConfiguration::OPTION_NAME)['malwareScan'];
         self::assertFalse($saved['enabled'], 'the saved value is left as it was');
         self::assertSame('delete', $saved['infectedAction']);
         self::assertIsArray($response->data);
@@ -175,7 +177,7 @@ final class S3StorageSettingsControllerTest extends TestCase
     #[Test]
     public function getSettingsReturnsOptionSourceWhenConfigured(): void
     {
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [
                 's3://test-bucket' => [
                     'dsn' => 's3://AKIA:secret@test-bucket?region=us-east-1',
@@ -214,7 +216,7 @@ final class S3StorageSettingsControllerTest extends TestCase
     #[Test]
     public function getSettingsMasksDsnCredentials(): void
     {
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [
                 's3://test-bucket' => [
                     'dsn' => 's3://AKIA:secret@test-bucket?region=us-east-1',
@@ -248,7 +250,7 @@ final class S3StorageSettingsControllerTest extends TestCase
     #[Test]
     public function getSettingsReturnsCdnUrl(): void
     {
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [
                 's3://test-bucket' => [
                     'dsn' => 's3://test-bucket?region=us-east-1',
@@ -270,7 +272,7 @@ final class S3StorageSettingsControllerTest extends TestCase
     #[Test]
     public function getSettingsReturnsUploadsPath(): void
     {
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [
                 's3://test-bucket' => [
                     'dsn' => 's3://test-bucket?region=us-east-1',
@@ -310,7 +312,7 @@ final class S3StorageSettingsControllerTest extends TestCase
 
         self::assertSame(200, $response->statusCode);
 
-        $saved = get_option(S3StorageConfiguration::OPTION_NAME);
+        $saved = get_site_option(S3StorageConfiguration::OPTION_NAME);
         self::assertSame('s3://new-bucket', $saved['primary']);
         self::assertSame('wp-content/uploads', $saved['uploadsPath']);
         self::assertSame('s3://AKIA:secret@new-bucket?region=ap-northeast-1', $saved['storages']['s3://new-bucket']['dsn']);
@@ -319,7 +321,7 @@ final class S3StorageSettingsControllerTest extends TestCase
     #[Test]
     public function saveSettingsChangesRegionAndKeepsMaskedSecret(): void
     {
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [
                 's3://test-bucket' => [
                     'dsn' => 's3://AKIA:original-secret@test-bucket?region=us-east-1',
@@ -346,7 +348,7 @@ final class S3StorageSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(S3StorageConfiguration::OPTION_NAME);
+        $saved = get_site_option(S3StorageConfiguration::OPTION_NAME);
         self::assertSame(
             's3://AKIA:original-secret@test-bucket?region=eu-west-1',
             $saved['storages']['s3://test-bucket']['dsn'],
@@ -357,7 +359,7 @@ final class S3StorageSettingsControllerTest extends TestCase
     public function saveSettingsKeepsUnchangedDsn(): void
     {
         $dsn = 's3://AKIA:secret@test-bucket?region=us-east-1&public_url=https%3A%2F%2Fpublic.example.com';
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => ['s3://test-bucket' => ['dsn' => $dsn, 'cdnUrl' => null, 'readonly' => false]],
             'primary' => 's3://test-bucket',
         ]);
@@ -370,7 +372,7 @@ final class S3StorageSettingsControllerTest extends TestCase
         $request->set_body((string) json_encode($data));
 
         self::assertSame(200, $this->controller->saveSettings($request)->statusCode);
-        self::assertSame($dsn, get_option(S3StorageConfiguration::OPTION_NAME)['storages']['s3://test-bucket']['dsn']);
+        self::assertSame($dsn, get_site_option(S3StorageConfiguration::OPTION_NAME)['storages']['s3://test-bucket']['dsn']);
     }
 
     #[Test]
@@ -386,7 +388,7 @@ final class S3StorageSettingsControllerTest extends TestCase
 
         self::assertSame(400, $response->statusCode);
         self::assertSame(['error' => 'Bucket is required.'], json_decode($response->content, true));
-        self::assertFalse(get_option(S3StorageConfiguration::OPTION_NAME));
+        self::assertFalse(get_site_option(S3StorageConfiguration::OPTION_NAME));
     }
 
     #[Test]
@@ -409,7 +411,7 @@ final class S3StorageSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(S3StorageConfiguration::OPTION_NAME);
+        $saved = get_site_option(S3StorageConfiguration::OPTION_NAME);
         self::assertEmpty($saved['storages']);
     }
 
@@ -431,7 +433,7 @@ final class S3StorageSettingsControllerTest extends TestCase
     #[Test]
     public function saveSettingsDeletesRemovedStorages(): void
     {
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [
                 's3://bucket1' => [
                     'dsn' => 's3://bucket1?region=us-east-1',
@@ -463,7 +465,7 @@ final class S3StorageSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(S3StorageConfiguration::OPTION_NAME);
+        $saved = get_site_option(S3StorageConfiguration::OPTION_NAME);
         self::assertCount(1, $saved['storages']);
         self::assertArrayHasKey('s3://bucket1', $saved['storages']);
         self::assertArrayNotHasKey('s3://bucket2', $saved['storages']);
@@ -495,7 +497,7 @@ final class S3StorageSettingsControllerTest extends TestCase
 
         $this->controller->saveSettings($request);
 
-        $saved = get_option(S3StorageConfiguration::OPTION_NAME);
+        $saved = get_site_option(S3StorageConfiguration::OPTION_NAME);
         self::assertCount(2, $saved['storages']);
         self::assertArrayHasKey('s3://media-bucket', $saved['storages']);
         self::assertArrayHasKey('s3://backup-bucket', $saved['storages']);
@@ -505,7 +507,7 @@ final class S3StorageSettingsControllerTest extends TestCase
     #[Test]
     public function getSettingsReturnsStorageUri(): void
     {
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [
                 's3://test-bucket' => [
                     'dsn' => 's3://test-bucket?region=us-east-1',
@@ -537,5 +539,50 @@ final class S3StorageSettingsControllerTest extends TestCase
         $data = json_decode($response->content, true);
 
         self::assertSame('custom/path', $data['uploadsPath']);
+    }
+
+    #[Test]
+    public function routesAskForTheNetworkCheck(): void
+    {
+        $permission = (new \ReflectionClass(S3StorageSettingsController::class))->getAttributes(Permission::class)[0]->newInstance();
+
+        self::assertSame('mayChangeNetworkSettings', $permission->callback);
+    }
+
+    #[Test]
+    public function onANetworkASiteAdministratorMayNotChangeTheSettings(): void
+    {
+        $userId = wp_insert_user([
+            'user_login' => 'site-admin-' . uniqid(),
+            'user_pass' => wp_generate_password(),
+            'user_email' => uniqid() . '@example.com',
+            'role' => 'administrator',
+        ]);
+        self::assertIsInt($userId);
+        $previous = get_current_user_id();
+        wp_set_current_user($userId);
+
+        try {
+            self::assertTrue($this->controllerOn(multisite: false)->mayChangeNetworkSettings());
+            self::assertFalse($this->controllerOn(multisite: true)->mayChangeNetworkSettings());
+
+            (new \WP_User($userId))->add_cap('manage_network_options');
+            // The current user is cached by ID: load it again.
+            wp_set_current_user(0);
+            wp_set_current_user($userId);
+            self::assertTrue($this->controllerOn(multisite: true)->mayChangeNetworkSettings());
+        } finally {
+            wp_set_current_user($previous);
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+            wp_delete_user($userId);
+        }
+    }
+
+    private function controllerOn(bool $multisite): S3StorageSettingsController
+    {
+        $blogContext = $this->createStub(BlogContextInterface::class);
+        $blogContext->method('isMultisite')->willReturn($multisite);
+
+        return new S3StorageSettingsController($blogContext);
     }
 }

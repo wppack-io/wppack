@@ -43,7 +43,7 @@ final class S3StoragePluginTest extends TestCase
 
     protected function tearDown(): void
     {
-        delete_option(S3StorageConfiguration::OPTION_NAME);
+        delete_site_option(S3StorageConfiguration::OPTION_NAME);
     }
 
     #[Test]
@@ -83,7 +83,7 @@ final class S3StoragePluginTest extends TestCase
     public function registerDelegatesToServiceProviderWhenConfigured(): void
     {
         // Set up wp_options configuration so hasConfiguration() returns true
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [
                 's3://test-bucket' => [
                     'dsn' => 's3://test-bucket?region=us-east-1',

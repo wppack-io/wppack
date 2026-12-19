@@ -27,7 +27,7 @@ final class S3StorageConfigurationTest extends TestCase
 
         unset($_ENV['STORAGE_DSN'], $_ENV['WPPACK_STORAGE_UPLOADS_PATH']);
 
-        delete_option(S3StorageConfiguration::OPTION_NAME);
+        delete_site_option(S3StorageConfiguration::OPTION_NAME);
     }
 
     // ──────────────────────────────────────────────
@@ -147,7 +147,7 @@ final class S3StorageConfigurationTest extends TestCase
     #[Test]
     public function fromEnvironmentOrOptionsReadsWpOption(): void
     {
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [
                 's3://option-bucket' => [
                     'dsn' => 's3://AKIA:secret@option-bucket?region=eu-west-1',
@@ -174,7 +174,7 @@ final class S3StorageConfigurationTest extends TestCase
     {
         putenv('STORAGE_DSN=s3://env-bucket?region=us-east-1');
 
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [
                 's3://option-bucket' => [
                     'dsn' => 's3://option-bucket?region=eu-west-1',
@@ -202,7 +202,7 @@ final class S3StorageConfigurationTest extends TestCase
     #[Test]
     public function fromEnvironmentOrOptionsThrowsForEmptyDsn(): void
     {
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [
                 's3://bucket' => [
                     'dsn' => '',
@@ -221,7 +221,7 @@ final class S3StorageConfigurationTest extends TestCase
     #[Test]
     public function fromEnvironmentOrOptionsNullCdnUrlWhenEmpty(): void
     {
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [
                 's3://test' => [
                     'dsn' => 's3://test?region=us-east-1',
@@ -240,7 +240,7 @@ final class S3StorageConfigurationTest extends TestCase
     #[Test]
     public function fromEnvironmentOrOptionsDefaultsUploadsPath(): void
     {
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [
                 's3://test' => [
                     'dsn' => 's3://test?region=us-east-1',
@@ -285,7 +285,7 @@ final class S3StorageConfigurationTest extends TestCase
     #[Test]
     public function hasConfigurationReturnsTrueWithWpOption(): void
     {
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [
                 's3://my-bucket' => [
                     'dsn' => 's3://my-bucket?region=us-east-1',
@@ -302,7 +302,7 @@ final class S3StorageConfigurationTest extends TestCase
     #[Test]
     public function hasConfigurationReturnsFalseWhenOptionExistsButEmpty(): void
     {
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [],
             'primary' => '',
         ]);
@@ -313,7 +313,7 @@ final class S3StorageConfigurationTest extends TestCase
     #[Test]
     public function hasConfigurationReturnsFalseWhenStorageDsnIsEmpty(): void
     {
-        update_option(S3StorageConfiguration::OPTION_NAME, [
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
             'storages' => [
                 's3://bucket' => [
                     'dsn' => '',

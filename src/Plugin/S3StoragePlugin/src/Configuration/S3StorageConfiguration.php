@@ -94,8 +94,7 @@ final readonly class S3StorageConfiguration
         }
 
         // 2. wp_options: read primary storage
-        $raw = get_option(self::OPTION_NAME, []);
-        $saved = \is_array($raw) ? $raw : [];
+        $saved = self::saved();
         $primaryUri = $saved['primary'] ?? '';
         $uploadsPath = $saved['uploadsPath'] ?? 'wp-content/uploads';
         $storages = $saved['storages'] ?? [];
@@ -132,8 +131,7 @@ final readonly class S3StorageConfiguration
             return true;
         }
 
-        $raw = get_option(self::OPTION_NAME, []);
-        $saved = \is_array($raw) ? $raw : [];
+        $saved = self::saved();
         $primaryUri = $saved['primary'] ?? '';
         $storages = $saved['storages'] ?? [];
 
@@ -144,6 +142,24 @@ final readonly class S3StorageConfiguration
         }
 
         return false;
+    }
+
+    /**
+     * The settings saved on the settings page. On a multisite they are the
+     * network's: the uploads of every site are kept in the same storage.
+     *
+     * @return array<string, mixed>
+     */
+    public static function saved(): array
+    {
+        $raw = get_site_option(self::OPTION_NAME, []);
+
+        if (!\is_array($raw)) {
+            return [];
+        }
+
+        /** @var array<string, mixed> $raw */
+        return $raw;
     }
 
     public function toStorageConfiguration(): StorageConfiguration

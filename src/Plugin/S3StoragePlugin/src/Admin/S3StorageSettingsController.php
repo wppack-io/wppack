@@ -17,9 +17,12 @@ use WPPack\Component\Dsn\Dsn;
 use WPPack\Component\Dsn\Exception\InvalidDsnException;
 use WPPack\Component\HttpFoundation\JsonResponse;
 use WPPack\Component\Rest\AbstractRestController;
+use WPPack\Component\Rest\Attribute\Permission;
 use WPPack\Component\Rest\Attribute\RestRoute;
 use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
+use WPPack\Component\Site\BlogContext;
+use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Component\Storage\Adapter\LocalStorageAdapterFactory;
 use WPPack\Component\Storage\Adapter\StorageAdapterDefinition;
 use WPPack\Component\Storage\Adapter\StorageAdapterFactoryInterface;
@@ -33,6 +36,7 @@ use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanConfiguration;
 
 #[RestRoute(namespace: 'wppack/v1/storage')]
 #[IsGranted('manage_options')]
+#[Permission(callback: 'mayChangeNetworkSettings')]
 final class S3StorageSettingsController extends AbstractRestController
 {
     /** @var list<class-string<StorageAdapterFactoryInterface>> */
@@ -42,6 +46,20 @@ final class S3StorageSettingsController extends AbstractRestController
         GcsStorageAdapterFactory::class,
         LocalStorageAdapterFactory::class,
     ];
+
+    public function __construct(
+        private readonly BlogContextInterface $blogContext = new BlogContext(),
+    ) {}
+
+    /**
+     * The uploads of every site are kept in the same storage: on a multisite
+     * only a network administrator may change it, not the administrator of
+     * one site.
+     */
+    public function mayChangeNetworkSettings(): bool
+    {
+        return !$this->blogContext->isMultisite() || current_user_can('manage_network_options');
+    }
 
     #[RestRoute(route: '/settings', methods: HttpMethod::GET)]
     public function getSettings(): JsonResponse
@@ -69,8 +87,7 @@ final class S3StorageSettingsController extends AbstractRestController
      */
     private function buildResponse(): array
     {
-        $raw = get_option(S3StorageConfiguration::OPTION_NAME, []);
-        $saved = \is_array($raw) ? $raw : [];
+        $saved = S3StorageConfiguration::saved();
 
         $storages = $this->readStorages($saved);
         $primary = $saved['primary'] ?? '';
@@ -272,8 +289,7 @@ final class S3StorageSettingsController extends AbstractRestController
      */
     private function persistOptions(array $input): void
     {
-        $raw = get_option(S3StorageConfiguration::OPTION_NAME, []);
-        $saved = \is_array($raw) ? $raw : [];
+        $saved = S3StorageConfiguration::saved();
         $existing = $this->readStorages($saved);
 
         $storages = [];
@@ -319,7 +335,7 @@ final class S3StorageSettingsController extends AbstractRestController
             $uploadsPath,
         );
 
-        update_option(S3StorageConfiguration::OPTION_NAME, $saved);
+        update_site_option(S3StorageConfiguration::OPTION_NAME, $saved);
     }
 
     /**

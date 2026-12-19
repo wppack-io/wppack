@@ -536,6 +536,8 @@ Settings → Storage（`/wp-admin/options-general.php?page=wppack-storage`）か
 
 定数/環境変数で設定されたストレージは読み取り専用として表示され、UI から編集できません。
 
+マルチサイトでは、設定はネットワーク全体で 1 つです（ネットワークオプション）。すべてのサイトのアップロードが同じストレージに置かれるためです。設定画面はネットワーク管理画面（Settings → Storage）に置かれ、変更には `manage_network_options` 権限が必要です。サイトの管理者は変更できません。以前の版でサイトごとに保存した設定は読まれないため、ネットワーク管理画面で保存し直してください。
+
 ### 環境変数 / 定数
 
 ```bash
@@ -546,7 +548,7 @@ STORAGE_DSN=s3://AKIAIOSFODNN7EXAMPLE:wJalrXUtnFEMI@my-bucket?region=ap-northeas
 WPPACK_STORAGE_UPLOADS_PATH=wp-content/uploads
 ```
 
-環境変数が設定されている場合、wp_options の設定より優先されます。AWS 認証情報は IAM ロールを使用する場合は DSN から省略できます:
+環境変数が設定されている場合、設定画面で保存した設定より優先されます。AWS 認証情報は IAM ロールを使用する場合は DSN から省略できます:
 
 ```bash
 STORAGE_DSN=s3://my-bucket?region=ap-northeast-1
