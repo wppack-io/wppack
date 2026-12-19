@@ -178,9 +178,16 @@ final class OAuthAuthenticator implements AuthenticatorInterface
     {
         do_action('wppack_oauth_authentication_failed', $exception);
 
-        // A failed link goes back to where it started (the profile)
-        if ($this->linking && $this->returnTo !== null && $this->isSameOrigin($this->returnTo)) {
-            return new RedirectResponse(add_query_arg('oauth_link_error', '1', wp_validate_redirect($this->returnTo, admin_url())));
+        // A failed link goes back to where it started (the profile), here or
+        // on the site of the network it started on
+        if ($this->linking && $this->returnTo !== null) {
+            if ($this->isSameOrigin($this->returnTo)) {
+                return new RedirectResponse(add_query_arg('oauth_link_error', '1', wp_validate_redirect($this->returnTo, admin_url())));
+            }
+
+            if ($this->crossSiteRedirector?->isNetworkUrl($this->returnTo) === true) {
+                return new RedirectResponse(add_query_arg('oauth_link_error', '1', $this->returnTo), safe: false);
+            }
         }
 
         return new RedirectResponse(add_query_arg('oauth_error', '1', wp_login_url()));
@@ -210,10 +217,6 @@ final class OAuthAuthenticator implements AuthenticatorInterface
         // HTTPS has no binding (OAuthEntryPoint); a link always needs one
         $binding = $storedState->getBrowserBinding();
 
-        if ($storedState->getLinkUserId() !== null && ($binding === null || $binding === '')) {
-            throw new AuthenticationException('Linking an OAuth account needs an HTTPS site.');
-        }
-
         if (!$crossSite && $binding !== null && $binding !== '' && !$this->browserBinding->matches($request, $binding)) {
             throw new AuthenticationException('OAuth authentication failed.');
         }
@@ -225,6 +228,10 @@ final class OAuthAuthenticator implements AuthenticatorInterface
                 ?? throw new AuthenticationException('OAuth authentication failed.');
             $this->linking = true;
             $this->returnTo = $returnTo;
+        }
+
+        if ($linkUser !== null && ($binding === null || $binding === '')) {
+            throw new AuthenticationException('Linking an OAuth account needs an HTTPS site.');
         }
 
         // Exchange code for tokens

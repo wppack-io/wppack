@@ -245,16 +245,28 @@ final class CrossSiteRedirectorTest extends TestCase
     }
 
     #[Test]
-    public function resolveAcsUrlEnforcesHttps(): void
+    public function anHttpsSitePostsOnlyToHttps(): void
     {
         $redirector = new CrossSiteRedirector(acsPath: '/saml/acs');
-
         $method = new \ReflectionMethod($redirector, 'resolveAcsUrl');
+        $_SERVER['HTTPS'] = 'on';
 
-        // Even if target uses http, the resolved ACS URL should be https
-        $result = $method->invoke($redirector, 'http://example.com/path');
-        self::assertStringStartsWith('https://', $result);
-        self::assertSame('https://example.com/saml/acs', $result);
+        try {
+            // The SAML Response is never posted over plain HTTP from an HTTPS site
+            self::assertSame('https://example.com/saml/acs', $method->invoke($redirector, 'http://example.com/path'));
+        } finally {
+            unset($_SERVER['HTTPS']);
+        }
+    }
+
+    #[Test]
+    public function aNetworkThatIsNotHttpsPostsToHttp(): void
+    {
+        $redirector = new CrossSiteRedirector(acsPath: '/saml/acs');
+        $method = new \ReflectionMethod($redirector, 'resolveAcsUrl');
+        unset($_SERVER['HTTPS']);
+
+        self::assertSame('http://example.com/saml/acs', $method->invoke($redirector, 'http://example.com/path'));
     }
 
     #[Test]

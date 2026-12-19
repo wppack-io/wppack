@@ -212,15 +212,28 @@ final class CrossSiteRedirectorTest extends TestCase
     }
 
     #[Test]
-    public function resolveVerifyUrlEnforcesHttps(): void
+    public function anHttpsSitePostsOnlyToHttps(): void
     {
         $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager(), verifyPath: '/oauth/verify');
-
         $method = new \ReflectionMethod($redirector, 'resolveVerifyUrl');
+        $_SERVER['HTTPS'] = 'on';
 
-        $result = $method->invoke($redirector, 'http://example.com/path');
-        self::assertStringStartsWith('https://', $result);
-        self::assertSame('https://example.com/oauth/verify', $result);
+        try {
+            self::assertSame('https://example.com/oauth/verify', $method->invoke($redirector, 'http://example.com/path'));
+        } finally {
+            unset($_SERVER['HTTPS']);
+        }
+    }
+
+    #[Test]
+    public function aNetworkThatIsNotHttpsPostsToHttp(): void
+    {
+        $redirector = new CrossSiteRedirector(new BlogContext(), new SiteRepository(), new SiteTransientManager(), verifyPath: '/oauth/verify');
+        $method = new \ReflectionMethod($redirector, 'resolveVerifyUrl');
+        unset($_SERVER['HTTPS']);
+
+        self::assertSame('http://example.com/oauth/verify', $method->invoke($redirector, 'http://example.com/path'));
+        self::assertSame('https://example.com/oauth/verify', $method->invoke($redirector, 'https://example.com/path'));
     }
 
     #[Test]

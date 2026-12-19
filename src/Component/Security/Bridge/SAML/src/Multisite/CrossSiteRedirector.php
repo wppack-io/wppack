@@ -114,7 +114,11 @@ final class CrossSiteRedirector
         $host = $parsed['host'] ?? '';
         $port = isset($parsed['port']) ? ':' . $parsed['port'] : '';
 
-        return 'https://' . $host . $port . $this->acsPath;
+        // http only on a network that is not HTTPS: never downgrade a POST
+        // from an HTTPS site
+        $scheme = ($parsed['scheme'] ?? '') === 'http' && !is_ssl() ? 'http' : 'https';
+
+        return $scheme . '://' . $host . $port . $this->acsPath;
     }
 
     private function buildAutoSubmitForm(string $actionUrl, string $samlResponse, string $relayState): string

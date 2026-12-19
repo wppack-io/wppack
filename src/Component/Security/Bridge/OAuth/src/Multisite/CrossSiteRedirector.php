@@ -196,6 +196,16 @@ final class CrossSiteRedirector
         return ['subject' => $link['subject'], 'claims' => $claims];
     }
 
+    /**
+     * Whether the URL is on a host of the network (or an allowed host).
+     */
+    public function isNetworkUrl(string $url): bool
+    {
+        $host = parse_url($url, \PHP_URL_HOST);
+
+        return \is_string($host) && $this->isHostAllowed($host);
+    }
+
     public function resolveBlogId(string $url): ?int
     {
         if (!$this->blogContext->isMultisite()) {
@@ -237,7 +247,11 @@ final class CrossSiteRedirector
         $host = $parsed['host'] ?? '';
         $port = isset($parsed['port']) ? ':' . $parsed['port'] : '';
 
-        return 'https://' . $host . $port . $this->verifyPath;
+        // http only on a network that is not HTTPS: never downgrade a POST
+        // from an HTTPS site
+        $scheme = ($parsed['scheme'] ?? '') === 'http' && !is_ssl() ? 'http' : 'https';
+
+        return $scheme . '://' . $host . $port . $this->verifyPath;
     }
 
     private function buildAutoSubmitForm(string $actionUrl, string $token, string $returnTo): string
