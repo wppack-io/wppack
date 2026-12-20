@@ -81,11 +81,6 @@ final readonly class SamlLoginConfiguration
     ];
 
     /**
-     * Create from environment variables/constants with wp_options fallback.
-     *
-     * Priority: constant > wp_options > env > default
-     */
-    /**
      * SAML logins need at least the IdP's entity ID and SSO URL.
      */
     public function isConfigured(): bool
@@ -93,6 +88,11 @@ final readonly class SamlLoginConfiguration
         return $this->idpEntityId !== '' && $this->idpSsoUrl !== '';
     }
 
+    /**
+     * Create from environment variables/constants with wp_options fallback.
+     *
+     * Priority: constant > wp_options > env > default
+     */
     public static function fromEnvironmentOrOptions(): self
     {
         // A network option: on a network the settings are the network's, which
