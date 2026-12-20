@@ -134,6 +134,7 @@ final class SamlAuthenticatorTest extends TestCase
         ?string $assertionId = null,
         bool $solicited = true,
         bool $withSubject = true,
+        bool $withId = true,
         string $status = SamlConstants::STATUS_SUCCESS,
     ): SamlResponse {
         // By default the Response answers a request this browser started
@@ -160,7 +161,9 @@ final class SamlAuthenticatorTest extends TestCase
         $subject->addSubjectConfirmation($confirmation);
 
         $assertion = new Assertion();
-        $assertion->setId($assertionId ?? '_assertion_' . uniqid('', true));
+        if ($withId) {
+            $assertion->setId($assertionId ?? '_assertion_' . uniqid('', true));
+        }
         if ($assertionIssuer !== null) {
             $assertion->setIssuer(new Issuer($assertionIssuer));
         }
@@ -242,6 +245,7 @@ final class SamlAuthenticatorTest extends TestCase
         yield 'assertion from another issuer' => [['assertionIssuer' => 'https://evil.example.com'], 'another Issuer'];
         yield 'assertion without an issuer' => [['assertionIssuer' => null], 'another Issuer'];
         yield 'assertion without a subject' => [['withSubject' => false], 'no Subject'];
+        yield 'assertion without an ID' => [['withId' => false], 'no ID'];
         yield 'for another audience' => [['audience' => 'https://other-sp.example.com'], 'another Audience'];
         yield 'recipient is another ACS' => [['recipient' => 'https://other-sp.example.com/acs'], 'bearer SubjectConfirmation'];
         yield 'no bearer confirmation' => [['confirmationMethod' => SamlConstants::CONFIRMATION_METHOD_HOK], 'bearer SubjectConfirmation'];

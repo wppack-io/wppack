@@ -506,9 +506,11 @@ final class SamlAuthenticator implements AuthenticatorInterface
      */
     private function preventReplay(Assertion $assertion, int $expiresAt): void
     {
+        // LightSAML declares a string, but it is null when the ID is missing
+        /** @var string|null $assertionId */
         $assertionId = $assertion->getId();
 
-        if ($assertionId === '') {
+        if ($assertionId === null || $assertionId === '') {
             throw new AuthenticationException('SAML assertion has no ID.');
         }
 
