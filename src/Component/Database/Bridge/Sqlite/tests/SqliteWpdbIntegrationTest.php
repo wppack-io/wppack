@@ -64,6 +64,51 @@ final class SqliteWpdbIntegrationTest extends TestCase
     }
 
     /**
+     * SQLite makes the table again to change NOT NULL or a DEFAULT, and keeps
+     * the rows, the indexes, the triggers and the counter of AUTOINCREMENT.
+     */
+    #[Test]
+    public function notNullAndDefaultsAreChanged(): void
+    {
+        $this->withTables(['m' => "id int NOT NULL AUTO_INCREMENT, a varchar(10) NOT NULL DEFAULT 'x', b int, changed timestamp NOT NULL DEFAULT '2000-01-01 00:00:00' ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY (id), KEY a (a)"], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_m (a, b) VALUES ('p', 1), ('q', NULL), ('r', 3)");
+            $this->execute($wpdb, 'DELETE FROM wpt_d_m WHERE id = 3');
+
+            $this->execute($wpdb, 'ALTER TABLE wpt_d_m MODIFY a varchar(20) NULL');
+            $this->execute($wpdb, 'ALTER TABLE wpt_d_m CHANGE b c int NOT NULL DEFAULT 7');
+            $this->execute($wpdb, 'ALTER TABLE wpt_d_m ALTER COLUMN a SET DEFAULT \'y\'');
+
+            self::assertSame([
+                ['id', 'int', 'NO', 'PRI', null, 'auto_increment'],
+                ['a', 'varchar(20)', 'YES', 'MUL', 'y', ''],
+                ['c', 'int', 'NO', '', '7', ''],
+                ['changed', 'timestamp', 'NO', '', '2000-01-01 00:00:00', 'on update CURRENT_TIMESTAMP'],
+            ], $wpdb->get_results('DESCRIBE wpt_d_m', ARRAY_N), $wpdb->last_error);
+
+            // The NULL of b is the zero of the type, as MySQL fills it
+            self::assertSame([['1', 'p', '1'], ['2', 'q', '0']], $wpdb->get_results('SELECT id, a, c FROM wpt_d_m ORDER BY id', ARRAY_N));
+            $this->execute($wpdb, 'INSERT INTO wpt_d_m (a) VALUES (NULL)');
+            self::assertSame(4, $wpdb->insert_id, 'the counter goes on');
+            $this->execute($wpdb, 'UPDATE wpt_d_m SET c = 5 WHERE id = 1');
+            self::assertNotSame('2000-01-01 00:00:00', $wpdb->get_var('SELECT changed FROM wpt_d_m WHERE id = 1'), 'the trigger is kept');
+
+            $this->execute($wpdb, 'ALTER TABLE wpt_d_m ALTER COLUMN a DROP DEFAULT');
+            self::assertNull($wpdb->get_row('DESCRIBE wpt_d_m a', ARRAY_N)[4] ?? null);
+        });
+    }
+
+    #[Test]
+    public function aChangeThatMakesTheTableAgainStandsAlone(): void
+    {
+        $this->withTables(['n' => 'id int NOT NULL, a varchar(10), PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $wpdb->suppress_errors(true);
+            self::assertFalse($wpdb->query('ALTER TABLE wpt_d_n ADD COLUMN b int, MODIFY a varchar(10) NOT NULL'));
+            self::assertStringContainsString('ALTER TABLE of its own', $wpdb->last_error);
+            $wpdb->suppress_errors(false);
+        });
+    }
+
+    /**
      * As by the _ci collations of WordPress's tables, unless the column is
      * binary or of a _bin collation.
      */

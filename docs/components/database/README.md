@@ -655,6 +655,7 @@ silent pass-through はしません。production で "結果 0 件" や "無音�
 
 **SQLite:**
 - `CHANGE COLUMN`（リネーム）→ `ALTER TABLE RENAME COLUMN`（SQLite 3.25.0+）。同名の型変更は no-op（動的型付けのため不要）
+- `MODIFY` / `CHANGE` で NOT NULL か DEFAULT が変わるとき、および `ALTER COLUMN … SET DEFAULT` / `DROP DEFAULT` は、SQLite の勧める手順でテーブルを作り直す（行・インデックス・トリガー・AUTOINCREMENT の続きは保つ）。NULL の行を NOT NULL にするときは、MySQL と同じく型のゼロ値で埋める。作り直しが要る操作は、ほかの操作と同じ ALTER に書くとエラーになる（作り直しは実行前に読んだ定義で行うため）
 - `DROP COLUMN` → パススルー（SQLite 3.35.0+ でネイティブ対応）
 - `REGEXP`, `CONCAT`, `CONCAT_WS`, `CHAR_LENGTH`, `FIELD` は PHP ユーザー定義関数として自動登録
 - CREATE TABLE は AST `CreateDefinition[]` から直接構築。`PRIMARY KEY` + `AUTOINCREMENT` は自動マージ
