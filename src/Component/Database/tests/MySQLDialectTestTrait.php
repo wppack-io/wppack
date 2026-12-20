@@ -384,6 +384,18 @@ trait MySQLDialectTestTrait
         self::assertSame(['9', '10'], $wpdb->get_col("SELECT meta_value FROM {$meta} WHERE meta_key = 'price' AND CAST({$meta}.meta_value AS SIGNED) > '1' ORDER BY CAST({$meta}.meta_value AS SIGNED)"), $wpdb->last_error);
     }
 
+    /**
+     * WordPress runs MySQL without ANSI_QUOTES, and plugins write strings so.
+     */
+    #[Test]
+    public function doubleQuotedTextIsAString(): void
+    {
+        $this->withTables(['q' => 'id int NOT NULL, k varchar(20), PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, 'INSERT INTO wpt_d_q (id, k) VALUES (1, "_thumbnail_id")');
+            self::assertSame('1', $wpdb->get_var('SELECT id FROM wpt_d_q WHERE k = "_thumbnail_id"'), $wpdb->last_error);
+        });
+    }
+
     #[Test]
     public function literalsAreNotTranslated(): void
     {
