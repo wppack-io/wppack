@@ -133,6 +133,26 @@ final class SqliteConnectionTest extends TestCase
     }
 
     #[Test]
+    public function aNestedTransactionalIsPartOfTheOuterTransaction(): void
+    {
+        $this->connection->beginTransaction();
+        $this->connection->executeStatement('INSERT INTO test (name) VALUES (?)', ['outer']);
+
+        $this->connection->transactional(static fn(Connection $conn): int => $conn->executeStatement('INSERT INTO test (name) VALUES (?)', ['inner']));
+        self::assertTrue($this->connection->inTransaction());
+
+        try {
+            $this->connection->transactional(static fn(): never => throw new \RuntimeException('fail'));
+        } catch (\RuntimeException) {
+        }
+
+        // Still open: the caller's ROLLBACK undoes both rows
+        self::assertTrue($this->connection->inTransaction());
+        $this->connection->rollBack();
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM test'));
+    }
+
+    #[Test]
     public function lastInsertId(): void
     {
         $this->connection->executeStatement('INSERT INTO test (name) VALUES (?)', ['Ivan']);

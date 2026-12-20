@@ -543,6 +543,8 @@ $connection->transactional(function (Connection $conn) {
 
 Aurora DSQL では、他のトランザクションと競合すると `transactional()` がコールバックを再実行します。メール送信など、データベース以外の処理はコールバックの外で行ってください。
 
+すでにトランザクションの中で `transactional()` を呼ぶと、コールバックはそのトランザクションの一部として実行され、`BEGIN` / `COMMIT` / `ROLLBACK` は送られません。確定・取り消しは、外側のトランザクションを始めた呼び出し側が行います（入れ子の `BEGIN` は、MySQL では外側を暗黙にコミットし、Data API では外側のトランザクションを置き去りにするため）。
+
 #### DatabaseManager と統合
 
 `setConnection()` で Connection を注入すると、DatabaseManager の全クエリが Connection 経由で実行されます。WordPress 標準の `%s/%d/%f` プレースホルダも自動的に `?` に変換されます。

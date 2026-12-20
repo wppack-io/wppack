@@ -247,6 +247,23 @@ final class ConnectionTest extends TestCase
     }
 
     #[Test]
+    public function insideAnOpenTransactionTransactionalLeavesItToTheCaller(): void
+    {
+        $driver = $this->createMock(DriverInterface::class);
+        $driver->method('inTransaction')->willReturn(true);
+        $driver->expects(self::never())->method('beginTransaction');
+        $driver->expects(self::never())->method('commit');
+        $driver->expects(self::never())->method('rollBack');
+
+        $connection = new Connection($driver);
+
+        self::assertSame('ok', $connection->transactional(static fn(): string => 'ok'));
+
+        $this->expectException(\RuntimeException::class);
+        $connection->transactional(static fn(): never => throw new \RuntimeException('fail'));
+    }
+
+    #[Test]
     public function transactionalRollsBackOnException(): void
     {
         $driver = $this->createMock(DriverInterface::class);

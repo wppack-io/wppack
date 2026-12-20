@@ -177,6 +177,10 @@ final class Connection
      * again after a conflict: what it does outside the database, such as
      * sending a mail, belongs after this call.
      *
+     * Inside an open transaction the callable runs as part of it, and the
+     * caller commits or rolls back: a BEGIN there would commit what came
+     * before on MySQL, or leave the transaction behind on the Data API.
+     *
      * @template T
      *
      * @param callable(Connection): T $callback
@@ -187,6 +191,10 @@ final class Connection
     {
         if ($this->driver instanceof TransactionRetryInterface) {
             return $this->driver->transaction(fn(): mixed => $callback($this));
+        }
+
+        if ($this->driver->inTransaction()) {
+            return $callback($this);
         }
 
         $this->beginTransaction();
