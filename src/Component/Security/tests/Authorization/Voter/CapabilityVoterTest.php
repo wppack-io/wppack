@@ -182,6 +182,41 @@ final class CapabilityVoterTest extends TestCase
     }
 
     #[Test]
+    public function aCustomAttributeCheckedAgainstASubjectIsLeftToOtherVoters(): void
+    {
+        $author = wp_insert_user([
+            'user_login' => 'cap_voter_' . uniqid(),
+            'user_email' => 'cap_voter_' . uniqid() . '@example.com',
+            'user_pass' => wp_generate_password(),
+            'role' => 'subscriber',
+        ]);
+        self::assertIsInt($author);
+        $postId = wp_insert_post(['post_title' => 'Own post', 'post_status' => 'publish', 'post_author' => $author]);
+        self::assertIsInt($postId);
+        $token = new PostAuthenticationToken(get_userdata($author), ['subscriber']);
+        $ownerVoter = new class implements VoterInterface {
+            public function vote(TokenInterface $token, string $attribute, mixed $subject = null): int
+            {
+                if ($attribute !== 'EDIT_OWN_POST') {
+                    return self::ACCESS_ABSTAIN;
+                }
+
+                return (int) get_post_field('post_author', $subject) === $token->getUser()?->ID ? self::ACCESS_GRANTED : self::ACCESS_DENIED;
+            }
+        };
+
+        try {
+            self::assertSame(VoterInterface::ACCESS_ABSTAIN, $this->voter->vote($token, 'EDIT_OWN_POST', $postId));
+            self::assertTrue((new AccessDecisionManager([$this->voter, $ownerVoter]))->decide($token, 'EDIT_OWN_POST', $postId));
+            // Written as a capability, it is denied against a subject
+            self::assertSame(VoterInterface::ACCESS_DENIED, $this->voter->vote($token, 'edit_own_post', $postId));
+        } finally {
+            wp_delete_post($postId, true);
+            is_multisite() ? wpmu_delete_user($author) : wp_delete_user($author);
+        }
+    }
+
+    #[Test]
     public function aCapabilityTheUserLacksIsDeniedWhateverOtherVotersSay(): void
     {
         $subscriber = wp_insert_user([

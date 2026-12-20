@@ -20,17 +20,17 @@ use WPPack\Component\Security\Authentication\Token\TokenInterface;
  * Grants a WordPress capability the token's user has.
  *
  * An attribute that is not a capability (no role has it, the user does not
- * have it, WordPress does not map it as a meta capability, it is not a
- * network capability, and there is no subject to check it against) is not
- * this voter's to deny: it abstains, so that another voter may decide it.
+ * have it, WordPress does not map it as a meta capability, and it is not a
+ * network capability) is not this voter's to deny: it abstains, so that
+ * another voter may decide it.
  *
- * A visitor who is not logged in has no capability. For them the voter
- * abstains only on attributes written as a custom voter's are (with an
- * upper-case letter, VIEW_REPORTS): an attribute written as a capability
- * (view_reports) may be one a plugin grants through user_has_cap, which no
- * role lists, and is denied. The access
- * decision manager denies when every voter abstains, unless configured
- * otherwise.
+ * Attributes written as a custom voter's are (with an upper-case letter,
+ * EDIT_OWN_POST) are always left to other voters, with or without a subject.
+ * An attribute written as a capability (view_reports) may be one a plugin
+ * grants through user_has_cap, which no role lists: it is denied when it is
+ * checked against a subject or for a visitor who is not logged in, and left
+ * to other voters otherwise. The access decision manager denies when every
+ * voter abstains, unless configured otherwise.
  */
 final class CapabilityVoter implements VoterInterface
 {
@@ -74,11 +74,17 @@ final class CapabilityVoter implements VoterInterface
             return self::ACCESS_GRANTED;
         }
 
-        if ($subject !== null || self::isKnownCapability($attribute, $user)) {
+        if (self::isKnownCapability($attribute, $user, $subject)) {
             return self::ACCESS_DENIED;
         }
 
-        if (!$token->isAuthenticated() && !self::isCustomAttribute($attribute)) {
+        if (self::isCustomAttribute($attribute)) {
+            return self::ACCESS_ABSTAIN;
+        }
+
+        // Checked against a subject, or for a visitor, an attribute written as
+        // a capability may be one a plugin grants through user_has_cap
+        if ($subject !== null || !$token->isAuthenticated()) {
             return self::ACCESS_DENIED;
         }
 
@@ -94,14 +100,18 @@ final class CapabilityVoter implements VoterInterface
         return strtolower($attribute) !== $attribute;
     }
 
-    private static function isKnownCapability(string $attribute, ?\WP_User $user): bool
+    private static function isKnownCapability(string $attribute, ?\WP_User $user, mixed $subject): bool
     {
         if (\in_array($attribute, self::NETWORK_CAPABILITIES, true)) {
             return true;
         }
 
-        // A meta capability (edit_user, delete_user, ...) maps to others
-        if (map_meta_cap($attribute, $user !== null ? $user->ID : 0) !== [$attribute]) {
+        // A meta capability (edit_user, delete_user, ...) maps to others.
+        // Some (edit_post) must be mapped against their subject.
+        $userId = $user !== null ? $user->ID : 0;
+        $mapped = $subject !== null ? map_meta_cap($attribute, $userId, $subject) : map_meta_cap($attribute, $userId);
+
+        if ($mapped !== [$attribute]) {
             return true;
         }
 
