@@ -709,6 +709,7 @@ final class OAuthAuthenticatorTest extends TestCase
             ->willReturnArgument(0);
         $authenticator = $this->createAuthenticator(httpClient: new HttpClient());
         $request = self::callbackRequest('state-link');
+        $logins = did_action('wppack_oauth_authenticated');
 
         try {
             $passport = $authenticator->authenticate($request);
@@ -720,6 +721,7 @@ final class OAuthAuthenticatorTest extends TestCase
 
         self::assertSame(1, $user->ID);
         self::assertTrue($passport->hasBadge(AccountLinkBadge::class), 'a link is not a login');
+        self::assertSame($logins, did_action('wppack_oauth_authenticated'), 'nor is it heard as one');
         self::assertInstanceOf(RedirectResponse::class, $response);
         self::assertSame(add_query_arg('oauth_linked', '1', $returnTo), $response->url);
     }

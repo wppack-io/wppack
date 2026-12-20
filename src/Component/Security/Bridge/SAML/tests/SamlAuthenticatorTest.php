@@ -471,6 +471,7 @@ final class SamlAuthenticatorTest extends TestCase
             ->with(self::callback(static fn(\WP_User $u): bool => $u->ID === 1), 'user@example.com')
             ->willReturnArgument(0);
         $authenticator = $this->createAuthenticator();
+        $logins = did_action('wppack_saml_authenticated');
 
         $passport = $authenticator->authenticate($request);
         $user = $passport->getUser();
@@ -478,6 +479,7 @@ final class SamlAuthenticatorTest extends TestCase
 
         self::assertSame(1, $user->ID);
         self::assertTrue($passport->hasBadge(AccountLinkBadge::class), 'a link is not a login');
+        self::assertSame($logins, did_action('wppack_saml_authenticated'), 'nor is it heard as one');
         self::assertInstanceOf(RedirectResponse::class, $response);
         self::assertSame(add_query_arg('saml_linked', '1', admin_url('profile.php')), $response->url);
     }

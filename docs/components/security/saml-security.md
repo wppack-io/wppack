@@ -318,7 +318,7 @@ $sessionIndex = $badge->getSessionIndex();
 
 ### SamlResponseReceivedEvent
 
-SAMLResponse の検証成功後、ユーザー解決前にディスパッチされるイベントです:
+SAMLResponse の検証成功後、ユーザー解決前にディスパッチされるイベントです（ログイン後の紐付けではディスパッチしません）:
 
 ```php
 use WPPack\Component\Security\Bridge\SAML\Event\SamlResponseReceivedEvent;
@@ -716,7 +716,7 @@ Google Admin での設定:
 
 | フック名 | 発火タイミング | パラメータ |
 |---------|-------------|-----------|
-| `wppack_saml_authenticated` | SAML 認証成功時 | `$nameId`, `$attributes` |
+| `wppack_saml_authenticated` | SAML 認証成功時（紐付けでは発火しない） | `$nameId`, `$attributes` |
 | `wppack_saml_authentication_failed` | 認証失敗時 | `$exception` |
 | `wppack_saml_authentication_error` | SAML レスポンス検証エラー時 | `$errors`, `$lastErrorReason` |
 | `SamlUserProvisionedEvent` | JIT プロビジョニングでユーザー作成後 | `$user`, `$nameId`, `$attributes` |

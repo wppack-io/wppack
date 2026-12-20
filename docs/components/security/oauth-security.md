@@ -473,7 +473,7 @@ $tokenSet = $badge->getTokenSet();
 
 ### OAuthResponseReceivedEvent
 
-トークン検証成功後、ユーザー解決前にディスパッチされるイベントです:
+トークン検証成功後、ユーザー解決前にディスパッチされるイベントです（ログイン後の紐付けではディスパッチしません）:
 
 ```php
 use WPPack\Component\Security\Bridge\OAuth\Event\OAuthResponseReceivedEvent;
@@ -771,7 +771,7 @@ GitHub Settings での設定:
 
 | フック名 | 発火タイミング | パラメータ |
 |---------|-------------|-----------|
-| `wppack_oauth_authenticated` | 認証成功時 | `$subject`, `$claims` |
+| `wppack_oauth_authenticated` | 認証成功時（紐付けでは発火しない） | `$subject`, `$claims` |
 | `wppack_oauth_authentication_failed` | 認証失敗時 | `$exception` |
 | `wppack_oauth_authentication_error` | トークン/検証エラー時 | `$errorCode`, `$errorDescription` |
 | `wppack_oauth_user_provisioned` | JIT ユーザー作成時 | `$user`, `$subject`, `$claims` |

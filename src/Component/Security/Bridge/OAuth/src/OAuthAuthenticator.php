@@ -322,10 +322,12 @@ final class OAuthAuthenticator implements AuthenticatorInterface
 
         $this->returnTo = $returnTo;
 
-        // Dispatch event
-        $this->dispatcher->dispatch(new OAuthResponseReceivedEvent($subject, $claims, $tokenSet));
+        // A link is not a login: listeners (audit logs, ...) hear only logins
+        if ($linkUser === null) {
+            $this->dispatcher->dispatch(new OAuthResponseReceivedEvent($subject, $claims, $tokenSet));
 
-        do_action('wppack_oauth_authenticated', $subject, $claims);
+            do_action('wppack_oauth_authenticated', $subject, $claims);
+        }
 
         return new SelfValidatingPassport(
             new UserBadge($subject, $resolve),

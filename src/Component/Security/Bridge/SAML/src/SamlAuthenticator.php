@@ -172,13 +172,16 @@ final class SamlAuthenticator implements AuthenticatorInterface
         $this->lastNameId = $nameId;
         $this->lastSessionIndex = $sessionIndex;
 
-        $this->dispatcher->dispatch(new SamlResponseReceivedEvent(
-            $nameId,
-            $attributes,
-            $sessionIndex,
-        ));
+        // A link is not a login: listeners (audit logs, ...) hear only logins
+        if ($linkUser === null) {
+            $this->dispatcher->dispatch(new SamlResponseReceivedEvent(
+                $nameId,
+                $attributes,
+                $sessionIndex,
+            ));
 
-        do_action('wppack_saml_authenticated', $nameId, $attributes);
+            do_action('wppack_saml_authenticated', $nameId, $attributes);
+        }
 
         $userResolver = $this->userResolver;
 
