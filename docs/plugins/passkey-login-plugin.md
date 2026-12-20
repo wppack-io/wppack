@@ -105,6 +105,7 @@ src/Plugin/PasskeyLoginPlugin/
 | wppack/security | 認証基盤（AuthenticationSession） |
 | wppack/kernel | プラグインブートストラップ（AbstractPlugin） |
 | wppack/dependency-injection | DI コンテナ |
+| wppack/event-dispatcher | ログイン画面・プロフィール・有効化画面のフック（`#[AsEventListener]`） |
 | wppack/rest | REST API エンドポイント定義 |
 | wppack/database | DB マイグレーション（SchemaManager） |
 | wppack/transient | チャレンジの一時保存 |

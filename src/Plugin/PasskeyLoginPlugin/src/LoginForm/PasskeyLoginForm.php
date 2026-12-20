@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\PasskeyLoginPlugin\LoginForm;
 
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
+use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Plugin\PasskeyLoginPlugin\Configuration\PasskeyLoginConfiguration;
@@ -25,17 +27,11 @@ final class PasskeyLoginForm
         private readonly PasskeyLoginConfiguration $config,
     ) {}
 
-    public function register(): void
-    {
-        add_action('login_init', [$this, 'redirectLoggedInUser']);
-        add_action('login_form', [$this, 'addConditionalUiAttributes']);
-        add_action('login_footer', [$this, 'renderButton']);
-        add_filter('wp_login_errors', [$this, 'addPasskeyError']);
-    }
-
+    #[AsEventListener(event: 'login_init')]
     public function redirectLoggedInUser(): void
     {
-        if (!$this->authSession->isLoggedIn()
+        if (!$this->config->enabled
+            || !$this->authSession->isLoggedIn()
             || !$this->request->isMethod('GET')
             || $this->request->query->has('action')
             || $this->request->query->has('loggedout')
@@ -55,8 +51,13 @@ final class PasskeyLoginForm
     /**
      * Add autocomplete="username webauthn" to the username field for Conditional UI.
      */
+    #[AsEventListener(event: 'login_form')]
     public function addConditionalUiAttributes(): void
     {
+        if (!$this->config->enabled) {
+            return;
+        }
+
         echo <<<'HTML'
         <script>
         (function(){
@@ -67,8 +68,13 @@ final class PasskeyLoginForm
         HTML;
     }
 
+    #[AsEventListener(event: 'login_footer')]
     public function renderButton(): void
     {
+        if (!$this->config->enabled) {
+            return;
+        }
+
         $redirectTo = $this->request->query->getString('redirect_to');
         $label = esc_html(__('Log in with Passkey', 'wppack-passkey-login'));
         $or = esc_html(__('or', 'wppack-passkey-login'));
@@ -244,12 +250,16 @@ final class PasskeyLoginForm
         HTML;
     }
 
-    public function addPasskeyError(\WP_Error $errors): \WP_Error
+    /**
+     * wp_login_errors: adds to the WP_Error being filtered.
+     */
+    #[AsEventListener(event: 'wp_login_errors')]
+    public function addPasskeyError(WordPressEvent $event): void
     {
-        if ($this->request->query->has('passkey_error')) {
+        $errors = $event->filterValue;
+
+        if ($this->config->enabled && $errors instanceof \WP_Error && $this->request->query->has('passkey_error')) {
             $errors->add('passkey_error', __('Passkey authentication failed. Please try again.', 'wppack-passkey-login'));
         }
-
-        return $errors;
     }
 }

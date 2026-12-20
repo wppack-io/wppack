@@ -20,6 +20,8 @@ use WPPack\Component\Database\SchemaManager;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
 use WPPack\Component\DependencyInjection\Reference;
 use WPPack\Component\DependencyInjection\ServiceProviderInterface;
+use WPPack\Component\EventDispatcher\DependencyInjection\EventDispatcherServiceProvider;
+use WPPack\Component\EventDispatcher\EventDispatcher;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Logger\DependencyInjection\LoggerServiceProvider;
 use WPPack\Component\Option\OptionManager;
@@ -79,6 +81,11 @@ final class PasskeyLoginPluginServiceProvider implements ServiceProviderInterfac
 
     public function register(ContainerBuilder $builder): void
     {
+        // Event Dispatcher: the login form, profile and activation listeners
+        if (!$builder->hasDefinition(EventDispatcher::class)) {
+            (new EventDispatcherServiceProvider())->register($builder);
+        }
+
         // Logger
         if (!$builder->hasDefinition(LoggerInterface::class)) {
             (new LoggerServiceProvider())->register($builder);
@@ -168,7 +175,9 @@ final class PasskeyLoginPluginServiceProvider implements ServiceProviderInterfac
 
         // Activation Prompt + Controller
         $builder->register(PasskeyActivationPrompt::class)
-            ->addArgument(new Reference(TransientManager::class));
+            ->setFactory([self::class, 'createActivationPrompt'])
+            ->addArgument(new Reference(TransientManager::class))
+            ->addArgument(new Reference(PasskeyLoginConfiguration::class));
 
         $builder->register(PasskeyActivationController::class)
             ->addArgument(new Reference(CeremonyManager::class))
@@ -200,5 +209,13 @@ final class PasskeyLoginPluginServiceProvider implements ServiceProviderInterfac
             authenticatorAttachment: $config->authenticatorAttachment,
             maxCredentialsPerUser: $config->maxCredentialsPerUser,
         );
+    }
+
+    /**
+     * The prompt listens only while passkeys are on and offered at sign-up.
+     */
+    public static function createActivationPrompt(TransientManager $transients, PasskeyLoginConfiguration $config): PasskeyActivationPrompt
+    {
+        return new PasskeyActivationPrompt($transients, enabled: $config->enabled && $config->allowSignup);
     }
 }

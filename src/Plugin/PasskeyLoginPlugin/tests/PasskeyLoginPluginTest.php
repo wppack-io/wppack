@@ -22,6 +22,8 @@ use WPPack\Component\Database\DatabaseManager;
 use WPPack\Component\Database\SchemaManager;
 use WPPack\Component\DependencyInjection\Container;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\EventDispatcher\DependencyInjection\RegisterEventListenersPass;
+use WPPack\Component\EventDispatcher\EventDispatcher;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Kernel\Attribute\TextDomain;
 use WPPack\Component\Rest\RestRegistry;
@@ -81,6 +83,51 @@ final class PasskeyLoginPluginTest extends TestCase
 
         // Plugin-level services
         self::assertTrue($builder->hasDefinition(PasskeyLoginConfiguration::class));
+    }
+
+    #[Test]
+    public function theListenersAreOnTheirHooksOnceTheContainerIsBooted(): void
+    {
+        // As the kernel does, with another plugin adding the same pass
+        $builder = new ContainerBuilder();
+        $builder->getSymfonyBuilder()->register(Request::class, Request::class)->setSynthetic(true)->setPublic(true);
+        $plugin = new PasskeyLoginPlugin(__FILE__);
+        $plugin->register($builder);
+
+        foreach ([...$plugin->getCompilerPasses(), new RegisterEventListenersPass()] as $pass) {
+            $builder->addCompilerPass($pass);
+        }
+
+        $hooks = ['login_init', 'login_form', 'login_footer', 'wp_login_errors', 'wpmu_activate_user', 'wp_footer', 'admin_enqueue_scripts', 'show_user_profile', 'edit_user_profile'];
+        $before = array_map(static fn(string $hook): int => self::callbackCount($hook), $hooks);
+        $saved = array_map(static fn(string $hook): ?\WP_Hook => isset($GLOBALS['wp_filter'][$hook]) ? clone $GLOBALS['wp_filter'][$hook] : null, $hooks);
+
+        try {
+            $container = $builder->compile();
+            $builder->getSymfonyBuilder()->set(Request::class, Request::create('https://example.com/wp-login.php'));
+            $container->get(EventDispatcher::class);
+
+            $added = array_combine($hooks, array_map(static fn(string $hook, int $count): int => self::callbackCount($hook) - $count, $hooks, $before));
+        } finally {
+            // The listeners stay out of the other tests
+            foreach ($hooks as $i => $hook) {
+                if ($saved[$i] === null) {
+                    unset($GLOBALS['wp_filter'][$hook]);
+                } else {
+                    $GLOBALS['wp_filter'][$hook] = $saved[$i];
+                }
+            }
+        }
+
+        // Each listener checks the settings itself: all are on their hooks
+        self::assertSame(array_fill_keys($hooks, 1), $added);
+    }
+
+    private static function callbackCount(string $hook): int
+    {
+        $wpHook = $GLOBALS['wp_filter'][$hook] ?? null;
+
+        return $wpHook instanceof \WP_Hook ? array_sum(array_map('count', $wpHook->callbacks)) : 0;
     }
 
     #[Test]

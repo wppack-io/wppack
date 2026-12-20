@@ -16,6 +16,8 @@ namespace WPPack\Plugin\PasskeyLoginPlugin\Tests\Profile;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
+use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Plugin\PasskeyLoginPlugin\Configuration\PasskeyLoginConfiguration;
 use WPPack\Plugin\PasskeyLoginPlugin\Profile\PasskeyProfileSection;
 
@@ -48,14 +50,21 @@ final class PasskeyProfileSectionTest extends TestCase
     }
 
     #[Test]
-    public function registerWiresExpectedHooks(): void
+    public function theSectionListensToTheProfilePages(): void
     {
-        $section = $this->section();
-        $section->register();
+        $listeners = [];
 
-        self::assertNotFalse(has_action('admin_enqueue_scripts', [$section, 'enqueueOnProfilePage']));
-        self::assertNotFalse(has_action('show_user_profile', [$section, 'render']));
-        self::assertNotFalse(has_action('edit_user_profile', [$section, 'render']));
+        foreach ((new \ReflectionClass(PasskeyProfileSection::class))->getMethods() as $method) {
+            foreach ($method->getAttributes(AsEventListener::class) as $attribute) {
+                $listeners[] = $method->getName() . ' ' . $attribute->newInstance()->event;
+            }
+        }
+
+        self::assertSame([
+            'enqueueOnProfilePage admin_enqueue_scripts',
+            'render show_user_profile',
+            'render edit_user_profile',
+        ], $listeners);
     }
 
     #[Test]
@@ -65,7 +74,7 @@ final class PasskeyProfileSectionTest extends TestCase
         $section->setPluginFile('/nonexistent/wppack-passkey-login.php');
 
         // Should not throw despite missing asset file, because hook-suffix check fires first
-        $section->enqueueOnProfilePage('dashboard');
+        $section->enqueueOnProfilePage(new WordPressEvent('admin_enqueue_scripts', ['dashboard']));
 
         self::assertFalse(wp_script_is('wppack-passkey-login-profile', 'enqueued'));
     }
@@ -76,7 +85,7 @@ final class PasskeyProfileSectionTest extends TestCase
         $section = $this->section();
         $section->setPluginFile('/nonexistent/wppack-passkey-login.php');
 
-        $section->enqueueOnProfilePage('profile.php');
+        $section->enqueueOnProfilePage(new WordPressEvent('admin_enqueue_scripts', ['profile.php']));
 
         self::assertFalse(wp_script_is('wppack-passkey-login-profile', 'enqueued'));
     }
@@ -93,7 +102,7 @@ final class PasskeyProfileSectionTest extends TestCase
         ]);
 
         ob_start();
-        $this->section()->render(new \WP_User($other));
+        $this->section()->render(new WordPressEvent('show_user_profile', [new \WP_User($other)]));
         $out = (string) ob_get_clean();
 
         self::assertSame('', $out);
@@ -107,7 +116,7 @@ final class PasskeyProfileSectionTest extends TestCase
         wp_set_current_user($this->userId);
 
         ob_start();
-        $this->section()->render(new \WP_User($this->userId));
+        $this->section()->render(new WordPressEvent('show_user_profile', [new \WP_User($this->userId)]));
         $out = (string) ob_get_clean();
 
         self::assertStringContainsString('wppack-passkey-profile-wrapper', $out);
@@ -127,7 +136,7 @@ final class PasskeyProfileSectionTest extends TestCase
         wp_set_current_user($admin);
 
         ob_start();
-        $this->section()->render(new \WP_User($this->userId));
+        $this->section()->render(new WordPressEvent('show_user_profile', [new \WP_User($this->userId)]));
         $out = (string) ob_get_clean();
 
         self::assertStringContainsString('wppack-passkey-profile', $out);
@@ -163,7 +172,7 @@ final class PasskeyProfileSectionTest extends TestCase
             $section = $this->section();
             $section->setPluginFile($pluginFile);
 
-            $section->enqueueOnProfilePage('profile.php');
+            $section->enqueueOnProfilePage(new WordPressEvent('admin_enqueue_scripts', ['profile.php']));
 
             self::assertTrue(wp_script_is('wppack-passkey-login-profile', 'enqueued'));
             self::assertTrue(wp_style_is('wppack-passkey-login-profile', 'enqueued'));

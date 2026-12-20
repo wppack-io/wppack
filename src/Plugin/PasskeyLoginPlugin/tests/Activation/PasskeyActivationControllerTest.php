@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Security\Bridge\Passkey\Ceremony\CeremonyManager;
 use WPPack\Component\Security\Bridge\Passkey\Configuration\PasskeyConfiguration;
 use WPPack\Component\Security\Bridge\Passkey\Storage\PasskeyCredential;
@@ -83,7 +84,7 @@ final class PasskeyActivationControllerTest extends TestCase
 
     private function issuedToken(PasskeyActivationPrompt $prompt): string
     {
-        $prompt->onUserActivated($this->userId, 'pw', []);
+        $prompt->onUserActivated(new WordPressEvent('wpmu_activate_user', [$this->userId, 'pw', []]));
         $r = new \ReflectionProperty($prompt, 'activationToken');
 
         return (string) $r->getValue($prompt);

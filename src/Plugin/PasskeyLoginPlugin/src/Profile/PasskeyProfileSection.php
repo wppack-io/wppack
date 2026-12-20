@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\PasskeyLoginPlugin\Profile;
 
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
+use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Plugin\PasskeyLoginPlugin\Configuration\PasskeyLoginConfiguration;
 
 final class PasskeyProfileSection
@@ -28,18 +30,15 @@ final class PasskeyProfileSection
         $this->pluginFile = $pluginFile;
     }
 
-    public function register(): void
+    /**
+     * admin_enqueue_scripts (before the page body): the page's hook suffix is
+     * the hook's first argument.
+     */
+    #[AsEventListener(event: 'admin_enqueue_scripts')]
+    public function enqueueOnProfilePage(WordPressEvent $event): void
     {
-        // Enqueue assets early (admin_enqueue_scripts fires before page body)
-        add_action('admin_enqueue_scripts', [$this, 'enqueueOnProfilePage']);
+        $hookSuffix = $event->args[0] ?? null;
 
-        // Render inside the form (show_user_profile), then JS relocates after the form
-        add_action('show_user_profile', [$this, 'render']);
-        add_action('edit_user_profile', [$this, 'render']);
-    }
-
-    public function enqueueOnProfilePage(string $hookSuffix): void
-    {
         if ($hookSuffix !== 'profile.php' && $hookSuffix !== 'user-edit.php') {
             return;
         }
@@ -79,8 +78,20 @@ final class PasskeyProfileSection
         );
     }
 
-    public function render(\WP_User $user): void
+    /**
+     * Rendered inside the profile form, then moved after it by the script.
+     * The user (WP_User) is the hook's first argument.
+     */
+    #[AsEventListener(event: 'show_user_profile')]
+    #[AsEventListener(event: 'edit_user_profile')]
+    public function render(WordPressEvent $event): void
     {
+        $user = $event->args[0] ?? null;
+
+        if (!$user instanceof \WP_User) {
+            return;
+        }
+
         if (get_current_user_id() !== $user->ID && !current_user_can('manage_options')) {
             return;
         }

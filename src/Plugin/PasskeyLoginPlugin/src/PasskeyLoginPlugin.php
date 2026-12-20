@@ -15,8 +15,11 @@ namespace WPPack\Plugin\PasskeyLoginPlugin;
 
 use WPPack\Component\Admin\AdminPageRegistry;
 use WPPack\Component\Database\SchemaManager;
+use WPPack\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use WPPack\Component\DependencyInjection\Container;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\EventDispatcher\DependencyInjection\RegisterEventListenersPass;
+use WPPack\Component\EventDispatcher\EventDispatcher;
 use WPPack\Component\Kernel\AbstractPlugin;
 use WPPack\Component\Kernel\Attribute\TextDomain;
 use WPPack\Component\Rest\RestRegistry;
@@ -24,12 +27,10 @@ use WPPack\Component\Security\Bridge\Passkey\Controller\AuthenticationController
 use WPPack\Component\Security\Bridge\Passkey\Controller\CredentialController;
 use WPPack\Component\Security\Bridge\Passkey\Controller\RegistrationController;
 use WPPack\Plugin\PasskeyLoginPlugin\Activation\PasskeyActivationController;
-use WPPack\Plugin\PasskeyLoginPlugin\Activation\PasskeyActivationPrompt;
 use WPPack\Plugin\PasskeyLoginPlugin\Admin\PasskeyLoginSettingsController;
 use WPPack\Plugin\PasskeyLoginPlugin\Admin\PasskeyLoginSettingsPage;
 use WPPack\Plugin\PasskeyLoginPlugin\Configuration\PasskeyLoginConfiguration;
 use WPPack\Plugin\PasskeyLoginPlugin\DependencyInjection\PasskeyLoginPluginServiceProvider;
-use WPPack\Plugin\PasskeyLoginPlugin\LoginForm\PasskeyLoginForm;
 use WPPack\Plugin\PasskeyLoginPlugin\Profile\PasskeyProfileSection;
 
 #[TextDomain(domain: 'wppack-passkey-login')]
@@ -53,6 +54,14 @@ final class PasskeyLoginPlugin extends AbstractPlugin
         $this->serviceProvider->registerAdmin($builder);
 
         $this->serviceProvider->register($builder);
+    }
+
+    /**
+     * @return CompilerPassInterface[]
+     */
+    public function getCompilerPasses(): array
+    {
+        return [new RegisterEventListenersPass()];
     }
 
     public function boot(Container $container): void
@@ -85,7 +94,13 @@ final class PasskeyLoginPlugin extends AbstractPlugin
         /** @var PasskeyProfileSection $profileSection */
         $profileSection = $container->get(PasskeyProfileSection::class);
         $profileSection->setPluginFile($this->getFile());
-        $profileSection->register();
+
+        // The login form, the profile section and the activation prompt listen
+        // through the dispatcher (#[AsEventListener]), each while it is on:
+        // creating it adds them to their hooks
+        if ($container->has(EventDispatcher::class)) {
+            $container->get(EventDispatcher::class);
+        }
 
         /** @var PasskeyLoginConfiguration $config */
         $config = $container->get(PasskeyLoginConfiguration::class);
@@ -101,17 +116,8 @@ final class PasskeyLoginPlugin extends AbstractPlugin
         $restRegistry->register($container->get(RegistrationController::class));
         $restRegistry->register($container->get(CredentialController::class));
 
-        // Login form integration
-        /** @var PasskeyLoginForm $loginForm */
-        $loginForm = $container->get(PasskeyLoginForm::class);
-        $loginForm->register();
-
-        // Activation prompt (wp-activate.php passkey setup)
+        // Passkey setup on wp-activate.php
         if ($config->allowSignup) {
-            /** @var PasskeyActivationPrompt $activationPrompt */
-            $activationPrompt = $container->get(PasskeyActivationPrompt::class);
-            $activationPrompt->register();
-
             $restRegistry->register($container->get(PasskeyActivationController::class));
         }
     }

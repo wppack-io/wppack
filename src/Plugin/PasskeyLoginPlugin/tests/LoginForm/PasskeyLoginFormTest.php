@@ -16,6 +16,8 @@ namespace WPPack\Plugin\PasskeyLoginPlugin\Tests\LoginForm;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
+use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Plugin\PasskeyLoginPlugin\Configuration\PasskeyLoginConfiguration;
@@ -45,15 +47,42 @@ final class PasskeyLoginFormTest extends TestCase
     }
 
     #[Test]
-    public function registerAddsAllExpectedHooks(): void
+    public function theFormListensToTheLoginPage(): void
     {
-        $form = $this->form();
-        $form->register();
+        $listeners = [];
 
-        self::assertNotFalse(has_action('login_init', [$form, 'redirectLoggedInUser']));
-        self::assertNotFalse(has_action('login_form', [$form, 'addConditionalUiAttributes']));
-        self::assertNotFalse(has_action('login_footer', [$form, 'renderButton']));
-        self::assertNotFalse(has_filter('wp_login_errors', [$form, 'addPasskeyError']));
+        foreach ((new \ReflectionClass(PasskeyLoginForm::class))->getMethods() as $method) {
+            foreach ($method->getAttributes(AsEventListener::class) as $attribute) {
+                $listeners[] = $method->getName() . ' ' . $attribute->newInstance()->event;
+            }
+        }
+
+        self::assertSame([
+            'redirectLoggedInUser login_init',
+            'addConditionalUiAttributes login_form',
+            'renderButton login_footer',
+            'addPasskeyError wp_login_errors',
+        ], $listeners);
+    }
+
+    #[Test]
+    public function whilePasskeysAreOffTheFormDoesNothing(): void
+    {
+        $form = $this->form(Request::create('https://example.com/wp-login.php?passkey_error=1'), new PasskeyLoginConfiguration(enabled: false));
+
+        ob_start();
+        $form->addConditionalUiAttributes();
+        $form->renderButton();
+        self::assertSame('', ob_get_clean());
+        self::assertSame([], self::errorsAfter($form, new \WP_Error())->get_error_codes());
+    }
+
+    private static function errorsAfter(PasskeyLoginForm $form, \WP_Error $errors): \WP_Error
+    {
+        $event = new WordPressEvent('wp_login_errors', [$errors]);
+        $form->addPasskeyError($event);
+
+        return $event->filterValue;
     }
 
     #[Test]
@@ -170,7 +199,7 @@ final class PasskeyLoginFormTest extends TestCase
         $form = $this->form(Request::create('https://example.com/wp-login.php?passkey_error=1'));
 
         $errors = new \WP_Error();
-        $result = $form->addPasskeyError($errors);
+        $result = self::errorsAfter($form, $errors);
 
         self::assertSame($errors, $result, 'returns same instance');
         self::assertNotEmpty($errors->get_error_messages('passkey_error'));
@@ -182,7 +211,7 @@ final class PasskeyLoginFormTest extends TestCase
         $form = $this->form();
 
         $errors = new \WP_Error();
-        $form->addPasskeyError($errors);
+        self::errorsAfter($form, $errors);
 
         self::assertSame([], $errors->get_error_messages('passkey_error'));
     }

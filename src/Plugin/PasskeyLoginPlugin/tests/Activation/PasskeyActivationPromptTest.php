@@ -16,6 +16,8 @@ namespace WPPack\Plugin\PasskeyLoginPlugin\Tests\Activation;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
+use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Transient\TransientManager;
 use WPPack\Plugin\PasskeyLoginPlugin\Activation\PasskeyActivationPrompt;
 
@@ -33,7 +35,7 @@ final class PasskeyActivationPromptTest extends TestCase
     public function validateTokenReturnsUserIdWhenStored(): void
     {
         $prompt = new PasskeyActivationPrompt($this->transients);
-        $prompt->onUserActivated(42, 'pw', []);
+        $prompt->onUserActivated(new WordPressEvent('wpmu_activate_user', [42, 'pw', []]));
 
         $token = $this->extractToken($prompt);
 
@@ -52,7 +54,7 @@ final class PasskeyActivationPromptTest extends TestCase
     public function validateTokenDoesNotConsume(): void
     {
         $prompt = new PasskeyActivationPrompt($this->transients);
-        $prompt->onUserActivated(42, 'pw', []);
+        $prompt->onUserActivated(new WordPressEvent('wpmu_activate_user', [42, 'pw', []]));
         $token = $this->extractToken($prompt);
 
         self::assertSame(42, $prompt->validateToken($token));
@@ -63,7 +65,7 @@ final class PasskeyActivationPromptTest extends TestCase
     public function consumeTokenReturnsUserIdAndDeletesIt(): void
     {
         $prompt = new PasskeyActivationPrompt($this->transients);
-        $prompt->onUserActivated(42, 'pw', []);
+        $prompt->onUserActivated(new WordPressEvent('wpmu_activate_user', [42, 'pw', []]));
         $token = $this->extractToken($prompt);
 
         self::assertSame(42, $prompt->consumeToken($token));
@@ -97,10 +99,10 @@ final class PasskeyActivationPromptTest extends TestCase
     public function onUserActivatedStoresFreshTokenPerCall(): void
     {
         $prompt = new PasskeyActivationPrompt($this->transients);
-        $prompt->onUserActivated(1, 'pw', []);
+        $prompt->onUserActivated(new WordPressEvent('wpmu_activate_user', [1, 'pw', []]));
         $first = $this->extractToken($prompt);
 
-        $prompt->onUserActivated(2, 'pw', []);
+        $prompt->onUserActivated(new WordPressEvent('wpmu_activate_user', [2, 'pw', []]));
         $second = $this->extractToken($prompt);
 
         self::assertNotSame($first, $second, 'each activation gets a new token');
@@ -125,7 +127,7 @@ final class PasskeyActivationPromptTest extends TestCase
     public function renderPromptEmitsHtmlAfterActivation(): void
     {
         $prompt = new PasskeyActivationPrompt($this->transients);
-        $prompt->onUserActivated(42, 'pw', []);
+        $prompt->onUserActivated(new WordPressEvent('wpmu_activate_user', [42, 'pw', []]));
 
         ob_start();
         $prompt->renderPrompt();
@@ -137,16 +139,28 @@ final class PasskeyActivationPromptTest extends TestCase
     }
 
     #[Test]
-    public function registerWiresExpectedHooks(): void
+    public function thePromptListensToActivation(): void
     {
-        $prompt = new PasskeyActivationPrompt($this->transients);
-        $prompt->register();
+        $listeners = [];
 
-        self::assertNotFalse(has_action('wpmu_activate_user', [$prompt, 'onUserActivated']));
-        self::assertNotFalse(has_action('wp_footer', [$prompt, 'renderPrompt']));
+        foreach ((new \ReflectionClass(PasskeyActivationPrompt::class))->getMethods() as $method) {
+            foreach ($method->getAttributes(AsEventListener::class) as $attribute) {
+                $listeners[] = $method->getName() . ' ' . $attribute->newInstance()->event;
+            }
+        }
 
-        remove_action('wpmu_activate_user', [$prompt, 'onUserActivated'], 10);
-        remove_action('wp_footer', [$prompt, 'renderPrompt'], 10);
+        self::assertSame(['onUserActivated wpmu_activate_user', 'renderPrompt wp_footer'], $listeners);
+    }
+
+    #[Test]
+    public function untilItIsEnabledThePromptDoesNothing(): void
+    {
+        $prompt = new PasskeyActivationPrompt($this->transients, enabled: false);
+        $prompt->onUserActivated(new WordPressEvent('wpmu_activate_user', [42, 'pw', []]));
+
+        ob_start();
+        $prompt->renderPrompt();
+        self::assertSame('', ob_get_clean());
     }
 
     private function extractToken(PasskeyActivationPrompt $prompt): string

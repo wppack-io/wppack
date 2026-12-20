@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\PasskeyLoginPlugin\Activation;
 
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
+use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Transient\TransientManager;
 
 /**
@@ -28,21 +30,27 @@ final class PasskeyActivationPrompt
     private ?int $activatedUserId = null;
     private ?string $activationToken = null;
 
+    /**
+     * @param bool $enabled Passkeys are on and offered at sign-up: until then
+     *                      the prompt does nothing
+     */
     public function __construct(
         private readonly TransientManager $transients,
+        private readonly bool $enabled = true,
     ) {}
 
-    public function register(): void
-    {
-        add_action('wpmu_activate_user', [$this, 'onUserActivated'], 10, 3);
-        add_action('wp_footer', [$this, 'renderPrompt']);
-    }
-
     /**
-     * @param array<string, mixed> $meta
+     * wpmu_activate_user: the activated user's ID is the hook's first argument.
      */
-    public function onUserActivated(int $userId, string $password, array $meta): void
+    #[AsEventListener(event: 'wpmu_activate_user')]
+    public function onUserActivated(WordPressEvent $event): void
     {
+        $userId = (int) ($event->args[0] ?? 0);
+
+        if (!$this->enabled || $userId <= 0) {
+            return;
+        }
+
         $this->activatedUserId = $userId;
 
         // Generate a one-time activation token (no login required)
@@ -78,9 +86,10 @@ final class PasskeyActivationPrompt
         return $userId;
     }
 
+    #[AsEventListener(event: 'wp_footer')]
     public function renderPrompt(): void
     {
-        if ($this->activatedUserId === null || $this->activationToken === null) {
+        if (!$this->enabled || $this->activatedUserId === null || $this->activationToken === null) {
             return;
         }
 
