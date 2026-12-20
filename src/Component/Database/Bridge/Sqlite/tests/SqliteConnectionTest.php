@@ -153,6 +153,19 @@ final class SqliteConnectionTest extends TestCase
     }
 
     #[Test]
+    public function transactionalJoinsATransactionBegunBySql(): void
+    {
+        $this->connection->executeStatement('BEGIN');
+        self::assertTrue($this->connection->inTransaction());
+
+        $this->connection->transactional(static fn(Connection $conn): int => $conn->executeStatement('INSERT INTO test (name) VALUES (?)', ['inner']));
+
+        $this->connection->executeStatement('ROLLBACK');
+        self::assertFalse($this->connection->inTransaction());
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM test'));
+    }
+
+    #[Test]
     public function lastInsertId(): void
     {
         $this->connection->executeStatement('INSERT INTO test (name) VALUES (?)', ['Ivan']);

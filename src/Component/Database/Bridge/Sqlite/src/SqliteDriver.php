@@ -88,9 +88,13 @@ final class SqliteDriver extends AbstractDriver
         return $this->pdo !== null;
     }
 
+    /**
+     * A transaction begun by SQL counts as well, such as
+     * $wpdb->query('START TRANSACTION').
+     */
     public function inTransaction(): bool
     {
-        return $this->inTx;
+        return $this->inTx || $this->inSqlTransaction;
     }
 
     public function getPlatform(): PlatformInterface
@@ -974,7 +978,7 @@ final class SqliteDriver extends AbstractDriver
             $this->pdo = null;
         }
 
-        $this->inTx = false;
+        $this->inTx = $this->inSqlTransaction = false;
     }
 
     protected function doExecuteQuery(string $sql, array $params = []): Result

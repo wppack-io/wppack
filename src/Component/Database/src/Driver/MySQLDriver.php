@@ -26,6 +26,9 @@ class MySQLDriver extends AbstractDriver
 {
     protected ?\mysqli $connection;
     protected bool $inTx = false;
+
+    /** A transaction begun by SQL, such as $wpdb->query('START TRANSACTION'). */
+    private bool $inSqlTransaction = false;
     private ?PlatformInterface $platform = null;
     private bool $ownsConnection;
 
@@ -81,9 +84,15 @@ class MySQLDriver extends AbstractDriver
         return $this->connection !== null;
     }
 
+    /**
+     * A transaction begun by SQL counts as well. mysqli cannot ask the server,
+     * so the statements are followed: START TRANSACTION and BEGIN open one;
+     * COMMIT, ROLLBACK, the statements that commit implicitly (DDL, LOCK
+     * TABLES, ...) and a deadlock end it. SET autocommit = 0 is not followed.
+     */
     public function inTransaction(): bool
     {
-        return $this->inTx;
+        return $this->inTx || $this->inSqlTransaction;
     }
 
     public function getPlatform(): PlatformInterface
@@ -261,10 +270,49 @@ class MySQLDriver extends AbstractDriver
         }
 
         $this->connection = null;
-        $this->inTx = false;
+        $this->inTx = $this->inSqlTransaction = false;
     }
 
     protected function doExecuteQuery(string $sql, array $params = []): Result
+    {
+        $result = $this->runQuery($sql, $params);
+        $this->trackSqlTransaction($sql);
+
+        return $result;
+    }
+
+    protected function doExecuteStatement(string $sql, array $params = []): int
+    {
+        $affected = $this->runStatement($sql, $params);
+        $this->trackSqlTransaction($sql);
+
+        return $affected;
+    }
+
+    private function trackSqlTransaction(string $sql): void
+    {
+        if (preg_match('/^\s*(?:START\s+TRANSACTION\b|BEGIN(?:\s+WORK)?\s*;?\s*$)/i', $sql) === 1) {
+            $this->inSqlTransaction = true;
+
+            return;
+        }
+
+        // AND CHAIN begins the next transaction at once
+        if (preg_match('/^\s*(?:COMMIT|ROLLBACK)\b(?!\s+(?:WORK\s+)?TO\b)/i', $sql) === 1) {
+            $this->inSqlTransaction = preg_match('/\bAND\s+CHAIN\b/i', $sql) === 1;
+
+            return;
+        }
+
+        if (preg_match('/^\s*(?:(?:CREATE|ALTER|DROP|RENAME|TRUNCATE)\b(?!\s+TEMPORARY\b)|(?:UN)?LOCK\s+TABLES?\b|(?:ANALYZE|OPTIMIZE|REPAIR)\b|GRANT\b|REVOKE\b|LOAD\s+DATA\b|SET\s+(?:@@(?:SESSION\.)?|SESSION\s+)?autocommit\s*=\s*(?:1|ON)\b)/i', $sql) === 1) {
+            $this->inSqlTransaction = false;
+        }
+    }
+
+    /**
+     * @param list<mixed> $params
+     */
+    private function runQuery(string $sql, array $params): Result
     {
         $this->ensureConnected();
 
@@ -300,7 +348,10 @@ class MySQLDriver extends AbstractDriver
         return $this->executePrepared($sql, $params, true);
     }
 
-    protected function doExecuteStatement(string $sql, array $params = []): int
+    /**
+     * @param list<mixed> $params
+     */
+    private function runStatement(string $sql, array $params): int
     {
         $this->ensureConnected();
 
@@ -358,6 +409,12 @@ class MySQLDriver extends AbstractDriver
 
             $this->connection = null;
             $this->inTx = false;
+            $this->inSqlTransaction = false;
+        }
+
+        // A deadlock rolls back the whole transaction
+        if ($errno === 1213) {
+            $this->inSqlTransaction = false;
         }
 
         throw new DriverException($message, 0, $exception, $errno);
@@ -417,7 +474,9 @@ class MySQLDriver extends AbstractDriver
             throw new DriverException($this->connection->error);
         }
 
+        // BEGIN commits a transaction that SQL began
         $this->inTx = true;
+        $this->inSqlTransaction = false;
     }
 
     protected function doCommit(): void
@@ -428,7 +487,7 @@ class MySQLDriver extends AbstractDriver
             throw new DriverException($this->connection->error);
         }
 
-        $this->inTx = false;
+        $this->inTx = $this->inSqlTransaction = false;
     }
 
     protected function doRollBack(): void
@@ -439,7 +498,7 @@ class MySQLDriver extends AbstractDriver
             throw new DriverException($this->connection->error);
         }
 
-        $this->inTx = false;
+        $this->inTx = $this->inSqlTransaction = false;
     }
 
     /**
