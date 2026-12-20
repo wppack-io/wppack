@@ -111,6 +111,10 @@ src/Plugin/ScimPlugin/
 > - ロール割り当ては将来の設定画面で制御予定
 > - ユーザー無効化時（`active=false`）は全サイトで `set_role('')` によるロール剥奪 + `wp_authenticate_user` フィルターによるログインブロック + マルチサイトでは `update_user_status()` によるネイティブ無効化
 
+> **SSO との組み合わせ**
+>
+> SCIM で作ったユーザーは、SAML の NameID がログイン名（`userName`）と同じなら、最初の SAML ログインでそのまま紐付きます（`SAML_LINK_EXISTING_USERS=never` でも）。OAuth ではこの扱いはないので、SSO のみのサイトではプロバイダーの `link_existing_users` を確かめてください（[OAuth Login プラグイン](./oauth-login-plugin.md)）。
+
 ## カスタム属性マッピング
 
 デフォルトの SCIM 属性マッピングに加え、カスタム SCIM 属性を WordPress ユーザーメタにマッピングできます。

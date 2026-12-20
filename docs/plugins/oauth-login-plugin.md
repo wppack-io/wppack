@@ -293,6 +293,11 @@ ID トークン / UserInfo から以下のユーザー情報が同期されま�
 
 ログイン名の一致では結び付けません。`email_verified` を返さない GitHub などは、`verified_email` では既存ユーザーと結び付かないので、ログイン後の紐付けを使います。
 
+> [!WARNING]
+> SSO のみのサイト（`OAUTH_SSO_ONLY`）では、ログインで結び付かない既存ユーザー（SSO を入れる前からいたユーザーや、SCIM で作られたユーザー）はログインできません。パスワードでもログインできないため、プロフィールから紐付けることもできません。Entra ID は `email_verified` を送らないので、既定の `verified_email` では結び付きません。`tenant_id` に自分のテナント ID（`common` や `organizations` ではなく）を指定し、メールアドレスをテナントの管理者が管理しているなら、`email` にしてください。マルチテナント（`common` など）で `email` にすると、ほかのテナントの利用者が任意のメールアドレスを名乗れます。
+>
+> SAML と違い、SCIM で作られたユーザーを特別に結び付けることはしません。OAuth のサブジェクト ID は SCIM の `userName` と別の値で、照合に使える IdP 管理の値がないためです。
+
 ```php
 define('OAUTH_PROVIDERS', [
     'github' => [

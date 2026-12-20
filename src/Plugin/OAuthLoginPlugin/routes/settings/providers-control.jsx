@@ -183,7 +183,7 @@ export function createProvidersControl( {
 				id: 'link_existing_users',
 				label: __( 'Link Existing Users by Email', 'wppack-oauth-login' ),
 				description: __(
-					'When a login matches a WordPress user by email who has not linked this provider. Users can always link an account from their profile.',
+					'When a login matches a WordPress user by email who has not linked this provider. Users can always link an account from their profile. With SSO only, users who existed before SSO (or were created by SCIM) cannot log in until they do: choose "Always" for a provider whose addresses your organisation controls (Entra ID with your tenant ID sends no verified flag).',
 					'wppack-oauth-login'
 				),
 				type: 'text',
