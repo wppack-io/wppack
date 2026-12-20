@@ -329,7 +329,7 @@ class PostgreSQLDriver extends AbstractDriver
         if ($params === []) {
             $pgResult = @pg_query($this->connection, $sql);
         } else {
-            $pgResult = @pg_query_params($this->connection, $this->convertPlaceholders($sql), $this->normalizeZeroDateParams($params));
+            $pgResult = @pg_query_params($this->connection, $this->convertPlaceholders($sql), $this->normalizeZeroDateParams($sql, $params));
         }
 
         if ($pgResult === false) {
@@ -347,7 +347,7 @@ class PostgreSQLDriver extends AbstractDriver
         if ($params === []) {
             $pgResult = @pg_query($this->connection, $sql);
         } else {
-            $pgResult = @pg_query_params($this->connection, $this->convertPlaceholders($sql), $this->normalizeZeroDateParams($params));
+            $pgResult = @pg_query_params($this->connection, $this->convertPlaceholders($sql), $this->normalizeZeroDateParams($sql, $params));
         }
 
         if ($pgResult === false) {
@@ -454,27 +454,29 @@ class PostgreSQLDriver extends AbstractDriver
     }
 
     /**
-     * Coerce MySQL's "zero date" sentinels ('0000-00-00', '0000-00-00
-     * 00:00:00') into the earliest value PostgreSQL accepts. The
-     * translator already rewrites these when they appear as string
-     * literals in the SQL text, but parameter-bound queries never
-     * touch that path — the sentinels land in pg_query_params() and
-     * PG rejects them as out-of-range. Keep this in sync with
-     * PostgreSQLQueryTranslator::translateString().
+     * MySQL's zero dates, bound to a column of dates, become the earliest
+     * date PostgreSQL has. The translator gives such a placeholder the type
+     * of its column (?::timestamp, CAST(? AS DATE)); one for text keeps
+     * what it is given. See PostgreSQLQueryTranslator::translateZeroDate().
      *
      * @param array<int|string, mixed> $params
      * @return array<int|string, mixed>
      */
-    private function normalizeZeroDateParams(array $params): array
+    private function normalizeZeroDateParams(string $sql, array $params): array
     {
-        foreach ($params as $key => $value) {
-            if (!\is_string($value)) {
-                continue;
-            }
-            if ($value === '0000-00-00 00:00:00') {
-                $params[$key] = '0001-01-01 00:00:00';
-            } elseif ($value === '0000-00-00') {
-                $params[$key] = '0001-01-01';
+        $zero = array_filter($params, static fn(mixed $value): bool => \is_string($value) && isset(PostgreSQLQueryTranslator::ZERO_DATES[$value]));
+        if ($zero === []) {
+            return $params;
+        }
+
+        $marked = PlaceholderScanner::replace($sql, static fn(int $index): string => "\x00{$index}\x00");
+        preg_match_all('/\x00(\d+)\x00(?:::(?:timestamp|date)\b|\s+AS\s+(?:TIMESTAMP|DATE)\b)/i', $marked, $matches);
+        $keys = array_keys($params);
+
+        foreach ($matches[1] as $index) {
+            $key = $keys[(int) $index] ?? null;
+            if ($key !== null && isset($zero[$key])) {
+                $params[$key] = PostgreSQLQueryTranslator::ZERO_DATES[$zero[$key]];
             }
         }
 
@@ -554,12 +556,12 @@ class PostgreSQLDriver extends AbstractDriver
 
         $conn = $this->connection;
 
-        $execute = function (array $params) use ($conn, $stmtName): \PgSql\Result {
+        $execute = function (array $params) use ($conn, $stmtName, $sql): \PgSql\Result {
             if ($this->connection !== $conn) {
                 throw new DriverException('The connection this statement was prepared on is closed. Prepare it again.');
             }
 
-            $pgResult = @pg_execute($conn, $stmtName, $this->normalizeZeroDateParams($params));
+            $pgResult = @pg_execute($conn, $stmtName, $this->normalizeZeroDateParams($sql, $params));
 
             if ($pgResult === false) {
                 $this->throwQueryError();

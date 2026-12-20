@@ -43,6 +43,14 @@ use WPPack\Component\Database\Translator\TreeWalker;
 final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
 {
     use QueryTranslatorHelpersTrait;
+    /**
+     * MySQL's zero dates, and what PostgreSQL, which has no year 0, keeps
+     * in a column of dates instead.
+     */
+    public const ZERO_DATES = [
+        '0000-00-00 00:00:00' => '0001-01-01 00:00:00',
+        '0000-00-00' => '0001-01-01',
+    ];
 
     /** Statements MySQL does not have, and routines whose body is PostgreSQL's. */
     private const NATIVE = [
@@ -422,7 +430,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
                     // A BOOLEAN column is a number here as it is in MySQL.
                     'TRUE' => '1',
                     'FALSE' => '0',
-                    default => $this->translateFragment($m[2]),
+                    default => $this->assignedDate($m[1], trim($m[2])) ?? $this->translateFragment($m[2]),
                 }
             : $this->translateFragment($assignment);
         }, $assignments));
@@ -1390,18 +1398,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
     {
         $value = MySQLStringLiteral::decode($token->token);
 
-        // Year 0 does not exist in PostgreSQL. Year 1 is before any real date
-        // as well, and unlike -infinity has a year to extract.
-        $date = match ($value) {
-            '0000-00-00 00:00:00' => "'0001-01-01 00:00:00'",
-            '0000-00-00' => "'0001-01-01'",
-            default => null,
-        };
-
-        if ($date !== null) {
-            $rw->skip();
-            $rw->add($date);
-        } elseif ($rw->previous()?->keyword === 'AS' && str_starts_with($token->token, "'")) {
+        if ($rw->previous()?->keyword === 'AS' && str_starts_with($token->token, "'")) {
             // AS 'alias' → AS "alias"
             $rw->skip();
             $rw->add($this->quoteId($value));
@@ -1461,7 +1458,8 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             default => 0,
         };
 
-        if ($this->translateUnderscoreRange($rw, $name, $offset) || ($isComparison && $this->translateComparedTime($rw, $name, $offset))) {
+        if (($isComparison && $this->translateZeroDate($rw, $name, $offset))
+            || $this->translateUnderscoreRange($rw, $name, $offset) || ($isComparison && $this->translateComparedTime($rw, $name, $offset))) {
             return true;
         }
 
@@ -1588,6 +1586,80 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         $offset += $rw->peekNth($offset)?->token === '(' ? 1 : 0;
 
         return strtoupper((string) $rw->peekNth($offset)?->token) === 'UNIX_TIMESTAMP' && $rw->peekNth($offset + 1)?->token === '(';
+    }
+
+    /**
+     * `post_date_gmt = '0000-00-00 00:00:00'`, and the same in SET. Year 0
+     * does not exist in PostgreSQL; year 1 is before any real date as well,
+     * and unlike -infinity has a year to extract. Only a column of dates
+     * takes it: text, as an option's value, keeps what it was given.
+     *
+     * A placeholder gets the type of the column, by which the driver knows
+     * to change a zero date that is bound to it.
+     *
+     * @param list<Token> $name
+     */
+    private function translateZeroDate(QueryRewriter $rw, array $name, int $offset): bool
+    {
+        $value = $rw->peekNth($offset + 1);
+        $text = $value?->type === TokenType::String ? MySQLStringLiteral::decode($value->token) : null;
+        $date = self::ZERO_DATES[$text ?? ''] ?? null;
+        if (($date === null && $value?->token !== '?') || \in_array($rw->peekNth($offset + 2)?->token, [...self::ARITHMETIC, '.', '(', '::'], true)) {
+            return false;
+        }
+
+        // Where the column is unknown a literal is taken for a date, which
+        // text seldom holds: PostgreSQL would refuse year 0 in a date.
+        $type = $this->columnType($name);
+        $cast = $this->dateCast($type);
+        if ($cast === null && ($type !== null || $date === null)) {
+            return false;
+        }
+
+        $operator = (string) $rw->peekNth($offset)?->token;
+        $this->takeName($rw, $offset + 1);
+        $rw->add(\sprintf('%s %s %s', $this->nameSql($name), $operator, $date !== null ? self::quoteLiteral($date) : '?::' . $cast));
+
+        return true;
+    }
+
+    /**
+     * What translateZeroDate() does for a value that SET assigns, which is
+     * translated apart from its column.
+     */
+    private function assignedDate(string $column, string $value): ?string
+    {
+        $date = preg_match("/^'(?:[^'\\\\]|\\\\.|'')*'$/s", $value) === 1 ? self::ZERO_DATES[MySQLStringLiteral::decode($value)] ?? null : null;
+        if ($date === null && $value !== '?') {
+            return null;
+        }
+
+        $name = array_values(array_filter(
+            (new Lexer($column))->list->tokens,
+            static fn(Token $token): bool => !\in_array($token->type, [TokenType::Whitespace, TokenType::Delimiter], true),
+        ));
+        // As in translateZeroDate(), for a column that is unknown
+        $type = $this->columnType($name);
+        $cast = $this->dateCast($type);
+        if ($cast === null && ($type !== null || $date === null)) {
+            return null;
+        }
+
+        return $date !== null ? self::quoteLiteral($date) : '?::' . $cast;
+    }
+
+    /**
+     * The type that a value for a column of this type is cast to, if the
+     * column holds dates.
+     */
+    private function dateCast(?string $type): ?string
+    {
+        return match (true) {
+            $type === null => null,
+            str_starts_with($type, 'timestamp') => 'timestamp',
+            $type === 'date' => 'date',
+            default => null,
+        };
     }
 
     /**
