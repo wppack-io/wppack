@@ -16,8 +16,10 @@ namespace WPPack\Component\Database;
 /**
  * Converts WordPress-style placeholders (%s, %d, %f) to native ? placeholders.
  *
+ * Only placeholders outside quoted literals and backquoted names count:
+ * LIKE '%draft%' holds none. With %s, %d or %f, the query is a format, so
+ * %% stands for %, as in sprintf(); without them it is left as it is.
  * If the query already uses ? placeholders, it passes through unchanged.
- * Literal %% is preserved.
  * Mixing both styles in the same query raises InvalidArgumentException.
  */
 final class PlaceholderConverter
@@ -31,11 +33,17 @@ final class PlaceholderConverter
      */
     public static function convert(string $query, array $params): array
     {
-        // Strip string literals before checking for ? to avoid false positives
-        $stripped = (string) preg_replace('/\'(?:[^\'\\\\]|\\\\.)*\'|"(?:[^"\\\\]|\\\\.)*"/', '', $query);
+        $hasQuestionMark = false;
+        $hasPercentPlaceholder = false;
 
-        $hasQuestionMark = str_contains($stripped, '?');
-        $hasPercentPlaceholder = (bool) preg_match('/%[sdf]/', $query);
+        foreach (self::tokens($query) as [$token, $quoted]) {
+            if ($quoted) {
+                continue;
+            }
+
+            $hasQuestionMark = $hasQuestionMark || $token === '?';
+            $hasPercentPlaceholder = $hasPercentPlaceholder || \in_array($token, ['%s', '%d', '%f'], true);
+        }
 
         // Reject mixed styles — silent passthrough would produce invalid SQL at the DB layer
         if ($hasQuestionMark && $hasPercentPlaceholder) {
@@ -44,16 +52,44 @@ final class PlaceholderConverter
             );
         }
 
-        // Already uses ? placeholders or has no placeholders — pass through
-        if ($hasQuestionMark || !$hasPercentPlaceholder) {
+        if (!$hasPercentPlaceholder) {
             return [$query, $params];
         }
 
-        // Convert %s/%d/%f to ?
-        $sql = (string) preg_replace('/%%/', "\x00LITERAL_PERCENT\x00", $query);
-        $sql = (string) preg_replace('/%[sdf]/', '?', $sql);
-        $sql = str_replace("\x00LITERAL_PERCENT\x00", '%%', $sql);
+        $sql = '';
+
+        foreach (self::tokens($query) as [$token, $quoted]) {
+            if ($quoted) {
+                $sql .= str_replace('%%', '%', $token);
+            } elseif ($token === '%%') {
+                $sql .= '%';
+            } elseif (\in_array($token, ['%s', '%d', '%f'], true)) {
+                $sql .= '?';
+            } else {
+                $sql .= $token;
+            }
+        }
 
         return [$sql, $params];
+    }
+
+    /**
+     * Splits the query into quoted literals and names, %-sequences, ? and
+     * the text between them.
+     *
+     * @return list<array{string, bool}> each piece, and whether it is quoted
+     */
+    private static function tokens(string $query): array
+    {
+        preg_match_all(
+            '/\'(?:[^\'\\\\]|\\\\.|\'\')*\'|"(?:[^"\\\\]|\\\\.|"")*"|`(?:[^`]|``)*`|%[%sdf]?|\?|[^\'"`%?]+|[\'"`]/s',
+            $query,
+            $matches,
+        );
+
+        return array_map(
+            static fn(string $token): array => [$token, \in_array($token[0], ["'", '"', '`'], true) && \strlen($token) > 1],
+            $matches[0],
+        );
     }
 }

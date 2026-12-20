@@ -65,7 +65,8 @@ final class PlaceholderConverterTest extends TestCase
     {
         [$sql, $params] = PlaceholderConverter::convert('SELECT * FROM t WHERE name LIKE %s OR note = %%', ['a%']);
 
-        self::assertSame('SELECT * FROM t WHERE name LIKE ? OR note = %%', $sql);
+        // A format, as for sprintf(): %% stands for %
+        self::assertSame('SELECT * FROM t WHERE name LIKE ? OR note = %', $sql);
         self::assertSame(['a%'], $params);
     }
 
@@ -148,5 +149,19 @@ final class PlaceholderConverterTest extends TestCase
 
         self::assertSame("SELECT * FROM t WHERE a = 'a?b' AND b = ?", $sql);
         self::assertSame(['x'], $params);
+    }
+
+    #[Test]
+    public function placeholdersInsideLiteralsAreText(): void
+    {
+        [$sql] = PlaceholderConverter::convert("SELECT * FROM t WHERE s LIKE '%draft%'", []);
+        self::assertSame("SELECT * FROM t WHERE s LIKE '%draft%'", $sql);
+
+        [$sql, $params] = PlaceholderConverter::convert("SELECT * FROM t WHERE s LIKE '%foo%' AND id = ?", [1]);
+        self::assertSame("SELECT * FROM t WHERE s LIKE '%foo%' AND id = ?", $sql);
+        self::assertSame([1], $params);
+
+        [$sql] = PlaceholderConverter::convert("SELECT * FROM t WHERE n = '50%%' AND s LIKE 'it''s %d' AND `a%d` = %d", [1]);
+        self::assertSame("SELECT * FROM t WHERE n = '50%' AND s LIKE 'it''s %d' AND `a%d` = ?", $sql);
     }
 }
