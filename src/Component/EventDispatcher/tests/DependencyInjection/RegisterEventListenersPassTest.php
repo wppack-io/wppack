@@ -62,6 +62,22 @@ final class RegisterEventListenersPassTest extends TestCase
     }
 
     #[Test]
+    public function aListenerIsRegisteredOnceHoweverManyPluginsAddThePass(): void
+    {
+        // Each plugin adds the pass; the kernel compiles one container for all
+        $builder = new ContainerBuilder();
+        (new EventDispatcherServiceProvider())->register($builder);
+        $builder->register(MethodLevelListener::class);
+
+        (new RegisterEventListenersPass())->process($builder);
+        $once = \count($builder->findDefinition(EventDispatcher::class)->getMethodCalls());
+        (new RegisterEventListenersPass())->process($builder);
+
+        self::assertGreaterThan(0, $once);
+        self::assertCount($once, $builder->findDefinition(EventDispatcher::class)->getMethodCalls());
+    }
+
+    #[Test]
     public function processesSubscribers(): void
     {
         $builder = new ContainerBuilder();

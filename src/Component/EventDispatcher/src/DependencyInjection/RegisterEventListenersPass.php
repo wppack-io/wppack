@@ -25,6 +25,13 @@ final class RegisterEventListenersPass implements CompilerPassInterface
 {
     public const TAG = 'event_dispatcher.listener';
 
+    /**
+     * Marks the dispatcher whose listeners were registered: each plugin that
+     * needs listeners adds this pass, and the kernel compiles one container
+     * for all of them, so the pass may run several times.
+     */
+    private const REGISTERED_TAG = 'event_dispatcher.listeners_registered';
+
     public function process(ContainerBuilder $builder): void
     {
         if (!$builder->hasDefinition(EventDispatcher::class)) {
@@ -32,6 +39,13 @@ final class RegisterEventListenersPass implements CompilerPassInterface
         }
 
         $dispatcherDefinition = $builder->findDefinition(EventDispatcher::class);
+
+        // A second run would register every listener again
+        if ($dispatcherDefinition->hasTag(self::REGISTERED_TAG)) {
+            return;
+        }
+
+        $dispatcherDefinition->addTag(self::REGISTERED_TAG);
 
         foreach ($builder->all() as $definition) {
             $class = $definition->getClass() ?? $definition->getId();
