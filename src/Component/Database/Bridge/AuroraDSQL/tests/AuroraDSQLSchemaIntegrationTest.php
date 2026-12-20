@@ -130,6 +130,56 @@ final class AuroraDSQLSchemaIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function addedAndChangedColumnsKeepWhatMySqlWouldKeep(): void
+    {
+        $this->execute('CREATE TABLE dsqlt_a (id bigint AUTO_INCREMENT PRIMARY KEY, a int, s varchar(9))');
+        $this->execute('INSERT INTO dsqlt_a (a) VALUES (1), (2)');
+        $this->execute('CREATE TABLE dsqlt_b (code varchar(20) NOT NULL PRIMARY KEY)');
+
+        // NOT NULL without a default: the rows get what MySQL puts there
+        $this->execute('ALTER TABLE dsqlt_a ADD COLUMN n int NOT NULL, ADD COLUMN t varchar(9) NOT NULL');
+        self::assertSame([['n' => '0', 't' => ''], ['n' => '0', 't' => '']], $this->query('SELECT n, t FROM dsqlt_a ORDER BY id'));
+
+        $this->execute('ALTER TABLE dsqlt_a MODIFY s varchar(9) UNIQUE');
+        self::assertContains('s', array_column($this->query('SHOW INDEX FROM dsqlt_a'), 'Key_name'));
+
+        // A key column stays NOT NULL
+        $this->execute('ALTER TABLE dsqlt_b CHANGE code code2 varchar(20) PRIMARY KEY');
+        self::assertSame(['code2'], array_column($this->query('SHOW COLUMNS FROM dsqlt_b'), 'Field'));
+
+        $update = implode(';', $this->driver->getQueryTranslator()->translate('ALTER TABLE dsqlt_a MODIFY s varchar(9) ON UPDATE CURRENT_TIMESTAMP'));
+        self::assertStringContainsString('CREATE OR REPLACE TRIGGER', $update);
+
+        $this->expectException(UnsupportedFeatureException::class);
+        $this->expectExceptionMessage('"missing" of "dsqlt_a" was not found');
+        $this->execute('ALTER TABLE dsqlt_a MODIFY missing int');
+    }
+
+    #[Test]
+    public function aTableOfMoreRowsThanOneTransactionChangesIsRefusedFirst(): void
+    {
+        $this->execute('CREATE TABLE dsqlt_a (id bigint PRIMARY KEY)');
+        $this->driver->executeStatement('INSERT INTO dsqlt_a SELECT generate_series(1, 3000)');
+        $this->driver->executeStatement('INSERT INTO dsqlt_a VALUES (3001)');
+
+        foreach (['ALTER TABLE dsqlt_a ADD COLUMN n int NOT NULL DEFAULT 1', 'TRUNCATE TABLE dsqlt_a'] as $sql) {
+            try {
+                $this->execute($sql);
+                self::fail($sql . ' should have been refused.');
+            } catch (UnsupportedFeatureException $e) {
+                self::assertStringContainsString('3000', $e->getMessage());
+            }
+        }
+
+        // Nothing was changed
+        self::assertSame(['id'], array_column($this->query('SHOW COLUMNS FROM dsqlt_a'), 'Field'));
+
+        $this->driver->executeStatement('DELETE FROM dsqlt_a WHERE id = 3001');
+        $this->execute('TRUNCATE TABLE dsqlt_a');
+        self::assertSame([], $this->query('SELECT id FROM dsqlt_a'));
+    }
+
+    #[Test]
     public function autoIncrementIsGivenToAndTakenFromAColumn(): void
     {
         $this->execute('CREATE TABLE dsqlt_a (id bigint NOT NULL PRIMARY KEY, n int)');

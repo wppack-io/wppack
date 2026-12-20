@@ -30,6 +30,11 @@ use WPPack\Component\Database\Exception\UnsupportedFeatureException;
  */
 final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
 {
+    /**
+     * The rows one transaction may change on DSQL.
+     */
+    private const MAX_CHANGED_ROWS = 3000;
+
     private const TYPE_CHANGE_GUIDANCE = 'Aurora DSQL cannot change the type of a column. '
         . 'Add a column of the new type, copy the values, drop the old column and rename the new one.';
 
@@ -153,7 +158,12 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
     /**
      * ADD COLUMN takes neither DEFAULT nor NOT NULL on DSQL: the default is
      * set by a second action of the same statement and written to the rows
-     * that exist. NOT NULL is left out; DSQL cannot add it to a table.
+     * that exist. NOT NULL is left out; DSQL cannot add it to a table. Without
+     * a default, a NOT NULL column gets in the existing rows what MySQL puts
+     * there: 0, '' or the zero date.
+     *
+     * The rows are written by one UPDATE, which DSQL refuses for more than
+     * 3,000 rows after the column was added. A larger table is refused first.
      *
      * @return array{list<string>, list<string>}
      */
@@ -175,9 +185,22 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
         $statements = [];
 
         $default = $this->defaultExpression($sql, $field);
-        if ($default !== null && strtoupper($default) !== 'NULL') {
+        $default = $default !== null && strtoupper($default) === 'NULL' ? null : $default;
+        if ($default !== null) {
             $actions[] = \sprintf('ALTER COLUMN %s SET DEFAULT %s', $column, $default);
-            $statements[] = \sprintf('UPDATE %s SET %s = %s WHERE %s IS NULL', $this->quote($table), $column, $default, $column);
+        }
+
+        $fill = $default ?? ($options?->has('NOT NULL') ? $this->implicitDefault($this->columnType($field)) : null);
+        if ($fill !== null) {
+            if ($this->inspector->hasMoreRowsThan($table, self::MAX_CHANGED_ROWS) === true) {
+                throw $this->unsupported($sql, \sprintf(
+                    'The table has more than %1$d rows, and Aurora DSQL changes at most %1$d in one transaction: their value for the new column could not be written. '
+                    . 'Add the column without DEFAULT or NOT NULL, then fill it in batches.',
+                    self::MAX_CHANGED_ROWS,
+                ));
+            }
+
+            $statements[] = \sprintf('UPDATE %s SET %s = %s WHERE %s IS NULL', $this->quote($table), $column, $fill, $column);
         }
 
         if ($options?->has('UNIQUE') || $options?->has('UNIQUE KEY')) {
@@ -189,7 +212,7 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
             $statements = [...$statements, ...$this->addCheck($sql, $table, $check)[1]];
         }
 
-        return [$actions, $statements];
+        return [$actions, [...$statements, ...$this->updateTrigger($table, $field)]];
     }
 
     /**
@@ -206,7 +229,11 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
         $to = (string) $field->name;
         $type = $this->columnType($field);
 
-        if ($current === null || $current['type'] !== $this->canonicalType($type)) {
+        if ($current === null) {
+            throw $this->unsupported($sql, \sprintf('The column "%s" of "%s" was not found, or could not be read.', $from, $table));
+        }
+
+        if ($current['type'] !== $this->canonicalType($type)) {
             throw $this->unsupported($sql, self::TYPE_CHANGE_GUIDANCE);
         }
 
@@ -236,25 +263,38 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
                 $actions[] = \sprintf('ALTER COLUMN %s %s', $column, $default === null ? 'DROP DEFAULT' : 'SET DEFAULT ' . $default);
             }
 
-            if ($current['notNull'] && !$field->options?->has('NOT NULL')) {
+            // A key column is NOT NULL, as MySQL makes it
+            if ($current['notNull'] && !$field->options?->has('NOT NULL') && !$field->options?->has('PRIMARY KEY')) {
                 $actions[] = \sprintf('ALTER COLUMN %s DROP NOT NULL', $column);
             }
+        }
+
+        if ($field->options?->has('UNIQUE') || $field->options?->has('UNIQUE KEY')) {
+            $statements[] = $this->indexStatement($table, $from, $column, true);
         }
 
         if ($from !== $to) {
             $statements[] = \sprintf('ALTER TABLE %s RENAME COLUMN %s TO %s', $this->quote($table), $column, $this->quote($to));
         }
 
-        return [$actions, $statements];
+        return [$actions, [...$statements, ...$this->updateTrigger($table, $field)]];
     }
 
     /**
-     * DSQL has no TRUNCATE.
+     * DSQL has no TRUNCATE: the rows are deleted, which DSQL refuses for more
+     * than 3,000 in one transaction.
      */
     protected function truncateTable(string $table): array
     {
         if (!preg_match('/^\w{1,63}$/', $table)) {
             throw $this->unsupported('TRUNCATE TABLE ' . $table, 'This is not a table name.');
+        }
+
+        if ($this->inspector->hasMoreRowsThan($table, self::MAX_CHANGED_ROWS) === true) {
+            throw $this->unsupported('TRUNCATE TABLE ' . $table, \sprintf(
+                'Aurora DSQL has no TRUNCATE and deletes at most %1$d rows in one transaction; the table has more. Delete its rows in batches, or drop it and create it again.',
+                self::MAX_CHANGED_ROWS,
+            ));
         }
 
         return ['DELETE FROM ' . $this->quote($table), $this->resetIdentity($table, 1)];

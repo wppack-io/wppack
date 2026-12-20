@@ -205,6 +205,35 @@ final class TableInspector
     }
 
     /**
+     * Whether the table holds more rows than the limit; null when that cannot
+     * be read. Only an existing table is counted, and at most limit + 1 rows.
+     */
+    public function hasMoreRowsThan(string $table, int $limit): ?bool
+    {
+        if ($this->driver === null || $this->columns($table) === []) {
+            return null;
+        }
+
+        try {
+            $count = $this->driver->executeQuery(\sprintf(
+                'SELECT COUNT(*) AS n FROM (SELECT 1 FROM "%s" LIMIT %d) AS r',
+                str_replace('"', '""', $table),
+                $limit + 1,
+            ))->fetchOne();
+        } catch (\Throwable $e) {
+            $this->logger?->warning('PostgreSQL translator: failed to count the rows of a table', [
+                'table' => $table,
+                'error' => $e->getMessage(),
+                'exception' => $e,
+            ]);
+
+            return null;
+        }
+
+        return (int) $count > $limit;
+    }
+
+    /**
      * @return list<array<string, mixed>>
      */
     private function rows(string $sql, string $table): array

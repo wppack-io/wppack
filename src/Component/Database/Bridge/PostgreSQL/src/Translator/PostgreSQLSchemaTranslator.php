@@ -376,7 +376,7 @@ class PostgreSQLSchemaTranslator
      * What MySQL stores in the existing rows when a NOT NULL column without a
      * default is added.
      */
-    private function implicitDefault(string $type): ?string
+    protected function implicitDefault(string $type): ?string
     {
         return match (explode('(', $type)[0]) {
             'SMALLINT', 'INTEGER', 'BIGINT', 'REAL', 'DOUBLE PRECISION', 'DECIMAL', 'NUMERIC' => '0',

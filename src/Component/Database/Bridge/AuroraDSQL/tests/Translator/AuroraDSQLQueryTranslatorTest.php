@@ -230,6 +230,14 @@ final class AuroraDSQLQueryTranslatorTest extends TestCase
     }
 
     #[Test]
+    public function anAddedColumnKeepsOnUpdateCurrentTimestamp(): void
+    {
+        $statements = (new AuroraDSQLQueryTranslator())->translate('ALTER TABLE t ADD COLUMN m timestamp NULL ON UPDATE CURRENT_TIMESTAMP');
+
+        self::assertStringContainsString('CREATE OR REPLACE TRIGGER', implode(';', $statements));
+    }
+
+    #[Test]
     public function createProcedureIsRejected(): void
     {
         $translator = new AuroraDSQLQueryTranslator();
@@ -417,6 +425,10 @@ final class AuroraDSQLQueryTranslatorTest extends TestCase
                 'ALTER TABLE "t" ADD COLUMN "a" VARCHAR(9), ALTER COLUMN "a" SET DEFAULT \'x\'',
                 'UPDATE "t" SET "a" = \'x\' WHERE "a" IS NULL',
             ],
+        ];
+        yield 'a NOT NULL column without a default fills the rows as MySQL does' => [
+            'ALTER TABLE t ADD COLUMN n int NOT NULL',
+            ['ALTER TABLE "t" ADD COLUMN "n" INTEGER', 'UPDATE "t" SET "n" = 0 WHERE "n" IS NULL'],
         ];
         yield 'every clause is carried out, in order' => [
             'ALTER TABLE t ADD a int, ADD b decimal(10,2), ADD INDEX i (a, b), DROP COLUMN c, DROP d, ENGINE=InnoDB',
