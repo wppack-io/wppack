@@ -34,6 +34,12 @@ final class PreparedBank
     private const MARKER_SUFFIX = '*/';
     public const MARKER_PATTERN = '#/\*WPP:([a-f0-9]{16})\*/#';
 
+    /**
+     * Entries kept at most: a long-running worker drops the ones it used
+     * least recently past this.
+     */
+    public const MAX_ENTRIES = 10000;
+
     /** @var array<string, list<mixed>> id → params */
     private array $entries = [];
 
@@ -82,11 +88,16 @@ final class PreparedBank
      */
     public function store(string $id, array $params): void
     {
+        unset($this->entries[$id]);
         $this->entries[$id] = $params;
+
+        if (\count($this->entries) > self::MAX_ENTRIES) {
+            unset($this->entries[array_key_first($this->entries)]);
+        }
     }
 
     /**
-     * Extract and remove the params for all markers present in the given SQL,
+     * Extract the params for all markers present in the given SQL,
      * in the order they appear. Unknown ids are silently skipped.
      *
      * @return array{0: string, 1: list<mixed>} [sqlWithMarkersRemoved, flattenedParams]
@@ -108,10 +119,14 @@ final class PreparedBank
                 }
             }
 
-            // Only now: one statement can hold the same fragment twice, as
-            // WP_Query's does for the status of each of several post types.
-            foreach ($matches[1] as $id) {
-                unset($this->entries[$id]);
+            // The entries stay, as wpdb runs the SQL that prepare() returned
+            // as often as it is given; using one makes it the latest.
+            foreach (array_unique($matches[1]) as $id) {
+                if (isset($this->entries[$id])) {
+                    $entry = $this->entries[$id];
+                    unset($this->entries[$id]);
+                    $this->entries[$id] = $entry;
+                }
             }
         }
 

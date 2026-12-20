@@ -62,6 +62,16 @@ final class WPPackWpdbTest extends TestCase
     // ── prepare() ──
 
     #[Test]
+    public function thePreparedSqlRunsAsOftenAsItIsGiven(): void
+    {
+        $this->wpdb->insert('wptests_posts', ['post_title' => 'a', 'post_status' => 'publish']);
+        $sql = $this->wpdb->prepare('SELECT post_title FROM wptests_posts WHERE post_status = %s', 'publish');
+
+        self::assertSame('a', $this->wpdb->get_var($sql));
+        self::assertSame('a', $this->wpdb->get_var($sql));
+    }
+
+    #[Test]
     public function prepareEmitsPlaceholderAndMarker(): void
     {
         $sql = $this->wpdb->prepare('SELECT * FROM posts WHERE id = %d AND status = %s', 1, 'publish');

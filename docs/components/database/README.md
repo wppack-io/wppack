@@ -141,7 +141,7 @@ query()   → marker を SQL から除去、bank から params を取り出し�
 ```
 
 - **マーカー id** は `substr(sha1($salt . "\x01" . $outputSql . "\x01" . serialize($params)), 0, 16)` で決定的に生成します。64bit 分の空間により現実的な運用内で衝突しません。`$salt` はインスタンス起動時に `random_bytes(8)` で生成されるため、ユーザ入力に `/*WPP:<16hex>*/` が混入しても他の PreparedBank エントリには絶対に到達できません (marker forge 対策)。同じインスタンス内で同じ (SQL, params) は常に同じ id → 同じマーカー → `WP_Site_Query::get_site_ids()` 等のキャッシュキーが安定します。
-- **PreparedBank** はインスタンス配列 (`private array $preparedBank`) で、`query()` が消費したエントリは即 `unset` されます。バルクインポートのような `foreach { prepare() } query($concat)` パターンでも query 実行時に一括クリアされるのでメモリリークしません。`WPPackWpdb::resetPreparedBank()` で orphan を強制クリアも可能。
+- **PreparedBank** はインスタンス配列で、`query()` が使ったあともエントリを残します。WordPress の wpdb と同じく、`prepare()` が返した SQL を何度でも実行できるようにするためです。エントリは最大 10,000 件で、超えると最も長く使われていないものから捨てます（常駐する WP-CLI ワーカーでもメモリが増え続けません）。`WPPackWpdb::resetPreparedBank()` で全件を消すこともできます。
 - **`$wpdb->last_query`** には `?` 版のクリーン SQL が入り、値は露出しません。`$wpdb->last_params` 新プロパティに実行時の値配列が入ります（debug 用）。SAVEQUERIES ログのマスキング効果あり。
 - `%i`（識別子）は prepared statement にできないので、どのエンジンでもバッククォートで囲んで展開（`prepare()` が返すのは変換前の MySQL の SQL）。
 - **書式付きのプレースホルダ**: WordPress 本体と同じく `%1$s`、`%05d`、`%.2f`、`%-10s` などを受け付けます。番号付きのものは、番号のないものの順番に影響しません。引用符の外の `%1$s` と `%5s` は、本体と同じくエスケープだけして引用符なしで展開するため、値には使わないでください（テーブル名などに使うプラグインがあるための互換動作です）。

@@ -82,7 +82,6 @@ final class PreparedBankTest extends TestCase
 
         self::assertSame('a = ? OR a = ?', $sql);
         self::assertSame(['x', 'x'], $params);
-        self::assertSame(0, $bank->size());
     }
 
     #[Test]
@@ -111,15 +110,37 @@ final class PreparedBankTest extends TestCase
         self::assertSame(['x', 'y', 'z'], $params);
     }
 
+    /**
+     * wpdb runs the SQL that prepare() returned as often as it is given.
+     */
     #[Test]
-    public function consumeRemovesEntryFromBank(): void
+    public function consumeKeepsTheEntryForTheNextRun(): void
     {
         $bank = new PreparedBank();
         $bank->store('aaaaaaaaaaaaaaaa', ['x']);
-        self::assertSame(1, $bank->size());
 
+        self::assertSame(['x'], $bank->consume('a = ?/*WPP:aaaaaaaaaaaaaaaa*/')[1]);
+        self::assertSame(['x'], $bank->consume('a = ?/*WPP:aaaaaaaaaaaaaaaa*/')[1]);
+        self::assertSame(1, $bank->size());
+    }
+
+    #[Test]
+    public function theEntryUsedLeastRecentlyGoesPastTheLimit(): void
+    {
+        $bank = new PreparedBank();
+        $bank->store('aaaaaaaaaaaaaaaa', ['first']);
+        $bank->store('bbbbbbbbbbbbbbbb', ['second']);
         $bank->consume('a = ?/*WPP:aaaaaaaaaaaaaaaa*/');
-        self::assertSame(0, $bank->size());
+
+        for ($i = 2; $i < PreparedBank::MAX_ENTRIES; $i++) {
+            $bank->store(\sprintf('%016x', $i), [$i]);
+        }
+        self::assertSame(PreparedBank::MAX_ENTRIES, $bank->size());
+
+        $bank->store('cccccccccccccccc', ['third']);
+        self::assertSame(PreparedBank::MAX_ENTRIES, $bank->size());
+        self::assertSame([], $bank->consume('b = ?/*WPP:bbbbbbbbbbbbbbbb*/')[1]);
+        self::assertSame(['first'], $bank->consume('a = ?/*WPP:aaaaaaaaaaaaaaaa*/')[1]);
     }
 
     #[Test]
