@@ -57,9 +57,12 @@ final class AuthenticationSession
     }
 
     /**
-     * Runs $run with the skipped callbacks off the hook, then puts them back
-     * at their priorities with their accepted arguments. Anything else that
-     * changes the hook meanwhile stays changed.
+     * Runs $run with the skipped callbacks passing their first argument
+     * through (a filter returns it unchanged; an action does nothing), then
+     * puts them back. They keep their place on the hook: callbacks after
+     * them at the same priority still run after them. A skipped callback
+     * removed meanwhile stays removed; anything else that changes the hook
+     * meanwhile stays changed.
      *
      * @template T
      *
@@ -78,8 +81,9 @@ final class AuthenticationSession
             return $run();
         }
 
-        /** @var list<array{callable, int, int}> $removed */
-        $removed = [];
+        $passThrough = static fn(mixed ...$args): mixed => $args[0] ?? null;
+
+        $replaced = [];
 
         foreach ($skipped as $callback) {
             if (!\is_callable($callback, true)) {
@@ -92,16 +96,23 @@ final class AuthenticationSession
                 continue;
             }
 
-            $acceptedArgs = (int) ($hook->callbacks[$priority][_wp_filter_build_unique_id($hookName, $callback, $priority)]['accepted_args'] ?? 1);
-            remove_filter($hookName, $callback, $priority);
-            $removed[] = [$callback, $priority, $acceptedArgs];
+            $id = _wp_filter_build_unique_id($hookName, $callback, $priority);
+
+            foreach ($hook->callbacks[$priority] ?? [] as $key => $entry) {
+                if ($key === $id) {
+                    $replaced[] = [$priority, $key, $entry];
+                    $hook->callbacks[$priority][$key] = ['function' => $passThrough, 'accepted_args' => $entry['accepted_args']];
+                }
+            }
         }
 
         try {
             return $run();
         } finally {
-            foreach ($removed as [$callback, $priority, $acceptedArgs]) {
-                add_filter($hookName, $callback, $priority, $acceptedArgs);
+            foreach ($replaced as [$priority, $key, $entry]) {
+                if (isset($hook->callbacks[$priority][$key])) {
+                    $hook->callbacks[$priority][$key] = $entry;
+                }
             }
         }
     }

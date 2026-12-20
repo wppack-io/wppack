@@ -100,19 +100,23 @@ final class AuthenticationSessionTest extends TestCase
         $user->user_login = 'check_login_captcha';
         // As a CAPTCHA plugin does: no form response, no login
         $captcha = static fn(mixed $u): mixed => new \WP_Error('captcha', 'Solve the CAPTCHA.');
+        $after = static fn(mixed $u): mixed => $u;
         $skip = static fn(array $callbacks, string $hook): array => $hook === 'authenticate' ? [...$callbacks, $captcha] : $callbacks;
         add_filter('authenticate', $captcha, 25, 3);
+        add_filter('authenticate', $after, 25);
         add_filter(AuthenticationSession::SKIPPED_CALLBACKS_FILTER, $skip, 10, 2);
+        $before = $GLOBALS['wp_filter']['authenticate']->callbacks[25];
 
         try {
             self::assertNull($this->authSession->checkLogin($user));
 
-            // Only for the check: the filter is as it was
+            // Only for the check: the filter is as it was, in the same order
             self::assertSame(25, has_filter('authenticate', $captcha));
-            self::assertSame(3, $GLOBALS['wp_filter']['authenticate']->callbacks[25][_wp_filter_build_unique_id('authenticate', $captcha, 25)]['accepted_args']);
+            self::assertSame($before, $GLOBALS['wp_filter']['authenticate']->callbacks[25]);
         } finally {
             remove_filter(AuthenticationSession::SKIPPED_CALLBACKS_FILTER, $skip);
             remove_filter('authenticate', $captcha, 25);
+            remove_filter('authenticate', $after, 25);
         }
     }
 

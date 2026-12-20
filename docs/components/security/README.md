@@ -161,7 +161,7 @@ WordPress 標準の `wp-login.php` を使う場合（`FormLoginAuthenticator`）
 - トークン作成後、`AuthenticationSession::checkLogin()` で `authenticate` フィルターを適用します。マルチサイトのスパム判定（`wp_authenticate_spam_check`）や、ユーザーをロック・ブロックするプラグインが拒否した場合は認証失敗です。このチェックはユーザーを読み込んだあとに行うため、拒否されたログインでも、SSO のユーザーの作成、既存ユーザーとの紐付け、プロフィールの同期は済んでいます（ログインはしません）
 - セッション確立は `AuthenticationSession::completeLogin()` で行い、Cookie 設定後に `wp_login` アクションを発火します（監査ログ、二要素認証プラグインなど）
 
-CAPTCHA やログインフォームのトークンを確かめるプラグインは、フォームの値が無いログインを拒否するので、SSO やパスキーのログインがすべて失敗します。そのコールバックは `wppack_security_login_skipped_callbacks` フィルター（`AuthenticationSession::SKIPPED_CALLBACKS_FILTER`）で外せます。フィルターはフック名（`authenticate` は `checkLogin()`、`wp_login` は `completeLogin()`）とユーザーを受け取ります。外すのはそのフックを実行する間だけで、`wp-login.php` のログインではそのまま動きます。パスキーのログインも同じチェックを通ります。
+CAPTCHA やログインフォームのトークンを確かめるプラグインは、フォームの値が無いログインを拒否するので、SSO やパスキーのログインがすべて失敗します。そのコールバックは `wppack_security_login_skipped_callbacks` フィルター（`AuthenticationSession::SKIPPED_CALLBACKS_FILTER`）で外せます。フィルターはフック名（`authenticate` は `checkLogin()`、`wp_login` は `completeLogin()`）とユーザーを受け取ります。外すのはそのフックを実行する間だけで（その間は受け取った値をそのまま返すだけになり、フックの中の順番は変わりません）、`wp-login.php` のログインではそのまま動きます。パスキーのログインも同じチェックを通ります。
 
 ```php
 add_filter('wppack_security_login_skipped_callbacks', function (array $callbacks, string $hook, WP_User $user): array {
