@@ -85,7 +85,9 @@ final class OAuthEntryPoint
             }
 
             if ($this->request->isMethod('GET') && !$this->request->query->has('action')) {
-                if ($this->authSession->isLoggedIn()) {
+                // reauth: wp-admin did not accept the session (auth_redirect()),
+                // so the user logs in again
+                if ($this->authSession->isLoggedIn() && !$this->request->query->has('reauth')) {
                     return;
                 }
 

@@ -407,6 +407,36 @@ final class OAuthEntryPointTest extends TestCase
     }
 
     #[Test]
+    public function aLoggedInUserAskedToReauthenticateLogsInAgain(): void
+    {
+        $location = null;
+        add_filter('wp_redirect', function (string $url) use (&$location): string {
+            $location = $url;
+
+            throw new \RuntimeException('redirect intercepted');
+        });
+        wp_set_current_user(1);
+
+        $provider = $this->createMock(ProviderInterface::class);
+        $provider->method('getAuthorizationUrl')->willReturn('https://idp.example.com/authorize');
+        $entryPoint = $this->createEntryPoint(
+            provider: $provider,
+            request: Request::create('https://example.com/wp-login.php?reauth=1'),
+        );
+        $entryPoint->register();
+
+        try {
+            do_action('login_init');
+        } catch (\Throwable) {
+            // wp_redirect throws to prevent exit
+        }
+
+        remove_all_filters('wp_redirect');
+
+        self::assertSame('https://idp.example.com/authorize', $location);
+    }
+
+    #[Test]
     public function registerLoginInitPassesRedirectToAsReturnTo(): void
     {
         $capturedLocation = null;

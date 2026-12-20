@@ -87,7 +87,9 @@ final class SamlEntryPoint
                     ? wp_validate_redirect($redirectTo, admin_url())
                     : admin_url();
 
-                if ($this->authSession->isLoggedIn()) {
+                // reauth: wp-admin did not accept the session (auth_redirect()).
+                // Sending the user back there would loop; log in again instead.
+                if ($this->authSession->isLoggedIn() && !$this->request->query->has('reauth')) {
                     wp_safe_redirect($destination);
                     exit;
                 }

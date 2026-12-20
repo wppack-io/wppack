@@ -220,6 +220,40 @@ final class SamlEntryPointTest extends TestCase
     }
 
     #[Test]
+    public function aLoggedInUserAskedToReauthenticateLogsInAgain(): void
+    {
+        $configCalled = false;
+        $factory = $this->createFactoryWithSpy($configCalled);
+        $redirected = false;
+        add_filter('wp_redirect', function (string $location) use (&$redirected): string {
+            $redirected = true;
+
+            return $location;
+        });
+
+        wp_set_current_user(1);
+
+        $entryPoint = new SamlEntryPoint(
+            $factory,
+            $this->authSession,
+            Request::create('https://example.com/wp-login.php?reauth=1&redirect_to=' . rawurlencode(admin_url())),
+            new SamlMessageStore(),
+        );
+        $entryPoint->register();
+
+        try {
+            do_action('login_init');
+        } catch (\Throwable) {
+            // start() throws because our spy throws to prevent exit
+        }
+
+        remove_all_filters('wp_redirect');
+
+        self::assertFalse($redirected, 'wp-admin did not accept the session: going back there would loop');
+        self::assertTrue($configCalled, 'the user logs in again');
+    }
+
+    #[Test]
     public function registerLoginInitRedirectsLoggedInUserToRedirectTo(): void
     {
         $capturedLocation = null;
