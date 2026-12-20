@@ -82,10 +82,13 @@ final class SamlLoginFormTest extends TestCase
     public function theFormListensToTheLoginPage(): void
     {
         $listeners = [];
+        $priorities = [];
 
         foreach ((new \ReflectionClass(SamlLoginForm::class))->getMethods() as $method) {
             foreach ($method->getAttributes(AsEventListener::class) as $attribute) {
-                $listeners[$method->getName()] = $attribute->newInstance()->event;
+                $listener = $attribute->newInstance();
+                $listeners[$method->getName()] = $listener->event;
+                $priorities[$method->getName()] = $listener->priority;
             }
         }
 
@@ -97,6 +100,9 @@ final class SamlLoginFormTest extends TestCase
             'renderButton' => 'login_footer',
             'addSamlError' => 'wp_login_errors',
         ], $listeners);
+
+        // Whatever the order of the methods
+        self::assertLessThan($priorities['redirectLoggedInUser'], $priorities['redirectToIdp']);
     }
 
     #[Test]

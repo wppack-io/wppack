@@ -46,9 +46,9 @@ class OAuthLoginForm
 
     /**
      * SSO-only with one provider: wp-login.php sends the browser to its IdP.
-     * Before the other login_init listener.
+     * Before the other login_init listener (priority 10).
      */
-    #[AsEventListener(event: 'login_init')]
+    #[AsEventListener(event: 'login_init', priority: 9)]
     public function redirectToIdp(): void
     {
         $this->ssoOnlyEntryPoint?->onLoginInit();

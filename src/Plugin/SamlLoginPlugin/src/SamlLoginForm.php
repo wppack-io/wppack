@@ -37,9 +37,10 @@ final class SamlLoginForm
 
     /**
      * SSO-only: wp-login.php sends the browser to the IdP. Before the other
-     * login_init listeners, so that ?saml_error shows its error page.
+     * login_init listeners (priority 10), so that ?saml_error shows its
+     * error page.
      */
-    #[AsEventListener(event: 'login_init')]
+    #[AsEventListener(event: 'login_init', priority: 9)]
     public function redirectToIdp(): void
     {
         if ($this->enabled && $this->ssoOnly) {

@@ -91,10 +91,13 @@ final class OAuthLoginFormTest extends TestCase
     public function theFormListensToTheLoginPage(): void
     {
         $listeners = [];
+        $priorities = [];
 
         foreach ((new \ReflectionClass(OAuthLoginForm::class))->getMethods() as $method) {
             foreach ($method->getAttributes(AsEventListener::class) as $attribute) {
-                $listeners[$method->getName()] = $attribute->newInstance()->event;
+                $listener = $attribute->newInstance();
+                $listeners[$method->getName()] = $listener->event;
+                $priorities[$method->getName()] = $listener->priority;
             }
         }
 
@@ -105,6 +108,9 @@ final class OAuthLoginFormTest extends TestCase
             'renderButtons' => 'login_footer',
             'addOAuthError' => 'wp_login_errors',
         ], $listeners);
+
+        // Whatever the order of the methods
+        self::assertLessThan($priorities['redirectLoggedInUser'], $priorities['redirectToIdp']);
     }
 
     private static function errorsAfter(OAuthLoginForm $form, \WP_Error $errors): \WP_Error
