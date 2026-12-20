@@ -17,8 +17,10 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Security\Authentication\BrowserBinding;
 use WPPack\Component\Security\Authentication\ExistingUserLinking;
 use WPPack\Component\Security\Bridge\OAuth\OAuthAuthorizeController;
+use WPPack\Component\Security\Bridge\OAuth\OAuthEntryPoint;
 use WPPack\Component\User\UserRepository;
 use WPPack\Plugin\OAuthLoginPlugin\Configuration\OAuthLoginConfiguration;
 use WPPack\Plugin\OAuthLoginPlugin\Configuration\ProviderConfiguration;
@@ -58,6 +60,21 @@ final class OAuthAccountLinksTest extends TestCase
             new UserRepository(),
             $request,
         );
+    }
+
+    #[Test]
+    public function loggingOutForgetsTheBrowser(): void
+    {
+        // A link left at the IdP must not complete for whoever signs in next
+        $written = [];
+        $binding = new BrowserBinding(OAuthEntryPoint::BINDING_COOKIE_NAME, static function (string $name, string $value, array $options) use (&$written): void {
+            $written[$name] = [$value, $options['expires']];
+        }, true);
+        $links = new OAuthAccountLinks([], new OAuthLoginConfiguration(providers: []), new UserRepository(), new Request(), $binding);
+
+        $links->forgetBrowser();
+
+        self::assertSame([OAuthEntryPoint::BINDING_COOKIE_NAME => ['', 1]], $written);
     }
 
     #[Test]

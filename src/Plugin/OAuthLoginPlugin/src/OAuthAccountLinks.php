@@ -14,8 +14,10 @@ declare(strict_types=1);
 namespace WPPack\Plugin\OAuthLoginPlugin;
 
 use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Security\Authentication\BrowserBinding;
 use WPPack\Component\Security\Authentication\ExistingUserLinking;
 use WPPack\Component\Security\Bridge\OAuth\OAuthAuthorizeController;
+use WPPack\Component\Security\Bridge\OAuth\OAuthEntryPoint;
 use WPPack\Component\Security\Bridge\OAuth\UserResolution\OAuthUserResolver;
 use WPPack\Component\User\UserRepositoryInterface;
 use WPPack\Plugin\OAuthLoginPlugin\Configuration\OAuthLoginConfiguration;
@@ -44,6 +46,7 @@ final class OAuthAccountLinks
         private readonly OAuthLoginConfiguration $config,
         private readonly UserRepositoryInterface $userRepository,
         private readonly Request $request,
+        private readonly BrowserBinding $browserBinding = new BrowserBinding(OAuthEntryPoint::BINDING_COOKIE_NAME),
     ) {}
 
     public function register(): void
@@ -51,6 +54,16 @@ final class OAuthAccountLinks
         add_action('show_user_profile', [$this, 'render']);
         add_action('admin_post_' . self::UNLINK_ACTION, [$this, 'unlink']);
         add_action('admin_notices', [$this, 'renderNotice']);
+        add_action('wp_logout', [$this, 'forgetBrowser']);
+    }
+
+    /**
+     * wp_logout: a link the user started and left at the IdP must not
+     * complete for whoever signs in there next in this browser.
+     */
+    public function forgetBrowser(): void
+    {
+        $this->browserBinding->forget();
     }
 
     public function render(\WP_User $user): void

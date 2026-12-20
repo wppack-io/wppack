@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Plugin\SamlLoginPlugin;
 
 use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Security\Authentication\BrowserBinding;
 use WPPack\Component\Security\Bridge\SAML\SamlEntryPoint;
 use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlUserResolver;
 use WPPack\Component\User\UserRepositoryInterface;
@@ -38,6 +39,7 @@ final class SamlAccountLinks
         private readonly UserRepositoryInterface $userRepository,
         private readonly Request $request,
         private readonly bool $linkIsTheOnlyLogin = false,
+        private readonly BrowserBinding $browserBinding = new BrowserBinding(SamlEntryPoint::BINDING_COOKIE_NAME),
     ) {}
 
     public function register(): void
@@ -46,6 +48,16 @@ final class SamlAccountLinks
         add_action('admin_post_' . self::LINK_ACTION, [$this, 'link']);
         add_action('admin_post_' . self::UNLINK_ACTION, [$this, 'unlink']);
         add_action('admin_notices', [$this, 'renderNotice']);
+        add_action('wp_logout', [$this, 'forgetBrowser']);
+    }
+
+    /**
+     * wp_logout: a link the user started and left at the IdP must not
+     * complete for whoever signs in there next in this browser.
+     */
+    public function forgetBrowser(): void
+    {
+        $this->browserBinding->forget();
     }
 
     public function render(\WP_User $user): void

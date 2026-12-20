@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Security\Authentication\BrowserBinding;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
 use WPPack\Component\Security\Bridge\SAML\SamlEntryPoint;
@@ -56,6 +57,26 @@ final class SamlAccountLinksTest extends TestCase
             $request,
             $linkIsTheOnlyLogin,
         );
+    }
+
+    #[Test]
+    public function loggingOutForgetsTheBrowser(): void
+    {
+        // A link left at the IdP must not complete for whoever signs in next
+        $written = [];
+        $binding = new BrowserBinding(SamlEntryPoint::BINDING_COOKIE_NAME, static function (string $name, string $value, array $options) use (&$written): void {
+            $written[$name] = [$value, $options['expires']];
+        }, true);
+        $links = new SamlAccountLinks(
+            new SamlEntryPoint($this->createMock(SamlAuthFactory::class), new AuthenticationSession(), new Request(), new SamlMessageStore()),
+            new UserRepository(),
+            new Request(),
+            browserBinding: $binding,
+        );
+
+        $links->forgetBrowser();
+
+        self::assertSame([SamlEntryPoint::BINDING_COOKIE_NAME => ['', 1]], $written);
     }
 
     private function render(bool $linkIsTheOnlyLogin = false): string

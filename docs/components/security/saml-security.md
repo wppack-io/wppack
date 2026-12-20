@@ -420,7 +420,7 @@ NameID による検索はネットワーク全体が対象です。マルチサ�
 
 その AuthnRequest に応える Response（InResponseTo が一致するもの）が届くと、`SamlAuthenticator` は Cookie が同じブラウザのものかを確かめてから、`SamlUserResolverInterface::linkUser()` を呼びます。別のブラウザに URL を渡して、その人の IdP アカウントを自分のユーザーに紐付けることはできません。IdP 起点の（InResponseTo のない）Response では紐付けません。`SamlUserResolver::linkUser()` は、NameID がほかのユーザーに紐付いているとき、またはそのユーザーに別の NameID が保存済みのとき（先に解除が必要）に認証エラーにします。紐付けはログインではありません。Passport に `AccountLinkBadge` が付き、`AuthenticationManager` は認証 Cookie の発行も `wp_login` も行わず、SLO 用のセッションも保存しません。成功すると戻り先に `saml_linked=1` を、失敗すると `saml_link_error=1` を付けてリダイレクトします。IdP で取り消した・拒否された（成功でないステータス）など、Response の検証で失敗した場合も、その Response が同じブラウザで始めた紐付けに応えるものなら、戻り先へ `saml_link_error=1` で戻します。解除はメタ `SamlUserResolver::NAMEID_META_KEY` を削除するだけです。
 
-紐付けは、アカウントの乗っ取りにつながるので、常にブラウザ結び付けが必要です。HTTPS でないサイトでは Cookie を使えないので、ログイン後の紐付けは完了しません（`Linking a SAML account needs an HTTPS site.`）。
+紐付けは、アカウントの乗っ取りにつながるので、常にブラウザ結び付けが必要です。HTTPS でないサイトでは Cookie を使えないので、ログイン後の紐付けは完了しません（`Linking a SAML account needs an HTTPS site.`）。ログアウトすると Cookie を消すので（`BrowserBinding::forget()`。SAML Login プラグインは `wp_logout` で呼びます）、IdP の画面で止めたままの紐付けが、同じブラウザで次にサインインした人のアカウントで完了することはありません。
 
 #### 属性サニタイズ
 

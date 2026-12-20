@@ -234,6 +234,13 @@ final class OAuthAuthenticator implements AuthenticatorInterface
             throw new AuthenticationException('Linking an OAuth account needs an HTTPS site.');
         }
 
+        // A callback that returns with a GET here brings the site's login
+        // cookies: the user who started the link must still be logged in (a
+        // cross-site POST, form_post or from the main site, brings none)
+        if ($linkUser !== null && !$crossSite && $request->isMethod('GET') && get_current_user_id() !== $linkUser->ID) {
+            throw new AuthenticationException('The user who started the OAuth link is no longer logged in.');
+        }
+
         // Exchange code for tokens
         $tokenSet = $this->tokenExchanger->exchange(
             $this->provider->getTokenEndpoint(),

@@ -71,6 +71,7 @@ final class OAuthAuthenticatorTest extends TestCase
     {
         remove_filter('pre_http_request', [$this, 'mockHttpResponse'], 10);
         $this->mockResponse = null;
+        wp_set_current_user(0);
     }
 
     /**
@@ -710,6 +711,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $authenticator = $this->createAuthenticator(httpClient: new HttpClient());
         $request = self::callbackRequest('state-link');
         $logins = did_action('wppack_oauth_authenticated');
+        wp_set_current_user(1);
 
         try {
             $passport = $authenticator->authenticate($request);
@@ -735,6 +737,7 @@ final class OAuthAuthenticatorTest extends TestCase
         $this->userResolver->method('linkUser')->willThrowException(new AuthenticationException('linked to another user'));
         $authenticator = $this->createAuthenticator(httpClient: new HttpClient());
         $request = self::callbackRequest('state-link-fail');
+        wp_set_current_user(1);
 
         try {
             $authenticator->authenticate($request)->getUser();
@@ -746,6 +749,27 @@ final class OAuthAuthenticatorTest extends TestCase
         }
 
         self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertSame(add_query_arg('oauth_link_error', '1', $returnTo), $response->url);
+    }
+
+    #[Test]
+    public function aLinkDoesNotCompleteOnceTheUserLoggedOut(): void
+    {
+        // Left at the provider, then someone else signs in there in this browser
+        $returnTo = admin_url('profile.php');
+        $this->stateStore->store('state-link-out', StoredState::create('test-nonce', null, $returnTo, self::binding(), linkUserId: 1));
+        $this->userResolver->expects(self::never())->method('linkUser');
+        $authenticator = $this->createAuthenticator(httpClient: new HttpClient());
+        $request = self::callbackRequest('state-link-out');
+
+        try {
+            $authenticator->authenticate($request);
+            self::fail('The link completed for a visitor.');
+        } catch (AuthenticationException $e) {
+            self::assertStringContainsString('no longer logged in', $e->getMessage());
+            $response = $authenticator->onAuthenticationFailure($request, $e);
+        }
+
         self::assertSame(add_query_arg('oauth_link_error', '1', $returnTo), $response->url);
     }
 

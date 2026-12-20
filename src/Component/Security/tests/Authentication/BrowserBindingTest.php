@@ -98,6 +98,19 @@ final class BrowserBindingTest extends TestCase
         self::assertMatchesRegularExpression('/^[0-9a-f]{64}$/', $this->written['test_binding']['value']);
     }
 
+    #[Test]
+    public function aForgottenBrowserGetsANewCookie(): void
+    {
+        $binding = $this->binding(secure: true);
+        $old = $binding->bind(new Request());
+
+        $binding->forget();
+
+        self::assertSame('', $this->written['test_binding']['value']);
+        self::assertSame(1, $this->written['test_binding']['options']['expires'], 'expired');
+        self::assertNotSame($old, $binding->bind(new Request()), 'what was bound before no longer matches');
+    }
+
     private function binding(bool $secure): BrowserBinding
     {
         return new BrowserBinding('test_binding', function (string $name, string $value, array $options): void {

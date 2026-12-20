@@ -94,6 +94,18 @@ final class BrowserBinding
         return hash_equals($hash, self::hash($value));
     }
 
+    /**
+     * Removes the browser's cookie, so nothing started before completes in
+     * it. Call it when the user logs out: a link that user started and left
+     * at the identity provider must not complete for whoever signs in there
+     * next in the same browser.
+     */
+    public function forget(): void
+    {
+        $this->issued = null;
+        $this->writeCookie('', expires: 1);
+    }
+
     private function isSecure(): bool
     {
         return $this->secure ?? is_ssl();
@@ -111,11 +123,11 @@ final class BrowserBinding
         return hash('sha256', $value);
     }
 
-    private function writeCookie(string $value): void
+    private function writeCookie(string $value, int $expires = 0): void
     {
         $secure = $this->isSecure();
         $options = [
-            'expires' => 0,
+            'expires' => $expires,
             'path' => '/',
             'secure' => $secure,
             'httponly' => true,
