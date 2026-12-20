@@ -169,7 +169,11 @@ final class OAuthUserResolver implements OAuthUserResolverInterface
             throw new AuthenticationException('OAuth subject mismatch for existing user.');
         }
 
-        if (!$this->existingUserLinking->allows(self::isEmailVerified($claims['email_verified'] ?? null))) {
+        // email_verified is about the email claim: an address found by
+        // another claim (preferred_username, ...) is not verified
+        $emailVerified = $this->emailClaim === 'email' && self::isEmailVerified($claims['email_verified'] ?? null);
+
+        if (!$this->existingUserLinking->allows($emailVerified)) {
             throw new AuthenticationException($this->existingUserLinking === ExistingUserLinking::Never
                 ? 'A WordPress user with this email exists; link the account after logging in.'
                 : 'A WordPress user with this email exists, and the provider has not verified the email.');

@@ -136,6 +136,25 @@ final class OAuthUserResolverTest extends TestCase
     }
 
     #[Test]
+    public function emailVerifiedSaysNothingAboutAnAddressFromAnotherClaim(): void
+    {
+        $userId = self::existingUser('oauth_claim_');
+        $resolver = new OAuthUserResolver('generic', new UserRepository(), new Sanitizer(), emailClaim: 'preferred_username');
+
+        try {
+            // The provider verified the attacker's own email, not this one
+            $resolver->resolveUser('claim-sub-' . uniqid(), [
+                'preferred_username' => get_userdata($userId)->user_email,
+                'email' => 'attacker@example.net',
+                'email_verified' => true,
+            ]);
+            self::fail('linked');
+        } catch (AuthenticationException) {
+            self::assertSame('', get_user_meta($userId, OAuthUserResolver::subjectMetaKey('generic'), true));
+        }
+    }
+
+    #[Test]
     public function aLoggedInUserLinksTheirAccount(): void
     {
         $userId = self::existingUser('oauth_link_');

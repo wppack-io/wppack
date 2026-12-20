@@ -542,7 +542,7 @@ $userResolver = new OAuthUserResolver(
 | `ExistingUserLinking::Email` | メールアドレスが一致すれば結び付ける。IdP 側でメールアドレスを確認しているときだけ使う |
 | `ExistingUserLinking::Never` | 結び付けない。既存ユーザーはログイン後に紐付ける |
 
-既定値が確認済みのメールアドレスだけを使うのは、IdP のプロフィールに任意のメールアドレスを書ける利用者が、そのアドレスを持つ WordPress ユーザー（管理者を含む）としてログインできないようにするためです。`email_verified` を返さないプロバイダー（GitHub など）は、既定値では既存ユーザーと結び付きません。Discord はメールアドレスの `verified` を `email_verified` として渡します。別のサブジェクト ID が保存済みのユーザーには結び付けません。
+既定値が確認済みのメールアドレスだけを使うのは、IdP のプロフィールに任意のメールアドレスを書ける利用者が、そのアドレスを持つ WordPress ユーザー（管理者を含む）としてログインできないようにするためです。`email_verified` を返さないプロバイダー（GitHub など）は、既定値では既存ユーザーと結び付きません。`email_verified` は `email` クレームについての値なので、`emailClaim` に別のクレーム（`preferred_username` など）を指定したときは、確認済みとして扱いません。Discord はメールアドレスの `verified` を `email_verified` として渡します。別のサブジェクト ID が保存済みのユーザーには結び付けません。
 
 ### ログイン後の紐付け
 
