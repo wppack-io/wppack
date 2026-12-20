@@ -39,6 +39,7 @@ define('DATABASE_DSN', 'dsql://admin@host/postgres?tokenDurationSecs=600&occMaxR
 ### IAM トークン認証
 - SigV4 presigned URL を `async-aws/core` で自動生成
 - `admin` ユーザーは `DbConnectAdmin` アクション、それ以外は `DbConnect`
+- DSN にはユーザーが必要。ないときは `admin` で接続せず、`ConnectionException` になる
 - トークンの寿命はデフォルト 900 秒 (15 分)。検査されるのは接続時だけで、接続後に期限が切れても影響しない
 - DSQL は 60 分でセッションを切断するため、55 分を過ぎるとトランザクションの外で、新しいトークンを使って接続し直す。DSN に埋め込んだトークンでは接続し直さない (たいてい期限切れのため)
 

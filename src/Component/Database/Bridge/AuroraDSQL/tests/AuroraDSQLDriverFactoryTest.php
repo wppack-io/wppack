@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Database\Bridge\AuroraDSQL\AuroraDSQLDriver;
 use WPPack\Component\Database\Bridge\AuroraDSQL\AuroraDSQLDriverFactory;
+use WPPack\Component\Database\Exception\ConnectionException;
 use WPPack\Component\Dsn\Dsn;
 
 final class AuroraDSQLDriverFactoryTest extends TestCase
@@ -155,6 +156,15 @@ final class AuroraDSQLDriverFactoryTest extends TestCase
         );
 
         self::assertInstanceOf(AuroraDSQLDriver::class, $driver);
+    }
+
+    #[Test]
+    public function aDsnWithoutAUserIsRefused(): void
+    {
+        $this->expectException(ConnectionException::class);
+        $this->expectExceptionMessage('names no user');
+
+        (new AuroraDSQLDriverFactory())->create(Dsn::fromString('dsql://abc.dsql.us-east-1.on.aws/mydb?region=us-east-1'));
     }
 
     #[Test]

@@ -65,6 +65,16 @@ final class AuroraDSQLDriverFactory implements DriverFactoryInterface
             ));
         }
 
+        // The role decides what the token may do (DbConnectAdmin for admin):
+        // a DSN that lost it does not connect as admin
+        $username = $dsn->getUser();
+        if ($username === null || $username === '') {
+            throw new ConnectionException(\sprintf(
+                'The DSN of the Aurora DSQL endpoint "%1$s" names no user. Add it, as in dsql://admin@%1$s/postgres.',
+                $endpoint,
+            ));
+        }
+
         $occMaxRetries = $dsn->getOption('occMaxRetries');
         $tokenDurationSecs = $dsn->getOption('tokenDurationSecs');
         $identityCache = $dsn->getOption('identityCache');
@@ -74,7 +84,7 @@ final class AuroraDSQLDriverFactory implements DriverFactoryInterface
             endpoint: $endpoint,
             region: $region ?? '',
             database: $database !== '' ? $database : self::DATABASE,
-            username: $dsn->getUser() ?? 'admin',
+            username: $username,
             token: $dsn->getPassword(),
             tokenDurationSecs: $tokenDurationSecs !== null ? (int) $tokenDurationSecs : 900,
             occMaxRetries: $occMaxRetries !== null ? (int) $occMaxRetries : 3,
