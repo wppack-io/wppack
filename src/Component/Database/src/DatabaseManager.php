@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Database;
 
+use WPPack\Component\Database\Exception\ConnectionException;
 use WPPack\Component\Database\Exception\QueryException;
 
 /**
@@ -357,12 +358,30 @@ final class DatabaseManager
             return new Connection($driver, null, $queryLogger, $driver->getQueryTranslator());
         }
 
-        // Fallback — create from DB_* constants
+        // Fallback — create from DB_* constants. None is made up: a missing
+        // DB_HOST would send the credentials to whatever listens locally.
+        foreach (['DB_HOST', 'DB_USER', 'DB_PASSWORD', 'DB_NAME'] as $constant) {
+            if (!\defined($constant)) {
+                throw new ConnectionException(\sprintf('%s is not defined, so there is no database to connect to.', $constant));
+            }
+        }
+
+        // "host:3307", "host:/path/to.sock" and "[::1]:3307", as wpdb reads them
+        $parsed = $wpdb->parse_db_host((string) DB_HOST);
+
+        if ($parsed === false) {
+            throw new ConnectionException(\sprintf('DB_HOST "%s" is not a host.', (string) DB_HOST));
+        }
+
+        [$host, $port, $socket] = $parsed;
+
         $driver = new Driver\MySQLDriver(
-            host: \defined('DB_HOST') ? DB_HOST : '127.0.0.1',
-            username: \defined('DB_USER') ? DB_USER : 'root',
-            password: \defined('DB_PASSWORD') ? DB_PASSWORD : '',
-            database: \defined('DB_NAME') ? DB_NAME : '',
+            host: (string) $host,
+            username: (string) DB_USER,
+            password: (string) DB_PASSWORD,
+            database: (string) DB_NAME,
+            port: $port !== null ? (int) $port : 3306,
+            socket: $socket !== null ? (string) $socket : null,
         );
 
         return new Connection($driver, null, $queryLogger, $driver->getQueryTranslator());

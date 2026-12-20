@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Database\Connection;
 use WPPack\Component\Database\DatabaseManager;
+use WPPack\Component\Database\Driver\MySQLDriver;
 
 /**
  * Tests DatabaseManager's Connection auto-creation and query delegation.
@@ -28,6 +29,34 @@ final class DatabaseManagerConnectionTest extends TestCase
     protected function setUp(): void
     {
         $this->db = new DatabaseManager();
+    }
+
+    /**
+     * Without a connection to reuse it reads DB_HOST as wpdb does: a port
+     * or a socket after the host is not part of the host.
+     */
+    #[Test]
+    public function withoutAConnectionToReuseDbHostIsReadAsWpdbReadsIt(): void
+    {
+        global $wpdb;
+        $original = $wpdb;
+        $wpdb = new class extends \wpdb {
+            public function __construct() {}
+        };
+        $wpdb->users = 'wp_users';
+        $wpdb->usermeta = 'wp_usermeta';
+
+        try {
+            $driver = (new DatabaseManager())->getConnection()->getDriver();
+        } finally {
+            $wpdb = $original;
+        }
+
+        [$host, $port, $socket] = $original->parse_db_host(DB_HOST) ?: ['', null, null];
+        self::assertInstanceOf(MySQLDriver::class, $driver);
+        self::assertSame($host, (new \ReflectionProperty($driver, 'host'))->getValue($driver));
+        self::assertSame($port !== null ? (int) $port : 3306, (new \ReflectionProperty($driver, 'port'))->getValue($driver));
+        self::assertSame($socket, (new \ReflectionProperty($driver, 'socket'))->getValue($driver));
     }
 
     #[Test]
