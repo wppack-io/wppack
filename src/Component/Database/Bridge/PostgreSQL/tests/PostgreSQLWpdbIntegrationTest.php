@@ -136,6 +136,27 @@ final class PostgreSQLWpdbIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function anIdThatIsGivenNeverMovesTheSequenceBack(): void
+    {
+        $this->withTables(['s' => 'id bigint(20) NOT NULL AUTO_INCREMENT, note varchar(10), PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_s (note) VALUES ('a'), ('b'), ('c')");
+            $this->execute($wpdb, 'DELETE FROM wpt_d_s WHERE id = 3');
+
+            // As an importer gives an ID below the next one
+            $this->execute($wpdb, "INSERT INTO wpt_d_s (id, note) VALUES (2, 'x') ON DUPLICATE KEY UPDATE note = VALUES(note)");
+            $this->execute($wpdb, "INSERT INTO wpt_d_s (note) VALUES ('d')");
+            self::assertSame(4, $wpdb->insert_id, 'InnoDB does not give 3 again');
+
+            // 0 bound to the ID asks for one, as NULL does
+            self::assertSame(1, $wpdb->insert('wpt_d_s', ['id' => 0, 'note' => 'e'], ['%d', '%s']), $wpdb->last_error);
+            self::assertSame(5, $wpdb->insert_id);
+            self::assertSame(1, $wpdb->insert('wpt_d_s', ['id' => 9, 'note' => 'f'], ['%d', '%s']), $wpdb->last_error);
+            $this->execute($wpdb, "INSERT INTO wpt_d_s (note) VALUES ('g')");
+            self::assertSame(10, $wpdb->insert_id);
+        });
+    }
+
+    #[Test]
     public function onUpdateCurrentTimestamp(): void
     {
         $this->withTables(['u' => "id int NOT NULL, n int, changed timestamp NOT NULL DEFAULT '2000-01-01 00:00:00' ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY (id)"], function (\wpdb $wpdb): void {

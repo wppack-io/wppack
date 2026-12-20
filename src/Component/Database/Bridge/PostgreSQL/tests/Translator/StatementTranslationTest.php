@@ -287,7 +287,14 @@ final class StatementTranslationTest extends TestCase
             'INSERT INTO t (id) VALUES (5)',
             [
                 'INSERT INTO t (id, "slug") VALUES (5, \'\') RETURNING "t"."id" AS "_wppack_insert_id"',
-                'SELECT setval(pg_get_serial_sequence(\'"t"\', \'id\'), COALESCE((SELECT MAX("id") FROM "t"), 0) + 1, false)',
+                'SELECT setval(pg_get_serial_sequence(\'"t"\', \'id\'), GREATEST(COALESCE((SELECT MAX("id") FROM "t"), 0) + 1, nextval(pg_get_serial_sequence(\'"t"\', \'id\'))), false)',
+            ],
+        ];
+        yield 'a placeholder for the ID may ask for one' => [
+            'INSERT INTO t (id, slug) VALUES (?, ?)',
+            [
+                'INSERT INTO t (id, slug) VALUES (COALESCE(NULLIF(CAST(? AS BIGINT), 0), nextval(pg_get_serial_sequence(\'"t"\', \'id\'))), ?) RETURNING "t"."id" AS "_wppack_insert_id"',
+                'SELECT setval(pg_get_serial_sequence(\'"t"\', \'id\'), GREATEST(COALESCE((SELECT MAX("id") FROM "t"), 0) + 1, nextval(pg_get_serial_sequence(\'"t"\', \'id\'))), false)',
             ],
         ];
         yield 'a column that is left out has the value of its type' => [

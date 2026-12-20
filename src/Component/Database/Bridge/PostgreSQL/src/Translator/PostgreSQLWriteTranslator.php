@@ -412,7 +412,7 @@ final class PostgreSQLWriteTranslator
             $rowAlias = isset($clauses['AS']) ? $this->rowAlias($clauses['AS'], $names) : null;
             $position = $autoIncrement !== null ? array_search($autoIncrement, $names, true) : false;
             [$rows, $isExplicitId] = $position !== false
-                ? $this->generateIds($clauses[''], $position)
+                ? $this->generateIds($clauses[''], $position, $table, (string) $autoIncrement)
                 : [$clauses[''], false];
             $body = 'VALUES ' . $this->expressions->translateFragment($implicit === [] ? $rows : $this->extendRows($rows, $implicit));
         } elseif (preg_match('/^(?:SELECT|WITH|\()/i', $body)) {
@@ -609,11 +609,12 @@ final class PostgreSQLWriteTranslator
     }
 
     /**
-     * NULL and 0 stand for the next ID in MySQL.
+     * NULL and 0 stand for the next ID in MySQL, as does a placeholder bound
+     * to one of them: $wpdb->insert() sends 'id' => 0 as one.
      *
      * @return array{string, bool} the rows, and whether any of them brings an ID
      */
-    private function generateIds(string $rows, int $position): array
+    private function generateIds(string $rows, int $position, string $table, string $column): array
     {
         $result = [];
         $isExplicit = false;
@@ -623,6 +624,10 @@ final class PostgreSQLWriteTranslator
             if (preg_match('/^(?:NULL|DEFAULT|0|\'0?\')$/i', $values[$position] ?? '')) {
                 $values[$position] = 'DEFAULT';
                 $row = '(' . implode(', ', $values) . ')';
+            } elseif (($values[$position] ?? '') === '?') {
+                $values[$position] = \sprintf('COALESCE(NULLIF(CAST(? AS BIGINT), 0), nextval(%s))', $this->sequenceOf($table, $column));
+                $row = '(' . implode(', ', $values) . ')';
+                $isExplicit = true;
             } else {
                 $isExplicit = true;
             }
@@ -813,14 +818,30 @@ final class PostgreSQLWriteTranslator
         return ($candidates[0] ?? $keys[0] ?? ['columns' => []])['columns'];
     }
 
+    /**
+     * Moves the sequence past the IDs in use, and never back: InnoDB only
+     * raises AUTO_INCREMENT, so an ID given below it, as an importer's, does
+     * not make the next ones come again. nextval() reads where it is.
+     */
     private function advanceSequence(string $table, string $column): string
     {
+        $sequence = $this->sequenceOf($table, $column);
+
         return \sprintf(
-            "SELECT setval(pg_get_serial_sequence('%s', '%s'), COALESCE((SELECT MAX(%s) FROM %s), 0) + 1, false)",
-            str_replace("'", "''", $this->quote($table)),
-            str_replace("'", "''", $column),
+            'SELECT setval(%s, GREATEST(COALESCE((SELECT MAX(%s) FROM %s), 0) + 1, nextval(%s)), false)',
+            $sequence,
             $this->quote($column),
             $this->quote($table),
+            $sequence,
+        );
+    }
+
+    private function sequenceOf(string $table, string $column): string
+    {
+        return \sprintf(
+            "pg_get_serial_sequence('%s', '%s')",
+            str_replace("'", "''", $this->quote($table)),
+            str_replace("'", "''", $column),
         );
     }
 
