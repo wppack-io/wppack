@@ -1159,6 +1159,12 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
 
         $clauses = [$name, $type];
 
+        // WordPress's tables are of a _ci collation: 'Foo' = 'foo', as a key
+        // as well, and the order puts them together.
+        if (self::ignoresCase($field->type)) {
+            $clauses[] = 'COLLATE NOCASE';
+        }
+
         // NOT NULL
         if ($field->options?->has('NOT NULL')) {
             $clauses[] = 'NOT NULL';
@@ -1186,6 +1192,24 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         }
 
         return implode(' ', $clauses);
+    }
+
+    /**
+     * Whether MySQL compares the text of a column of this type without its
+     * case: one of text, not binary nor of a _bin collation. NOCASE folds
+     * the letters of ASCII only.
+     */
+    private static function ignoresCase(?\PhpMyAdmin\SqlParser\Components\DataType $type): bool
+    {
+        if ($type === null || !\in_array(strtoupper($type->name ?? ''), ['CHAR', 'VARCHAR', 'TINYTEXT', 'TEXT', 'MEDIUMTEXT', 'LONGTEXT', 'ENUM', 'SET'], true)
+            || $type->options?->has('BINARY')) {
+            return false;
+        }
+
+        $collation = strtolower((string) $type->options?->get('COLLATE'));
+        $charset = strtolower((string) ($type->options?->get('CHARACTER SET') ?: $type->options?->get('CHARSET')));
+
+        return !str_ends_with($collation, '_bin') && $collation !== 'binary' && $charset !== 'binary';
     }
 
     /**

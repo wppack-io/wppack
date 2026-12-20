@@ -63,6 +63,24 @@ final class SqliteWpdbIntegrationTest extends TestCase
         return false;
     }
 
+    /**
+     * As by the _ci collations of WordPress's tables, unless the column is
+     * binary or of a _bin collation.
+     */
+    #[Test]
+    public function textIsComparedWithoutItsCase(): void
+    {
+        $this->withTables(['ci' => 'id int NOT NULL AUTO_INCREMENT, name varchar(20) NOT NULL, code varchar(20) COLLATE utf8mb4_bin, PRIMARY KEY (id), UNIQUE KEY name (name)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_ci (name, code) VALUES ('Foo', 'Ab'), ('bar', 'ab')");
+            $this->execute($wpdb, "INSERT INTO wpt_d_ci (name, code) VALUES ('foo', 'x') ON DUPLICATE KEY UPDATE code = VALUES(code)");
+
+            self::assertSame('2', $wpdb->get_var('SELECT COUNT(*) FROM wpt_d_ci'));
+            self::assertSame('x', $wpdb->get_var("SELECT code FROM wpt_d_ci WHERE name = 'FOO'"));
+            self::assertSame(['bar', 'Foo'], $wpdb->get_col('SELECT name FROM wpt_d_ci ORDER BY name'));
+            self::assertSame('0', $wpdb->get_var("SELECT COUNT(*) FROM wpt_d_ci WHERE code = 'AB'"));
+        });
+    }
+
     #[Test]
     public function deleteFromTwoTablesReportsTheRowsDeletedFromBoth(): void
     {
