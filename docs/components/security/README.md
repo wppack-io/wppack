@@ -363,7 +363,7 @@ interface VoterInterface
 - いずれかの Voter が `ACCESS_GRANTED` → 許可
 - 全 Voter が `ACCESS_ABSTAIN` → 拒否（`allowIfAllAbstain` で変更可能。`true` にすると、どの Voter も判断しない独自の属性は、ログインしていない訪問者にも許可されます）
 
-独自の属性（`'VIEW_REPORTS'` など）はカスタム Voter が許可できます。大文字を含む属性は、対象（`$subject`）の有無にかかわらず `CapabilityVoter` が棄権するためです。小文字の属性（`'view_reports'`）は `user_has_cap` で与えるケイパビリティかもしれないので、対象を渡したときとログインしていない訪問者に対しては拒否します。独自の属性は大文字で書いてください。ユーザーが持たない WordPress のケイパビリティは `CapabilityVoter` が拒否するので、ほかの Voter が許可しても拒否されます。
+独自の属性（`'VIEW_REPORTS'` など）はカスタム Voter が許可できます。大文字を含む属性は、対象（`$subject`）の有無にかかわらず `CapabilityVoter` が棄権するためです（`user_can()` が何でも許すマルチサイトの特権管理者に対しても棄権します）。小文字の属性（`'view_reports'`）は `user_has_cap` で与えるケイパビリティかもしれないので、対象を渡したときとログインしていない訪問者に対しては拒否します。独自の属性は大文字で書いてください。ユーザーが持たない WordPress のケイパビリティは `CapabilityVoter` が拒否するので、ほかの Voter が許可しても拒否されます。
 
 ### カスタム Voter
 

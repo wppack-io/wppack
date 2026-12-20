@@ -63,6 +63,9 @@ final class CapabilityVoter implements VoterInterface
             $granted = false;
         } elseif ($user === null) {
             $granted = $token instanceof ServiceToken && \in_array($attribute, $token->getCapabilities(), true);
+        } elseif (self::isCustomAttribute($attribute)) {
+            // Not user_can()'s: it grants a super admin anything
+            return self::ACCESS_ABSTAIN;
         } elseif ($subject !== null) {
             // Use user_can() for subject-based checks, otherwise check capability directly
             $granted = user_can($user, $attribute, $subject);

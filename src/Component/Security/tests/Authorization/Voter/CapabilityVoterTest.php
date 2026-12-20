@@ -170,6 +170,21 @@ final class CapabilityVoterTest extends TestCase
     }
 
     #[Test]
+    public function aSuperAdminIsNotGrantedACustomAttributeByCapabilities(): void
+    {
+        if (!is_multisite()) {
+            self::markTestSkipped('Super admins are a network\'s.');
+        }
+
+        // user_can() grants a super admin anything; the custom voter decides
+        $token = new PostAuthenticationToken(get_userdata(1), ['administrator']);
+        self::assertTrue(is_super_admin(1));
+
+        self::assertSame(VoterInterface::ACCESS_ABSTAIN, $this->voter->vote($token, 'EDIT_OWN_POST', 1));
+        self::assertSame(VoterInterface::ACCESS_ABSTAIN, $this->voter->vote($token, 'VIEW_REPORTS'));
+    }
+
+    #[Test]
     public function aVisitorIsDeniedWhatLooksLikeACapability(): void
     {
         $allowAll = new AccessDecisionManager([$this->voter], allowIfAllAbstain: true);
