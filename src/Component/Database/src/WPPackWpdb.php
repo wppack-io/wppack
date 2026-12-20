@@ -716,9 +716,12 @@ final class WPPackWpdb extends \wpdb
      */
     public function _real_escape($data): string
     {
-        if (!\is_string($data)) {
+        // As wpdb: a number or a bool is escaped as its string
+        if (!\is_scalar($data)) {
             return '';
         }
+
+        $data = (string) $data;
 
         return $this->add_placeholder_escape($this->engineIs('mysql', 'mariadb')
             ? $this->writer->escapeStringContent($data)
@@ -985,7 +988,12 @@ final class WPPackWpdb extends \wpdb
             }
         }
 
-        return $isSelect ? \count($this->last_result ?? []) : $this->rows_affected;
+        if ($isSelect) {
+            return \count($this->last_result ?? []);
+        }
+
+        // As wpdb: a statement that changes the schema answers true
+        return preg_match('/^\s*(?:create|alter|truncate|drop)\s/i', $sql) === 1 ? true : $this->rows_affected;
     }
 
     /**

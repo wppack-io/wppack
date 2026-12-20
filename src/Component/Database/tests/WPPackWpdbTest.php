@@ -62,6 +62,24 @@ final class WPPackWpdbTest extends TestCase
     // ── prepare() ──
 
     #[Test]
+    public function aNumberIsEscapedAsItsString(): void
+    {
+        self::assertSame('42', $this->wpdb->_real_escape(42));
+        self::assertSame('1.5', $this->wpdb->_real_escape(1.5));
+        self::assertSame('1', $this->wpdb->_real_escape(true));
+        self::assertSame('', $this->wpdb->_real_escape([1]));
+        self::assertSame('', $this->wpdb->_real_escape(null));
+    }
+
+    #[Test]
+    public function aStatementThatChangesTheSchemaAnswersTrue(): void
+    {
+        self::assertTrue($this->wpdb->query('CREATE TABLE wptests_other (id INTEGER)'));
+        self::assertTrue($this->wpdb->query('DROP TABLE wptests_other'));
+        self::assertSame(0, $this->wpdb->query("DELETE FROM wptests_posts WHERE post_status = 'none'"));
+    }
+
+    #[Test]
     public function thePreparedSqlRunsAsOftenAsItIsGiven(): void
     {
         $this->wpdb->insert('wptests_posts', ['post_title' => 'a', 'post_status' => 'publish']);
@@ -1071,21 +1089,6 @@ final class WPPackWpdbTest extends TestCase
         );
 
         self::assertSame("O''Brien", $wpdb->_real_escape("O'Brien"));
-    }
-
-    #[Test]
-    public function realEscapeReturnsEmptyForNonString(): void
-    {
-        $wpdb = new WPPackWpdb(
-            writer: new SqliteDriver(':memory:'),
-            translator: new NullQueryTranslator(),
-            dbname: 'test',
-        );
-
-        // @phpstan-ignore-next-line argument.type
-        self::assertSame('', $wpdb->_real_escape(42));
-        // @phpstan-ignore-next-line argument.type
-        self::assertSame('', $wpdb->_real_escape(null));
     }
 
     #[Test]
