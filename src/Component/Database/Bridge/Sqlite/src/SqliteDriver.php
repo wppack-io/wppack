@@ -19,6 +19,7 @@ use WPPack\Component\Database\Exception\ConnectionException;
 use WPPack\Component\Database\Exception\DriverException;
 use WPPack\Component\Database\Platform\PlatformInterface;
 use WPPack\Component\Database\Result;
+use WPPack\Component\Database\Sql\LeadingComments;
 use WPPack\Component\Database\Statement;
 
 final class SqliteDriver extends AbstractDriver
@@ -985,6 +986,10 @@ final class SqliteDriver extends AbstractDriver
     {
         $this->ensureConnected();
 
+        if ($this->controlTransaction($sql) !== null) {
+            return new Result([]);
+        }
+
         if (str_starts_with($sql, self::scriptMarker())) {
             $this->runScript($sql, $params);
 
@@ -996,21 +1001,21 @@ final class SqliteDriver extends AbstractDriver
 
             /** @var list<array<string, mixed>> */
             $rows = $pdoStmt->fetchAll(\PDO::FETCH_ASSOC);
-
-            return new Result($rows);
         } catch (\PDOException $e) {
             throw $this->failure($e);
         }
+
+        $this->trackSqlTransaction($sql);
+
+        return new Result($rows);
     }
 
     protected function doExecuteStatement(string $sql, array $params = []): int
     {
         $this->ensureConnected();
 
-        if ($this->failedInTransaction && preg_match('/^\s*(?:COMMIT|END)\b/i', $sql) === 1) {
-            $this->endSqlTransaction('ROLLBACK');
-
-            throw new DriverException(self::ROLLED_BACK);
+        if (($affected = $this->controlTransaction($sql)) !== null) {
+            return $affected;
         }
 
         if (str_starts_with($sql, self::scriptMarker())) {
@@ -1037,6 +1042,49 @@ final class SqliteDriver extends AbstractDriver
         }
 
         return $pdoStmt->rowCount();
+    }
+
+    /**
+     * Runs what PDO must know of, or what SQLite would do unlike MySQL, and
+     * returns null for any other statement, which runs as SQL.
+     *
+     * - COMMIT and ROLLBACK of a transaction that beginTransaction() began
+     *   end it through PDO, which follows its own transactions.
+     * - COMMIT after SQLite rolled the transaction back reports it.
+     * - SAVEPOINT outside a transaction does nothing: MySQL keeps no
+     *   savepoint there, and SQLite would begin a transaction nobody ends.
+     */
+    private function controlTransaction(string $sql): ?int
+    {
+        if (str_starts_with($sql, self::scriptMarker())) {
+            return null;
+        }
+
+        $sql = LeadingComments::strip($sql);
+
+        if (!$this->inTransaction() && preg_match('/^SAVEPOINT\b/i', $sql) === 1) {
+            return 0;
+        }
+
+        if (preg_match('/^(COMMIT|END|ROLLBACK)\b(?!\s+(?:WORK\s+|TRANSACTION\s+)?TO\b)/i', $sql, $m) !== 1) {
+            return null;
+        }
+
+        $commits = strtoupper($m[1]) !== 'ROLLBACK';
+
+        if ($this->inTx) {
+            $commits ? $this->doCommit() : $this->doRollBack();
+
+            return 0;
+        }
+
+        if ($commits && $this->failedInTransaction) {
+            $this->endSqlTransaction('ROLLBACK');
+
+            throw new DriverException(self::ROLLED_BACK);
+        }
+
+        return null;
     }
 
     /**
@@ -1229,7 +1277,7 @@ final class SqliteDriver extends AbstractDriver
      */
     private function trackSqlTransaction(string $sql): void
     {
-        if (preg_match('/^\s*(BEGIN|START\s+TRANSACTION|COMMIT|END|ROLLBACK)\b(\s+(?:WORK\s+|TRANSACTION\s+)?TO\b)?/i', $sql, $m) !== 1) {
+        if (preg_match('/^(BEGIN|START\s+TRANSACTION|COMMIT|END|ROLLBACK)\b(\s+(?:WORK\s+|TRANSACTION\s+)?TO\b)?/i', LeadingComments::strip($sql), $m) !== 1) {
             return;
         }
 
@@ -1332,6 +1380,13 @@ final class SqliteDriver extends AbstractDriver
     {
         $this->ensureConnected();
 
+        // One that SQL began ends with SQL: PDO does not know of it
+        if (!$this->inTx) {
+            $this->doExecuteStatement('COMMIT');
+
+            return;
+        }
+
         if ($this->failedInTransaction) {
             $this->pdo->rollBack();
             $this->inTx = false;
@@ -1347,6 +1402,12 @@ final class SqliteDriver extends AbstractDriver
     protected function doRollBack(): void
     {
         $this->ensureConnected();
+
+        if (!$this->inTx) {
+            $this->endSqlTransaction('ROLLBACK');
+
+            return;
+        }
         $this->pdo->rollBack();
         $this->inTx = false;
         $this->failedInTransaction = false;

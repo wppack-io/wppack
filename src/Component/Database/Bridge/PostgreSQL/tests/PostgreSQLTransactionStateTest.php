@@ -78,4 +78,13 @@ final class PostgreSQLTransactionStateTest extends TestCase
         $connection->executeStatement('ROLLBACK');
         self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM tx_state'));
     }
+
+    #[Test]
+    public function aTransactionBegunByTheApiEndsWithSql(): void
+    {
+        $this->driver->beginTransaction();
+        $this->driver->executeStatement('/* app */ COMMIT');
+
+        self::assertFalse($this->driver->inTransaction());
+    }
 }

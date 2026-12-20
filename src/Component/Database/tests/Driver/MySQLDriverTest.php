@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Database\Connection;
 use WPPack\Component\Database\Driver\MySQLDriver;
+use WPPack\Component\Database\Exception\DriverException;
 use WPPack\Component\Dsn\Dsn;
 
 /**
@@ -118,6 +119,8 @@ final class MySQLDriverTest extends TestCase
             ['BEGIN WORK', true],
             ['ROLLBACK AND CHAIN', true],
             ['ROLLBACK', false],
+            ['/* app */ START TRANSACTION', true],
+            ["-- app\nCOMMIT", false],
         ] as [$sql, $open]) {
             $this->driver->executeStatement($sql);
             self::assertSame($open, $this->driver->inTransaction(), $sql);
@@ -138,5 +141,30 @@ final class MySQLDriverTest extends TestCase
         // A BEGIN would have committed it: the caller's ROLLBACK undoes the row
         $connection->executeStatement('ROLLBACK');
         self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM tx_state'));
+    }
+
+    #[Test]
+    public function aTransactionBegunByTheApiEndsWithSql(): void
+    {
+        $this->driver->beginTransaction();
+        $this->driver->executeStatement('COMMIT');
+        self::assertFalse($this->driver->inTransaction());
+
+        $this->driver->beginTransaction();
+        $this->driver->executeStatement('CREATE TABLE IF NOT EXISTS wppack_tx_state (id int)');
+        self::assertFalse($this->driver->inTransaction());
+        $this->driver->executeStatement('DROP TABLE IF EXISTS wppack_tx_state');
+    }
+
+    #[Test]
+    public function anErrorOfAPreparedStatementKeepsItsErrno(): void
+    {
+        try {
+            $this->driver->executeStatement('INSERT INTO wppack_no_such_table VALUES (?)', [1]);
+            self::fail('The INSERT should have failed.');
+        } catch (DriverException $e) {
+            // ER_NO_SUCH_TABLE
+            self::assertSame(1146, $e->driverErrno);
+        }
     }
 }

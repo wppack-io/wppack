@@ -152,6 +152,20 @@ final class PostgreSQLDataApiDriverEmulatorTest extends TestCase
     }
 
     #[Test]
+    public function aBeginInsideATransactionIsIgnoredAsPostgreSqlDoes(): void
+    {
+        $insert = "INSERT INTO {$this->table} (name) VALUES (?)";
+
+        $this->driver->executeStatement('BEGIN');
+        $this->driver->executeStatement($insert, ['a']);
+        $this->driver->executeStatement('BEGIN');
+        $this->driver->executeStatement($insert, ['b']);
+        $this->driver->executeStatement('ROLLBACK');
+
+        self::assertSame(0, (int) $this->driver->executeQuery("SELECT COUNT(*) AS n FROM {$this->table}")->fetchOne());
+    }
+
+    #[Test]
     public function errorsAreDriverExceptions(): void
     {
         try {

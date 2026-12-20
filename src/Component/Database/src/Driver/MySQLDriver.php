@@ -20,6 +20,7 @@ use WPPack\Component\Database\Platform\MariadbPlatform;
 use WPPack\Component\Database\Platform\MySQLPlatform;
 use WPPack\Component\Database\Platform\PlatformInterface;
 use WPPack\Component\Database\Result;
+use WPPack\Component\Database\Sql\LeadingComments;
 use WPPack\Component\Database\Statement;
 
 class MySQLDriver extends AbstractDriver
@@ -289,23 +290,31 @@ class MySQLDriver extends AbstractDriver
         return $affected;
     }
 
+    /**
+     * Follows the transactions that SQL begins and ends. Each of these also
+     * ends one that beginTransaction() began: BEGIN commits it first.
+     */
     private function trackSqlTransaction(string $sql): void
     {
-        if (preg_match('/^\s*(?:START\s+TRANSACTION\b|BEGIN(?:\s+WORK)?\s*;?\s*$)/i', $sql) === 1) {
+        $sql = LeadingComments::strip($sql);
+
+        if (preg_match('/^(?:START\s+TRANSACTION\b|BEGIN(?:\s+WORK)?\s*;?\s*$)/i', $sql) === 1) {
+            $this->inTx = false;
             $this->inSqlTransaction = true;
 
             return;
         }
 
         // AND CHAIN begins the next transaction at once
-        if (preg_match('/^\s*(?:COMMIT|ROLLBACK)\b(?!\s+(?:WORK\s+)?TO\b)/i', $sql) === 1) {
+        if (preg_match('/^(?:COMMIT|ROLLBACK)\b(?!\s+(?:WORK\s+)?TO\b)/i', $sql) === 1) {
+            $this->inTx = false;
             $this->inSqlTransaction = preg_match('/\bAND\s+CHAIN\b/i', $sql) === 1;
 
             return;
         }
 
-        if (preg_match('/^\s*(?:(?:CREATE|ALTER|DROP|RENAME|TRUNCATE)\b(?!\s+TEMPORARY\b)|(?:UN)?LOCK\s+TABLES?\b|(?:ANALYZE|OPTIMIZE|REPAIR)\b|GRANT\b|REVOKE\b|LOAD\s+DATA\b|SET\s+(?:@@(?:SESSION\.)?|SESSION\s+)?autocommit\s*=\s*(?:1|ON)\b)/i', $sql) === 1) {
-            $this->inSqlTransaction = false;
+        if (preg_match('/^(?:(?:CREATE|ALTER|DROP|RENAME|TRUNCATE)\b(?!\s+TEMPORARY\b)|(?:UN)?LOCK\s+TABLES?\b|(?:ANALYZE|OPTIMIZE|REPAIR)\b|GRANT\b|REVOKE\b|LOAD\s+DATA\b|SET\s+(?:@@(?:SESSION\.)?|SESSION\s+)?autocommit\s*=\s*(?:1|ON)\b)/i', $sql) === 1) {
+            $this->inTx = $this->inSqlTransaction = false;
         }
     }
 
@@ -392,16 +401,26 @@ class MySQLDriver extends AbstractDriver
         // (legacy false-return mode). Both paths need the same gone-away
         // cleanup.
         if ($exception !== null) {
-            $errno = $exception->getCode();
-            $message = $exception->getMessage();
-        } elseif ($this->connection !== null) {
-            $errno = $this->connection->errno;
-            $message = $this->connection->error;
-        } else {
-            $errno = 0;
-            $message = 'Unknown database error (no active connection).';
+            $this->fail($exception->getCode(), $exception->getMessage(), $exception);
         }
 
+        if ($this->connection !== null) {
+            $this->fail($this->connection->errno, $this->connection->error);
+        }
+
+        $this->fail(0, 'Unknown database error (no active connection).');
+    }
+
+    /**
+     * Raises the error of a statement, as throwQueryError() does.
+     */
+    private function failStatement(\mysqli_stmt $stmt): never
+    {
+        $this->fail($stmt->errno, $stmt->error);
+    }
+
+    private function fail(int $errno, string $message, ?\mysqli_sql_exception $exception = null): never
+    {
         if ($errno === 2006 || $errno === 2013) {
             if ($this->ownsConnection && $this->connection !== null) {
                 @$this->connection->close();
@@ -414,7 +433,7 @@ class MySQLDriver extends AbstractDriver
 
         // A deadlock rolls back the whole transaction
         if ($errno === 1213) {
-            $this->inSqlTransaction = false;
+            $this->inTx = $this->inSqlTransaction = false;
         }
 
         throw new DriverException($message, 0, $exception, $errno);
@@ -422,18 +441,16 @@ class MySQLDriver extends AbstractDriver
 
     protected function doPrepare(string $sql): Statement
     {
-        $this->ensureConnected();
-
-        $stmt = $this->connection->prepare($sql);
-
-        if ($stmt === false) {
-            $this->throwQueryError();
-        }
+        $stmt = $this->prepareStatement($sql);
 
         $executeQuery = function (array $params) use ($stmt): Result {
             $this->bindAndExecute($stmt, array_values($params));
 
-            $result = $stmt->get_result();
+            try {
+                $result = $stmt->get_result();
+            } catch (\mysqli_sql_exception $e) {
+                $this->throwQueryError($e);
+            }
 
             if ($result === false) {
                 return new Result([], (int) $stmt->affected_rows);
@@ -470,8 +487,14 @@ class MySQLDriver extends AbstractDriver
     {
         $this->ensureConnected();
 
-        if (!$this->connection->begin_transaction()) {
-            throw new DriverException($this->connection->error);
+        try {
+            $done = $this->connection->begin_transaction();
+        } catch (\mysqli_sql_exception $e) {
+            $this->throwQueryError($e);
+        }
+
+        if (!$done) {
+            $this->throwQueryError();
         }
 
         // BEGIN commits a transaction that SQL began
@@ -483,8 +506,14 @@ class MySQLDriver extends AbstractDriver
     {
         $this->ensureConnected();
 
-        if (!$this->connection->commit()) {
-            throw new DriverException($this->connection->error);
+        try {
+            $done = $this->connection->commit();
+        } catch (\mysqli_sql_exception $e) {
+            $this->throwQueryError($e);
+        }
+
+        if (!$done) {
+            $this->throwQueryError();
         }
 
         $this->inTx = $this->inSqlTransaction = false;
@@ -494,8 +523,14 @@ class MySQLDriver extends AbstractDriver
     {
         $this->ensureConnected();
 
-        if (!$this->connection->rollback()) {
-            throw new DriverException($this->connection->error);
+        try {
+            $done = $this->connection->rollback();
+        } catch (\mysqli_sql_exception $e) {
+            $this->throwQueryError($e);
+        }
+
+        if (!$done) {
+            $this->throwQueryError();
         }
 
         $this->inTx = $this->inSqlTransaction = false;
@@ -535,12 +570,7 @@ class MySQLDriver extends AbstractDriver
      */
     private function executePrepared(string $sql, array $params, bool $fetchRows): Result
     {
-        $this->ensureConnected();
-        $stmt = $this->connection->prepare($sql);
-
-        if ($stmt === false) {
-            $this->throwQueryError();
-        }
+        $stmt = $this->prepareStatement($sql);
 
         try {
             $this->bindAndExecute($stmt, $params);
@@ -560,9 +590,32 @@ class MySQLDriver extends AbstractDriver
             }
 
             return new Result([], (int) $stmt->affected_rows);
+        } catch (\mysqli_sql_exception $e) {
+            $this->throwQueryError($e);
         } finally {
             $stmt->close();
         }
+    }
+
+    /**
+     * Errors of a prepared statement go through throwQueryError() as well,
+     * for the errno and for what a lost connection or a deadlock ends.
+     */
+    private function prepareStatement(string $sql): \mysqli_stmt
+    {
+        $this->ensureConnected();
+
+        try {
+            $stmt = $this->connection->prepare($sql);
+        } catch (\mysqli_sql_exception $e) {
+            $this->throwQueryError($e);
+        }
+
+        if ($stmt === false) {
+            $this->throwQueryError();
+        }
+
+        return $stmt;
     }
 
     /**
@@ -585,8 +638,14 @@ class MySQLDriver extends AbstractDriver
             $stmt->bind_param($types, ...$params);
         }
 
-        if (!$stmt->execute()) {
-            throw new DriverException($stmt->error);
+        try {
+            $done = $stmt->execute();
+        } catch (\mysqli_sql_exception $e) {
+            $this->throwQueryError($e);
+        }
+
+        if (!$done) {
+            $this->failStatement($stmt);
         }
     }
 }

@@ -31,6 +31,7 @@ use WPPack\Component\Database\Exception\DriverException;
 use WPPack\Component\Database\Exception\DriverThrottledException;
 use WPPack\Component\Database\Exception\DriverTimeoutException;
 use WPPack\Component\Database\Result;
+use WPPack\Component\Database\Sql\LeadingComments;
 use WPPack\Component\Database\Sql\PlaceholderScanner;
 use WPPack\Component\Database\Statement;
 
@@ -316,9 +317,11 @@ trait DataApiDriverTrait
      */
     private function controlTransaction(string $sql): bool
     {
-        if (preg_match('/^\s*(?:START\s+TRANSACTION\b|BEGIN(?:\s+(?:WORK|TRANSACTION))?\s*;?\s*$)/i', $sql) === 1) {
+        $sql = LeadingComments::strip($sql);
+
+        if (preg_match('/^(?:START\s+TRANSACTION\b|BEGIN(?:\s+(?:WORK|TRANSACTION))?\s*;?\s*$)/i', $sql) === 1) {
             if ($this->transactionId !== null) {
-                if (!$this instanceof MySQLDriver) {
+                if (!\in_array($this->getPlatform()->getEngine(), ['mysql', 'mariadb'], true)) {
                     return true;
                 }
 
@@ -330,7 +333,7 @@ trait DataApiDriverTrait
             return true;
         }
 
-        if (preg_match('/^\s*(COMMIT|END|ROLLBACK|ABORT)\b(?!\s+(?:WORK\s+|TRANSACTION\s+)?TO\b)(?!\s+PREPARED\b)/i', $sql, $m) !== 1) {
+        if (preg_match('/^(COMMIT|END|ROLLBACK|ABORT)\b(?!\s+(?:WORK\s+|TRANSACTION\s+)?TO\b)(?!\s+PREPARED\b)/i', $sql, $m) !== 1) {
             return false;
         }
 
@@ -372,9 +375,11 @@ trait DataApiDriverTrait
             ]))->resolve();
         } catch (\Throwable $e) {
             throw $this->classifyDataApiError('COMMIT', $e);
+        } finally {
+            // A transaction that failed to end, or that timed out, is gone
+            // for good: the calls after it must not keep sending its id.
+            $this->transactionId = null;
         }
-
-        $this->transactionId = null;
     }
 
     protected function doRollBack(): void
@@ -391,9 +396,11 @@ trait DataApiDriverTrait
             ]))->resolve();
         } catch (\Throwable $e) {
             throw $this->classifyDataApiError('ROLLBACK', $e);
+        } finally {
+            // A transaction that failed to end, or that timed out, is gone
+            // for good: the calls after it must not keep sending its id.
+            $this->transactionId = null;
         }
-
-        $this->transactionId = null;
     }
 
     /**

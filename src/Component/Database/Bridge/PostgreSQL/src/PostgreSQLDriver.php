@@ -110,13 +110,16 @@ class PostgreSQLDriver extends AbstractDriver
     }
 
     /**
-     * A transaction begun by SQL counts as well, such as
-     * $wpdb->query('START TRANSACTION'): the server says it is open.
+     * The server says whether a transaction is open, so one that SQL begins or
+     * ends counts as well, such as $wpdb->query('START TRANSACTION').
      */
     public function inTransaction(): bool
     {
-        return $this->inTx
-            || ($this->connection !== null && \in_array(pg_transaction_status($this->connection), [\PGSQL_TRANSACTION_INTRANS, \PGSQL_TRANSACTION_INERROR], true));
+        if ($this->connection === null) {
+            return $this->inTx;
+        }
+
+        return \in_array(pg_transaction_status($this->connection), [\PGSQL_TRANSACTION_INTRANS, \PGSQL_TRANSACTION_INERROR], true);
     }
 
     public function getPlatform(): PlatformInterface
