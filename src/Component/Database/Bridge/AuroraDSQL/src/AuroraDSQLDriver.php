@@ -92,6 +92,10 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
         /** CACHE of AUTO_INCREMENT columns; see AuroraDSQLSchemaTranslator. */
         private readonly int $identityCache = 1,
     ) {
+        if ($occMaxRetries < 0) {
+            throw new \InvalidArgumentException(\sprintf('occMaxRetries must be 0 or more, %d given: 0 turns retries off.', $occMaxRetries));
+        }
+
         $this->region = $region;
         $this->tokenDurationSecs = $tokenDurationSecs;
         $this->occMaxRetries = $occMaxRetries;
