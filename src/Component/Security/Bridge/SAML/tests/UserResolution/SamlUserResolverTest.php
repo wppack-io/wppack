@@ -19,6 +19,7 @@ use PHPUnit\Framework\TestCase;
 use WPPack\Component\EventDispatcher\EventDispatcher;
 use WPPack\Component\Sanitizer\Sanitizer;
 use WPPack\Component\Security\Authentication\ExistingUserLinking;
+use WPPack\Component\Security\Authentication\ProvisionedUser;
 use WPPack\Component\Security\Bridge\SAML\Event\SamlUserAttributesMappedEvent;
 use WPPack\Component\Security\Bridge\SAML\Event\SamlUserProvisionedEvent;
 use WPPack\Component\Security\Bridge\SAML\Event\SamlUserUpdatedEvent;
@@ -140,6 +141,57 @@ final class SamlUserResolverTest extends TestCase
         self::assertIsInt($userId);
 
         return $userId;
+    }
+
+    private static function provisionedUser(): \WP_User
+    {
+        $userId = self::existingUser('saml_scim_');
+        update_user_meta($userId, ProvisionedUser::META_KEY, '1');
+
+        return get_userdata($userId);
+    }
+
+    #[Test]
+    public function aUserTheIdpProvisionedIsLinkedWhenTheNameIdIsTheirLogin(): void
+    {
+        // SCIM created them with the userName the IdP also sends as NameID
+        $user = self::provisionedUser();
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer());
+
+        $resolved = $resolver->resolveUser($user->user_login, ['email' => [$user->user_email]]);
+
+        self::assertSame($user->ID, $resolved->ID);
+        self::assertSame($user->user_login, get_user_meta($user->ID, '_wppack_saml_nameid', true));
+    }
+
+    #[Test]
+    public function aUserTheIdpProvisionedIsNotLinkedByEmailAlone(): void
+    {
+        // Someone who set the user's email in their own IdP profile
+        $user = self::provisionedUser();
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer());
+
+        try {
+            $resolver->resolveUser('attacker-' . uniqid(), ['email' => [$user->user_email]]);
+            self::fail('linked');
+        } catch (AuthenticationException $e) {
+            self::assertStringContainsString('link the account after logging in', $e->getMessage());
+        }
+
+        self::assertSame('', get_user_meta($user->ID, '_wppack_saml_nameid', true));
+    }
+
+    #[Test]
+    public function provisionedUsersAreNotLinkedWhenTurnedOff(): void
+    {
+        // SCIM provisions from another IdP than this one
+        $user = self::provisionedUser();
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), linkProvisionedUsers: false);
+
+        $this->expectException(AuthenticationException::class);
+        $this->expectExceptionMessage('link the account after logging in');
+
+        $resolver->resolveUser($user->user_login, []);
     }
 
     #[Test]

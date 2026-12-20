@@ -118,6 +118,8 @@ $authenticator = new ScimBearerAuthenticator(
 
 すべてのユーザー入力は WordPress のサニタイズ関数（`sanitize_user`, `sanitize_email`, `sanitize_text_field`, `esc_url_raw`）で処理されます。
 
+SCIM で作ったユーザーには、ユーザーメタ `_wppack_provisioned`（`WPPack\Component\Security\Authentication\ProvisionedUser::META_KEY`）を `'1'` で保存します。SAML ログインは、NameID がこのユーザーのログイン名（`userName`）と同じなら、既存ユーザーを紐付けない設定でもこのユーザーに紐付けます（[SAML Security](../security/saml-security.md)）。
+
 ### カスタム属性マッピング
 
 #### カスタムマッピング定義 (ScimAttributeMapping)

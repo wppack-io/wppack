@@ -19,6 +19,7 @@ use WPPack\Component\Scim\Exception\ScimException;
 use WPPack\Component\Scim\Filter\FilterNode;
 use WPPack\Component\Scim\Filter\WpUserQueryAdapter;
 use WPPack\Component\Scim\Schema\ScimConstants;
+use WPPack\Component\Security\Authentication\ProvisionedUser;
 use WPPack\Component\Site\BlogSwitcherInterface;
 use WPPack\Component\Site\SiteRepositoryInterface;
 use WPPack\Component\User\Exception\UserException;
@@ -114,6 +115,10 @@ readonly class ScimUserRepository
         if (!isset($meta[ScimConstants::META_ACTIVE])) {
             $this->userRepository->updateMeta($userId, ScimConstants::META_ACTIVE, '1');
         }
+
+        // The IdP's own user: its SSO login (a SAML NameID equal to the
+        // userName) may link it
+        $this->userRepository->updateMeta($userId, ProvisionedUser::META_KEY, '1');
 
         return $userId;
     }

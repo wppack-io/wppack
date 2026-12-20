@@ -16,6 +16,7 @@ namespace WPPack\Component\Security\Bridge\SAML\UserResolution;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use WPPack\Component\Sanitizer\Sanitizer;
 use WPPack\Component\Security\Authentication\ExistingUserLinking;
+use WPPack\Component\Security\Authentication\ProvisionedUser;
 use WPPack\Component\Security\Bridge\SAML\Event\SamlUserAttributesMappedEvent;
 use WPPack\Component\Security\Bridge\SAML\Event\SamlUserProvisionedEvent;
 use WPPack\Component\Security\Bridge\SAML\Event\SamlUserProvisionFailedEvent;
@@ -36,6 +37,10 @@ final class SamlUserResolver implements SamlUserResolverInterface
      *                                                 values: anyone who can set them at the IdP
      *                                                 could take over the account. Users can link
      *                                                 after logging in whatever this is.
+     * @param bool                $linkProvisionedUsers Whether a login links, whatever $existingUserLinking
+     *                                                  is, a user the IdP created by SCIM whose login is
+     *                                                  the NameID (see ProvisionedUser): turn it off when
+     *                                                  SCIM provisions from another IdP than this one
      */
     public function __construct(
         private readonly UserRepositoryInterface $userRepository,
@@ -48,6 +53,7 @@ final class SamlUserResolver implements SamlUserResolverInterface
         private readonly array $customMappings = [],
         private readonly ?EventDispatcherInterface $dispatcher = null,
         private readonly ExistingUserLinking $existingUserLinking = ExistingUserLinking::Never,
+        private readonly bool $linkProvisionedUsers = true,
     ) {}
 
     public const NAMEID_META_KEY = '_wppack_saml_nameid';
@@ -291,6 +297,8 @@ final class SamlUserResolver implements SamlUserResolverInterface
     /**
      * A user found by email or login, not by NameID: bind them only when
      * linking is allowed, and never when they are bound to another NameID.
+     * A user the IdP created by SCIM whose login is the NameID is the IdP's
+     * own: they are linked whatever the setting.
      */
     private function linkExistingUser(\WP_User $user, string $nameId): void
     {
@@ -300,11 +308,18 @@ final class SamlUserResolver implements SamlUserResolverInterface
             throw new AuthenticationException('SAML NameID mismatch for existing user.');
         }
 
-        if (!$this->existingUserLinking->allows(emailVerified: false)) {
+        if (!$this->existingUserLinking->allows(emailVerified: false) && !$this->isProvisionedAs($user, $nameId)) {
             throw new AuthenticationException('A WordPress user with this email or login exists and is not linked to this SAML account: link the account after logging in.');
         }
 
         $this->bindNameId($user, $nameId);
+    }
+
+    private function isProvisionedAs(\WP_User $user, string $nameId): bool
+    {
+        return $this->linkProvisionedUsers
+            && $user->user_login === $nameId
+            && $this->userRepository->getMeta($user->ID, ProvisionedUser::META_KEY, true) === '1';
     }
 
     /**

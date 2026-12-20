@@ -22,6 +22,7 @@ use WPPack\Component\Scim\Filter\FilterParser;
 use WPPack\Component\Scim\Filter\WpUserQueryAdapter;
 use WPPack\Component\Scim\Repository\ScimUserRepository;
 use WPPack\Component\Scim\Schema\ScimConstants;
+use WPPack\Component\Security\Authentication\ProvisionedUser;
 use WPPack\Component\Site\BlogSwitcher;
 use WPPack\Component\Site\SiteRepository;
 use WPPack\Component\User\UserRepository;
@@ -131,6 +132,7 @@ final class ScimUserRepositoryTest extends TestCase
         self::assertGreaterThan(0, $userId);
         self::assertSame('Dev', $this->users->getMeta($userId, '_wppack_scim_title', true));
         self::assertSame('1', $this->users->getMeta($userId, ScimConstants::META_ACTIVE, true));
+        self::assertSame('1', $this->users->getMeta($userId, ProvisionedUser::META_KEY, true), 'the IdP\'s own user');
     }
 
     #[Test]

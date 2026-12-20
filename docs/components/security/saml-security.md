@@ -387,8 +387,8 @@ $userResolver = new SamlUserResolver(
 `autoProvision: true` を設定すると、SAML 認証成功時にユーザーが存在しない場合、WordPress ユーザーを自動作成します:
 
 1. NameID メタ（`_wppack_saml_nameid`）で検索 — バインド済みユーザーの優先解決
-2. `email` 属性（`sanitize_email()` 済み）でメールアドレス検索 — 初回ログインフォールバック（`existingUserLinking: ExistingUserLinking::Email` のときだけ）
-3. NameID（`sanitize_user()` 済み）でログイン名検索 — 初回ログインフォールバック（`existingUserLinking: ExistingUserLinking::Email` のときだけ）
+2. `email` 属性（`sanitize_email()` 済み）でメールアドレス検索 — 初回ログインフォールバック（`existingUserLinking: ExistingUserLinking::Email` のとき、または SCIM で作られたユーザーで NameID がログイン名と同じとき）
+3. NameID（`sanitize_user()` 済み）でログイン名検索 — 初回ログインフォールバック（2 と同じ条件）
 4. いずれも見つからない場合、`wp_insert_user()` で新規作成
 
 #### NameID バインディング
@@ -406,7 +406,11 @@ $userResolver = new SamlUserResolver(
 
 SAML にはメールアドレスを確認済みかを示す属性がないため、`ExistingUserLinking::VerifiedEmail` は結び付けません。IdP が任意のメールアドレスを属性に載せられる構成では、管理者と同じメールアドレスを名乗るだけでそのアカウントにログインできてしまいます。`Email` は、IdP がメールアドレスとユーザー名を管理していて、既存ユーザーを SAML に移行する場合にだけ使ってください。
 
+SCIM で作られたユーザー（ユーザーメタ `ProvisionedUser::META_KEY` があるもの）は、NameID がそのログイン名（SCIM の `userName`）と同じなら、`existingUserLinking` にかかわらず紐付けます。NameID も `userName` も IdP の管理者が決める値で、利用者が自分で変えられるメールアドレスとは違うためです。メールアドレスが一致するだけでは紐付けません。SCIM でユーザーを作る IdP と SAML の IdP が別のときは、`linkProvisionedUsers: false` で止めてください。
+
 別の NameID が保存済みのユーザーは、設定にかかわらず紐付けません。
+
+SSO だけでログインするサイトで `Never` にすると、SSO を入れる前からいたユーザー（SCIM で作られ、NameID がログイン名と違うユーザーを含む）は、最初の SSO ログインで断られます。パスワードでもログインできないので、プロフィールから紐付けることもできません。SSO だけにする前に紐付けてもらうか、IdP がメールアドレスとユーザー名を管理しているなら `Email` にしてください。
 
 NameID による検索はネットワーク全体が対象です。マルチサイトで、ほかのサイトだけに所属するユーザーも見つかります。
 
