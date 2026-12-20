@@ -20,6 +20,8 @@ use WPPack\Component\Asset\AssetManager;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
 use WPPack\Component\DependencyInjection\Reference;
 use WPPack\Component\DependencyInjection\ServiceProviderInterface;
+use WPPack\Component\EventDispatcher\DependencyInjection\EventDispatcherServiceProvider;
+use WPPack\Component\EventDispatcher\EventDispatcher;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Logger\DependencyInjection\LoggerServiceProvider;
 use WPPack\Component\Media\AttachmentManager;
@@ -96,6 +98,11 @@ final class S3StoragePluginServiceProvider implements ServiceProviderInterface
 
     public function register(ContainerBuilder $builder): void
     {
+        // Event Dispatcher: the media subscribers listen through it
+        if (!$builder->hasDefinition(EventDispatcher::class)) {
+            (new EventDispatcherServiceProvider())->register($builder);
+        }
+
         // Logger: malware-scan verdicts and refused uploads are logged
         if (!$builder->hasDefinition(LoggerInterface::class)) {
             (new LoggerServiceProvider())->register($builder);
@@ -138,13 +145,6 @@ final class S3StoragePluginServiceProvider implements ServiceProviderInterface
             ->addArgument(new Reference(S3StorageConfiguration::class));
 
         $builder->setAlias(StorageAdapterInterface::class, S3StorageAdapter::class);
-
-        // Stream Wrapper Registration
-        $builder->register(StorageStreamWrapper::class . '.registrar')
-            ->setClass(StorageStreamWrapper::class)
-            ->setFactory([self::class, 'registerStreamWrapper'])
-            ->addArgument(new Reference(S3StorageAdapter::class))
-            ->addArgument(new Reference(S3StorageConfiguration::class));
 
         // URL Resolver
         $builder->register(UrlResolver::class)
@@ -337,6 +337,8 @@ final class S3StoragePluginServiceProvider implements ServiceProviderInterface
     }
 
     /**
+     * The plugin's boot() registers it, before the uploads directory names it.
+     *
      * Paths name the bucket first ("s3://my-bucket/2024/01/a.jpg"); the
      * adapter, rooted at the uploads path, is given the rest.
      */

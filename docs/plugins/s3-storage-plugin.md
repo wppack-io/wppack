@@ -185,9 +185,12 @@ final class S3StoragePlugin extends AbstractPlugin
 {
     public function __construct(string $pluginFile);
     public function register(ContainerBuilder $builder): void;
-    public function getCompilerPasses(): array;  // RegisterHookSubscribersPass, RegisterRestControllersPass
+    public function getCompilerPasses(): array;  // RegisterMessageHandlersPass, RegisterHookSubscribersPass, RegisterRestControllersPass, RegisterEventListenersPass
+    public function boot(Container $container): void;
 }
 ```
+
+設定済みのとき、`boot()` は `s3://` のストリームラッパーを登録し、EventDispatcher を取得します。Media の Subscriber 群と `AdminAssetSubscriber` は `#[AsEventListener]` で宣言されており、EventDispatcher の生成時にフックへ登録されます。ストレージが未設定なら、これらのサービスは登録されません。
 
 ### Attachment 登録
 
@@ -424,7 +427,6 @@ WordPress 7.2 以降、HTTPS（または localhost）でクロスオリジン分
 ```php
 namespace WPPack\Plugin\S3StoragePlugin\Subscriber;
 
-#[AsHookSubscriber]
 final readonly class AdminAssetSubscriber
 {
     public function __construct(
@@ -438,7 +440,7 @@ final readonly class AdminAssetSubscriber
     #[AsEventListener(event: 'wp_enqueue_media')]
     public function keepMediaFramesOnDirectUpload(): void;
 
-    #[AdminEnqueueScriptsAction]
+    #[AsEventListener(event: 'admin_enqueue_scripts')]
     public function enqueueScripts(): void;
 }
 ```

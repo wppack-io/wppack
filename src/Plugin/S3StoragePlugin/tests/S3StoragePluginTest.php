@@ -19,6 +19,7 @@ use PHPUnit\Framework\TestCase;
 use WPPack\Component\Admin\AdminPageRegistry;
 use WPPack\Component\DependencyInjection\Container;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\EventDispatcher\DependencyInjection\RegisterEventListenersPass;
 use WPPack\Component\Hook\DependencyInjection\RegisterHookSubscribersPass;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Kernel\AbstractPlugin;
@@ -26,6 +27,7 @@ use WPPack\Component\Kernel\PluginInterface;
 use WPPack\Component\Messenger\DependencyInjection\RegisterMessageHandlersPass;
 use WPPack\Component\Rest\DependencyInjection\RegisterRestControllersPass;
 use WPPack\Component\Rest\RestRegistry;
+use WPPack\Component\Storage\StreamWrapper\StorageStreamWrapper;
 use WPPack\Plugin\S3StoragePlugin\Admin\S3StorageSettingsController;
 use WPPack\Plugin\S3StoragePlugin\Admin\S3StorageSettingsPage;
 use WPPack\Plugin\S3StoragePlugin\Configuration\S3StorageConfiguration;
@@ -57,13 +59,50 @@ final class S3StoragePluginTest extends TestCase
     {
         $passes = $this->plugin->getCompilerPasses();
 
-        self::assertCount(3, $passes);
+        self::assertCount(4, $passes);
 
         $classes = array_map(static fn(object $pass): string => $pass::class, $passes);
 
         self::assertContains(RegisterMessageHandlersPass::class, $classes);
         self::assertContains(RegisterHookSubscribersPass::class, $classes);
         self::assertContains(RegisterRestControllersPass::class, $classes);
+        self::assertContains(RegisterEventListenersPass::class, $classes);
+    }
+
+    #[Test]
+    public function onceConfiguredTheUploadsGoToTheBucket(): void
+    {
+        update_site_option(S3StorageConfiguration::OPTION_NAME, [
+            'storages' => ['s3://test-bucket' => ['dsn' => 's3://test-bucket?region=us-east-1']],
+            'primary' => 's3://test-bucket',
+        ]);
+
+        // As the kernel does, with S3 Storage alone
+        $builder = new ContainerBuilder();
+        $builder->getSymfonyBuilder()->register(Request::class, Request::class)->setSynthetic(true)->setPublic(true);
+        $this->plugin->register($builder);
+
+        foreach ($this->plugin->getCompilerPasses() as $pass) {
+            $builder->addCompilerPass($pass);
+        }
+
+        // The media subscribers stay out of the other tests
+        $saved = array_map(static fn(\WP_Hook $hook): \WP_Hook => clone $hook, $GLOBALS['wp_filter']);
+
+        try {
+            $container = $builder->compile();
+            $builder->getSymfonyBuilder()->set(Request::class, Request::create('https://example.com/'));
+            $this->plugin->boot($container);
+
+            $wrapped = \in_array('s3', stream_get_wrappers(), true);
+            $basedir = wp_upload_dir(null, false)['basedir'];
+        } finally {
+            $GLOBALS['wp_filter'] = $saved;
+            StorageStreamWrapper::unregister('s3');
+        }
+
+        self::assertTrue($wrapped, 'the s3:// wrapper is registered');
+        self::assertStringStartsWith('s3://test-bucket', $basedir);
     }
 
     #[Test]

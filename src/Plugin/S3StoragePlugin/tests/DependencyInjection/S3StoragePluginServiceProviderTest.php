@@ -24,6 +24,7 @@ use WPPack\Component\Asset\AssetManager;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
 use WPPack\Component\DependencyInjection\Reference;
 use WPPack\Component\DependencyInjection\ServiceProviderInterface;
+use WPPack\Component\EventDispatcher\EventDispatcher;
 use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Media\AttachmentManager;
 use WPPack\Component\Media\AttachmentManagerInterface;
@@ -173,18 +174,11 @@ final class S3StoragePluginServiceProviderTest extends TestCase
     }
 
     #[Test]
-    public function registersStreamWrapperRegistrar(): void
+    public function registersTheEventDispatcherForTheMediaSubscribers(): void
     {
         $this->provider->register($this->builder);
 
-        $registrarId = StorageStreamWrapper::class . '.registrar';
-        self::assertTrue($this->builder->hasDefinition($registrarId));
-
-        $definition = $this->builder->findDefinition($registrarId);
-        $factory = $definition->getFactory();
-        self::assertNotNull($factory);
-        self::assertSame(S3StoragePluginServiceProvider::class, $factory[0]);
-        self::assertSame('registerStreamWrapper', $factory[1]);
+        self::assertTrue($this->builder->hasDefinition(EventDispatcher::class));
     }
 
     #[Test]

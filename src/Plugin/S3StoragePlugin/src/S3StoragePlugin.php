@@ -17,12 +17,15 @@ use WPPack\Component\Admin\AdminPageRegistry;
 use WPPack\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use WPPack\Component\DependencyInjection\Container;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\EventDispatcher\DependencyInjection\RegisterEventListenersPass;
+use WPPack\Component\EventDispatcher\EventDispatcher;
 use WPPack\Component\Hook\DependencyInjection\RegisterHookSubscribersPass;
 use WPPack\Component\Kernel\AbstractPlugin;
 use WPPack\Component\Kernel\Attribute\TextDomain;
 use WPPack\Component\Messenger\DependencyInjection\RegisterMessageHandlersPass;
 use WPPack\Component\Rest\DependencyInjection\RegisterRestControllersPass;
 use WPPack\Component\Rest\RestRegistry;
+use WPPack\Component\Storage\Bridge\S3\S3StorageAdapter;
 use WPPack\Plugin\S3StoragePlugin\Admin\S3StorageSettingsController;
 use WPPack\Plugin\S3StoragePlugin\Admin\S3StorageSettingsPage;
 use WPPack\Plugin\S3StoragePlugin\Configuration\S3StorageConfiguration;
@@ -59,6 +62,7 @@ final class S3StoragePlugin extends AbstractPlugin
             new RegisterMessageHandlersPass(),
             new RegisterHookSubscribersPass(),
             new RegisterRestControllersPass(),
+            new RegisterEventListenersPass(),
         ];
     }
 
@@ -76,5 +80,21 @@ final class S3StoragePlugin extends AbstractPlugin
         /** @var RestRegistry $restRegistry */
         $restRegistry = $container->get(RestRegistry::class);
         $restRegistry->register($container->get(S3StorageSettingsController::class));
+
+        // Configured: the uploads go to the bucket
+        if (!$container->has(S3StorageAdapter::class)) {
+            return;
+        }
+
+        // The s3:// paths the uploads directory is given need their wrapper
+        /** @var S3StorageAdapter $adapter */
+        $adapter = $container->get(S3StorageAdapter::class);
+        /** @var S3StorageConfiguration $config */
+        $config = $container->get(S3StorageConfiguration::class);
+        S3StoragePluginServiceProvider::registerStreamWrapper($adapter, $config);
+
+        // The media subscribers listen through the dispatcher
+        // (#[AsEventListener]): creating it adds them to their hooks
+        $container->get(EventDispatcher::class);
     }
 }
