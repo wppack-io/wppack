@@ -16,6 +16,7 @@ namespace WPPack\Plugin\OAuthLoginPlugin\Tests;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
 use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\Authentication\BrowserBinding;
@@ -76,6 +77,15 @@ final class OAuthAccountLinksTest extends TestCase
         $links->forgetBrowser();
 
         self::assertSame([OAuthEntryPoint::BINDING_COOKIE_NAME => ['', 1]], $written);
+    }
+
+    #[Test]
+    public function theBrowserIsForgottenBeforeASamlSingleLogoutLeaves(): void
+    {
+        $listener = (new \ReflectionMethod(OAuthAccountLinks::class, 'forgetBrowser'))->getAttributes(AsEventListener::class)[0]->newInstance();
+
+        // With the SAML plugin too, its single logout (priority 5) exits
+        self::assertLessThan(5, $listener->priority);
     }
 
     #[Test]

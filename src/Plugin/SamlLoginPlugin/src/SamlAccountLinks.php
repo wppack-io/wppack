@@ -49,9 +49,10 @@ final class SamlAccountLinks
 
     /**
      * wp_logout: a link the user started and left at the IdP must not
-     * complete for whoever signs in there next in this browser.
+     * complete for whoever signs in there next in this browser. Early, as
+     * the SAML single logout (priority 5) leaves for the IdP and exits.
      */
-    #[AsEventListener(event: 'wp_logout')]
+    #[AsEventListener(event: 'wp_logout', priority: 1)]
     public function forgetBrowser(): void
     {
         if ($this->enabled) {
