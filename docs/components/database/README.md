@@ -545,6 +545,15 @@ Aurora DSQL では、他のトランザクションと競合すると `transacti
 
 すでにトランザクションの中で `transactional()` を呼ぶと、コールバックはそのトランザクションの一部として実行され、`BEGIN` / `COMMIT` / `ROLLBACK` は送られません。確定・取り消しは、外側のトランザクションを始めた呼び出し側が行います（入れ子の `BEGIN` は、MySQL では外側を暗黙にコミットし、Data API では外側のトランザクションを置き去りにするため）。
 
+`$wpdb->query('START TRANSACTION')` のように SQL で始めたトランザクションも、`inTransaction()` は開いているものとして扱います。
+
+| ドライバ | SQL で始めたトランザクションの検出 |
+|---|---|
+| PostgreSQL / Aurora DSQL | サーバーの状態（`pg_transaction_status()`）を読む |
+| SQLite | `BEGIN` / `COMMIT` / `ROLLBACK` の文を追う |
+| MySQL | 成功した文を追う。`START TRANSACTION` / `BEGIN` で開き、`COMMIT` / `ROLLBACK`、暗黙にコミットする文（`CREATE` などの DDL。`TEMPORARY` は除く。`LOCK TABLES` など）、デッドロック、接続切れで閉じる。`SET autocommit = 0` で始まるトランザクションは追わない |
+| Data API（MySQL / PostgreSQL） | 呼び出しごとに別のセッションで動くため、SQL の `START TRANSACTION` / `BEGIN`・`COMMIT`・`ROLLBACK` をトランザクション API に置き換える |
+
 #### DatabaseManager と統合
 
 `setConnection()` で Connection を注入すると、DatabaseManager の全クエリが Connection 経由で実行されます。WordPress 標準の `%s/%d/%f` プレースホルダも自動的に `?` に変換されます。

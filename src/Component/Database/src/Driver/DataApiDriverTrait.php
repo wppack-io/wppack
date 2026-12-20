@@ -119,6 +119,10 @@ trait DataApiDriverTrait
 
     protected function doExecuteQuery(string $sql, array $params = []): Result
     {
+        if ($this->controlTransaction($sql)) {
+            return new Result([], 0);
+        }
+
         $request = $this->buildDataApiRequest($sql, $params);
         $request['includeResultMetadata'] = true;
 
@@ -174,6 +178,10 @@ trait DataApiDriverTrait
 
     protected function doExecuteStatement(string $sql, array $params = []): int
     {
+        if ($this->controlTransaction($sql)) {
+            return 0;
+        }
+
         $request = $this->buildDataApiRequest($sql, $params);
 
         try {
@@ -293,6 +301,48 @@ trait DataApiDriverTrait
     protected function doLastInsertId(): int
     {
         return $this->generatedId;
+    }
+
+    /**
+     * Every call outside a transaction runs in a session of its own, so a
+     * transaction that SQL begins, such as $wpdb->query('START TRANSACTION'),
+     * would end with the call. It goes to the transaction API instead, as
+     * do COMMIT and ROLLBACK; a savepoint is SQL inside it.
+     *
+     * A BEGIN inside a transaction commits it first on MySQL, and is ignored
+     * on PostgreSQL. COMMIT and ROLLBACK outside one do nothing, as on both.
+     *
+     * @return bool whether the statement was one of these
+     */
+    private function controlTransaction(string $sql): bool
+    {
+        if (preg_match('/^\s*(?:START\s+TRANSACTION\b|BEGIN(?:\s+(?:WORK|TRANSACTION))?\s*;?\s*$)/i', $sql) === 1) {
+            if ($this->transactionId !== null) {
+                if (!$this instanceof MySQLDriver) {
+                    return true;
+                }
+
+                $this->doCommit();
+            }
+
+            $this->doBeginTransaction();
+
+            return true;
+        }
+
+        if (preg_match('/^\s*(COMMIT|END|ROLLBACK|ABORT)\b(?!\s+(?:WORK\s+|TRANSACTION\s+)?TO\b)(?!\s+PREPARED\b)/i', $sql, $m) !== 1) {
+            return false;
+        }
+
+        if ($this->transactionId !== null) {
+            \in_array(strtoupper($m[1]), ['COMMIT', 'END'], true) ? $this->doCommit() : $this->doRollBack();
+        }
+
+        if (preg_match('/\bAND\s+CHAIN\b/i', $sql) === 1) {
+            $this->doBeginTransaction();
+        }
+
+        return true;
     }
 
     protected function doBeginTransaction(): void

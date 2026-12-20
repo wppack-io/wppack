@@ -58,7 +58,7 @@ mysql+dataapi://<cluster-arn>/<database>?secret_arn=<arn>[&region=<region>]
 
 - **1 MB response cap**: Data API は 1 レスポンスあたり約 1 MB が上限 (pagination なし)。大きな SELECT は `LIMIT` / keyset pagination で分割する。5000 行超のレスポンスは logger warning
 - **Error classification**: AWS exception は `DriverThrottledException` / `DriverTimeoutException` / `CredentialsExpiredException` にマップされる (`DataApiErrorClassificationTest` 参照)
-- **Transaction**: Data API のトランザクション API 経由で透過対応
+- **Transaction**: Data API のトランザクション API 経由で透過対応。`beginTransaction()` だけでなく、SQL の `START TRANSACTION` / `BEGIN`・`COMMIT`・`ROLLBACK`（`$wpdb->query()` など）もトランザクション API に置き換える。`SAVEPOINT` はトランザクションの中で SQL のまま実行する
 
 ## 関連ドキュメント
 

@@ -54,6 +54,8 @@ pgsql+dataapi://<cluster-arn>/<database>?secret_arn=<arn>[&region=<region>]
 
 Data API は HTTP-stateless のため `SET search_path` はコール間で持続しません。schema スコープが必要な場合は、明示的な `transactionId` を伴うトランザクション内で `SET LOCAL search_path TO ...` を実行してください。
 
+SQL の `BEGIN` / `START TRANSACTION`・`COMMIT` / `END`・`ROLLBACK` / `ABORT`（`$wpdb->query()` など）は、Data API のトランザクション API に置き換えます。呼び出しごとに別のセッションで動くため、SQL のままではトランザクションが残らないためです。
+
 ### lastInsertId
 
 コールごとに別のセッションになるため `lastval()` は使えません。代わりに `PostgreSQLQueryTranslator` が `INSERT` に `RETURNING … AS "_wppack_insert_id"` を付け、ドライバがその値を返します。`wpdb` からの `INSERT` はすべてこの形になります。

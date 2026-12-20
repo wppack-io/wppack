@@ -19,6 +19,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
 use WPPack\Component\Database\Bridge\PostgreSQLDataApi\PostgreSQLDataApiDriver;
+use WPPack\Component\Database\Connection;
 use WPPack\Component\Database\Exception\DriverException;
 use WPPack\Tests\Support\AwsEmulatorTrait;
 
@@ -121,6 +122,33 @@ final class PostgreSQLDataApiDriverEmulatorTest extends TestCase
         $this->driver->executeStatement($insert, ['b']);
         $this->driver->commit();
         self::assertSame(1, $count());
+    }
+
+    #[Test]
+    public function aTransactionBegunBySqlUsesTheTransactionApi(): void
+    {
+        $insert = "INSERT INTO {$this->table} (name) VALUES (?)";
+        $count = fn(): int => (int) $this->driver->executeQuery("SELECT COUNT(*) AS n FROM {$this->table}")->fetchOne();
+
+        // Each call has a session of its own: without the API it would end here
+        $this->driver->executeStatement('BEGIN');
+        self::assertTrue($this->driver->inTransaction());
+        $this->driver->executeStatement($insert, ['a']);
+        $this->driver->executeStatement('ROLLBACK');
+        self::assertFalse($this->driver->inTransaction());
+        self::assertSame(0, $count());
+
+        // transactional() joins it, and the caller's COMMIT saves the row
+        $connection = new Connection($this->driver);
+        $connection->executeStatement('BEGIN');
+        $connection->transactional(static fn(Connection $inner): int => $inner->executeStatement($insert, ['b']));
+        self::assertTrue($this->driver->inTransaction());
+        $connection->executeStatement('COMMIT');
+        self::assertSame(1, $count());
+
+        // Outside a transaction COMMIT does nothing
+        $this->driver->executeStatement('COMMIT');
+        self::assertFalse($this->driver->inTransaction());
     }
 
     #[Test]
