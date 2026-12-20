@@ -114,6 +114,28 @@ final class AuroraDSQLSessionTest extends TestCase
         self::assertSame(1, $runs);
     }
 
+    #[Test]
+    public function insideAnOpenTransactionTheCallerEndsIt(): void
+    {
+        $this->driver->executeStatement('BEGIN');
+        $this->driver->executeStatement('INSERT INTO session_test VALUES (1)');
+
+        self::assertSame('done', $this->driver->transaction(function (AuroraDSQLDriver $driver): string {
+            $driver->executeStatement('INSERT INTO session_test VALUES (2)');
+
+            return 'done';
+        }));
+
+        try {
+            $this->driver->transaction(static fn(): never => throw new \RuntimeException('failed'));
+        } catch (\RuntimeException) {
+        }
+
+        // Neither committed nor rolled back: the caller's ROLLBACK undoes both
+        $this->driver->executeStatement('ROLLBACK');
+        self::assertSame([], $this->ids());
+    }
+
     private function age(): mixed
     {
         (new \ReflectionProperty(AuroraDSQLDriver::class, 'connectedAt'))->setValue($this->driver, time() - 3360);

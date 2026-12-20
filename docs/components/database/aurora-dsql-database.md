@@ -45,7 +45,7 @@ define('DATABASE_DSN', 'dsql://admin@host/postgres?tokenDurationSecs=600&occMaxR
 ### OCC (Optimistic Concurrency Control) リトライ
 - SQLSTATE `40001` / `OC000` / `OC001` 検出で指数バックオフ + decorrelated jitter (100ms → 2× → 5s cap)
 - `occMaxRetries` (デフォルト 3) で `transaction()` 全体を再実行。`Connection::transactional()` もこれを使う。コールバックは複数回実行されることがあるので、メール送信などデータベース以外の処理は外に出す
-- すでにトランザクションの中にいるときは、それまでの変更が失われるため再実行しない
+- すでにトランザクションの中にいるときは、コールバックをそのトランザクションの一部として 1 回だけ実行する。それまでの変更が失われるため再実行せず、`COMMIT` / `ROLLBACK` も送らない（確定・取り消しは呼び出し側が行う）
 - `$wpdb->query('START TRANSACTION')` で始めたトランザクションは再実行されない。`COMMIT` の失敗は呼び出し側で扱う
 - トランザクション外の個別ステートメントも再試行する。トランザクション内 (`BEGIN` を直接実行した場合を含む) では再試行しない。衝突は `COMMIT` で報告され、`COMMIT` だけを繰り返すと変更が失われたまま成功するため
 - `server unavailable` (SQLSTATE `XX000`) は、読み取りと `transaction()` の `COMMIT` より前の失敗だけ再試行する。`COMMIT` 中や単独の書き込みでは、変更が保存されている可能性があるため例外を返す

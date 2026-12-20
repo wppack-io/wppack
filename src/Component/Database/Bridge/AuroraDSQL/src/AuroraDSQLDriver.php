@@ -248,7 +248,8 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
      * the changes may have been saved then, and would be made twice.
      *
      * The callback should NOT call beginTransaction() or commit(). Inside an
-     * open transaction it runs once: a retry would lose what came before.
+     * open transaction it runs once, as part of it: a retry would lose what
+     * came before, and only the caller ends that transaction.
      *
      * @template T
      *
@@ -258,6 +259,12 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
      */
     public function transaction(callable $callback): mixed
     {
+        // A BEGIN here would only be warned about, and the COMMIT or ROLLBACK
+        // would end the caller's transaction
+        if ($this->inServerTransaction()) {
+            return $callback($this);
+        }
+
         $operation = function () use ($callback): mixed {
             $this->committing = false;
             $this->beginTransaction();
@@ -284,9 +291,7 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
             }
         };
 
-        return $this->inServerTransaction()
-            ? $operation()
-            : $this->executeWithOccRetry($operation, fn(): bool => !$this->committing);
+        return $this->executeWithOccRetry($operation, fn(): bool => !$this->committing);
     }
 
     // ── Token management ──
