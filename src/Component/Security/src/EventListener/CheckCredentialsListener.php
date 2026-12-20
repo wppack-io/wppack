@@ -16,6 +16,7 @@ namespace WPPack\Component\Security\EventListener;
 use WPPack\Component\Security\Authentication\Passport\Badge\CredentialsBadge;
 use WPPack\Component\Security\Event\CheckPassportEvent;
 use WPPack\Component\Security\Exception\InvalidCredentialsException;
+use WPPack\Component\Security\Exception\LoginRefusedException;
 
 final class CheckCredentialsListener
 {
@@ -33,6 +34,11 @@ final class CheckCredentialsListener
         // What wp_authenticate_username_password() applies before checking
         // the password: plugins that lock out or block users hook it
         $checked = apply_filters('wp_authenticate_user', $user, $badge->getPassword());
+        if ($checked instanceof \WP_Error) {
+            // The plugin's reason (a lockout, ...) is shown on the login page
+            throw new LoginRefusedException($checked);
+        }
+
         if (!$checked instanceof \WP_User || $checked->ID !== $user->ID) {
             throw new InvalidCredentialsException();
         }

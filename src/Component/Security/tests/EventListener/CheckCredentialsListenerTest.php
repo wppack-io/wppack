@@ -23,6 +23,7 @@ use WPPack\Component\Security\Authentication\Passport\SelfValidatingPassport;
 use WPPack\Component\Security\Event\CheckPassportEvent;
 use WPPack\Component\Security\EventListener\CheckCredentialsListener;
 use WPPack\Component\Security\Exception\InvalidCredentialsException;
+use WPPack\Component\Security\Exception\LoginRefusedException;
 
 #[CoversClass(CheckCredentialsListener::class)]
 final class CheckCredentialsListenerTest extends TestCase
@@ -94,8 +95,12 @@ final class CheckCredentialsListenerTest extends TestCase
         add_filter('wp_authenticate_user', $lockout);
 
         try {
-            $this->expectException(InvalidCredentialsException::class);
             ($this->listener)($event);
+            self::fail('A locked out user logged in.');
+        } catch (LoginRefusedException $e) {
+            // The plugin's reason reaches the login page
+            self::assertSame('locked_out', $e->getError()->get_error_code());
+            self::assertSame('Too many attempts.', $e->getError()->get_error_message());
         } finally {
             remove_filter('wp_authenticate_user', $lockout);
         }

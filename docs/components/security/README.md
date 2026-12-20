@@ -180,7 +180,7 @@ Two Factor プラグインの二要素認証は、SSO のログインでは `wp_
 
 認証の途中（パスポートの作成、ユーザーの読み込み、トークンの作成）で起きた `RuntimeException` は、`AuthenticationManager` が `AuthenticationException`（元の例外を `getPrevious()` で参照可能）に変えて、ログインの失敗として扱います。ユーザーを保存できない、IdP に接続できないといった実行時の失敗で、ログイン画面が致命的エラーにならないようにするためです。`LogicException` や `\Error`（型エラーなど）はバグなので、変えずにそのまま投げます。
 
-`FormLoginAuthenticator` はユーザーをログイン名またはメールアドレスで読み込みます（`UserProviderInterface`、既定は `WordPressUserProvider`）。見つからない場合は `UserNotFoundException` で認証失敗になります。`CheckCredentialsListener` はパスワード検証の前に `wp_authenticate_user` フィルターを適用します（`wp_authenticate_username_password()` と同じ）。
+`FormLoginAuthenticator` はユーザーをログイン名またはメールアドレスで読み込みます（`UserProviderInterface`、既定は `WordPressUserProvider`）。見つからない場合は `UserNotFoundException` で認証失敗になります。`CheckCredentialsListener` はパスワード検証の前に `wp_authenticate_user` フィルターを適用します（`wp_authenticate_username_password()` と同じ）。フィルターや `authenticate` フィルターが `WP_Error` でログインを拒否した場合（ログイン回数の制限など）は `LoginRefusedException` になり、`AuthenticationManager` はその `WP_Error` をそのまま返します。ログイン画面にはプラグインの理由が表示されます。
 
 ```php
 // WordPress デフォルトフローに委譲する場合（FormLogin 等）

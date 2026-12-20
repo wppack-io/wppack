@@ -37,6 +37,7 @@ use WPPack\Component\Security\Event\AuthenticationFailureEvent;
 use WPPack\Component\Security\Event\AuthenticationSuccessEvent;
 use WPPack\Component\Security\Event\CheckPassportEvent;
 use WPPack\Component\Security\Exception\AuthenticationException;
+use WPPack\Component\Security\Exception\LoginRefusedException;
 use WPPack\Component\Security\Security;
 
 final class AuthenticationManagerTest extends TestCase
@@ -415,6 +416,16 @@ final class AuthenticationManagerTest extends TestCase
     }
 
     #[Test]
+    public function aLoginRefusedWithItsOwnErrorReturnsThatError(): void
+    {
+        // As wp_signon() shows a lockout plugin's reason
+        $error = new \WP_Error('too_many_retries', 'Try again in 20 minutes.');
+        $this->manager->addAuthenticator($this->createFailingAuthenticator(new LoginRefusedException($error)));
+
+        self::assertSame($error, $this->manager->handleAuthentication(null, 'bad', 'creds'));
+    }
+
+    #[Test]
     public function handleStatelessAuthenticationDispatchesEventsOnSuccess(): void
     {
         $user = new \WP_User();
@@ -611,9 +622,11 @@ final class AuthenticationManagerTest extends TestCase
         };
     }
 
-    private function createFailingAuthenticator(): AuthenticatorInterface
+    private function createFailingAuthenticator(?AuthenticationException $exception = null): AuthenticatorInterface
     {
-        return new class implements AuthenticatorInterface {
+        return new class ($exception) implements AuthenticatorInterface {
+            public function __construct(private readonly ?AuthenticationException $exception) {}
+
             public function supports(Request $request): bool
             {
                 return true;
@@ -621,7 +634,7 @@ final class AuthenticationManagerTest extends TestCase
 
             public function authenticate(Request $request): Passport
             {
-                throw new AuthenticationException('Test authentication failure.');
+                throw $this->exception ?? new AuthenticationException('Test authentication failure.');
             }
 
             public function createToken(Passport $passport): TokenInterface

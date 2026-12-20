@@ -24,6 +24,7 @@ use WPPack\Component\Security\Event\AuthenticationFailureEvent;
 use WPPack\Component\Security\Event\AuthenticationSuccessEvent;
 use WPPack\Component\Security\Event\CheckPassportEvent;
 use WPPack\Component\Security\Exception\AuthenticationException;
+use WPPack\Component\Security\Exception\LoginRefusedException;
 
 final class AuthenticationManager implements AuthenticationManagerInterface
 {
@@ -92,7 +93,11 @@ final class AuthenticationManager implements AuthenticationManagerInterface
                 $response = $authenticator->onAuthenticationFailure($this->request, $e);
                 $response?->send();
 
-                return new \WP_Error('authentication_failed', $e->getSafeMessage());
+                // A refusal with WordPress's or a plugin's own error is shown
+                // as wp_signon() shows it; anything else stays generic
+                return $e instanceof LoginRefusedException
+                    ? $e->getError()
+                    : new \WP_Error('authentication_failed', $e->getSafeMessage());
             }
         }
 
@@ -214,7 +219,7 @@ final class AuthenticationManager implements AuthenticationManagerInterface
         $error = $this->authSession->checkLogin($user);
 
         if ($error !== null) {
-            throw new AuthenticationException(\sprintf('WordPress refused the login (%s).', (string) $error->get_error_code()));
+            throw new LoginRefusedException($error);
         }
     }
 
