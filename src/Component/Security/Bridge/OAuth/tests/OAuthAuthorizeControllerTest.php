@@ -126,6 +126,26 @@ final class OAuthAuthorizeControllerTest extends TestCase
         self::assertSame(add_query_arg('oauth_error', '1', wp_login_url()), $response->url);
     }
 
+    #[Test]
+    public function aLinkTheProviderCannotStartReturnsToTheProfile(): void
+    {
+        $userId = self::factoryUser();
+        wp_set_current_user($userId);
+        $provider = $this->createMock(ProviderInterface::class);
+        $provider->method('getAuthorizationUrl')->willThrowException(new \RuntimeException('OIDC discovery failed.'));
+        $request = Request::create('https://example.com/oauth/oidc/authorize?link=1&_wpnonce=' . wp_create_nonce(OAuthAuthorizeController::LINK_NONCE_ACTION));
+
+        try {
+            $response = ($this->controller($request, $provider))();
+        } finally {
+            wp_set_current_user(0);
+            is_multisite() ? wpmu_delete_user($userId) : wp_delete_user($userId);
+        }
+
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertSame(add_query_arg('oauth_link_error', '1', admin_url('profile.php')), $response->url);
+    }
+
     /**
      * @return iterable<string, array{bool, string}>
      */

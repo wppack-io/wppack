@@ -54,8 +54,11 @@ final class OAuthAuthorizeController
                 : $this->entryPoint->getLoginUrl($returnTo);
         } catch (\RuntimeException) {
             // The provider could not be reached or is misconfigured (OIDC
-            // discovery): show the login page's error, not a fatal error
-            return new RedirectResponse(add_query_arg('oauth_error', '1', wp_login_url()));
+            // discovery): show an error, not a fatal error. A link returns
+            // to where it started (the profile), the user still logged in.
+            return $link
+                ? new RedirectResponse(add_query_arg('oauth_link_error', '1', $returnTo ?? admin_url('profile.php')))
+                : new RedirectResponse(add_query_arg('oauth_error', '1', wp_login_url()));
         }
 
         return new RedirectResponse($url, safe: false);
