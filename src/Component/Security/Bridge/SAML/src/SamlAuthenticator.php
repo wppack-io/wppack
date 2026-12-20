@@ -16,7 +16,9 @@ namespace WPPack\Component\Security\Bridge\SAML;
 use LightSaml\Context\Profile\MessageContext;
 use LightSaml\Helper;
 use LightSaml\Model\Assertion\Assertion;
+use LightSaml\Model\Assertion\Issuer;
 use LightSaml\Model\Assertion\NameID;
+use LightSaml\Model\Assertion\Subject;
 use LightSaml\Model\Protocol\Response as SamlResponse;
 use LightSaml\Model\XmlDSig\AbstractSignatureReader;
 use LightSaml\SamlConstants;
@@ -309,7 +311,10 @@ final class SamlAuthenticator implements AuthenticatorInterface
             throw new AuthenticationException('SAML response is from another Issuer.');
         }
 
-        if ($assertion->getIssuer()->getValue() !== $idpEntityId) {
+        // LightSAML declares an Issuer, but it is null when the element is missing
+        /** @var Issuer|null $assertionIssuer */
+        $assertionIssuer = $assertion->getIssuer();
+        if ($assertionIssuer === null || $assertionIssuer->getValue() !== $idpEntityId) {
             throw new AuthenticationException('SAML assertion is from another Issuer.');
         }
     }
@@ -356,7 +361,14 @@ final class SamlAuthenticator implements AuthenticatorInterface
     {
         $now = time();
 
-        foreach ($assertion->getSubject()->getAllSubjectConfirmations() as $confirmation) {
+        // LightSAML declares a Subject, but it is null when the element is missing
+        /** @var Subject|null $subject */
+        $subject = $assertion->getSubject();
+        if ($subject === null) {
+            throw new AuthenticationException('SAML assertion has no Subject.');
+        }
+
+        foreach ($subject->getAllSubjectConfirmations() as $confirmation) {
             if ($confirmation->getMethod() !== SamlConstants::CONFIRMATION_METHOD_BEARER) {
                 continue;
             }

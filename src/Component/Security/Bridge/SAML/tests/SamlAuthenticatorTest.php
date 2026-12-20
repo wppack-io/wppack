@@ -124,7 +124,7 @@ final class SamlAuthenticatorTest extends TestCase
         bool $signatureValid = true,
         ?string $destination = 'https://sp.example.com/acs',
         ?string $responseIssuer = 'https://idp.example.com',
-        string $assertionIssuer = 'https://idp.example.com',
+        ?string $assertionIssuer = 'https://idp.example.com',
         ?string $audience = 'https://sp.example.com',
         string $recipient = 'https://sp.example.com/acs',
         string $confirmationMethod = SamlConstants::CONFIRMATION_METHOD_BEARER,
@@ -133,6 +133,7 @@ final class SamlAuthenticatorTest extends TestCase
         ?string $confirmedInResponseTo = null,
         ?string $assertionId = null,
         bool $solicited = true,
+        bool $withSubject = true,
     ): SamlResponse {
         // By default the Response answers a request this browser started
         if ($solicited && $inResponseTo === null && $confirmedInResponseTo === null) {
@@ -159,8 +160,12 @@ final class SamlAuthenticatorTest extends TestCase
 
         $assertion = new Assertion();
         $assertion->setId($assertionId ?? '_assertion_' . uniqid('', true));
-        $assertion->setIssuer(new Issuer($assertionIssuer));
-        $assertion->setSubject($subject);
+        if ($assertionIssuer !== null) {
+            $assertion->setIssuer(new Issuer($assertionIssuer));
+        }
+        if ($withSubject) {
+            $assertion->setSubject($subject);
+        }
 
         $conditions = new Conditions();
         $conditions->setNotBefore(time() - 60);
@@ -234,6 +239,8 @@ final class SamlAuthenticatorTest extends TestCase
         yield 'another destination' => [['destination' => 'https://other-sp.example.com/acs'], 'another Destination'];
         yield 'response from another issuer' => [['responseIssuer' => 'https://evil.example.com'], 'another Issuer'];
         yield 'assertion from another issuer' => [['assertionIssuer' => 'https://evil.example.com'], 'another Issuer'];
+        yield 'assertion without an issuer' => [['assertionIssuer' => null], 'another Issuer'];
+        yield 'assertion without a subject' => [['withSubject' => false], 'no Subject'];
         yield 'for another audience' => [['audience' => 'https://other-sp.example.com'], 'another Audience'];
         yield 'recipient is another ACS' => [['recipient' => 'https://other-sp.example.com/acs'], 'bearer SubjectConfirmation'];
         yield 'no bearer confirmation' => [['confirmationMethod' => SamlConstants::CONFIRMATION_METHOD_HOK], 'bearer SubjectConfirmation'];
