@@ -13,34 +13,45 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\SamlLoginPlugin;
 
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
+use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\SAML\SamlEntryPoint;
 
+/**
+ * The login page: the SSO button, its errors, and, on an SSO-only site,
+ * the redirect to the IdP. Does nothing until SAML is configured.
+ */
 final class SamlLoginForm
 {
-    private bool $ssoOnly = false;
-
     public function __construct(
         private readonly SamlEntryPoint $entryPoint,
         private readonly AuthenticationSession $authSession,
         private readonly Request $request,
+        private readonly bool $enabled = true,
+        private readonly bool $ssoOnly = false,
     ) {}
 
     public const LOGIN_ACTION = 'saml_login';
 
-    public function register(bool $ssoOnly = false): void
+    /**
+     * SSO-only: wp-login.php sends the browser to the IdP. Before the other
+     * login_init listeners, so that ?saml_error shows its error page.
+     */
+    #[AsEventListener(event: 'login_init')]
+    public function redirectToIdp(): void
     {
-        $this->ssoOnly = $ssoOnly;
-        add_action('login_init', [$this, 'redirectLoggedInUser']);
-        add_action('login_init', [$this, 'startLogin']);
-        add_action('login_footer', [$this, 'renderButton']);
-        add_filter('wp_login_errors', [$this, 'addSamlError']);
+        if ($this->enabled && $this->ssoOnly) {
+            $this->entryPoint->onLoginInit();
+        }
     }
 
+    #[AsEventListener(event: 'login_init')]
     public function redirectLoggedInUser(): void
     {
-        if (!$this->authSession->isLoggedIn()
+        if (!$this->enabled
+            || !$this->authSession->isLoggedIn()
             || !$this->request->isMethod('GET')
             || $this->request->query->has('action')
             || $this->request->query->has('loggedout')
@@ -65,9 +76,10 @@ final class SamlLoginForm
      * AuthnRequest is made here, before any output, so that the browser can
      * be given the cookie that ties the Response to it.
      */
+    #[AsEventListener(event: 'login_init')]
     public function startLogin(): void
     {
-        if ($this->request->query->getString('action') !== self::LOGIN_ACTION) {
+        if (!$this->enabled || $this->request->query->getString('action') !== self::LOGIN_ACTION) {
             return;
         }
 
@@ -76,8 +88,13 @@ final class SamlLoginForm
         $this->entryPoint->start($redirectTo !== '' ? wp_validate_redirect($redirectTo, admin_url()) : admin_url());
     }
 
+    #[AsEventListener(event: 'login_footer')]
     public function renderButton(): void
     {
+        if (!$this->enabled) {
+            return;
+        }
+
         $redirectTo = $this->request->query->getString('redirect_to');
         $url = esc_url(add_query_arg(
             // add_query_arg() does not encode values
@@ -121,12 +138,16 @@ final class SamlLoginForm
         return $this->ssoOnly ? 'true' : 'false';
     }
 
-    public function addSamlError(\WP_Error $errors): \WP_Error
+    /**
+     * wp_login_errors: the errors (WP_Error) are the filter's value.
+     */
+    #[AsEventListener(event: 'wp_login_errors')]
+    public function addSamlError(WordPressEvent $event): void
     {
-        if ($this->request->query->has('saml_error')) {
+        $errors = $event->filterValue;
+
+        if ($this->enabled && $errors instanceof \WP_Error && $this->request->query->has('saml_error')) {
             $errors->add('saml_error', 'SAML authentication failed. Please try again.');
         }
-
-        return $errors;
     }
 }

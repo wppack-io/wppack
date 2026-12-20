@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\SamlLoginPlugin;
 
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
+use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\Authentication\BrowserBinding;
 use WPPack\Component\Security\Bridge\SAML\SamlEntryPoint;
@@ -28,6 +30,8 @@ use WPPack\Component\User\UserRepositoryInterface;
  *
  * On an SSO-only site whose logins never link existing users, the link is
  * the user's only way in: unlinking it is refused.
+ *
+ * Does nothing until SAML is configured.
  */
 final class SamlAccountLinks
 {
@@ -40,28 +44,33 @@ final class SamlAccountLinks
         private readonly Request $request,
         private readonly bool $linkIsTheOnlyLogin = false,
         private readonly BrowserBinding $browserBinding = new BrowserBinding(SamlEntryPoint::BINDING_COOKIE_NAME),
+        private readonly bool $enabled = true,
     ) {}
-
-    public function register(): void
-    {
-        add_action('show_user_profile', [$this, 'render']);
-        add_action('admin_post_' . self::LINK_ACTION, [$this, 'link']);
-        add_action('admin_post_' . self::UNLINK_ACTION, [$this, 'unlink']);
-        add_action('admin_notices', [$this, 'renderNotice']);
-        add_action('wp_logout', [$this, 'forgetBrowser']);
-    }
 
     /**
      * wp_logout: a link the user started and left at the IdP must not
      * complete for whoever signs in there next in this browser.
      */
+    #[AsEventListener(event: 'wp_logout')]
     public function forgetBrowser(): void
     {
-        $this->browserBinding->forget();
+        if ($this->enabled) {
+            $this->browserBinding->forget();
+        }
     }
 
-    public function render(\WP_User $user): void
+    /**
+     * show_user_profile: the user (WP_User) is the hook's first argument.
+     */
+    #[AsEventListener(event: 'show_user_profile')]
+    public function render(WordPressEvent $event): void
     {
+        $user = $event->args[0] ?? null;
+
+        if (!$this->enabled || !$user instanceof \WP_User) {
+            return;
+        }
+
         $linked = $this->linkedNameId($user) !== null;
         $action = $linked ? self::UNLINK_ACTION : self::LINK_ACTION;
         $url = wp_nonce_url(add_query_arg('action', $action, admin_url('admin-post.php')), $action);
@@ -85,8 +94,13 @@ final class SamlAccountLinks
      * admin-post.php?action=wppack_saml_link: send the logged-in user to the
      * IdP to link the account they sign in with.
      */
+    #[AsEventListener(event: 'admin_post_' . self::LINK_ACTION)]
     public function link(): void
     {
+        if (!$this->enabled) {
+            return;
+        }
+
         check_admin_referer(self::LINK_ACTION);
 
         $user = wp_get_current_user();
@@ -109,8 +123,13 @@ final class SamlAccountLinks
      * admin-post.php?action=wppack_saml_unlink: unlink the logged-in user's
      * SAML account.
      */
+    #[AsEventListener(event: 'admin_post_' . self::UNLINK_ACTION)]
     public function unlink(): void
     {
+        if (!$this->enabled) {
+            return;
+        }
+
         check_admin_referer(self::UNLINK_ACTION);
 
         $user = wp_get_current_user();
@@ -130,8 +149,13 @@ final class SamlAccountLinks
         exit;
     }
 
+    #[AsEventListener(event: 'admin_notices')]
     public function renderNotice(): void
     {
+        if (!$this->enabled) {
+            return;
+        }
+
         $notice = match (true) {
             $this->request->query->has('saml_linked') => ['success', __('The SAML account was linked.', 'wppack-saml-login')],
             $this->request->query->has('saml_unlinked') => ['success', __('The SAML account was unlinked.', 'wppack-saml-login')],

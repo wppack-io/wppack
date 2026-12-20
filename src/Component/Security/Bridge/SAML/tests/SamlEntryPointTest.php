@@ -137,7 +137,7 @@ final class SamlEntryPointTest extends TestCase
             Request::create('https://example.com/wp-login.php'),
             new SamlMessageStore(),
         );
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         try {
             do_action('login_init');
@@ -160,7 +160,7 @@ final class SamlEntryPointTest extends TestCase
             Request::create('https://example.com/wp-login.php', 'POST'),
             new SamlMessageStore(),
         );
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         do_action('login_init');
 
@@ -179,7 +179,7 @@ final class SamlEntryPointTest extends TestCase
             Request::create('https://example.com/wp-login.php?action=logout'),
             new SamlMessageStore(),
         );
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         do_action('login_init');
 
@@ -206,7 +206,7 @@ final class SamlEntryPointTest extends TestCase
             Request::create('https://example.com/wp-login.php'),
             new SamlMessageStore(),
         );
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         try {
             do_action('login_init');
@@ -239,7 +239,7 @@ final class SamlEntryPointTest extends TestCase
             Request::create('https://example.com/wp-login.php?reauth=1&redirect_to=' . rawurlencode(admin_url())),
             new SamlMessageStore(),
         );
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         try {
             do_action('login_init');
@@ -275,7 +275,7 @@ final class SamlEntryPointTest extends TestCase
             Request::create('http://example.org/wp-login.php?redirect_to=' . urlencode($redirectTo)),
             new SamlMessageStore(),
         );
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         try {
             do_action('login_init');
@@ -309,7 +309,7 @@ final class SamlEntryPointTest extends TestCase
             Request::create('https://example.com/wp-login.php?action=logout'),
             new SamlMessageStore(),
         );
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         do_action('login_init');
 
@@ -349,7 +349,7 @@ final class SamlEntryPointTest extends TestCase
             Request::create('https://example.com/wp-login.php'),
             new SamlMessageStore(),
         );
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         try {
             do_action('login_init');
@@ -372,7 +372,7 @@ final class SamlEntryPointTest extends TestCase
             Request::create('https://example.com/wp-login.php'),
             new SamlMessageStore(),
         );
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         self::assertFalse(has_filter('login_url'));
         self::assertSame('https://example.com/wp-login.php', apply_filters('login_url', 'https://example.com/wp-login.php', ''));
@@ -444,7 +444,7 @@ final class SamlEntryPointTest extends TestCase
             Request::create('https://example.com/wp-login.php?saml_error=true'),
             new SamlMessageStore(),
         );
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         try {
             do_action('login_init');
@@ -474,7 +474,7 @@ final class SamlEntryPointTest extends TestCase
             Request::create('https://example.com/wp-login.php?loggedout=true'),
             new SamlMessageStore(),
         );
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         try {
             do_action('login_init');
@@ -499,7 +499,7 @@ final class SamlEntryPointTest extends TestCase
             Request::create('https://example.com/wp-login.php?action=lostpassword'),
             new SamlMessageStore(),
         );
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         try {
             do_action('login_init');
@@ -522,7 +522,7 @@ final class SamlEntryPointTest extends TestCase
             Request::create('https://example.com/wp-login.php?action=register'),
             new SamlMessageStore(),
         );
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         try {
             do_action('login_init');
@@ -545,7 +545,7 @@ final class SamlEntryPointTest extends TestCase
             Request::create('https://example.com/wp-login.php?action=postpass'),
             new SamlMessageStore(),
         );
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         do_action('login_init');
 

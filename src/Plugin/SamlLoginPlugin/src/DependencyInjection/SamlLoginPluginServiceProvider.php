@@ -209,9 +209,11 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
             ->addArgument(new Reference(SamlLoginConfiguration::class));
 
         $builder->register(SamlLoginForm::class)
+            ->setFactory([self::class, 'createLoginForm'])
             ->addArgument(new Reference(SamlEntryPoint::class))
             ->addArgument(new Reference(AuthenticationSession::class))
-            ->addArgument(new Reference(Request::class));
+            ->addArgument(new Reference(Request::class))
+            ->addArgument(new Reference(SamlLoginConfiguration::class));
 
         // Route Registry
         if (!$builder->hasDefinition(RouteRegistry::class)) {
@@ -316,6 +318,22 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
             $userRepository,
             $request,
             linkIsTheOnlyLogin: $config->ssoOnly && $config->linkExistingUsers === ExistingUserLinking::Never,
+            enabled: $config->isConfigured(),
+        );
+    }
+
+    public static function createLoginForm(
+        SamlEntryPoint $entryPoint,
+        AuthenticationSession $authSession,
+        Request $request,
+        SamlLoginConfiguration $config,
+    ): SamlLoginForm {
+        return new SamlLoginForm(
+            $entryPoint,
+            $authSession,
+            $request,
+            enabled: $config->isConfigured(),
+            ssoOnly: $config->ssoOnly,
         );
     }
 }

@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Security\Bridge\SAML;
 
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
+use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlSessionManager;
 
 /**
@@ -26,15 +28,12 @@ final class SamlLogoutListener
     ) {}
 
     /**
-     * @codeCoverageIgnore
+     * wp_logout: the user ID is the hook's first argument.
      */
-    public function register(): void
+    #[AsEventListener(event: 'wp_logout', priority: 5)]
+    public function onLogout(WordPressEvent $event): void
     {
-        add_action('wp_logout', [$this, 'onLogout'], 5);
-    }
-
-    public function onLogout(int $userId): void
-    {
+        $userId = (int) ($event->args[0] ?? 0);
         $nameId = $this->sessionManager->getNameId($userId);
 
         if ($nameId === null) {

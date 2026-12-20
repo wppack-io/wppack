@@ -16,6 +16,8 @@ namespace WPPack\Plugin\SamlLoginPlugin\Tests;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
+use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\SAML\Configuration\IdpSettings;
@@ -77,17 +79,43 @@ final class SamlLoginFormTest extends TestCase
     }
 
     #[Test]
-    public function registerAddsHooks(): void
+    public function theFormListensToTheLoginPage(): void
     {
-        $entryPoint = $this->createEntryPoint();
-        $request = Request::create('https://example.com/wp-login.php');
+        $listeners = [];
 
-        $form = new SamlLoginForm($entryPoint, $this->authSession, $request);
-        $form->register();
+        foreach ((new \ReflectionClass(SamlLoginForm::class))->getMethods() as $method) {
+            foreach ($method->getAttributes(AsEventListener::class) as $attribute) {
+                $listeners[$method->getName()] = $attribute->newInstance()->event;
+            }
+        }
 
-        self::assertSame(10, has_action('login_init', [$form, 'redirectLoggedInUser']));
-        self::assertSame(10, has_action('login_footer', [$form, 'renderButton']));
-        self::assertSame(10, has_filter('wp_login_errors', [$form, 'addSamlError']));
+        // The SSO-only redirect first: ?saml_error shows its error page
+        self::assertSame([
+            'redirectToIdp' => 'login_init',
+            'redirectLoggedInUser' => 'login_init',
+            'startLogin' => 'login_init',
+            'renderButton' => 'login_footer',
+            'addSamlError' => 'wp_login_errors',
+        ], $listeners);
+    }
+
+    #[Test]
+    public function untilSamlIsConfiguredTheFormDoesNothing(): void
+    {
+        $form = new SamlLoginForm($this->createEntryPoint(), $this->authSession, Request::create('https://example.com/wp-login.php?saml_error=true'), enabled: false);
+
+        ob_start();
+        $form->renderButton();
+        self::assertSame('', ob_get_clean());
+        self::assertSame([], self::errorsAfter($form, new \WP_Error())->get_error_codes());
+    }
+
+    private static function errorsAfter(SamlLoginForm $form, \WP_Error $errors): \WP_Error
+    {
+        $event = new WordPressEvent('wp_login_errors', [$errors]);
+        $form->addSamlError($event);
+
+        return $event->filterValue;
     }
 
     #[Test]
@@ -307,7 +335,7 @@ final class SamlLoginFormTest extends TestCase
         $request = Request::create('https://example.com/wp-login.php?saml_error=true');
 
         $form = new SamlLoginForm($entryPoint, $this->authSession, $request);
-        $errors = $form->addSamlError(new \WP_Error());
+        $errors = self::errorsAfter($form, new \WP_Error());
 
         self::assertSame('SAML authentication failed. Please try again.', $errors->get_error_message('saml_error'));
     }
@@ -319,7 +347,7 @@ final class SamlLoginFormTest extends TestCase
         $request = Request::create('https://example.com/wp-login.php');
 
         $form = new SamlLoginForm($entryPoint, $this->authSession, $request);
-        $errors = $form->addSamlError(new \WP_Error());
+        $errors = self::errorsAfter($form, new \WP_Error());
 
         self::assertEmpty($errors->get_error_codes());
     }
@@ -332,7 +360,7 @@ final class SamlLoginFormTest extends TestCase
 
         $form = new SamlLoginForm($entryPoint, $this->authSession, $request);
         $existing = new \WP_Error('invalid_username', 'Unknown username.');
-        $errors = $form->addSamlError($existing);
+        $errors = self::errorsAfter($form, $existing);
 
         self::assertSame('Unknown username.', $errors->get_error_message('invalid_username'));
         self::assertSame('SAML authentication failed. Please try again.', $errors->get_error_message('saml_error'));

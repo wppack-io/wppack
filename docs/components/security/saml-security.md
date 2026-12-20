@@ -228,16 +228,26 @@ AuthnRequest の ID は、それを始めたブラウザの Cookie のハッシ�
 
 IdP 起点の Response（InResponseTo のないもの）は、検証はしますがログインには使いません。IdP 起点の Response はどのブラウザから始まったかを確かめられず、同じ攻撃を防げないためです。`SamlAuthenticator` に `entryPoint` を渡すと、その場で SP 起点のログインを始め直します（`UnsolicitedResponseException` を受けた `onAuthenticationFailure()` が IdP へリダイレクト）。利用者は IdP にログイン済みなので、IdP はすぐに新しい Response を返し、IdP のアプリ一覧からのログインはそのまま使えます。RelayState がこのサイトの URL なら、それを戻り先にします。`entryPoint` を渡さない場合、IdP 起点の Response はログインエラーになります。
 
-#### SSO 専用構成（register）
+#### SSO 専用構成（onLoginInit）
 
-`register()` を呼ぶと、WordPress のフォームログインを無効化し、`wp-login.php` へのアクセスを IdP にリダイレクトします:
+`onLoginInit()` を `login_init` のリスナーから呼ぶと、WordPress のフォームログインを無効化し、`wp-login.php` へのアクセスを IdP にリダイレクトします。エントリーポイント自身はフックを登録しません（SAML Login プラグインでは `SamlLoginForm` が、SSO 専用のときだけ呼びます）:
 
 ```php
-// 一行で SSO 専用化
-$entryPoint->register();
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
+
+final class SsoOnlyLogin
+{
+    public function __construct(private readonly SamlEntryPoint $entryPoint) {}
+
+    #[AsEventListener(event: 'login_init')]
+    public function onLoginInit(): void
+    {
+        $this->entryPoint->onLoginInit();
+    }
+}
 ```
 
-内部で登録されるフック:
+`onLoginInit()` が行うこと:
 
 | フック | 説明 |
 |--------|------|

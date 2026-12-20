@@ -16,6 +16,7 @@ namespace WPPack\Plugin\SamlLoginPlugin\Tests;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\Authentication\BrowserBinding;
 use WPPack\Component\Security\AuthenticationSession;
@@ -82,7 +83,7 @@ final class SamlAccountLinksTest extends TestCase
     private function render(bool $linkIsTheOnlyLogin = false): string
     {
         ob_start();
-        $this->links(Request::create(admin_url('profile.php')), $linkIsTheOnlyLogin)->render(get_userdata($this->userId));
+        $this->links(Request::create(admin_url('profile.php')), $linkIsTheOnlyLogin)->render(new WordPressEvent('show_user_profile', [get_userdata($this->userId)]));
 
         return (string) ob_get_clean();
     }

@@ -36,18 +36,23 @@ final class SamlLogoutHandler
     ) {}
 
     /**
-     * Build and send a SAML LogoutRequest to the IdP.
-     *
-     * @return never
+     * Build and send a SAML LogoutRequest to the IdP. Without an IdP SLO URL
+     * (not configured, or SAML turned off since the user logged in) the
+     * logout stays local: it returns.
      */
     public function initiateLogout(?string $nameId, ?string $sessionIndex, ?string $returnTo = null): void
     {
         $config = $this->authFactory->getConfiguration();
+        $destination = $config->getIdpSloUrl();
+
+        if ($destination === null || $destination === '') {
+            return;
+        }
 
         $logoutRequest = new LogoutRequest();
         $logoutRequest->setID(Helper::generateID());
         $logoutRequest->setIssueInstant(new \DateTime());
-        $logoutRequest->setDestination($config->getIdpSloUrl());
+        $logoutRequest->setDestination($destination);
         $logoutRequest->setIssuer(new Issuer($config->getSpEntityId()));
 
         if ($nameId !== null) {

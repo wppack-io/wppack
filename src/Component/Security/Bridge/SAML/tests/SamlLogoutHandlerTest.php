@@ -88,6 +88,21 @@ final class SamlLogoutHandlerTest extends TestCase
     }
 
     #[Test]
+    public function withoutAnIdpSloUrlTheLogoutStaysLocal(): void
+    {
+        $factory = $this->createMock(SamlAuthFactory::class);
+        $factory->method('getConfiguration')->willReturn(new SamlConfiguration(
+            idpSettings: new IdpSettings(entityId: '', ssoUrl: '', sloUrl: null, x509Cert: ''),
+            spSettings: new SpSettings(entityId: 'https://sp.example.com/metadata', acsUrl: 'https://sp.example.com/acs'),
+        ));
+
+        // Returns instead of sending the browser to no URL
+        (new SamlLogoutHandler($factory))->initiateLogout('user@example.com', '_session123');
+
+        $this->addToAssertionCount(1);
+    }
+
+    #[Test]
     public function initiateLogoutUsesRedirectAfterLogoutAsFallback(): void
     {
         $configCalled = false;

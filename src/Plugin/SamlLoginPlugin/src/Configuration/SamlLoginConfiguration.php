@@ -85,6 +85,14 @@ final readonly class SamlLoginConfiguration
      *
      * Priority: constant > wp_options > env > default
      */
+    /**
+     * SAML logins need at least the IdP's entity ID and SSO URL.
+     */
+    public function isConfigured(): bool
+    {
+        return $this->idpEntityId !== '' && $this->idpSsoUrl !== '';
+    }
+
     public static function fromEnvironmentOrOptions(): self
     {
         // A network option: on a network the settings are the network's, which

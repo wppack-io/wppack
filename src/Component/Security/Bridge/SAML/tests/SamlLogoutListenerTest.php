@@ -16,6 +16,7 @@ namespace WPPack\Component\Security\Bridge\SAML\Tests;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\SAML\Configuration\IdpSettings;
 use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
@@ -58,7 +59,7 @@ final class SamlLogoutListenerTest extends TestCase
         $listener = new SamlLogoutListener($handler, $this->sessionManager);
 
         // No SAML session saved for this user
-        $listener->onLogout($this->userId);
+        $listener->onLogout(new WordPressEvent('wp_logout', [$this->userId]));
 
         // Should not throw or try to create SAML auth
         self::assertNull($this->sessionManager->getNameId($this->userId));
@@ -78,7 +79,7 @@ final class SamlLogoutListenerTest extends TestCase
         $listener = new SamlLogoutListener($handler, $this->sessionManager);
 
         try {
-            $listener->onLogout($this->userId);
+            $listener->onLogout(new WordPressEvent('wp_logout', [$this->userId]));
         } catch (\Throwable) {
             // initiateLogout throws due to spy factory
         }
@@ -106,7 +107,7 @@ final class SamlLogoutListenerTest extends TestCase
         $listener = new SamlLogoutListener($handler, $this->sessionManager);
 
         try {
-            $listener->onLogout($this->userId);
+            $listener->onLogout(new WordPressEvent('wp_logout', [$this->userId]));
         } catch (\Throwable) {
             // initiateLogout throws via spy
         }

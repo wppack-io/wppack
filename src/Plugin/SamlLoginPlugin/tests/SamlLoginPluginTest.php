@@ -19,6 +19,8 @@ use PHPUnit\Framework\TestCase;
 use WPPack\Component\Admin\AdminPageRegistry;
 use WPPack\Component\DependencyInjection\Container;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\EventDispatcher\DependencyInjection\RegisterEventListenersPass;
+use WPPack\Component\EventDispatcher\EventDispatcher;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Option\OptionManager;
 use WPPack\Component\Rest\RestRegistry;
@@ -27,6 +29,7 @@ use WPPack\Component\Sanitizer\Sanitizer;
 use WPPack\Plugin\SamlLoginPlugin\Admin\SamlLoginSettingsController;
 use WPPack\Plugin\SamlLoginPlugin\Admin\SamlLoginSettingsPage;
 use WPPack\Plugin\SamlLoginPlugin\Configuration\SamlLoginConfiguration;
+use WPPack\Plugin\SamlLoginPlugin\SamlAccountLinks;
 use WPPack\Plugin\SamlLoginPlugin\SamlLoginForm;
 use WPPack\Plugin\SamlLoginPlugin\SamlLoginPlugin;
 
@@ -129,6 +132,60 @@ final class SamlLoginPluginTest extends TestCase
         remove_all_actions('network_admin_menu');
         remove_all_actions('admin_enqueue_scripts');
         remove_all_actions('rest_api_init');
+    }
+
+    #[Test]
+    public function theListenersAreOnTheirHooksOnceTheContainerIsBooted(): void
+    {
+        // As the kernel does, with another plugin adding the same pass
+        $builder = new ContainerBuilder();
+        $builder->getSymfonyBuilder()->register(Request::class, Request::class)->setSynthetic(true)->setPublic(true);
+        $plugin = new SamlLoginPlugin(__FILE__);
+        $plugin->register($builder);
+
+        foreach ([...$plugin->getCompilerPasses(), new RegisterEventListenersPass()] as $pass) {
+            $builder->addCompilerPass($pass);
+        }
+
+        $hooks = ['login_init', 'login_footer', 'wp_login_errors', 'show_user_profile', 'admin_post_' . SamlAccountLinks::LINK_ACTION, 'admin_post_' . SamlAccountLinks::UNLINK_ACTION, 'admin_notices', 'wp_logout'];
+        $before = array_map(static fn(string $hook): int => self::callbackCount($hook), $hooks);
+        $saved = array_map(static fn(string $hook): ?\WP_Hook => isset($GLOBALS['wp_filter'][$hook]) ? clone $GLOBALS['wp_filter'][$hook] : null, $hooks);
+
+        try {
+            $container = $builder->compile();
+            $builder->getSymfonyBuilder()->set(Request::class, Request::create('https://example.com/wp-login.php'));
+            $container->get(EventDispatcher::class);
+
+            $added = array_combine($hooks, array_map(static fn(string $hook, int $count): int => self::callbackCount($hook) - $count, $hooks, $before));
+        } finally {
+            // The listeners stay out of the other tests
+            foreach ($hooks as $i => $hook) {
+                if ($saved[$i] === null) {
+                    unset($GLOBALS['wp_filter'][$hook]);
+                } else {
+                    $GLOBALS['wp_filter'][$hook] = $saved[$i];
+                }
+            }
+        }
+
+        self::assertSame([
+            'login_init' => 3,
+            'login_footer' => 1,
+            'wp_login_errors' => 1,
+            'show_user_profile' => 1,
+            'admin_post_' . SamlAccountLinks::LINK_ACTION => 1,
+            'admin_post_' . SamlAccountLinks::UNLINK_ACTION => 1,
+            'admin_notices' => 1,
+            // The SLO and forgetting the browser
+            'wp_logout' => 2,
+        ], $added);
+    }
+
+    private static function callbackCount(string $hook): int
+    {
+        $wpHook = $GLOBALS['wp_filter'][$hook] ?? null;
+
+        return $wpHook instanceof \WP_Hook ? array_sum(array_map('count', $wpHook->callbacks)) : 0;
     }
 
     #[Test]

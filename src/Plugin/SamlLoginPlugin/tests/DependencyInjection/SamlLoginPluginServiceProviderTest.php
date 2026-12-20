@@ -494,7 +494,7 @@ final class SamlLoginPluginServiceProviderTest extends TestCase
 
         $definition = $this->builder->findDefinition(SamlLoginForm::class);
         $arguments = $definition->getArguments();
-        self::assertCount(3, $arguments);
+        self::assertCount(4, $arguments);
         self::assertInstanceOf(Reference::class, $arguments[0]);
         self::assertSame(SamlEntryPoint::class, (string) $arguments[0]);
         self::assertInstanceOf(Reference::class, $arguments[1]);

@@ -41,62 +41,61 @@ final class SamlEntryPoint
     ) {}
 
     /**
-     * Register WordPress hooks for SSO-only configuration.
+     * login_init of an SSO-only site: wp-login.php sends the browser to the
+     * IdP instead of showing the login form. Call it from a login_init
+     * listener (the SAML Login plugin's SamlLoginForm does).
      *
-     * login_init action redirects GET requests to IdP.
-     * Allowed actions that bypass the redirect: logout, postpass.
-     * The loggedout parameter redirects to home_url() to avoid re-authentication loop.
+     * GET requests go to the IdP, except logout and postpass. ?loggedout goes
+     * to home_url(): the IdP's live session would log the user in again.
      *
      * Login links keep pointing at wp-login.php, which sends the browser on to
      * the IdP: an AuthnRequest is made when someone logs in, not each time a
      * page renders a login link.
      */
-    public function register(): void
+    public function onLoginInit(): void
     {
-        add_action('login_init', function (): void {
-            // SSO-only: show error page instead of login form
-            if ($this->request->query->has('saml_error')) {
-                wp_die(
-                    'SAML authentication failed. Please contact your administrator.',
-                    'Authentication Error',
-                    ['response' => 403, 'back_link' => false],
-                );
-            }
+        // SSO-only: show error page instead of login form
+        if ($this->request->query->has('saml_error')) {
+            wp_die(
+                'SAML authentication failed. Please contact your administrator.',
+                'Authentication Error',
+                ['response' => 403, 'back_link' => false],
+            );
+        }
 
-            // Without SLO, logout lands on ?loggedout=true at wp-login.php.
-            // Redirecting to IdP would re-authenticate via live IdP session, so send to home_url().
-            if ($this->request->query->has('loggedout')) {
-                wp_safe_redirect(home_url());
+        // Without SLO, logout lands on ?loggedout=true at wp-login.php.
+        // Redirecting to IdP would re-authenticate via live IdP session, so send to home_url().
+        if ($this->request->query->has('loggedout')) {
+            wp_safe_redirect(home_url());
+            exit;
+        }
+
+        $action = $this->request->query->getString('action');
+
+        // Interim-login (session expired modal): skip redirect, let WP show
+        // the login form with SSO buttons opening in a new tab.
+        if ($this->request->query->has('interim-login')) {
+            return;
+        }
+
+        if ($this->request->isMethod('GET')
+            && $action !== 'logout'
+            && $action !== 'postpass'
+        ) {
+            $redirectTo = $this->request->query->getString('redirect_to');
+            $destination = $redirectTo !== ''
+                ? wp_validate_redirect($redirectTo, admin_url())
+                : admin_url();
+
+            // reauth: wp-admin did not accept the session (auth_redirect()).
+            // Sending the user back there would loop; log in again instead.
+            if ($this->authSession->isLoggedIn() && !$this->request->query->has('reauth')) {
+                wp_safe_redirect($destination);
                 exit;
             }
 
-            $action = $this->request->query->getString('action');
-
-            // Interim-login (session expired modal): skip redirect, let WP show
-            // the login form with SSO buttons opening in a new tab.
-            if ($this->request->query->has('interim-login')) {
-                return;
-            }
-
-            if ($this->request->isMethod('GET')
-                && $action !== 'logout'
-                && $action !== 'postpass'
-            ) {
-                $redirectTo = $this->request->query->getString('redirect_to');
-                $destination = $redirectTo !== ''
-                    ? wp_validate_redirect($redirectTo, admin_url())
-                    : admin_url();
-
-                // reauth: wp-admin did not accept the session (auth_redirect()).
-                // Sending the user back there would loop; log in again instead.
-                if ($this->authSession->isLoggedIn() && !$this->request->query->has('reauth')) {
-                    wp_safe_redirect($destination);
-                    exit;
-                }
-
-                $this->start($destination);
-            }
-        });
+            $this->start($destination);
+        }
     }
 
     /**
