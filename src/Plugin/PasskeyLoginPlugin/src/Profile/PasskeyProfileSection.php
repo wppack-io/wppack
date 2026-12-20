@@ -39,6 +39,11 @@ final class PasskeyProfileSection
     {
         $hookSuffix = $event->args[0] ?? null;
 
+        // Passkeys off: their REST routes are not registered either
+        if (!$this->config->enabled) {
+            return;
+        }
+
         if ($hookSuffix !== 'profile.php' && $hookSuffix !== 'user-edit.php') {
             return;
         }
@@ -88,7 +93,7 @@ final class PasskeyProfileSection
     {
         $user = $event->args[0] ?? null;
 
-        if (!$user instanceof \WP_User) {
+        if (!$this->config->enabled || !$user instanceof \WP_User) {
             return;
         }
 

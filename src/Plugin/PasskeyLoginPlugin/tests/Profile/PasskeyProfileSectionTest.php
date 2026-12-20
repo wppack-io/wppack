@@ -68,6 +68,20 @@ final class PasskeyProfileSectionTest extends TestCase
     }
 
     #[Test]
+    public function whilePasskeysAreOffTheProfileShowsNothing(): void
+    {
+        $section = $this->section(new PasskeyLoginConfiguration(enabled: false));
+        $section->setPluginFile('/nonexistent/wppack-passkey-login.php');
+
+        $section->enqueueOnProfilePage(new WordPressEvent('admin_enqueue_scripts', ['profile.php']));
+        ob_start();
+        $section->render(new WordPressEvent('show_user_profile', [new \WP_User($this->userId)]));
+
+        self::assertSame('', ob_get_clean());
+        self::assertFalse(wp_script_is('wppack-passkey-login-profile', 'enqueued'));
+    }
+
+    #[Test]
     public function enqueueNoOpsOnNonProfilePage(): void
     {
         $section = $this->section();
