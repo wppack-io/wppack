@@ -374,16 +374,26 @@ $loginUrl = $entryPoint->getLoginUrl(returnTo: admin_url());
 echo '<a href="' . esc_attr($loginUrl) . '">OAuth ログイン</a>';
 ```
 
-#### SSO 専用構成（register）
+#### SSO 専用構成（onLoginInit）
 
-`register()` を呼ぶと、WordPress のフォームログインを無効化し、`wp-login.php` へのアクセスを IdP にリダイレクトします:
+`onLoginInit()` を `login_init` のリスナーから呼ぶと、WordPress のフォームログインを無効化し、`wp-login.php` へのアクセスを IdP にリダイレクトします。エントリーポイント自身はフックを登録しません（OAuth Login プラグインでは `OAuthLoginForm` が、SSO 専用でプロバイダーが 1 つのときだけ呼びます）:
 
 ```php
-// 一行で SSO 専用化
-$entryPoint->register();
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
+
+final class SsoOnlyLogin
+{
+    public function __construct(private readonly OAuthEntryPoint $entryPoint) {}
+
+    #[AsEventListener(event: 'login_init')]
+    public function onLoginInit(): void
+    {
+        $this->entryPoint->onLoginInit();
+    }
+}
 ```
 
-内部で登録されるフック:
+`onLoginInit()` が行うこと:
 
 | フック | 説明 |
 |--------|------|

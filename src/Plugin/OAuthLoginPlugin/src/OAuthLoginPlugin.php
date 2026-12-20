@@ -18,6 +18,7 @@ use WPPack\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use WPPack\Component\DependencyInjection\Container;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
 use WPPack\Component\EventDispatcher\DependencyInjection\RegisterEventListenersPass;
+use WPPack\Component\EventDispatcher\EventDispatcher;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Kernel\AbstractPlugin;
 use WPPack\Component\Kernel\Attribute\TextDomain;
@@ -94,6 +95,12 @@ class OAuthLoginPlugin extends AbstractPlugin
         $authManager = $container->get(AuthenticationManager::class);
         $authManager->register();
 
+        // The login form and the profile's account links listen through the
+        // dispatcher (#[AsEventListener]): creating it adds them to their hooks
+        if ($container->has(EventDispatcher::class)) {
+            $container->get(EventDispatcher::class);
+        }
+
         /** @var Request $request */
         $request = $container->get(Request::class);
 
@@ -102,9 +109,7 @@ class OAuthLoginPlugin extends AbstractPlugin
         $router = $container->get(RouteRegistry::class);
         $this->router = $router;
 
-        // Build entry point map and register per-provider routes
-        $entryPoints = [];
-
+        // Per-provider routes
         foreach ($config->providers as $name => $providerConfig) {
             $entryPointId = OAuthEntryPoint::class . '.' . $name;
             if (!$container->has($entryPointId)) {
@@ -112,35 +117,12 @@ class OAuthLoginPlugin extends AbstractPlugin
             }
             /** @var OAuthEntryPoint $entryPoint */
             $entryPoint = $container->get($entryPointId);
-            $entryPoints[$name] = $entryPoint;
 
             $authorizeController = new OAuthAuthorizeController($entryPoint, $request);
 
             $router->addRoute($config->getAuthorizePath($name), $authorizeController, name: 'oauth_' . $name . '_authorize', methods: ['GET']);
             $router->addRoute($config->getCallbackPath($name), $container->get(OAuthCallbackController::class), name: 'oauth_' . $name . '_callback', methods: ['GET', 'POST']);
             $router->addRoute($config->getVerifyPath($name), $container->get(OAuthVerifyController::class), name: 'oauth_' . $name . '_verify', methods: ['POST']);
-        }
-
-        /** @var OAuthLoginForm $loginForm */
-        $loginForm = $container->get(OAuthLoginForm::class);
-
-        // Register login form or SSO-only entry point
-        if ($config->ssoOnly) {
-            // In SSO-only mode with a single provider, redirect directly
-            if (\count($entryPoints) === 1) {
-                $singleEntryPoint = reset($entryPoints);
-                $singleEntryPoint->register();
-            }
-        }
-
-        // Always register login form for SSO buttons (needed for interim-login modal)
-        $loginForm->register(ssoOnly: $config->ssoOnly);
-
-        // Link or unlink accounts from the user's profile
-        if ($container->has(OAuthAccountLinks::class)) {
-            /** @var OAuthAccountLinks $accountLinks */
-            $accountLinks = $container->get(OAuthAccountLinks::class);
-            $accountLinks->register();
         }
     }
 

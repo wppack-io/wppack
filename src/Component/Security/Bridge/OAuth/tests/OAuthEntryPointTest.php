@@ -143,7 +143,7 @@ final class OAuthEntryPointTest extends TestCase
         $provider = $this->createMock(ProviderInterface::class);
         $provider->expects(self::never())->method('getAuthorizationUrl');
 
-        $this->createEntryPoint(provider: $provider)->register();
+        add_action('login_init', [$this->createEntryPoint(provider: $provider), 'onLoginInit']);
 
         self::assertSame(
             'https://example.com/wp-login.php',
@@ -161,7 +161,7 @@ final class OAuthEntryPointTest extends TestCase
             throw new \RuntimeException('redirect intercepted');
         });
 
-        $this->createEntryPoint(request: Request::create('https://example.com/wp-login.php?oauth_error=1'))->register();
+        add_action('login_init', [$this->createEntryPoint(request: Request::create('https://example.com/wp-login.php?oauth_error=1')), 'onLoginInit']);
 
         do_action('login_init');
         remove_all_filters('wp_redirect');
@@ -318,7 +318,7 @@ final class OAuthEntryPointTest extends TestCase
             request: Request::create('https://example.com/wp-login.php'),
         );
 
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         try {
             do_action('login_init');
@@ -346,7 +346,7 @@ final class OAuthEntryPointTest extends TestCase
             request: Request::create('https://example.com/wp-login.php', 'POST'),
         );
 
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         do_action('login_init');
 
@@ -370,7 +370,7 @@ final class OAuthEntryPointTest extends TestCase
             request: Request::create('https://example.com/wp-login.php?action=logout'),
         );
 
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         do_action('login_init');
 
@@ -397,7 +397,7 @@ final class OAuthEntryPointTest extends TestCase
             request: Request::create('https://example.com/wp-login.php'),
         );
 
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         do_action('login_init');
 
@@ -423,7 +423,7 @@ final class OAuthEntryPointTest extends TestCase
             provider: $provider,
             request: Request::create('https://example.com/wp-login.php?reauth=1'),
         );
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         try {
             do_action('login_init');
@@ -458,7 +458,7 @@ final class OAuthEntryPointTest extends TestCase
             request: Request::create('https://example.com/wp-login.php?redirect_to=' . urlencode('https://example.com/wp-admin/edit.php')),
         );
 
-        $entryPoint->register();
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
 
         try {
             do_action('login_init');

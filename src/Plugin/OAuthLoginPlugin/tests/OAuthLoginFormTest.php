@@ -16,6 +16,8 @@ namespace WPPack\Plugin\OAuthLoginPlugin\Tests;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
+use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Plugin\OAuthLoginPlugin\Configuration\OAuthLoginConfiguration;
@@ -86,18 +88,31 @@ final class OAuthLoginFormTest extends TestCase
     }
 
     #[Test]
-    public function registerAddsHooks(): void
+    public function theFormListensToTheLoginPage(): void
     {
-        $providers = $this->createProviders();
-        $config = $this->createConfig();
-        $request = Request::create('https://example.com/wp-login.php');
+        $listeners = [];
 
-        $form = new OAuthLoginForm($providers, $config, $this->authSession, $request);
-        $form->register();
+        foreach ((new \ReflectionClass(OAuthLoginForm::class))->getMethods() as $method) {
+            foreach ($method->getAttributes(AsEventListener::class) as $attribute) {
+                $listeners[$method->getName()] = $attribute->newInstance()->event;
+            }
+        }
 
-        self::assertSame(10, has_action('login_init', [$form, 'redirectLoggedInUser']));
-        self::assertSame(10, has_action('login_footer', [$form, 'renderButtons']));
-        self::assertSame(10, has_filter('wp_login_errors', [$form, 'addOAuthError']));
+        // The SSO-only redirect first: ?oauth_error shows its error page
+        self::assertSame([
+            'redirectToIdp' => 'login_init',
+            'redirectLoggedInUser' => 'login_init',
+            'renderButtons' => 'login_footer',
+            'addOAuthError' => 'wp_login_errors',
+        ], $listeners);
+    }
+
+    private static function errorsAfter(OAuthLoginForm $form, \WP_Error $errors): \WP_Error
+    {
+        $event = new WordPressEvent('wp_login_errors', [$errors]);
+        $form->addOAuthError($event);
+
+        return $event->filterValue;
     }
 
     #[Test]
@@ -143,7 +158,7 @@ final class OAuthLoginFormTest extends TestCase
         $request = Request::create('https://example.com/wp-login.php?oauth_error=1');
 
         $form = new OAuthLoginForm($providers, $config, $this->authSession, $request);
-        $errors = $form->addOAuthError(new \WP_Error());
+        $errors = self::errorsAfter($form, new \WP_Error());
 
         self::assertSame('OAuth authentication failed. Please try again.', $errors->get_error_message('oauth_error'));
     }
@@ -156,7 +171,7 @@ final class OAuthLoginFormTest extends TestCase
         $request = Request::create('https://example.com/wp-login.php');
 
         $form = new OAuthLoginForm($providers, $config, $this->authSession, $request);
-        $errors = $form->addOAuthError(new \WP_Error());
+        $errors = self::errorsAfter($form, new \WP_Error());
 
         self::assertEmpty($errors->get_error_codes());
     }
@@ -170,7 +185,7 @@ final class OAuthLoginFormTest extends TestCase
 
         $form = new OAuthLoginForm($providers, $config, $this->authSession, $request);
         $existing = new \WP_Error('invalid_username', 'Unknown username.');
-        $errors = $form->addOAuthError($existing);
+        $errors = self::errorsAfter($form, $existing);
 
         self::assertSame('Unknown username.', $errors->get_error_message('invalid_username'));
         self::assertSame('OAuth authentication failed. Please try again.', $errors->get_error_message('oauth_error'));

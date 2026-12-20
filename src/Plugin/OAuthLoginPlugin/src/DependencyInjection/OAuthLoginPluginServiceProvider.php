@@ -191,12 +191,19 @@ final class OAuthLoginPluginServiceProvider implements ServiceProviderInterface
             ->addArgument(new Reference(UserRepositoryInterface::class))
             ->addArgument(new Reference(Request::class));
 
-        // Login Form
+        // Login Form. SSO-only with one provider: wp-login.php goes to its IdP
+        $completeProviders = array_values(array_filter(
+            $config->providers,
+            static fn(ProviderConfiguration $p) => self::isProviderConfigComplete($p),
+        ));
         $builder->register(OAuthLoginForm::class)
             ->setFactory([self::class, 'createLoginForm'])
             ->addArgument(new Reference(OAuthLoginConfiguration::class))
             ->addArgument(new Reference(AuthenticationSession::class))
-            ->addArgument(new Reference(Request::class));
+            ->addArgument(new Reference(Request::class))
+            ->addArgument($config->ssoOnly && \count($completeProviders) === 1
+                ? new Reference(OAuthEntryPoint::class . '.' . $completeProviders[0]->name)
+                : null);
     }
 
     private function registerProvider(
@@ -462,6 +469,7 @@ final class OAuthLoginPluginServiceProvider implements ServiceProviderInterface
         OAuthLoginConfiguration $config,
         AuthenticationSession $authSession,
         Request $request,
+        ?OAuthEntryPoint $ssoOnlyEntryPoint = null,
     ): OAuthLoginForm {
         $completeProviders = array_filter(
             $config->providers,
@@ -473,6 +481,7 @@ final class OAuthLoginPluginServiceProvider implements ServiceProviderInterface
             config: $config,
             authSession: $authSession,
             request: $request,
+            ssoOnlyEntryPoint: $ssoOnlyEntryPoint,
         );
     }
 }

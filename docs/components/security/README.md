@@ -204,7 +204,7 @@ WordPress のデフォルトフォーム認証を無効化し、OAuth / SAML の
 
 **ポイント:**
 - `FormLoginAuthenticator` を登録しない
-- `EntryPoint::register()` で `wp-login.php` を IdP へリダイレクト
+- `login_init` のリスナーから `EntryPoint::onLoginInit()` を呼び、`wp-login.php` を IdP へリダイレクト
 - `CookieAuthenticator` はセッション維持に必要なため**必ず残す**（OAuth/SAML の初回認証後、以降のリクエストは Cookie ベースで認証されるため）
 
 ```php
@@ -213,16 +213,17 @@ $manager->addAuthenticator($oauthAuthenticator);  // or $samlAuthenticator
 $manager->addAuthenticator($cookieAuthenticator);
 // FormLoginAuthenticator は登録しない
 
-// 2. EntryPoint を登録（login_url フィルター + login_init リダイレクト）
-$entryPoint->register();
+// 2. login_init で EntryPoint に任せる
+#[AsEventListener(event: 'login_init')]
+public function onLoginInit(): void
+{
+    $this->entryPoint->onLoginInit();
+}
 ```
 
-`register()` は内部で以下の WordPress フックを登録します:
+`onLoginInit()` は `wp-login.php` への GET アクセスを IdP にリダイレクトします。エントリーポイント自身はフックを登録しません。`login_url` フィルターも使いません（ログイン画面のリンクを描画するたびに認可リクエストを発行しないため）。
 
-- **`login_url` フィルター**: `wp-login.php` の URL を IdP ログイン URL に差し替え
-- **`login_init` アクション**: `wp-login.php` への直接 GET アクセスを IdP にリダイレクト
-
-`login_init` では `$_GET['action']` がある場合（`logout`, `lostpassword` 等）はリダイレクトしません。これにより WordPress 標準のログアウト・パスワードリセットフローを維持します。
+`logout` などの `action` パラメータが付いたアクセスは、WordPress 標準のフローを残すためにリダイレクトしないことがあります。どの `action` を通すかは Bridge ごとに異なります。
 
 EntryPoint の詳細は各 Bridge ドキュメントを参照してください:
 - OAuth: [OAuthEntryPoint](./oauth-security.md)

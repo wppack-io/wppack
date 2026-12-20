@@ -13,34 +13,48 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\OAuthLoginPlugin;
 
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
+use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\OAuth\Assets\ProviderIcons;
+use WPPack\Component\Security\Bridge\OAuth\OAuthEntryPoint;
 use WPPack\Plugin\OAuthLoginPlugin\Configuration\OAuthLoginConfiguration;
 use WPPack\Plugin\OAuthLoginPlugin\Configuration\ProviderConfiguration;
 
+/**
+ * The login page: the providers' buttons, their errors, and, on an SSO-only
+ * site with one provider, the redirect to its IdP.
+ */
 class OAuthLoginForm
 {
-    private bool $ssoOnly = false;
+    private readonly bool $ssoOnly;
 
     /**
      * @param list<ProviderConfiguration> $providers
+     * @param OAuthEntryPoint|null        $ssoOnlyEntryPoint The one provider's entry point of an SSO-only site
      */
     public function __construct(
         private readonly array $providers,
         private readonly OAuthLoginConfiguration $config,
         private readonly AuthenticationSession $authSession,
         private readonly Request $request,
-    ) {}
-
-    public function register(bool $ssoOnly = false): void
-    {
-        $this->ssoOnly = $ssoOnly;
-        add_action('login_init', [$this, 'redirectLoggedInUser']);
-        add_action('login_footer', [$this, 'renderButtons']);
-        add_filter('wp_login_errors', [$this, 'addOAuthError']);
+        private readonly ?OAuthEntryPoint $ssoOnlyEntryPoint = null,
+    ) {
+        $this->ssoOnly = $config->ssoOnly;
     }
 
+    /**
+     * SSO-only with one provider: wp-login.php sends the browser to its IdP.
+     * Before the other login_init listener.
+     */
+    #[AsEventListener(event: 'login_init')]
+    public function redirectToIdp(): void
+    {
+        $this->ssoOnlyEntryPoint?->onLoginInit();
+    }
+
+    #[AsEventListener(event: 'login_init')]
     public function redirectLoggedInUser(): void
     {
         if (!$this->authSession->isLoggedIn()
@@ -63,6 +77,7 @@ class OAuthLoginForm
         exit;
     }
 
+    #[AsEventListener(event: 'login_footer')]
     public function renderButtons(): void
     {
         if ($this->providers === []) {
@@ -172,12 +187,16 @@ class OAuthLoginForm
         return $this->ssoOnly ? 'true' : 'false';
     }
 
-    public function addOAuthError(\WP_Error $errors): \WP_Error
+    /**
+     * wp_login_errors: the errors (WP_Error) are the filter's value.
+     */
+    #[AsEventListener(event: 'wp_login_errors')]
+    public function addOAuthError(WordPressEvent $event): void
     {
-        if ($this->request->query->has('oauth_error')) {
+        $errors = $event->filterValue;
+
+        if ($errors instanceof \WP_Error && $this->request->query->has('oauth_error')) {
             $errors->add('oauth_error', 'OAuth authentication failed. Please try again.');
         }
-
-        return $errors;
     }
 }

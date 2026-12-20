@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\OAuthLoginPlugin;
 
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
+use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\Authentication\BrowserBinding;
 use WPPack\Component\Security\Authentication\ExistingUserLinking;
@@ -49,26 +51,25 @@ final class OAuthAccountLinks
         private readonly BrowserBinding $browserBinding = new BrowserBinding(OAuthEntryPoint::BINDING_COOKIE_NAME),
     ) {}
 
-    public function register(): void
-    {
-        add_action('show_user_profile', [$this, 'render']);
-        add_action('admin_post_' . self::UNLINK_ACTION, [$this, 'unlink']);
-        add_action('admin_notices', [$this, 'renderNotice']);
-        add_action('wp_logout', [$this, 'forgetBrowser']);
-    }
-
     /**
      * wp_logout: a link the user started and left at the IdP must not
      * complete for whoever signs in there next in this browser.
      */
+    #[AsEventListener(event: 'wp_logout')]
     public function forgetBrowser(): void
     {
         $this->browserBinding->forget();
     }
 
-    public function render(\WP_User $user): void
+    /**
+     * show_user_profile: the user (WP_User) is the hook's first argument.
+     */
+    #[AsEventListener(event: 'show_user_profile')]
+    public function render(WordPressEvent $event): void
     {
-        if ($this->providers === []) {
+        $user = $event->args[0] ?? null;
+
+        if ($this->providers === [] || !$user instanceof \WP_User) {
             return;
         }
 
@@ -120,6 +121,7 @@ final class OAuthAccountLinks
      * admin-post.php?action=wppack_oauth_unlink&provider=…: unlink the
      * logged-in user's account of that provider.
      */
+    #[AsEventListener(event: 'admin_post_' . self::UNLINK_ACTION)]
     public function unlink(): void
     {
         $name = $this->request->query->getString('provider');
@@ -143,6 +145,7 @@ final class OAuthAccountLinks
         exit;
     }
 
+    #[AsEventListener(event: 'admin_notices')]
     public function renderNotice(): void
     {
         $notice = match (true) {

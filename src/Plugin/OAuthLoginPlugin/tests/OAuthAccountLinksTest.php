@@ -16,6 +16,7 @@ namespace WPPack\Plugin\OAuthLoginPlugin\Tests;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\Authentication\BrowserBinding;
 use WPPack\Component\Security\Authentication\ExistingUserLinking;
@@ -83,7 +84,7 @@ final class OAuthAccountLinksTest extends TestCase
         update_user_meta($this->userId, '_wppack_oauth_sub_github', 'gh-123');
 
         ob_start();
-        $this->links(Request::create(admin_url('profile.php')))->render(get_userdata($this->userId));
+        $this->links(Request::create(admin_url('profile.php')))->render(new WordPressEvent('show_user_profile', [get_userdata($this->userId)]));
         $html = (string) ob_get_clean();
 
         self::assertStringContainsString('Linked Accounts', $html);
@@ -103,7 +104,7 @@ final class OAuthAccountLinksTest extends TestCase
         update_user_meta($this->userId, '_wppack_oauth_sub_github', 'gh-123');
 
         ob_start();
-        $this->links(Request::create(admin_url('profile.php')), ssoOnly: true)->render(get_userdata($this->userId));
+        $this->links(Request::create(admin_url('profile.php')), ssoOnly: true)->render(new WordPressEvent('show_user_profile', [get_userdata($this->userId)]));
         $html = (string) ob_get_clean();
 
         // GitHub logins never link existing users, and nothing else is linked
@@ -118,7 +119,7 @@ final class OAuthAccountLinksTest extends TestCase
         update_user_meta($this->userId, '_wppack_oauth_sub_google', 'g-123');
 
         ob_start();
-        $this->links(Request::create(admin_url('profile.php')), ssoOnly: true)->render(get_userdata($this->userId));
+        $this->links(Request::create(admin_url('profile.php')), ssoOnly: true)->render(new WordPressEvent('show_user_profile', [get_userdata($this->userId)]));
         $html = (string) ob_get_clean();
 
         self::assertStringContainsString('provider=github', $html);
@@ -133,7 +134,7 @@ final class OAuthAccountLinksTest extends TestCase
         update_user_meta($this->userId, '_wppack_oauth_sub_google', 'g-123');
 
         ob_start();
-        $this->links(Request::create(admin_url('profile.php')), ssoOnly: true)->render(get_userdata($this->userId));
+        $this->links(Request::create(admin_url('profile.php')), ssoOnly: true)->render(new WordPressEvent('show_user_profile', [get_userdata($this->userId)]));
         $html = (string) ob_get_clean();
 
         self::assertStringContainsString('cannot be unlinked', $html);
@@ -148,7 +149,7 @@ final class OAuthAccountLinksTest extends TestCase
         unset($_SERVER['HTTPS']);
 
         ob_start();
-        $links->render(get_userdata($this->userId));
+        $links->render(new WordPressEvent('show_user_profile', [get_userdata($this->userId)]));
         $html = (string) ob_get_clean();
 
         // Apple posts its callback from its own origin: no Lax cookie

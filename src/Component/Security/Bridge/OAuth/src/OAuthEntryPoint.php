@@ -60,44 +60,43 @@ final class OAuthEntryPoint
     }
 
     /**
-     * Register WordPress hooks for SSO-only configuration.
-     *
-     * Replaces wp-login.php with IdP login: login_init redirects GET requests
-     * to the IdP (skips ?action= for logout/lostpassword, and ?oauth_error so
-     * a failed login shows its error instead of starting another).
+     * login_init of an SSO-only site with this one provider: wp-login.php
+     * sends the browser to the IdP instead of showing the login form. Call
+     * it from a login_init listener (the OAuth Login plugin's OAuthLoginForm
+     * does). GET requests go to the IdP, except ?action= (logout,
+     * lostpassword) and ?oauth_error, so that a failed login shows its error
+     * instead of starting another.
      *
      * There is no login_url filter: every login link on a page would start an
      * authorization request, store its state and set the binding cookie just
      * to render the page. Login links keep pointing at wp-login.php, which
      * redirects here when visited.
      */
-    public function register(): void
+    public function onLoginInit(): void
     {
-        add_action('login_init', function (): void {
-            // Interim-login (session expired modal): skip redirect, let WP show
-            // the login form with SSO buttons opening in a new tab.
-            if ($this->request->query->has('interim-login')) {
+        // Interim-login (session expired modal): skip redirect, let WP show
+        // the login form with SSO buttons opening in a new tab.
+        if ($this->request->query->has('interim-login')) {
+            return;
+        }
+
+        if ($this->request->query->has('oauth_error')) {
+            return;
+        }
+
+        if ($this->request->isMethod('GET') && !$this->request->query->has('action')) {
+            // reauth: wp-admin did not accept the session (auth_redirect()),
+            // so the user logs in again
+            if ($this->authSession->isLoggedIn() && !$this->request->query->has('reauth')) {
                 return;
             }
 
-            if ($this->request->query->has('oauth_error')) {
-                return;
-            }
-
-            if ($this->request->isMethod('GET') && !$this->request->query->has('action')) {
-                // reauth: wp-admin did not accept the session (auth_redirect()),
-                // so the user logs in again
-                if ($this->authSession->isLoggedIn() && !$this->request->query->has('reauth')) {
-                    return;
-                }
-
-                $redirectTo = $this->request->query->getString('redirect_to');
-                $returnTo = $redirectTo !== ''
-                    ? wp_validate_redirect($redirectTo, admin_url())
-                    : admin_url();
-                $this->start($returnTo);
-            }
-        });
+            $redirectTo = $this->request->query->getString('redirect_to');
+            $returnTo = $redirectTo !== ''
+                ? wp_validate_redirect($redirectTo, admin_url())
+                : admin_url();
+            $this->start($returnTo);
+        }
     }
 
     /**

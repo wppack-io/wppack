@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace WPPack\Plugin\OAuthLoginPlugin\Tests;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Admin\AdminPageRegistry;
@@ -31,6 +33,7 @@ use WPPack\Component\Sanitizer\Sanitizer;
 use WPPack\Component\Security\Authentication\AuthenticationManager;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\OAuth\OAuthCallbackController;
+use WPPack\Component\Security\Bridge\OAuth\OAuthEntryPoint;
 use WPPack\Component\Security\Bridge\OAuth\OAuthVerifyController;
 use WPPack\Component\Security\DependencyInjection\RegisterAuthenticatorsPass;
 use WPPack\Component\Site\BlogContext;
@@ -38,6 +41,7 @@ use WPPack\Plugin\OAuthLoginPlugin\Admin\OAuthLoginSettingsController;
 use WPPack\Plugin\OAuthLoginPlugin\Admin\OAuthLoginSettingsPage;
 use WPPack\Plugin\OAuthLoginPlugin\Configuration\OAuthLoginConfiguration;
 use WPPack\Plugin\OAuthLoginPlugin\Configuration\ProviderConfiguration;
+use WPPack\Plugin\OAuthLoginPlugin\OAuthAccountLinks;
 use WPPack\Plugin\OAuthLoginPlugin\OAuthLoginForm;
 use WPPack\Plugin\OAuthLoginPlugin\OAuthLoginPlugin;
 
@@ -233,9 +237,6 @@ final class OAuthLoginPluginTest extends TestCase
         $reflection = new \ReflectionProperty($plugin, 'router');
         self::assertNotNull($reflection->getValue($plugin));
 
-        // Login form register() should have been called
-        self::assertNotFalse(has_action('login_footer'));
-
         remove_all_actions('admin_menu');
 
         remove_all_actions('network_admin_menu');
@@ -388,76 +389,74 @@ final class OAuthLoginPluginTest extends TestCase
         remove_all_filters('determine_current_user');
     }
 
+    /**
+     * In its own process: another test may have defined OAUTH_PROVIDERS, which
+     * would add its providers to this one.
+     */
     #[Test]
-    public function bootSsoOnlyWithSingleProviderRegistersEntryPointOnly(): void
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function theListenersAreOnTheirHooksOnceTheContainerIsBooted(): void
     {
-        $google = new ProviderConfiguration(
-            name: 'google',
-            type: 'google',
-            clientId: 'gid',
-            clientSecret: 'gsecret',
-            label: 'Google',
-        );
+        update_site_option(OAuthLoginConfiguration::OPTION_NAME, [
+            'ssoOnly' => true,
+            'providers' => ['github' => ['type' => 'github', 'client_id' => 'id', 'client_secret' => 'secret']],
+        ]);
 
-        $config = new OAuthLoginConfiguration(providers: ['google' => $google], ssoOnly: true);
-        $request = new Request();
-        $authSession = new AuthenticationSession();
-        $authManager = new AuthenticationManager(new EventDispatcher(), $request, $authSession);
-        $router = new RouteRegistry(optionManager: new OptionManager());
-        $settingsPage = new OAuthLoginSettingsPage();
-        $settingsController = new OAuthLoginSettingsController($config, new Sanitizer(), new BlogContext());
+        $hooks = ['login_init', 'login_footer', 'wp_login_errors', 'show_user_profile', 'admin_post_' . OAuthAccountLinks::UNLINK_ACTION, 'admin_notices', 'wp_logout'];
+        $before = array_map(static fn(string $hook): int => self::callbackCount($hook), $hooks);
+        $saved = array_map(static fn(string $hook): ?\WP_Hook => isset($GLOBALS['wp_filter'][$hook]) ? clone $GLOBALS['wp_filter'][$hook] : null, $hooks);
 
-        $oauthConfig = new \WPPack\Component\Security\Bridge\OAuth\Configuration\OAuthConfiguration(
-            clientId: 'gid',
-            clientSecret: 'gsecret',
-            redirectUri: 'https://example.test/callback',
-        );
-        $provider = new \WPPack\Component\Security\Bridge\OAuth\Provider\GoogleProvider($oauthConfig);
-        $transients = new \WPPack\Component\Transient\SiteTransientManager();
-        $stateStore = new \WPPack\Component\Security\Bridge\OAuth\State\OAuthStateStore($transients);
-        $entryPoint = new \WPPack\Component\Security\Bridge\OAuth\OAuthEntryPoint(
-            $provider,
-            $oauthConfig,
-            $stateStore,
-            $authSession,
-            $request,
-        );
+        try {
+            // As the kernel does, with another plugin adding the same pass
+            $builder = new ContainerBuilder();
+            $builder->getSymfonyBuilder()->register(Request::class, Request::class)->setSynthetic(true)->setPublic(true);
+            $plugin = new OAuthLoginPlugin(__FILE__);
+            $plugin->register($builder);
 
-        $loginForm = new OAuthLoginForm([$google], $config, $authSession, $request);
-        $callbackController = new OAuthCallbackController($authManager);
-        $verifyController = new OAuthVerifyController($authManager);
+            foreach ([...$plugin->getCompilerPasses(), new RegisterEventListenersPass()] as $pass) {
+                $builder->addCompilerPass($pass);
+            }
 
-        $symfonyContainer = new \Symfony\Component\DependencyInjection\Container();
-        $symfonyContainer->set(OAuthLoginConfiguration::class, $config);
-        $symfonyContainer->set(OAuthLoginSettingsPage::class, $settingsPage);
-        $symfonyContainer->set(AdminPageRegistry::class, new AdminPageRegistry());
-        $symfonyContainer->set(RestRegistry::class, new RestRegistry($request));
-        $symfonyContainer->set(OAuthLoginSettingsController::class, $settingsController);
-        $symfonyContainer->set(AuthenticationManager::class, $authManager);
-        $symfonyContainer->set(Request::class, $request);
-        $symfonyContainer->set(RouteRegistry::class, $router);
-        $symfonyContainer->set(OAuthLoginForm::class, $loginForm);
-        $symfonyContainer->set(OAuthCallbackController::class, $callbackController);
-        $symfonyContainer->set(OAuthVerifyController::class, $verifyController);
-        $symfonyContainer->set(\WPPack\Component\Security\Bridge\OAuth\OAuthEntryPoint::class . '.google', $entryPoint);
+            $container = $builder->compile();
+            $builder->getSymfonyBuilder()->set(Request::class, Request::create('https://example.com/wp-login.php'));
+            $container->get(EventDispatcher::class);
 
-        $container = new Container($symfonyContainer);
+            $added = array_combine($hooks, array_map(static fn(string $hook, int $count): int => self::callbackCount($hook) - $count, $hooks, $before));
+            $form = $container->get(OAuthLoginForm::class);
+        } finally {
+            delete_site_option(OAuthLoginConfiguration::OPTION_NAME);
 
-        $plugin = new OAuthLoginPlugin(__FILE__);
-        $plugin->boot($container);
+            // The listeners stay out of the other tests
+            foreach ($hooks as $i => $hook) {
+                if ($saved[$i] === null) {
+                    unset($GLOBALS['wp_filter'][$hook]);
+                } else {
+                    $GLOBALS['wp_filter'][$hook] = $saved[$i];
+                }
+            }
+        }
 
-        // ssoOnly + single provider + entry point available →
-        // entryPoint->register() attaches login_init.
-        self::assertNotFalse(has_action('login_init'));
+        self::assertSame([
+            // The SSO-only redirect and sending a logged-in user on
+            'login_init' => 2,
+            'login_footer' => 1,
+            'wp_login_errors' => 1,
+            'show_user_profile' => 1,
+            'admin_post_' . OAuthAccountLinks::UNLINK_ACTION => 1,
+            'admin_notices' => 1,
+            'wp_logout' => 1,
+        ], $added);
 
-        remove_all_actions('admin_menu');
+        // SSO-only with one provider: the form sends the login page to it
+        self::assertInstanceOf(OAuthLoginForm::class, $form);
+        self::assertInstanceOf(OAuthEntryPoint::class, (new \ReflectionProperty($form, 'ssoOnlyEntryPoint'))->getValue($form));
+    }
 
-        remove_all_actions('network_admin_menu');
-        remove_all_actions('admin_enqueue_scripts');
-        remove_all_actions('rest_api_init');
-        remove_all_actions('login_footer');
-        remove_all_actions('login_init');
-        remove_all_filters('login_url');
-        remove_all_filters('determine_current_user');
+    private static function callbackCount(string $hook): int
+    {
+        $wpHook = $GLOBALS['wp_filter'][$hook] ?? null;
+
+        return $wpHook instanceof \WP_Hook ? array_sum(array_map('count', $wpHook->callbacks)) : 0;
     }
 }
