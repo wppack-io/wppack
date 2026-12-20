@@ -30,8 +30,9 @@ final class MySQLDataApiDriverEmulatorTest extends TestCase
 {
     use AwsEmulatorTrait;
 
-    private static ?string $cluster = null;
-    private static string $secretArn;
+    private const CLUSTER = 'wppack-mysql-data-api';
+
+    private static string $secretArn = '';
 
     private MySQLDataApiDriver $driver;
     private string $table;
@@ -40,33 +41,13 @@ final class MySQLDataApiDriverEmulatorTest extends TestCase
     {
         $client = self::awsClient(RdsDataServiceClient::class);
 
-        if (self::$cluster === null) {
-            $cluster = self::uniqueName('wppack');
-            self::$secretArn = (string) self::awsJson('secretsmanager', 'secretsmanager.CreateSecret', [
-                'Name' => $cluster,
-                'ClientRequestToken' => bin2hex(random_bytes(16)),
-                'SecretString' => '{"username":"wppack","password":"wppack-password"}',
-            ])['ARN'];
-            self::awsQuery('rds', '2014-10-31', 'CreateDBCluster', [
-                'DBClusterIdentifier' => $cluster,
-                'Engine' => 'aurora-mysql',
-                'MasterUsername' => 'wppack',
-                'MasterUserPassword' => 'wppack-password',
-                'DatabaseName' => 'wppack',
-                'EnableHttpEndpoint' => 'true',
-            ]);
-            self::awsQuery('rds', '2014-10-31', 'CreateDBInstance', [
-                'DBInstanceIdentifier' => $cluster . '-1',
-                'DBClusterIdentifier' => $cluster,
-                'Engine' => 'aurora-mysql',
-                'DBInstanceClass' => 'db.r6g.large',
-            ]);
-            self::$cluster = $cluster;
+        if (self::$secretArn === '') {
+            self::$secretArn = self::dataApiCluster(self::CLUSTER, 'aurora-mysql');
         }
 
         $this->driver = new MySQLDataApiDriver(
             $client,
-            'arn:aws:rds:us-east-1:000000000000:cluster:' . self::$cluster,
+            'arn:aws:rds:us-east-1:000000000000:cluster:' . self::CLUSTER,
             self::$secretArn,
             'wppack',
         );

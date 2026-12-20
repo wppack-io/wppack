@@ -128,6 +128,43 @@ trait AwsEmulatorTrait
         ]);
     }
 
+    /**
+     * Returns the secret ARN of an Aurora cluster with the Data API, and
+     * creates the cluster the first time. The cluster is kept for the next
+     * run: the emulator's Data API serves at most 16 clusters, and deleting
+     * one does not give its place back.
+     */
+    private static function dataApiCluster(string $cluster, string $engine): string
+    {
+        try {
+            return (string) self::awsJson('secretsmanager', 'secretsmanager.DescribeSecret', ['SecretId' => $cluster])['ARN'];
+        } catch (\Symfony\Contracts\HttpClient\Exception\HttpExceptionInterface) {
+            // Not created yet
+        }
+
+        self::awsQuery('rds', '2014-10-31', 'CreateDBCluster', [
+            'DBClusterIdentifier' => $cluster,
+            'Engine' => $engine,
+            'MasterUsername' => 'wppack',
+            'MasterUserPassword' => 'wppack-password',
+            'DatabaseName' => 'wppack',
+            'EnableHttpEndpoint' => 'true',
+        ]);
+        self::awsQuery('rds', '2014-10-31', 'CreateDBInstance', [
+            'DBInstanceIdentifier' => $cluster . '-1',
+            'DBClusterIdentifier' => $cluster,
+            'Engine' => $engine,
+            'DBInstanceClass' => 'db.r6g.large',
+        ]);
+
+        // The secret comes last, so that finding it means the cluster is there
+        return (string) self::awsJson('secretsmanager', 'secretsmanager.CreateSecret', [
+            'Name' => $cluster,
+            'ClientRequestToken' => bin2hex(random_bytes(16)),
+            'SecretString' => '{"username":"wppack","password":"wppack-password"}',
+        ])['ARN'];
+    }
+
     private static function uniqueName(string $prefix): string
     {
         return $prefix . '-' . bin2hex(random_bytes(4));
