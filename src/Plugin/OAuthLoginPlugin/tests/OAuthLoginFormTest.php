@@ -265,6 +265,24 @@ final class OAuthLoginFormTest extends TestCase
     }
 
     #[Test]
+    public function aUserAskedToReauthenticateIsNotSentBack(): void
+    {
+        // wp-admin did not accept the session: sending the user back would loop
+        $redirectCalled = false;
+        add_filter('wp_redirect', function (string $location) use (&$redirectCalled): string {
+            $redirectCalled = true;
+
+            return $location;
+        });
+        wp_set_current_user(1);
+
+        $form = new OAuthLoginForm($this->createProviders(), $this->createConfig(), $this->authSession, Request::create('https://example.com/wp-login.php?reauth=1&redirect_to=' . rawurlencode(admin_url())));
+        $form->redirectLoggedInUser();
+
+        self::assertFalse($redirectCalled);
+    }
+
+    #[Test]
     public function redirectLoggedInUserSkipsWithAction(): void
     {
         $redirectCalled = false;

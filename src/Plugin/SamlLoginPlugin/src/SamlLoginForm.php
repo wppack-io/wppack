@@ -45,6 +45,9 @@ final class SamlLoginForm
             || $this->request->query->has('action')
             || $this->request->query->has('loggedout')
             || $this->request->query->has('interim-login')
+            // wp-admin did not accept the session (auth_redirect()): sending
+            // the user back would loop; wp-login.php asks them to log in again
+            || $this->request->query->has('reauth')
         ) {
             return;
         }
