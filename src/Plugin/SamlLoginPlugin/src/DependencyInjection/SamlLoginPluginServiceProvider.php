@@ -176,8 +176,10 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
 
         // Logout Listener (wp_logout → SAML SLO)
         $builder->register(SamlLogoutListener::class)
+            ->setFactory([self::class, 'createLogoutListener'])
             ->addArgument(new Reference(SamlLogoutHandler::class))
-            ->addArgument(new Reference(SamlSessionManager::class));
+            ->addArgument(new Reference(SamlSessionManager::class))
+            ->addArgument(new Reference(SamlLoginConfiguration::class));
 
         // SP Metadata Exporter
         $builder->register(SpMetadataExporter::class)
@@ -305,6 +307,17 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
             messageStore: $messageStore,
             entryPoint: $entryPoint,
         );
+    }
+
+    /**
+     * The single logout follows a logout only while SAML logins are configured.
+     */
+    public static function createLogoutListener(
+        SamlLogoutHandler $logoutHandler,
+        SamlSessionManager $sessionManager,
+        SamlLoginConfiguration $config,
+    ): SamlLogoutListener {
+        return new SamlLogoutListener($logoutHandler, $sessionManager, enabled: $config->isConfigured());
     }
 
     public static function createAccountLinks(

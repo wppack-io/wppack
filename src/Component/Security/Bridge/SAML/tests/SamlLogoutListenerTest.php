@@ -66,6 +66,20 @@ final class SamlLogoutListenerTest extends TestCase
     }
 
     #[Test]
+    public function untilSamlIsConfiguredALogoutStaysOnThisSite(): void
+    {
+        $this->sessionManager->save($this->userId, 'user@example.com', '_session123');
+
+        $factory = $this->createMock(SamlAuthFactory::class);
+        $factory->expects(self::never())->method('getConfiguration');
+
+        $listener = new SamlLogoutListener(new SamlLogoutHandler($factory), $this->sessionManager, enabled: false);
+        $listener->onLogout(new WordPressEvent('wp_logout', [$this->userId]));
+
+        self::assertSame('user@example.com', $this->sessionManager->getNameId($this->userId));
+    }
+
+    #[Test]
     public function onLogoutClearsSessionData(): void
     {
         $this->sessionManager->save($this->userId, 'user@example.com', '_session123');

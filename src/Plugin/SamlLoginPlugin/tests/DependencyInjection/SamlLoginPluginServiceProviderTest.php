@@ -306,9 +306,11 @@ final class SamlLoginPluginServiceProviderTest extends TestCase
 
         $definition = $this->builder->findDefinition(SamlLogoutListener::class);
         $arguments = $definition->getArguments();
-        self::assertCount(2, $arguments);
+        self::assertCount(3, $arguments);
         self::assertSame(SamlLogoutHandler::class, (string) $arguments[0]);
         self::assertSame(SamlSessionManager::class, (string) $arguments[1]);
+        self::assertSame(SamlLoginConfiguration::class, (string) $arguments[2]);
+        self::assertSame([SamlLoginPluginServiceProvider::class, 'createLogoutListener'], $definition->getFactory());
     }
 
     #[Test]

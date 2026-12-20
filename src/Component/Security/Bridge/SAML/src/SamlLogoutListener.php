@@ -22,9 +22,14 @@ use WPPack\Component\Security\Bridge\SAML\Session\SamlSessionManager;
  */
 final class SamlLogoutListener
 {
+    /**
+     * @param bool $enabled SAML logins are configured: until then a logout
+     *                      stays on this site
+     */
     public function __construct(
         private readonly SamlLogoutHandler $logoutHandler,
         private readonly SamlSessionManager $sessionManager,
+        private readonly bool $enabled = true,
     ) {}
 
     /**
@@ -33,6 +38,10 @@ final class SamlLogoutListener
     #[AsEventListener(event: 'wp_logout', priority: 5)]
     public function onLogout(WordPressEvent $event): void
     {
+        if (!$this->enabled) {
+            return;
+        }
+
         $userId = (int) ($event->args[0] ?? 0);
         $nameId = $this->sessionManager->getNameId($userId);
 
