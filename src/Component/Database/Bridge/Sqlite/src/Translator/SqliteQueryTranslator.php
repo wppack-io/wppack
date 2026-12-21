@@ -1953,20 +1953,41 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
             return;
         }
 
-        // ── BINARY: CAST context → BLOB, otherwise skip (REGEXP BINARY etc.) ──
+        // ── BINARY: CAST context → BLOB; `= BINARY 'x'` compares with case ──
         if ($kw === 'BINARY') {
+            $previous = $rw->previous();
+            $isType = $previous !== null && \in_array($previous->keyword ?? $previous->token, ['AS', ','], true);
             $rw->skip();
-            if ($rw->getDepth() > 0) {
+            $operand = $rw->peek();
+            if ($isType && $rw->getDepth() > 0) {
                 $rw->add('BLOB');
+            } elseif ($operand !== null && \in_array($operand->type, [TokenType::String, TokenType::Symbol, TokenType::None, TokenType::Number], true)) {
+                // Text is compared without its case here (COLLATE NOCASE):
+                // the operand's own collation is what makes it BINARY.
+                $rw->consume();
+                while ($this->isQualifiedNext($rw)) {
+                    $rw->consume();
+                    $rw->consume();
+                }
+                $rw->add(' COLLATE BINARY');
             }
 
             return;
         }
 
-        // ── COLLATE clause → skip (COLLATE + collation name) ──
+        // ── COLLATE x_bin / x_cs → BINARY, x_ci → NOCASE, others dropped ──
         if ($kw === 'COLLATE') {
             $rw->skip(); // COLLATE
+            $name = strtolower(trim((string) $rw->peek()?->token, '`\'"'));
             $rw->skip(); // collation name
+            $collation = match (true) {
+                $name === 'binary', str_ends_with($name, '_bin'), str_ends_with($name, '_cs') => 'BINARY',
+                str_ends_with($name, '_ci') => 'NOCASE',
+                default => null,
+            };
+            if ($collation !== null) {
+                $rw->add('COLLATE ' . $collation);
+            }
 
             return;
         }
@@ -3308,5 +3329,13 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         }
 
         return null;
+    }
+
+    /**
+     * `.d` of `p.d`, after the name that is consumed.
+     */
+    private function isQualifiedNext(QueryRewriter $rw): bool
+    {
+        return $rw->peek()?->token === '.' && $rw->peekNth(2) !== null;
     }
 }

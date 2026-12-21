@@ -123,6 +123,10 @@ final class SqliteWpdbIntegrationTest extends TestCase
             self::assertSame('x', $wpdb->get_var("SELECT code FROM wpt_d_ci WHERE name = 'FOO'"));
             self::assertSame(['bar', 'Foo'], $wpdb->get_col('SELECT name FROM wpt_d_ci ORDER BY name'));
             self::assertSame('0', $wpdb->get_var("SELECT COUNT(*) FROM wpt_d_ci WHERE code = 'AB'"));
+            // Asked for, the case counts in a column without it as well.
+            self::assertSame(['Foo'], $wpdb->get_col("SELECT name FROM wpt_d_ci WHERE name = BINARY 'Foo'"));
+            self::assertSame(['Foo'], $wpdb->get_col($wpdb->prepare('SELECT name FROM wpt_d_ci WHERE name = BINARY %s', 'Foo')));
+            self::assertSame([], $wpdb->get_col("SELECT name FROM wpt_d_ci WHERE name COLLATE utf8mb4_bin = 'FOO'"));
         });
     }
 

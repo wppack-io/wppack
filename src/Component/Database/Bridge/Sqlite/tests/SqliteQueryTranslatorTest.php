@@ -1759,12 +1759,19 @@ SQL);
     }
 
     #[Test]
-    public function collateClauseRemoved(): void
+    public function collationBecomesSqlites(): void
     {
-        $result = $this->translator->translate('SELECT * FROM t WHERE name COLLATE utf8mb4_unicode_ci = "test"');
+        $result = $this->translator->translate('SELECT * FROM t WHERE name COLLATE utf8mb4_unicode_ci = "test" AND code COLLATE utf8mb4_bin = 1 ORDER BY a COLLATE latin1_general_cs, b COLLATE utf8mb4_croatian');
 
-        self::assertStringNotContainsString('COLLATE', $result[0]);
-        self::assertStringNotContainsString('utf8mb4', $result[0]);
+        self::assertSame('SELECT * FROM t WHERE name  COLLATE NOCASE = "test" AND code  COLLATE BINARY = 1 ORDER BY a  COLLATE BINARY, b  ', $result[0]);
+    }
+
+    #[Test]
+    public function binaryComparesWithCase(): void
+    {
+        $result = $this->translator->translate("SELECT * FROM t WHERE a = BINARY 'Foo' AND b = BINARY ? AND (c = BINARY p.d) AND e = CAST(f AS BINARY)");
+
+        self::assertSame("SELECT * FROM t WHERE a =  'Foo' COLLATE BINARY AND b =  ? COLLATE BINARY AND (c =  p.d COLLATE BINARY) AND e = CAST(f AS BLOB)", $result[0]);
     }
 
     // ── WordPress compatibility tests ──
