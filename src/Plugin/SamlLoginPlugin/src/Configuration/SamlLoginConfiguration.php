@@ -285,7 +285,8 @@ final readonly class SamlLoginConfiguration
     }
 
     /**
-     * 'email' links a login to an existing user found by email or login;
+     * 'email' links a login to an existing user found by email (a login
+     * that matches never links);
      * anything else does not. SAML has no verified-email flag, so
      * 'verified_email' never links. true stands for 'email'.
      */

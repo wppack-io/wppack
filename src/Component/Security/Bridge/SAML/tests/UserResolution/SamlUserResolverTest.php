@@ -270,26 +270,27 @@ final class SamlUserResolverTest extends TestCase
     }
 
     #[Test]
-    public function resolveUserByNameId(): void
+    public function aUserFoundByLoginIsNotLinkedEvenWhenEmailsLink(): void
     {
+        // An IdP user named "admin" is not the WordPress admin.
         $login = 'saml_test_login_' . uniqid();
         $userId = wp_insert_user([
             'user_login' => $login,
             'user_email' => 'saml-login-' . uniqid() . '@example.com',
             'user_pass' => wp_generate_password(),
         ]);
-
         self::assertIsInt($userId);
 
         $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
-        $user = $resolver->resolveUser(
-            $login,
-            [],
-        );
+        try {
+            $resolver->resolveUser($login, []);
+            self::fail('linked');
+        } catch (AuthenticationException $e) {
+            self::assertStringContainsString('link the account after logging in', $e->getMessage());
+        }
 
-        self::assertInstanceOf(\WP_User::class, $user);
-        self::assertSame($userId, $user->ID);
+        self::assertSame('', get_user_meta($userId, '_wppack_saml_nameid', true), 'not bound');
     }
 
     #[Test]
@@ -363,6 +364,8 @@ final class SamlUserResolverTest extends TestCase
         ]);
 
         self::assertIsInt($userId);
+        // A login links only a user the IdP provisioned.
+        update_user_meta($userId, ProvisionedUser::META_KEY, '1');
 
         $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
@@ -554,6 +557,8 @@ final class SamlUserResolverTest extends TestCase
         ]);
 
         self::assertIsInt($userId);
+        // A login links only a user the IdP provisioned.
+        update_user_meta($userId, ProvisionedUser::META_KEY, '1');
 
         $resolver = new SamlUserResolver(
             new UserRepository(),
@@ -572,25 +577,6 @@ final class SamlUserResolverTest extends TestCase
         $refreshed = get_user_by('id', $user->ID);
         self::assertInstanceOf(\WP_User::class, $refreshed);
         self::assertSame('Existing', $refreshed->first_name);
-    }
-
-    #[Test]
-    public function resolveUserBindsNameIdOnFirstLogin(): void
-    {
-        $login = 'saml_bind_' . uniqid();
-        $userId = wp_insert_user([
-            'user_login' => $login,
-            'user_email' => 'saml-bind-' . uniqid() . '@example.com',
-            'user_pass' => wp_generate_password(),
-        ]);
-
-        self::assertIsInt($userId);
-
-        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
-
-        $resolver->resolveUser($login, []);
-
-        self::assertSame($login, get_user_meta($userId, '_wppack_saml_nameid', true));
     }
 
     #[Test]
@@ -631,6 +617,8 @@ final class SamlUserResolverTest extends TestCase
         ]);
 
         self::assertIsInt($userId);
+        // A login links only a user the IdP provisioned.
+        update_user_meta($userId, ProvisionedUser::META_KEY, '1');
 
         $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 
@@ -661,16 +649,14 @@ final class SamlUserResolverTest extends TestCase
 
         $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email, autoProvision: true);
 
-        // Try to auto-provision with the same login but a different email
-        // This should fail because the login already exists (will be found by login lookup)
-        // Actually, resolveUser will find by login and return the existing user
-        $user = $resolver->resolveUser(
+        // The login is taken by a user the IdP did not provision.
+        $this->expectException(AuthenticationException::class);
+        $this->expectExceptionMessage('link the account after logging in');
+
+        $resolver->resolveUser(
             $existingLogin,
             ['email' => ['different-' . uniqid() . '@example.com']],
         );
-
-        // The existing user is returned since it was found by login
-        self::assertSame($userId, $user->ID);
     }
 
     #[Test]
@@ -821,6 +807,8 @@ final class SamlUserResolverTest extends TestCase
         ]);
 
         self::assertIsInt($userId);
+        // A login links only a user the IdP provisioned.
+        update_user_meta($userId, ProvisionedUser::META_KEY, '1');
 
         $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), existingUserLinking: ExistingUserLinking::Email);
 

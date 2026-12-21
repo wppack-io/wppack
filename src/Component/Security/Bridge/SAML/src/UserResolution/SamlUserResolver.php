@@ -91,7 +91,7 @@ final class SamlUserResolver implements SamlUserResolverInterface
             $user = $this->userRepository->findByEmail($email);
 
             if ($user instanceof \WP_User) {
-                $this->linkExistingUser($user, $sanitizedNameId);
+                $this->linkExistingUser($user, $sanitizedNameId, isEmailMatch: true);
                 $this->syncUserAttributes($user, $sanitizedNameId, $attributes, $email);
 
                 return $user;
@@ -300,7 +300,11 @@ final class SamlUserResolver implements SamlUserResolverInterface
      * A user the IdP created by SCIM whose login is the NameID is the IdP's
      * own: they are linked whatever the setting.
      */
-    private function linkExistingUser(\WP_User $user, string $nameId): void
+    /**
+     * The linking setting is about email: a login that matches the NameID
+     * links only a user that SCIM created under it.
+     */
+    private function linkExistingUser(\WP_User $user, string $nameId, bool $isEmailMatch = false): void
     {
         $storedNameId = $this->userRepository->getMeta($user->ID, self::NAMEID_META_KEY, true);
 
@@ -308,7 +312,7 @@ final class SamlUserResolver implements SamlUserResolverInterface
             throw new AuthenticationException('SAML NameID mismatch for existing user.');
         }
 
-        if (!$this->existingUserLinking->allows(emailVerified: false) && !$this->isProvisionedAs($user, $nameId)) {
+        if (!($isEmailMatch && $this->existingUserLinking->allows(emailVerified: false)) && !$this->isProvisionedAs($user, $nameId)) {
             throw new AuthenticationException('A WordPress user with this email or login exists and is not linked to this SAML account: link the account after logging in.');
         }
 

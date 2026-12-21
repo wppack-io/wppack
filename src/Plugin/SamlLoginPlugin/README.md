@@ -62,7 +62,7 @@ define('SAML_DEFAULT_ROLE', 'subscriber');
 | `SAML_DEBUG` | `false` | Debug mode |
 | `SAML_WANT_ASSERTIONS_SIGNED` | `true` | Ask for signed assertions in the SP metadata (a signed Response or Assertion is always required) |
 | `SAML_AUTO_PROVISION` | `false` | JIT user provisioning |
-| `SAML_LINK_EXISTING_USERS` | `never` | `email` binds the NameID to an existing user found by email or login on their first login; use it only when the IdP controls those values. With `never`, users link their SAML account from their profile |
+| `SAML_LINK_EXISTING_USERS` | `never` | `email` binds the NameID to an existing user found by email on their first login (a matching login never links); use it only when the IdP controls the email. With `never`, users link their SAML account from their profile |
 | `SAML_DEFAULT_ROLE` | `subscriber` | Default role for new users |
 | `SAML_ROLE_ATTRIBUTE` | `null` | SAML attribute for role mapping |
 | `SAML_ROLE_MAPPING` | `null` | JSON role mapping (e.g., `{"admins":"administrator"}`) |

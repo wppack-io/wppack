@@ -398,7 +398,7 @@ $userResolver = new SamlUserResolver(
 
 1. NameID メタ（`_wppack_saml_nameid`）で検索 — バインド済みユーザーの優先解決
 2. `email` 属性（`sanitize_email()` 済み）でメールアドレス検索 — 初回ログインフォールバック（`existingUserLinking: ExistingUserLinking::Email` のとき、または SCIM で作られたユーザーで NameID がログイン名と同じとき）
-3. NameID（`sanitize_user()` 済み）でログイン名検索 — 初回ログインフォールバック（2 と同じ条件）
+3. NameID（`sanitize_user()` 済み）でログイン名検索 — 初回ログインフォールバック（SCIM で作られたユーザーで NameID がログイン名と同じときだけ）
 4. いずれも見つからない場合、`wp_insert_user()` で新規作成
 
 #### NameID バインディング
@@ -407,18 +407,18 @@ $userResolver = new SamlUserResolver(
 
 #### 既存ユーザーの紐付け
 
-ログイン時に、メールアドレスやログイン名で見つかった既存ユーザー（NameID 未保存）に NameID を結び付けるかは、`SamlUserResolver` の `existingUserLinking`（`ExistingUserLinking`）で決めます。
+ログイン時に、メールアドレスで見つかった既存ユーザー（NameID 未保存）に NameID を結び付けるかは、`SamlUserResolver` の `existingUserLinking`（`ExistingUserLinking`）で決めます。
 
 | 値 | 動作 |
 |---|---|
 | `ExistingUserLinking::Never`（既定） | 結び付けず、認証エラーにする。既存ユーザーはログイン後に紐付ける |
-| `ExistingUserLinking::Email` | メールアドレスかログイン名が一致すれば結び付ける |
+| `ExistingUserLinking::Email` | メールアドレスが一致すれば結び付ける |
 
 SAML にはメールアドレスを確認済みかを示す属性がないため、`ExistingUserLinking::VerifiedEmail` は結び付けません。IdP が任意のメールアドレスを属性に載せられる構成では、管理者と同じメールアドレスを名乗るだけでそのアカウントにログインできてしまいます。`Email` は、IdP がメールアドレスとユーザー名を管理していて、既存ユーザーを SAML に移行する場合にだけ使ってください。
 
 SCIM で作られたユーザー（ユーザーメタ `ProvisionedUser::META_KEY` があるもの）は、NameID がそのログイン名（SCIM の `userName`）と同じなら、`existingUserLinking` にかかわらず紐付けます。NameID も `userName` も IdP の管理者が決める値で、利用者が自分で変えられるメールアドレスとは違うためです。メールアドレスが一致するだけでは紐付けません。SCIM でユーザーを作る IdP と SAML の IdP が別のときは、`linkProvisionedUsers: false` で止めてください。
 
-別の NameID が保存済みのユーザーは、設定にかかわらず紐付けません。
+それ以外では、ログイン名が NameID と一致するだけでは、設定にかかわらず紐付けません。IdP で `admin` という名前のユーザーが、WordPress の `admin` になってしまうためです。別の NameID が保存済みのユーザーも、設定にかかわらず紐付けません。
 
 SSO だけでログインするサイトで `Never` にすると、SSO を入れる前からいたユーザー（SCIM で作られ、NameID がログイン名と違うユーザーを含む）は、最初の SSO ログインで断られます。パスワードでもログインできないので、プロフィールから紐付けることもできません。SSO だけにする前に紐付けてもらうか、IdP がメールアドレスとユーザー名を管理しているなら `Email` にしてください。
 
@@ -709,7 +709,7 @@ Google Admin での設定:
 | 強制ログアウト | 署名付きで IdP が発行した LogoutRequest のうち、現在のユーザーの NameID 宛てのものだけでログアウト | `SamlSloController` |
 | NameID 傍受 | NameID の暗号化 | `wantNameIdEncrypted: true` |
 | オープンリダイレクト | 同一オリジンチェック + `wp_validate_redirect()` で RelayState を検証 | `SamlAuthenticator` |
-| アカウント乗っ取り | NameID バインディング。メールアドレス・ログイン名で見つかった既存ユーザーはデフォルトで紐付けない。ログイン後の紐付けは開始したブラウザでだけ完了 | `SamlUserResolver`（`existingUserLinking`）、`SamlAuthenticator` |
+| アカウント乗っ取り | NameID バインディング。メールアドレスで見つかった既存ユーザーはデフォルトで紐付けず、ログイン名の一致では紐付けない。ログイン後の紐付けは開始したブラウザでだけ完了 | `SamlUserResolver`（`existingUserLinking`）、`SamlAuthenticator` |
 | XSS / プロフィール改ざん | SAML 属性を `sanitize_text_field()` / `sanitize_email()` でサニタイズ | `SamlUserResolver` |
 | セッション固定 | 認証成功時に既存セッションをクリアしてから再発行 | `SamlAuthenticator` |
 | 情報漏洩 | エラーメッセージを汎用化、詳細はフック経由で通知 | `SamlAuthenticator` |
