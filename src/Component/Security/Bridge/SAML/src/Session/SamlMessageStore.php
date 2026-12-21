@@ -60,25 +60,6 @@ final readonly class SamlMessageStore
             return null;
         }
 
-        return self::remembered($stored);
-    }
-
-    /**
-     * What was remembered about the request, which stays unanswered: only
-     * to tell where a Response that failed should go, never to accept one.
-     */
-    public function findRequest(string $requestId): ?RememberedRequest
-    {
-        $stored = $this->transients->get(self::key(self::REQUEST_PREFIX, $requestId));
-
-        return \is_array($stored) ? self::remembered($stored) : null;
-    }
-
-    /**
-     * @param array<mixed> $stored
-     */
-    private static function remembered(array $stored): RememberedRequest
-    {
         $linkUserId = $stored['link_user_id'] ?? null;
         $browserBinding = $stored['browser_binding'] ?? null;
 

@@ -124,7 +124,7 @@ final class SamlAuthenticatorTest extends TestCase
         bool $signatureValid = true,
         ?string $destination = 'https://sp.example.com/acs',
         ?string $responseIssuer = 'https://idp.example.com',
-        ?string $assertionIssuer = 'https://idp.example.com',
+        string $assertionIssuer = 'https://idp.example.com',
         ?string $audience = 'https://sp.example.com',
         string $recipient = 'https://sp.example.com/acs',
         string $confirmationMethod = SamlConstants::CONFIRMATION_METHOD_BEARER,
@@ -133,9 +133,6 @@ final class SamlAuthenticatorTest extends TestCase
         ?string $confirmedInResponseTo = null,
         ?string $assertionId = null,
         bool $solicited = true,
-        bool $withSubject = true,
-        bool $withId = true,
-        string $status = SamlConstants::STATUS_SUCCESS,
     ): SamlResponse {
         // By default the Response answers a request this browser started
         if ($solicited && $inResponseTo === null && $confirmedInResponseTo === null) {
@@ -161,15 +158,9 @@ final class SamlAuthenticatorTest extends TestCase
         $subject->addSubjectConfirmation($confirmation);
 
         $assertion = new Assertion();
-        if ($withId) {
-            $assertion->setId($assertionId ?? '_assertion_' . uniqid('', true));
-        }
-        if ($assertionIssuer !== null) {
-            $assertion->setIssuer(new Issuer($assertionIssuer));
-        }
-        if ($withSubject) {
-            $assertion->setSubject($subject);
-        }
+        $assertion->setId($assertionId ?? '_assertion_' . uniqid('', true));
+        $assertion->setIssuer(new Issuer($assertionIssuer));
+        $assertion->setSubject($subject);
 
         $conditions = new Conditions();
         $conditions->setNotBefore(time() - 60);
@@ -203,7 +194,7 @@ final class SamlAuthenticatorTest extends TestCase
             $assertion->setSignature($signature);
         }
 
-        $status = new Status(new StatusCode($status));
+        $status = new Status(new StatusCode(SamlConstants::STATUS_SUCCESS));
 
         $response = new SamlResponse();
         $response->setStatus($status);
@@ -243,9 +234,6 @@ final class SamlAuthenticatorTest extends TestCase
         yield 'another destination' => [['destination' => 'https://other-sp.example.com/acs'], 'another Destination'];
         yield 'response from another issuer' => [['responseIssuer' => 'https://evil.example.com'], 'another Issuer'];
         yield 'assertion from another issuer' => [['assertionIssuer' => 'https://evil.example.com'], 'another Issuer'];
-        yield 'assertion without an issuer' => [['assertionIssuer' => null], 'another Issuer'];
-        yield 'assertion without a subject' => [['withSubject' => false], 'no Subject'];
-        yield 'assertion without an ID' => [['withId' => false], 'no ID'];
         yield 'for another audience' => [['audience' => 'https://other-sp.example.com'], 'another Audience'];
         yield 'recipient is another ACS' => [['recipient' => 'https://other-sp.example.com/acs'], 'bearer SubjectConfirmation'];
         yield 'no bearer confirmation' => [['confirmationMethod' => SamlConstants::CONFIRMATION_METHOD_HOK], 'bearer SubjectConfirmation'];
@@ -454,13 +442,10 @@ final class SamlAuthenticatorTest extends TestCase
 
     private const BROWSER = 'abababababababababababababababababababababababababababababababab';
 
-    /**
-     * @param array<string, mixed> $responseOptions
-     */
-    private function linkRequest(string $requestId, array $cookies = [SamlEntryPoint::BINDING_COOKIE_NAME => self::BROWSER], array $responseOptions = []): Request
+    private function linkRequest(string $requestId, array $cookies = [SamlEntryPoint::BINDING_COOKIE_NAME => self::BROWSER]): Request
     {
         $this->messageStore->rememberRequest($requestId, new RememberedRequest(1, hash('sha256', self::BROWSER)));
-        $this->configureMockBinding($this->buildSamlResponse(...['inResponseTo' => $requestId, 'confirmedInResponseTo' => $requestId, ...$responseOptions]));
+        $this->configureMockBinding($this->buildSamlResponse(inResponseTo: $requestId, confirmedInResponseTo: $requestId));
         $this->configureFactoryWithConfiguration();
 
         return new Request(
@@ -522,54 +507,6 @@ final class SamlAuthenticatorTest extends TestCase
 
         self::assertInstanceOf(RedirectResponse::class, $response);
         self::assertSame(add_query_arg('saml_link_error', '1', admin_url('profile.php')), $response->url);
-    }
-
-    /**
-     * @return iterable<string, array{array<string, mixed>}>
-     */
-    public static function failedLinkProvider(): iterable
-    {
-        yield 'cancelled or refused at the IdP' => [['status' => SamlConstants::STATUS_REQUESTER, 'signed' => false]];
-        yield 'not for this SP' => [['audience' => 'https://other-sp.example.com']];
-    }
-
-    /**
-     * @param array<string, mixed> $responseOptions
-     */
-    #[Test]
-    #[DataProvider('failedLinkProvider')]
-    public function aLinkThatFailsBeforeItIsCheckedReturnsToTheProfile(array $responseOptions): void
-    {
-        $requestId = '_link_' . uniqid();
-        $request = $this->linkRequest($requestId, responseOptions: $responseOptions);
-        $this->userResolver->expects(self::never())->method('linkUser');
-        $authenticator = $this->createAuthenticator();
-
-        try {
-            $authenticator->authenticate($request);
-            self::fail('A failed link completed.');
-        } catch (AuthenticationException $e) {
-            $response = $authenticator->onAuthenticationFailure($request, $e);
-        }
-
-        self::assertInstanceOf(RedirectResponse::class, $response);
-        self::assertSame(add_query_arg('saml_link_error', '1', admin_url('profile.php')), $response->url);
-    }
-
-    #[Test]
-    public function aFailedLinkOfAnotherBrowserGoesToTheLoginPage(): void
-    {
-        $request = $this->linkRequest('_link_' . uniqid(), [], ['status' => SamlConstants::STATUS_REQUESTER]);
-        $authenticator = $this->createAuthenticator();
-
-        try {
-            $authenticator->authenticate($request);
-            self::fail('A failed link completed.');
-        } catch (AuthenticationException $e) {
-            $response = $authenticator->onAuthenticationFailure($request, $e);
-        }
-
-        self::assertStringContainsString('saml_error=true', $response->url);
     }
 
     private function configureFactoryWithConfiguration(): void

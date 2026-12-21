@@ -16,9 +16,7 @@ namespace WPPack\Component\Security\Bridge\SAML;
 use LightSaml\Context\Profile\MessageContext;
 use LightSaml\Helper;
 use LightSaml\Model\Assertion\Assertion;
-use LightSaml\Model\Assertion\Issuer;
 use LightSaml\Model\Assertion\NameID;
-use LightSaml\Model\Assertion\Subject;
 use LightSaml\Model\Protocol\Response as SamlResponse;
 use LightSaml\Model\XmlDSig\AbstractSignatureReader;
 use LightSaml\SamlConstants;
@@ -117,61 +115,46 @@ final class SamlAuthenticator implements AuthenticatorInterface
             throw new AuthenticationException('SAML message is not a Response.');
         }
 
-        try {
-            // Validate status
-            $status = $response->getStatus();
-            if (!$status->isSuccess()) {
-                $statusCode = $status->getStatusCode()->getValue();
-                $statusMessage = $status->getStatusMessage();
-                $detail = \sprintf(
-                    'SAML authentication failed: status=%s %s',
-                    $statusCode,
-                    $statusMessage ?? '',
-                );
+        // Validate status
+        $status = $response->getStatus();
+        if (!$status->isSuccess()) {
+            $statusCode = $status->getStatusCode()->getValue();
+            $statusMessage = $status->getStatusMessage();
+            $detail = \sprintf(
+                'SAML authentication failed: status=%s %s',
+                $statusCode,
+                $statusMessage ?? '',
+            );
 
-                do_action('wppack_saml_authentication_error', [$statusCode], $statusMessage);
+            do_action('wppack_saml_authentication_error', [$statusCode], $statusMessage);
 
-                throw new AuthenticationException(trim($detail));
-            }
-
-            $config = $this->authFactory->getConfiguration();
-            $assertion = $response->getFirstAssertion();
-
-            if ($assertion === null) {
-                throw new AuthenticationException('No Assertion in SAML response.');
-            }
-
-            // What makes the Response this SP's, and fresh: without these checks a
-            // Response the IdP signed for another SP, or one used before, logs in.
-            $this->validateSignature($response);
-            $this->validateDestination($response, $config);
-            $this->validateIssuers($response, $assertion, $config);
-            $this->validateAssertionConditions($assertion, $config);
-            [$expiresAt, $confirmedInResponseTo] = $this->validateSubjectConfirmation($assertion, $config);
-            $remembered = $this->validateInResponseTo($response, $confirmedInResponseTo);
-            $this->preventReplay($assertion, $expiresAt);
-
-            if ($remembered === null) {
-                throw new UnsolicitedResponseException();
-            }
-
-            $linkUser = $this->linkUser($request, $remembered);
-        } catch (AuthenticationException $e) {
-            // A link the IdP refused (cancelled, user not assigned) or that
-            // failed a check returns to the profile, not to the login page.
-            // A link that failed in linkUser() is known as one already.
-            if ($this->answersLinkOfThisBrowser($request, $response)) {
-                $this->linking = true;
-            }
-
-            throw $e;
+            throw new AuthenticationException(trim($detail));
         }
 
-        // LightSAML documents a NameID, but returns null for an EncryptedID,
-        // which this SP does not decrypt
-        /** @var NameID|null $subjectNameId */
-        $subjectNameId = $assertion->getSubject()->getNameID();
-        $nameId = $subjectNameId?->getValue() ?? '';
+        $config = $this->authFactory->getConfiguration();
+        $assertion = $response->getFirstAssertion();
+
+        if ($assertion === null) {
+            throw new AuthenticationException('No Assertion in SAML response.');
+        }
+
+        // What makes the Response this SP's, and fresh: without these checks a
+        // Response the IdP signed for another SP, or one used before, logs in.
+        $this->validateSignature($response);
+        $this->validateDestination($response, $config);
+        $this->validateIssuers($response, $assertion, $config);
+        $this->validateAssertionConditions($assertion, $config);
+        [$expiresAt, $confirmedInResponseTo] = $this->validateSubjectConfirmation($assertion, $config);
+        $remembered = $this->validateInResponseTo($response, $confirmedInResponseTo);
+        $this->preventReplay($assertion, $expiresAt);
+
+        if ($remembered === null) {
+            throw new UnsolicitedResponseException();
+        }
+
+        $linkUser = $this->linkUser($request, $remembered);
+
+        $nameId = $assertion->getSubject()->getNameID()->getValue();
 
         if ($nameId === '') {
             throw new AuthenticationException('No NameID in SAML response.');
@@ -325,10 +308,7 @@ final class SamlAuthenticator implements AuthenticatorInterface
             throw new AuthenticationException('SAML response is from another Issuer.');
         }
 
-        // LightSAML declares an Issuer, but it is null when the element is missing
-        /** @var Issuer|null $assertionIssuer */
-        $assertionIssuer = $assertion->getIssuer();
-        if ($assertionIssuer === null || $assertionIssuer->getValue() !== $idpEntityId) {
+        if ($assertion->getIssuer()->getValue() !== $idpEntityId) {
             throw new AuthenticationException('SAML assertion is from another Issuer.');
         }
     }
@@ -375,14 +355,7 @@ final class SamlAuthenticator implements AuthenticatorInterface
     {
         $now = time();
 
-        // LightSAML declares a Subject, but it is null when the element is missing
-        /** @var Subject|null $subject */
-        $subject = $assertion->getSubject();
-        if ($subject === null) {
-            throw new AuthenticationException('SAML assertion has no Subject.');
-        }
-
-        foreach ($subject->getAllSubjectConfirmations() as $confirmation) {
+        foreach ($assertion->getSubject()->getAllSubjectConfirmations() as $confirmation) {
             if ($confirmation->getMethod() !== SamlConstants::CONFIRMATION_METHOD_BEARER) {
                 continue;
             }
@@ -447,27 +420,6 @@ final class SamlAuthenticator implements AuthenticatorInterface
     }
 
     /**
-     * Whether the Response answers a link this browser started. It only
-     * decides where a failed Response goes: the request is left unanswered.
-     */
-    private function answersLinkOfThisBrowser(Request $request, SamlResponse $response): bool
-    {
-        /** @var string|null $inResponseTo LightSAML declares string but returns null when unset */
-        $inResponseTo = $response->getInResponseTo();
-
-        if ($inResponseTo === null || $inResponseTo === '') {
-            return false;
-        }
-
-        $remembered = $this->messageStore->findRequest($inResponseTo);
-
-        return $remembered !== null
-            && $remembered->isLink()
-            && $remembered->browserBinding !== null
-            && $this->browserBinding->matches($request, $remembered->browserBinding);
-    }
-
-    /**
      * The user a link Response links to: the user who started the link.
      * Any Response is accepted only in the browser that started its request.
      */
@@ -506,11 +458,9 @@ final class SamlAuthenticator implements AuthenticatorInterface
      */
     private function preventReplay(Assertion $assertion, int $expiresAt): void
     {
-        // LightSAML declares a string, but it is null when the ID is missing
-        /** @var string|null $assertionId */
         $assertionId = $assertion->getId();
 
-        if ($assertionId === null || $assertionId === '') {
+        if ($assertionId === '') {
             throw new AuthenticationException('SAML assertion has no ID.');
         }
 
