@@ -130,17 +130,37 @@ final class PreparedBankTest extends TestCase
         $bank = new PreparedBank();
         $bank->store('aaaaaaaaaaaaaaaa', ['first']);
         $bank->store('bbbbbbbbbbbbbbbb', ['second']);
+        $bank->store('dddddddddddddddd', ['fourth']);
+        $bank->consume('a = ?/*WPP:aaaaaaaaaaaaaaaa*/ AND d = ?/*WPP:dddddddddddddddd*/');
         $bank->consume('a = ?/*WPP:aaaaaaaaaaaaaaaa*/');
 
-        for ($i = 2; $i < PreparedBank::MAX_ENTRIES; $i++) {
+        for ($i = 3; $i < PreparedBank::MAX_ENTRIES; $i++) {
             $bank->store(\sprintf('%016x', $i), [$i]);
         }
         self::assertSame(PreparedBank::MAX_ENTRIES, $bank->size());
 
         $bank->store('cccccccccccccccc', ['third']);
         self::assertSame(PreparedBank::MAX_ENTRIES, $bank->size());
-        self::assertSame([], $bank->consume('b = ?/*WPP:bbbbbbbbbbbbbbbb*/')[1]);
+        self::assertSame([], $bank->consume('d = ?/*WPP:dddddddddddddddd*/')[1]);
         self::assertSame(['first'], $bank->consume('a = ?/*WPP:aaaaaaaaaaaaaaaa*/')[1]);
+        self::assertSame(['second'], $bank->consume('b = ?/*WPP:bbbbbbbbbbbbbbbb*/')[1], 'one not used yet stays');
+    }
+
+    #[Test]
+    public function entriesNotUsedYetAreKeptPastTheLimit(): void
+    {
+        $bank = new PreparedBank();
+        $sql = [];
+        for ($i = 0; $i <= PreparedBank::MAX_ENTRIES; $i++) {
+            $id = \sprintf('%016x', $i);
+            $bank->store($id, [$i]);
+            $sql[] = '?' . $bank->markerFor($id);
+        }
+
+        [$clean, $params] = $bank->consume(implode(', ', $sql));
+
+        self::assertSame(range(0, PreparedBank::MAX_ENTRIES), $params);
+        self::assertSame(implode(', ', array_fill(0, PreparedBank::MAX_ENTRIES + 1, '?')), $clean);
     }
 
     #[Test]
@@ -158,15 +178,16 @@ final class PreparedBankTest extends TestCase
     }
 
     #[Test]
-    public function consumeSkipsUnknownIdsWithoutFailing(): void
+    public function consumeLeavesAnUnknownMarker(): void
     {
         $bank = new PreparedBank();
         $bank->store('aaaaaaaaaaaaaaaa', ['x']);
 
-        // Unknown markers are stripped along with known ones; no params are added for them.
+        // An unknown marker stays, and no params are added for it: the query
+        // fails on the placeholder that finds no value.
         [$cleanSql, $params] = $bank->consume('a = ?/*WPP:aaaaaaaaaaaaaaaa*/ AND b = ?/*WPP:cafebabecafebabe*/');
 
-        self::assertSame('a = ? AND b = ?', $cleanSql);
+        self::assertSame('a = ? AND b = ?/*WPP:cafebabecafebabe*/', $cleanSql);
         self::assertSame(['x'], $params);
     }
 
