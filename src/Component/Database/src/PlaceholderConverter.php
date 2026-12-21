@@ -81,11 +81,16 @@ final class PlaceholderConverter
      */
     private static function tokens(string $query): array
     {
-        preg_match_all(
-            '/\'(?:[^\'\\\\]|\\\\.|\'\')*\'|"(?:[^"\\\\]|\\\\.|"")*"|`(?:[^`]|``)*`|%[%sdf]?|\?|[^\'"`%?]+|[\'"`]/s',
+        // Possessive quantifiers: a long literal must not run the PCRE
+        // backtracking stack out, which would cut the query short.
+        $found = preg_match_all(
+            '/\'(?:[^\'\\\\]++|\\\\.|\'\')*+\'|"(?:[^"\\\\]++|\\\\.|"")*+"|`(?:[^`]++|``)*+`|%[%sdf]?|\?|[^\'"`%?]++|[\'"`]/s',
             $query,
             $matches,
         );
+        if ($found === false) {
+            throw new \RuntimeException(\sprintf('The query could not be read for placeholders: %s.', preg_last_error_msg()));
+        }
 
         return array_map(
             static fn(string $token): array => [$token, \in_array($token[0], ["'", '"', '`'], true) && \strlen($token) > 1],

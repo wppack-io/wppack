@@ -164,4 +164,16 @@ final class PlaceholderConverterTest extends TestCase
         [$sql] = PlaceholderConverter::convert("SELECT * FROM t WHERE n = '50%%' AND s LIKE 'it''s %d' AND `a%d` = %d", [1]);
         self::assertSame("SELECT * FROM t WHERE n = '50%' AND s LIKE 'it''s %d' AND `a%d` = ?", $sql);
     }
+
+    #[Test]
+    public function aLongLiteralIsReadWhole(): void
+    {
+        $long = str_repeat('a', 200000);
+        $escaped = str_repeat("x\\'y''", 20000);
+
+        [$sql, $params] = PlaceholderConverter::convert("INSERT INTO t (a, b, c) VALUES (%s, '{$long}', '{$escaped}')", ['x']);
+
+        self::assertSame("INSERT INTO t (a, b, c) VALUES (?, '{$long}', '{$escaped}')", $sql);
+        self::assertSame(['x'], $params);
+    }
 }
