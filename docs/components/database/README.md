@@ -551,8 +551,10 @@ Aurora DSQL では、他のトランザクションと競合すると `transacti
 |---|---|
 | PostgreSQL / Aurora DSQL | サーバーの状態（`pg_transaction_status()`）を読む |
 | SQLite | `BEGIN` / `COMMIT` / `ROLLBACK` の文を追う。トランザクションの外の `SAVEPOINT` は、MySQL と同じく何も残さない（SQLite のままでは終わらないトランザクションが始まるため） |
-| MySQL | 成功した文を追う。`START TRANSACTION` / `BEGIN` で開き、`COMMIT` / `ROLLBACK`、暗黙にコミットする文（`CREATE` などの DDL。`TEMPORARY` は除く。`LOCK TABLES` など）、デッドロック、接続切れで閉じる。`SET autocommit = 0` で始まるトランザクションは追わない |
+| MySQL | 成功した文を追う。`START TRANSACTION` / `BEGIN` で開き、`COMMIT` / `ROLLBACK`、暗黙にコミットする文（`CREATE` などの DDL。`TEMPORARY` は除く。`LOCK TABLES`・`FLUSH`・`CHECK TABLE` など）、デッドロック、接続切れで閉じる。`SET autocommit = 0` で始まるトランザクションは追わない |
 | Data API（MySQL / PostgreSQL） | 呼び出しごとに別のセッションで動くため、SQL の `START TRANSACTION` / `BEGIN`・`COMMIT`・`ROLLBACK` をトランザクション API に置き換える |
+
+MySQL で追えるのは、このドライバを通った文だけです。drop-in（`WPPackWpdb`）を入れずに WordPress 標準の `wpdb` を使うと、`DatabaseManager` は `$wpdb->dbh` の接続を借りますが、`$wpdb->query('START TRANSACTION')` はドライバを通らないため、`inTransaction()` には映りません。SQL でトランザクションを扱うなら、drop-in を入れるか、`DatabaseManager` の `beginTransaction()` / `transactional()` を使ってください。
 
 #### DatabaseManager と統合
 

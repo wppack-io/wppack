@@ -313,7 +313,10 @@ class MySQLDriver extends AbstractDriver
             return;
         }
 
-        if (preg_match('/^(?:(?:CREATE|ALTER|DROP|RENAME|TRUNCATE)\b(?!\s+TEMPORARY\b)|(?:UN)?LOCK\s+TABLES?\b|(?:ANALYZE|OPTIMIZE|REPAIR)\b|GRANT\b|REVOKE\b|LOAD\s+DATA\b|SET\s+(?:@@(?:SESSION\.)?|SESSION\s+)?autocommit\s*=\s*(?:1|ON)\b)/i', $sql) === 1) {
+        // The statements that MySQL commits before: UNLOCK TABLES and
+        // SET autocommit = 1 do only after what began no transaction here.
+        if (preg_match('/^(?:(?:CREATE|ALTER|DROP|RENAME|TRUNCATE)\b(?!\s+TEMPORARY\b)|LOCK\s+TABLES?\b|(?:ANALYZE|OPTIMIZE|REPAIR|CHECK)\s+(?:NO_WRITE_TO_BINLOG\s+|LOCAL\s+)?TABLES?\b'
+            . '|CACHE\s+INDEX\b|LOAD\s+INDEX\b|FLUSH\b|RESET\b(?!\s+PERSIST\b)|GRANT\b|REVOKE\b|SET\s+PASSWORD\b|(?:UN)?INSTALL\b|(?:START|STOP)\s+(?:REPLICA|SLAVE)\b|CHANGE\s+(?:MASTER|REPLICATION)\b)/i', $sql) === 1) {
             $this->inTx = $this->inSqlTransaction = false;
         }
     }
