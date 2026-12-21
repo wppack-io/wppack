@@ -178,16 +178,9 @@ final class OAuthAuthenticator implements AuthenticatorInterface
     {
         do_action('wppack_oauth_authentication_failed', $exception);
 
-        // A failed link goes back to where it started (the profile), here or
-        // on the site of the network it started on
-        if ($this->linking && $this->returnTo !== null) {
-            if ($this->isSameOrigin($this->returnTo)) {
-                return new RedirectResponse(add_query_arg('oauth_link_error', '1', wp_validate_redirect($this->returnTo, admin_url())));
-            }
-
-            if ($this->crossSiteRedirector?->isNetworkUrl($this->returnTo) === true) {
-                return new RedirectResponse(add_query_arg('oauth_link_error', '1', $this->returnTo), safe: false);
-            }
+        // A failed link goes back to where it started (the profile)
+        if ($this->linking && $this->returnTo !== null && $this->isSameOrigin($this->returnTo)) {
+            return new RedirectResponse(add_query_arg('oauth_link_error', '1', wp_validate_redirect($this->returnTo, admin_url())));
         }
 
         return new RedirectResponse(add_query_arg('oauth_error', '1', wp_login_url()));

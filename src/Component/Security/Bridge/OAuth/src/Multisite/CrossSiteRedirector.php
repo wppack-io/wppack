@@ -196,16 +196,6 @@ final class CrossSiteRedirector
         return ['subject' => $link['subject'], 'claims' => $claims];
     }
 
-    /**
-     * Whether the URL is on a host of the network (or an allowed host).
-     */
-    public function isNetworkUrl(string $url): bool
-    {
-        $host = parse_url($url, \PHP_URL_HOST);
-
-        return \is_string($host) && $this->isHostAllowed($host);
-    }
-
     public function resolveBlogId(string $url): ?int
     {
         if (!$this->blogContext->isMultisite()) {
