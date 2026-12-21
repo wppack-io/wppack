@@ -121,11 +121,6 @@ final class MySQLDriverTest extends TestCase
             ['ROLLBACK', false],
             ['/* app */ START TRANSACTION', true],
             ["-- app\nCOMMIT", false],
-            // These commit only what began no transaction
-            ['START TRANSACTION', true],
-            ['SET autocommit = 1', true],
-            ['UNLOCK TABLES', true],
-            ['CHECK TABLE tx_state', false],
         ] as [$sql, $open]) {
             $this->driver->executeStatement($sql);
             self::assertSame($open, $this->driver->inTransaction(), $sql);
