@@ -38,7 +38,7 @@ readonly class UserAttributeMapper implements UserAttributeMapperInterface
         $meta = [];
 
         if (isset($scimAttributes['userName'])) {
-            $data['user_login'] = $this->sanitizer->user($scimAttributes['userName']);
+            $data['user_login'] = $this->sanitizer->user($scimAttributes['userName'], true);
         }
 
         if (isset($scimAttributes['name'])) {

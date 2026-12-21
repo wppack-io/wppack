@@ -414,6 +414,51 @@ final class UserControllerTest extends TestCase
     }
 
     #[Test]
+    public function patchReadsEntraIdsStringForActive(): void
+    {
+        $login = 'scim_entra_' . \uniqid();
+        $userId = $this->registerUserId((int) \wp_insert_user([
+            'user_login' => $login,
+            'user_email' => $login . '@example.com',
+            'user_pass' => \wp_generate_password(),
+        ]));
+
+        foreach (['False' => false, 'True' => true] as $value => $active) {
+            $response = $this->controller()->patch($userId, $this->makeRequest(
+                body: $this->jsonBody([
+                    'schemas' => ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+                    'Operations' => [['op' => 'Replace', 'path' => 'active', 'value' => $value]],
+                ]),
+                method: 'PATCH',
+            ));
+
+            self::assertSame(200, $response->statusCode);
+            self::assertSame($active, $this->scimUsers->isActive($userId));
+        }
+
+        self::assertCount(1, $this->dispatcher->eventsOf(UserDeactivatedEvent::class));
+        self::assertCount(1, $this->dispatcher->eventsOf(UserReactivatedEvent::class));
+    }
+
+    #[Test]
+    public function aUserNameWordPressSavesDifferentlyIsFoundAgain(): void
+    {
+        $id = \uniqid();
+        $userName = "o'brien+" . $id . '@example.com';
+        $payload = ['userName' => $userName, 'emails' => [['value' => $userName]]];
+
+        $response = $this->controller()->create($this->makeRequest(body: $this->jsonBody($payload)));
+        self::assertSame(201, $response->statusCode);
+        $userId = $this->registerUserId((int) $this->decodeResponse($response)['id']);
+
+        $found = $this->decodeResponse($this->controller()->list($this->makeRequest(['filter' => 'userName eq "' . $userName . '"'])));
+        self::assertSame(1, $found['totalResults']);
+
+        $response = $this->controller()->replace($userId, $this->makeRequest(body: $this->jsonBody($payload), method: 'PUT'));
+        self::assertSame(200, $response->statusCode);
+    }
+
+    #[Test]
     public function patchUnknownUserReturns404(): void
     {
         $response = $this->controller()->patch(999_999_999, $this->makeRequest(

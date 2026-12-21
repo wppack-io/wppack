@@ -117,7 +117,7 @@ final class UserController extends AbstractRestController
                 throw new ScimException('User provisioning is disabled.', 403);
             }
 
-            $body = $this->decodeBody($request);
+            $body = self::withBooleanActive($this->decodeBody($request));
 
             if (!isset($body['userName'])) {
                 throw new InvalidValueException('userName is required.');
@@ -193,10 +193,10 @@ final class UserController extends AbstractRestController
                 throw new ResourceNotFoundException(sprintf('User "%d" not found.', $id));
             }
 
-            $body = $this->decodeBody($request);
+            $body = self::withBooleanActive($this->decodeBody($request));
 
             // userName immutability check
-            if (isset($body['userName']) && $body['userName'] !== $user->user_login) {
+            if (isset($body['userName']) && sanitize_user((string) $body['userName'], true) !== $user->user_login) {
                 throw new MutabilityException('userName is immutable after creation.');
             }
 
@@ -249,6 +249,7 @@ final class UserController extends AbstractRestController
             $patched = $this->patchProcessor->apply($currentScim, $patchRequest);
 
             $wasActive = $this->isActive($user);
+            $patched = self::withBooleanActive($patched);
             $mapped = $this->mapper->toWordPress($patched);
             $this->validateMappedEmail($mapped);
             $this->userRepository->update($id, $mapped['data'], $mapped['meta']);
@@ -297,6 +298,22 @@ final class UserController extends AbstractRestController
         } catch (ScimException $e) {
             return $this->json(ErrorSerializer::fromException($e), $e->getHttpStatus(), ['Content-Type' => ScimConstants::CONTENT_TYPE]);
         }
+    }
+
+    /**
+     * Entra ID sends active as the string "True" or "False".
+     *
+     * @param array<string, mixed> $attributes
+     *
+     * @return array<string, mixed>
+     */
+    private static function withBooleanActive(array $attributes): array
+    {
+        if (isset($attributes['active'])) {
+            $attributes['active'] = filter_var($attributes['active'], \FILTER_VALIDATE_BOOLEAN);
+        }
+
+        return $attributes;
     }
 
     /**

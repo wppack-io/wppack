@@ -199,7 +199,8 @@ final readonly class WpUserQueryAdapter
     private function equalitySearch(string $wpField, ?string $value): array
     {
         return match ($wpField) {
-            'login' => ['login' => $value],
+            // As WordPress saved it: "o'brien" is the login "obrien"
+            'login' => ['login' => sanitize_user((string) $value, true)],
             'email' => ['search' => $value, 'search_columns' => ['user_email']],
             default => ['search' => $value, 'search_columns' => [$this->toSearchColumn($wpField)]],
         };
