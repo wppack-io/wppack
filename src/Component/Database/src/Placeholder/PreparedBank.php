@@ -36,16 +36,12 @@ final class PreparedBank
 
     /**
      * Entries kept at most: a long-running worker drops the ones it used
-     * least recently past this. One that is not used yet is never dropped,
-     * however many there are: a query may bring them all together.
+     * least recently past this.
      */
     public const MAX_ENTRIES = 10000;
 
     /** @var array<string, list<mixed>> id → params */
     private array $entries = [];
-
-    /** @var array<string, true> the ids of the entries used, least recently first */
-    private array $used = [];
 
     /**
      * Per-instance random salt mixed into every id. Two properties fall out:
@@ -92,21 +88,17 @@ final class PreparedBank
      */
     public function store(string $id, array $params): void
     {
+        unset($this->entries[$id]);
         $this->entries[$id] = $params;
-        unset($this->used[$id]);
 
-        while (\count($this->entries) > self::MAX_ENTRIES && $this->used !== []) {
-            $oldest = (string) array_key_first($this->used);
-            unset($this->used[$oldest], $this->entries[$oldest]);
+        if (\count($this->entries) > self::MAX_ENTRIES) {
+            unset($this->entries[array_key_first($this->entries)]);
         }
     }
 
     /**
      * Extract the params for all markers present in the given SQL,
-     * in the order they appear. A marker this bank does not know stays in
-     * the SQL as the comment it is: in a literal it is text, and anywhere
-     * else the placeholders it stood for find no values, so the query fails
-     * rather than take the values of the others.
+     * in the order they appear. Unknown ids are silently skipped.
      *
      * @return array{0: string, 1: list<mixed>} [sqlWithMarkersRemoved, flattenedParams]
      */
@@ -131,17 +123,14 @@ final class PreparedBank
             // as often as it is given; using one makes it the latest.
             foreach (array_unique($matches[1]) as $id) {
                 if (isset($this->entries[$id])) {
-                    unset($this->used[$id]);
-                    $this->used[$id] = true;
+                    $entry = $this->entries[$id];
+                    unset($this->entries[$id]);
+                    $this->entries[$id] = $entry;
                 }
             }
         }
 
-        $cleanSql = (string) preg_replace_callback(
-            self::MARKER_PATTERN,
-            fn(array $m): string => isset($this->entries[$m[1]]) ? '' : $m[0],
-            $sql,
-        );
+        $cleanSql = (string) preg_replace(self::MARKER_PATTERN, '', $sql);
 
         return [$cleanSql, $params];
     }
@@ -153,7 +142,6 @@ final class PreparedBank
     public function reset(): void
     {
         $this->entries = [];
-        $this->used = [];
     }
 
     /**
