@@ -31,7 +31,6 @@ use WPPack\Component\Database\Exception\DriverException;
 use WPPack\Component\Database\Exception\DriverThrottledException;
 use WPPack\Component\Database\Exception\DriverTimeoutException;
 use WPPack\Component\Database\Result;
-use WPPack\Component\Database\Sql\LeadingComments;
 use WPPack\Component\Database\Sql\PlaceholderScanner;
 use WPPack\Component\Database\Statement;
 
@@ -310,39 +309,27 @@ trait DataApiDriverTrait
      * would end with the call. It goes to the transaction API instead, as
      * do COMMIT and ROLLBACK; a savepoint is SQL inside it.
      *
-     * A BEGIN inside a transaction commits it first on MySQL, and is ignored
-     * on PostgreSQL. COMMIT and ROLLBACK outside one do nothing, as on both.
+     * A BEGIN inside a transaction, and COMMIT and ROLLBACK outside one, do
+     * nothing.
      *
      * @return bool whether the statement was one of these
      */
     private function controlTransaction(string $sql): bool
     {
-        $sql = LeadingComments::strip($sql);
-
-        if (preg_match('/^(?:START\s+TRANSACTION\b|BEGIN(?:\s+(?:WORK|TRANSACTION))?\s*;?\s*$)/i', $sql) === 1) {
-            if ($this->transactionId !== null) {
-                if (!\in_array($this->getPlatform()->getEngine(), ['mysql', 'mariadb'], true)) {
-                    return true;
-                }
-
-                $this->doCommit();
+        if (preg_match('/^\s*(?:START\s+TRANSACTION|BEGIN)\s*;?\s*$/i', $sql) === 1) {
+            if ($this->transactionId === null) {
+                $this->doBeginTransaction();
             }
-
-            $this->doBeginTransaction();
 
             return true;
         }
 
-        if (preg_match('/^(COMMIT|END|ROLLBACK|ABORT)\b(?!\s+(?:WORK\s+|TRANSACTION\s+)?TO\b)(?!\s+PREPARED\b)/i', $sql, $m) !== 1) {
+        if (preg_match('/^\s*(COMMIT|ROLLBACK)\s*;?\s*$/i', $sql, $m) !== 1) {
             return false;
         }
 
         if ($this->transactionId !== null) {
-            \in_array(strtoupper($m[1]), ['COMMIT', 'END'], true) ? $this->doCommit() : $this->doRollBack();
-        }
-
-        if (preg_match('/\bAND\s+CHAIN\b/i', $sql) === 1) {
-            $this->doBeginTransaction();
+            strtoupper($m[1]) === 'COMMIT' ? $this->doCommit() : $this->doRollBack();
         }
 
         return true;

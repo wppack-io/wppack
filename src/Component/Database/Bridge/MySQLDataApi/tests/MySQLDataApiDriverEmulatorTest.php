@@ -137,20 +137,6 @@ final class MySQLDataApiDriverEmulatorTest extends TestCase
     }
 
     #[Test]
-    public function aBeginInsideATransactionCommitsItFirstAsMySqlDoes(): void
-    {
-        $insert = "INSERT INTO {$this->table} (name) VALUES (?)";
-
-        $this->driver->executeStatement('START TRANSACTION');
-        $this->driver->executeStatement($insert, ['kept']);
-        $this->driver->executeStatement('/* app */ START TRANSACTION');
-        $this->driver->executeStatement($insert, ['undone']);
-        $this->driver->executeStatement('ROLLBACK');
-
-        self::assertSame(['kept'], $this->driver->executeQuery("SELECT name FROM {$this->table}")->fetchFirstColumn());
-    }
-
-    #[Test]
     public function aTransactionThatFailsToEndIsLeft(): void
     {
         $this->driver->beginTransaction();
