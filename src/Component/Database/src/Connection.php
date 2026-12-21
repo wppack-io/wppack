@@ -205,7 +205,12 @@ final class Connection
 
             return $result;
         } catch (\Throwable $e) {
-            $this->rollBack();
+            try {
+                $this->rollBack();
+            } catch (\Throwable) {
+                // A failed commit or the callback may have ended the
+                // transaction already: what went wrong first is reported.
+            }
 
             throw $e;
         }

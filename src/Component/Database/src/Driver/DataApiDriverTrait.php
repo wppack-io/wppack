@@ -374,10 +374,21 @@ trait DataApiDriverTrait
                 'transactionId' => $this->transactionId,
             ]))->resolve();
         } catch (\Throwable $e) {
+            // A commit that was throttled or timed out may leave the
+            // transaction open on the server: roll it back while its id is
+            // still known. Whether that works or not, the id is not sent again.
+            try {
+                $this->dataApiClient->rollbackTransaction(new RollbackTransactionRequest([
+                    'resourceArn' => $this->resourceArn,
+                    'secretArn' => $this->secretArn,
+                    'transactionId' => $this->transactionId,
+                ]))->resolve();
+            } catch (\Throwable) {
+                // The commit's error is the one to report.
+            }
+
             throw $this->classifyDataApiError('COMMIT', $e);
         } finally {
-            // A transaction that failed to end, or that timed out, is gone
-            // for good: the calls after it must not keep sending its id.
             $this->transactionId = null;
         }
     }

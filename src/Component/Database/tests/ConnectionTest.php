@@ -19,6 +19,7 @@ use Psr\Log\LoggerInterface;
 use WPPack\Component\Database\Connection;
 use WPPack\Component\Database\Driver\DriverInterface;
 use WPPack\Component\Database\Driver\TransactionRetryInterface;
+use WPPack\Component\Database\Exception\DriverException;
 use WPPack\Component\Database\Platform\MySQLPlatform;
 use WPPack\Component\Database\Result;
 use WPPack\Component\Database\Statement;
@@ -275,6 +276,26 @@ final class ConnectionTest extends TestCase
 
         $this->expectException(\RuntimeException::class);
         $connection->transactional(fn() => throw new \RuntimeException('fail'));
+    }
+
+    #[Test]
+    public function aFailedCommitIsReportedEvenWhenTheRollbackFails(): void
+    {
+        $commitError = new DriverException('commit timed out');
+        $driver = $this->createMock(DriverInterface::class);
+        $driver->expects(self::once())->method('beginTransaction');
+        $driver->expects(self::once())->method('commit')->willThrowException($commitError);
+        $driver->expects(self::once())->method('rollBack')
+            ->willThrowException(new DriverException('No active transaction to roll back.'));
+
+        $connection = new Connection($driver);
+
+        try {
+            $connection->transactional(static fn(): string => 'ok');
+            self::fail('The commit error was not thrown.');
+        } catch (DriverException $e) {
+            self::assertSame($commitError, $e);
+        }
     }
 
     #[Test]
