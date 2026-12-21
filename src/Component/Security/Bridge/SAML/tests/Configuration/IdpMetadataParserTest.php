@@ -65,7 +65,6 @@ final class IdpMetadataParserTest extends TestCase
         self::assertSame('https://idp.example.com/sso', $settings->getSsoUrl());
         self::assertSame('https://idp.example.com/slo', $settings->getSloUrl());
         self::assertSame(self::$testCert, $settings->getX509Cert());
-        self::assertNull($settings->getCertFingerprint());
     }
 
     #[Test]

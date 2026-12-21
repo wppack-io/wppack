@@ -19,7 +19,6 @@ final readonly class SamlConfiguration
         private IdpSettings $idpSettings,
         private SpSettings $spSettings,
         private bool $wantAssertionsSigned = true,
-        private bool $wantNameIdEncrypted = false,
     ) {}
 
     public function getIdpSettings(): IdpSettings
@@ -35,11 +34,6 @@ final readonly class SamlConfiguration
     public function wantAssertionsSigned(): bool
     {
         return $this->wantAssertionsSigned;
-    }
-
-    public function wantNameIdEncrypted(): bool
-    {
-        return $this->wantNameIdEncrypted;
     }
 
     public function getIdpSsoUrl(): string

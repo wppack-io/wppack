@@ -424,7 +424,6 @@ $authenticator = new OAuthAuthenticator(
     jwksProvider: $jwksProvider,             // OIDC の場合
     crossSiteRedirector: null,              // マルチサイト用
     httpClient: $httpClient,                // GitHub 等の UserInfo 取得用
-    addUserToBlog: true,                    // マルチサイトでブログに自動追加
     verifyPath: '/oauth/verify',            // クロスサイト検証パス
 );
 ```

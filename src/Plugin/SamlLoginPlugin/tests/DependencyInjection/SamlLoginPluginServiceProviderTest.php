@@ -383,7 +383,6 @@ final class SamlLoginPluginServiceProviderTest extends TestCase
             idpSsoUrl: 'https://idp.example.com/sso',
             idpX509Cert: 'MIICert',
             idpSloUrl: 'https://idp.example.com/slo',
-            idpCertFingerprint: 'AA:BB:CC',
         );
 
         $settings = SamlLoginPluginServiceProvider::createIdpSettings($config);
@@ -392,7 +391,6 @@ final class SamlLoginPluginServiceProviderTest extends TestCase
         self::assertSame('https://idp.example.com/sso', $settings->getSsoUrl());
         self::assertSame('https://idp.example.com/slo', $settings->getSloUrl());
         self::assertSame('MIICert', $settings->getX509Cert());
-        self::assertSame('AA:BB:CC', $settings->getCertFingerprint());
     }
 
     #[Test]

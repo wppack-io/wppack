@@ -33,7 +33,6 @@ $idpSettings = new IdpSettings(
     ssoUrl: 'https://idp.example.com/sso',
     sloUrl: 'https://idp.example.com/slo',          // Single Logout URL（省略可）
     x509Cert: '-----BEGIN CERTIFICATE-----...-----END CERTIFICATE-----',
-    certFingerprint: null,                            // 証明書フィンガープリント（省略可）
 );
 ```
 
@@ -43,7 +42,6 @@ $idpSettings = new IdpSettings(
 | `ssoUrl` | `string` | SSO エンドポイント URL |
 | `sloUrl` | `?string` | SLO エンドポイント URL |
 | `x509Cert` | `string` | IdP の X.509 証明書 |
-| `certFingerprint` | `?string` | 証明書のフィンガープリント |
 
 ### SP 設定 (SpSettings)
 
@@ -78,7 +76,6 @@ $configuration = new SamlConfiguration(
     idpSettings: $idpSettings,
     spSettings: $spSettings,
     wantAssertionsSigned: true,     // SP メタデータの WantAssertionsSigned
-    wantNameIdEncrypted: false,     // NameID 暗号化要求
 );
 ```
 
@@ -112,8 +109,6 @@ $idpSettings = $parser->parseRemoteUrl('https://idp.example.com/metadata');
 | `SingleLogoutService[Redirect] Location` | `IdpSettings::$sloUrl`（なければ `null`） |
 | `KeyDescriptor[signing] X509Certificate` | `IdpSettings::$x509Cert` |
 | 複数証明書の場合 | `x509certMulti.signing[0]` を使用 |
-
-`certFingerprint` はメタデータに証明書が含まれるため、常に `null` が設定されます。
 
 パース失敗時やメタデータに必須要素が欠けている場合は `InvalidArgumentException` がスローされます。
 
@@ -188,7 +183,6 @@ $authenticator = new SamlAuthenticator(
     dispatcher: $eventDispatcher,
     acsPath: '/saml/acs',           // ACS パス（デフォルト: /saml/acs）
     crossSiteRedirector: null,         // マルチサイト用（後述）
-    addUserToBlog: true,               // マルチサイトでブログにユーザーを自動追加
 );
 ```
 
@@ -547,7 +541,7 @@ final class LdapSamlUserResolver implements SamlUserResolverInterface
 
 シングルサイトまたはマルチサイトの同一サイトでの認証は、追加設定なしで動作します。`SamlAuthenticator` はマルチサイト環境を検出すると、`PostAuthenticationToken` にブログ ID を自動設定します。
 
-`addUserToBlog: true`（デフォルト）の場合、認証成功時にユーザーが現在のブログのメンバーでなければ自動追加します。
+ログインしたユーザーを現在のブログのメンバーに追加するのは、[Role Provisioning プラグイン](../../plugins/role-provisioning-plugin.md)（`addUserToBlog`）の役目です。
 
 ### SP 設定（マルチサイト）
 
@@ -597,7 +591,7 @@ SamlAuthenticator（main.example.com）
     ↓ auto-submit フォームで sub.example.com/saml/acs に再 POST
 SamlAuthenticator（sub.example.com）
     ↓ 通常の認証フロー
-    ↓ wp_set_auth_cookie() + add_user_to_blog()
+    ↓ wp_set_auth_cookie()
     ↓ sub.example.com/wp-admin/ にリダイレクト
 ```
 
@@ -703,7 +697,6 @@ Google Admin での設定:
 | 署名偽造 | Response または Assertion の署名を常に必須とし、IdP の証明書で検証 | `SamlAuthenticator` |
 | 別 SP 向けアサーションの流用 | Destination・SubjectConfirmation の Recipient が ACS URL、AudienceRestriction が SP の EntityID、Issuer が IdP の EntityID であることを検証 | `SamlAuthenticator` |
 | 強制ログアウト | 署名付きで IdP が発行した LogoutRequest のうち、現在のユーザーの NameID 宛てのものだけでログアウト | `SamlSloController` |
-| NameID 傍受 | NameID の暗号化 | `wantNameIdEncrypted: true` |
 | オープンリダイレクト | 同一オリジンチェック + `wp_validate_redirect()` で RelayState を検証 | `SamlAuthenticator` |
 | アカウント乗っ取り | NameID バインディング。メールアドレスで見つかった既存ユーザーはデフォルトで紐付けず、ログイン名の一致では紐付けない。ログイン後の紐付けは開始したブラウザでだけ完了 | `SamlUserResolver`（`existingUserLinking`）、`SamlAuthenticator` |
 | XSS / プロフィール改ざん | SAML 属性を `sanitize_text_field()` / `sanitize_email()` でサニタイズ | `SamlUserResolver` |

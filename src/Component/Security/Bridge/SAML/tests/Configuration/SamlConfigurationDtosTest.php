@@ -69,14 +69,12 @@ final class SamlConfigurationDtosTest extends TestCase
             ssoUrl: 'https://idp.example.com/sso',
             sloUrl: 'https://idp.example.com/slo',
             x509Cert: 'CERT-VALUE',
-            certFingerprint: 'fp:123',
         );
 
         self::assertSame('https://idp.example.com', $idp->getEntityId());
         self::assertSame('https://idp.example.com/sso', $idp->getSsoUrl());
         self::assertSame('https://idp.example.com/slo', $idp->getSloUrl());
         self::assertSame('CERT-VALUE', $idp->getX509Cert());
-        self::assertSame('fp:123', $idp->getCertFingerprint());
     }
 
     #[Test]
@@ -85,7 +83,6 @@ final class SamlConfigurationDtosTest extends TestCase
         $idp = new IdpSettings(entityId: 'idp', ssoUrl: 'https://sso', sloUrl: null, x509Cert: 'x');
 
         self::assertNull($idp->getSloUrl());
-        self::assertNull($idp->getCertFingerprint());
     }
 
     // ── SamlAttributeMapping ────────────────────────────────────────

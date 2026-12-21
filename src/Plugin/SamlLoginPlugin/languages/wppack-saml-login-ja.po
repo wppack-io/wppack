@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: @wppack/saml-login-plugin 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-saml-login\n"
-"POT-Creation-Date: 2026-12-21T23:30:43.167Z\n"
+"POT-Creation-Date: 2026-12-21T23:43:01.254Z\n"
 "PO-Revision-Date: 2026-03-30 00:00+0900\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -82,9 +82,6 @@ msgstr "X.509 証明書"
 msgid "PEM format."
 msgstr "PEM 形式。"
 
-msgid "Certificate Fingerprint"
-msgstr "証明書フィンガープリント"
-
 msgid "Defaults to site URL if empty."
 msgstr "空の場合はサイト URL がデフォルトになります。"
 
@@ -150,9 +147,6 @@ msgstr "SSO 専用モード"
 
 msgid "Disable WordPress login form and redirect to SAML IdP."
 msgstr "WordPress のログインフォームを無効にし、SAML IdP にリダイレクトします。"
-
-msgid "Allow Repeat Attribute Name"
-msgstr "属性名の重複を許可"
 
 msgid "Identity Provider (IdP)"
 msgstr "ID プロバイダー (IdP)"

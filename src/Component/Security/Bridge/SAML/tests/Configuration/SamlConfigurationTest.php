@@ -35,7 +35,6 @@ final class SamlConfigurationTest extends TestCase
             ssoUrl: 'https://idp.example.com/sso',
             sloUrl: 'https://idp.example.com/slo',
             x509Cert: 'MIICDummyCert==',
-            certFingerprint: 'AA:BB:CC:DD',
         );
 
         $this->spSettings = new SpSettings(
@@ -52,7 +51,6 @@ final class SamlConfigurationTest extends TestCase
         self::assertSame('https://idp.example.com/sso', $this->idpSettings->getSsoUrl());
         self::assertSame('https://idp.example.com/slo', $this->idpSettings->getSloUrl());
         self::assertSame('MIICDummyCert==', $this->idpSettings->getX509Cert());
-        self::assertSame('AA:BB:CC:DD', $this->idpSettings->getCertFingerprint());
     }
 
     #[Test]
@@ -86,7 +84,6 @@ final class SamlConfigurationTest extends TestCase
         self::assertSame($this->idpSettings, $config->getIdpSettings());
         self::assertSame($this->spSettings, $config->getSpSettings());
         self::assertTrue($config->wantAssertionsSigned());
-        self::assertFalse($config->wantNameIdEncrypted());
     }
 
     #[Test]

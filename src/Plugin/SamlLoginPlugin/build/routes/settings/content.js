@@ -35555,8 +35555,7 @@ const getIdentityProviderFields = () => [
 	textField("idpX509Cert", (0, import_i18n.__)("X.509 Certificate", "wppack-saml-login"), {
 		description: (0, import_i18n.__)("PEM format.", "wppack-saml-login"),
 		Edit: secretControl(TEXT_DOMAIN, { rows: 4 })
-	}),
-	textField("idpCertFingerprint", (0, import_i18n.__)("Certificate Fingerprint", "wppack-saml-login"), { Edit: secretControl(TEXT_DOMAIN) })
+	})
 ];
 const getServiceProviderFields = (siteUrl) => [
 	textField("spEntityId", (0, import_i18n.__)("Entity ID", "wppack-saml-login"), {
@@ -35607,7 +35606,7 @@ const getProvisioningFields = () => [
 	textField("lastNameAttribute", (0, import_i18n.__)("Last Name Attribute", "wppack-saml-login")),
 	textField("displayNameAttribute", (0, import_i18n.__)("Display Name Attribute", "wppack-saml-login"))
 ];
-const getAdvancedFields = () => [toggleField("ssoOnly", (0, import_i18n.__)("SSO Only Mode", "wppack-saml-login"), (0, import_i18n.__)("Disable WordPress login form and redirect to SAML IdP.", "wppack-saml-login")), toggleField("allowRepeatAttributeName", (0, import_i18n.__)("Allow Repeat Attribute Name", "wppack-saml-login"))];
+const getAdvancedFields = () => [toggleField("ssoOnly", (0, import_i18n.__)("SSO Only Mode", "wppack-saml-login"), (0, import_i18n.__)("Disable WordPress login form and redirect to SAML IdP.", "wppack-saml-login"))];
 /** Returns the fields, and the form that lays them out section by section. */
 const describeSettings = ({ siteUrl }) => {
 	const sections = [

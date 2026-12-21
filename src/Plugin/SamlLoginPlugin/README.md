@@ -64,7 +64,6 @@ define('SAML_DEFAULT_ROLE', 'subscriber');
 | `SAML_DEFAULT_ROLE` | `subscriber` | Default role for new users |
 | `SAML_ROLE_ATTRIBUTE` | `null` | SAML attribute for role mapping |
 | `SAML_ROLE_MAPPING` | `null` | JSON role mapping (e.g., `{"admins":"administrator"}`) |
-| `SAML_ADD_USER_TO_BLOG` | `true` | Auto-add user to blog on multisite |
 
 ## Documentation
 

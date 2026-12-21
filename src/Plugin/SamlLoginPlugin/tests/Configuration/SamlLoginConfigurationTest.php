@@ -30,13 +30,11 @@ final class SamlLoginConfigurationTest extends TestCase
         'SAML_IDP_X509_CERT',
         'SAML_IDP_X509_CERT_FILE',
         'SAML_IDP_SLO_URL',
-        'SAML_IDP_CERT_FINGERPRINT',
         'SAML_SP_ENTITY_ID',
         'SAML_SP_ACS_URL',
         'SAML_SP_SLO_URL',
         'SAML_SP_NAMEID_FORMAT',
         'SAML_WANT_ASSERTIONS_SIGNED',
-        'SAML_ALLOW_REPEAT_ATTRIBUTE_NAME',
         'SAML_AUTO_PROVISION',
         'SAML_LINK_EXISTING_USERS',
         'SAML_SSO_ONLY',
@@ -61,11 +59,9 @@ final class SamlLoginConfigurationTest extends TestCase
             idpSsoUrl: 'https://idp.example.com/sso',
             idpX509Cert: 'MIID...',
             idpSloUrl: 'https://idp.example.com/slo',
-            idpCertFingerprint: 'AA:BB:CC',
             spEntityId: 'https://sp.example.com',
             spNameIdFormat: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
             wantAssertionsSigned: false,
-            allowRepeatAttributeName: true,
             autoProvision: true,
             ssoOnly: false,
             metadataPath: '/sso/metadata',
@@ -77,11 +73,9 @@ final class SamlLoginConfigurationTest extends TestCase
         self::assertSame('https://idp.example.com/sso', $config->idpSsoUrl);
         self::assertSame('MIID...', $config->idpX509Cert);
         self::assertSame('https://idp.example.com/slo', $config->idpSloUrl);
-        self::assertSame('AA:BB:CC', $config->idpCertFingerprint);
         self::assertSame('https://sp.example.com', $config->spEntityId);
         self::assertSame('urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress', $config->spNameIdFormat);
         self::assertFalse($config->wantAssertionsSigned);
-        self::assertTrue($config->allowRepeatAttributeName);
         self::assertTrue($config->autoProvision);
         self::assertFalse($config->ssoOnly);
         self::assertSame('/sso/metadata', $config->metadataPath);
@@ -99,11 +93,9 @@ final class SamlLoginConfigurationTest extends TestCase
         );
 
         self::assertNull($config->idpSloUrl);
-        self::assertNull($config->idpCertFingerprint);
         self::assertSame('', $config->spEntityId);
         self::assertSame('urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified', $config->spNameIdFormat);
         self::assertTrue($config->wantAssertionsSigned);
-        self::assertFalse($config->allowRepeatAttributeName);
         self::assertFalse($config->autoProvision);
         self::assertFalse($config->ssoOnly);
         self::assertSame('/saml/metadata', $config->metadataPath);
@@ -274,7 +266,6 @@ final class SamlLoginConfigurationTest extends TestCase
         $config = SamlLoginConfiguration::fromEnvironment();
 
         self::assertTrue($config->wantAssertionsSigned);
-        self::assertFalse($config->allowRepeatAttributeName);
         self::assertFalse($config->autoProvision);
         self::assertFalse($config->ssoOnly);
     }
@@ -338,13 +329,11 @@ final class SamlLoginConfigurationTest extends TestCase
         putenv('SAML_IDP_SSO_URL=https://idp.example.com/sso');
         putenv('SAML_IDP_X509_CERT=MIICert');
         putenv('SAML_IDP_SLO_URL=https://idp.example.com/slo');
-        putenv('SAML_IDP_CERT_FINGERPRINT=AA:BB:CC');
         putenv('SAML_SP_ENTITY_ID=https://sp.example.com');
 
         $config = SamlLoginConfiguration::fromEnvironment();
 
         self::assertSame('https://idp.example.com/slo', $config->idpSloUrl);
-        self::assertSame('AA:BB:CC', $config->idpCertFingerprint);
         self::assertSame('https://sp.example.com', $config->spEntityId);
     }
 
@@ -356,13 +345,11 @@ final class SamlLoginConfigurationTest extends TestCase
             'idpSsoUrl' => 'https://idp.test/sso',
             'idpX509Cert' => 'cert',
             'idpSloUrl' => 'https://idp.test/slo',
-            'idpCertFingerprint' => 'AA:BB:CC',
         ]);
 
         $config = SamlLoginConfiguration::fromEnvironmentOrOptions();
 
         self::assertSame('https://idp.test/slo', $config->idpSloUrl);
-        self::assertSame('AA:BB:CC', $config->idpCertFingerprint);
 
         delete_site_option('wppack_saml_login');
     }
@@ -375,7 +362,6 @@ final class SamlLoginConfigurationTest extends TestCase
             'idpSsoUrl' => 'https://idp.test/sso',
             'idpX509Cert' => 'cert',
             'wantAssertionsSigned' => false,
-            'allowRepeatAttributeName' => true,
             'autoProvision' => true,
             'ssoOnly' => true,
         ]);
@@ -383,7 +369,6 @@ final class SamlLoginConfigurationTest extends TestCase
         $config = SamlLoginConfiguration::fromEnvironmentOrOptions();
 
         self::assertFalse($config->wantAssertionsSigned);
-        self::assertTrue($config->allowRepeatAttributeName);
         self::assertTrue($config->autoProvision);
         self::assertTrue($config->ssoOnly);
 

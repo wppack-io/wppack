@@ -48,11 +48,6 @@ const getIdentityProviderFields = () => [
 		description: __( 'PEM format.', 'wppack-saml-login' ),
 		Edit: secretControl( TEXT_DOMAIN, { rows: 4 } ),
 	} ),
-	textField(
-		'idpCertFingerprint',
-		__( 'Certificate Fingerprint', 'wppack-saml-login' ),
-		{ Edit: secretControl( TEXT_DOMAIN ) }
-	),
 ];
 
 const getServiceProviderFields = ( siteUrl ) => [
@@ -158,10 +153,6 @@ const getAdvancedFields = () => [
 			'Disable WordPress login form and redirect to SAML IdP.',
 			'wppack-saml-login'
 		)
-	),
-	toggleField(
-		'allowRepeatAttributeName',
-		__( 'Allow Repeat Attribute Name', 'wppack-saml-login' )
 	),
 ];
 

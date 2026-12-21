@@ -20,7 +20,6 @@ final readonly class IdpSettings
         private string $ssoUrl,
         private ?string $sloUrl,
         private string $x509Cert,
-        private ?string $certFingerprint = null,
     ) {}
 
     public function getEntityId(): string
@@ -41,10 +40,5 @@ final readonly class IdpSettings
     public function getX509Cert(): string
     {
         return $this->x509Cert;
-    }
-
-    public function getCertFingerprint(): ?string
-    {
-        return $this->certFingerprint;
     }
 }

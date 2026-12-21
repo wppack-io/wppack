@@ -127,7 +127,6 @@ WPPack\Plugin\SamlLoginPlugin\
 | 変数 | デフォルト | 説明 |
 |------|-----------|------|
 | `SAML_IDP_SLO_URL` | `null` | IdP SLO URL（null = SLO 無効） |
-| `SAML_IDP_CERT_FINGERPRINT` | `null` | 証明書フィンガープリント |
 | `SAML_SP_ENTITY_ID` | `home_url()` | SP Entity ID |
 | `SAML_SP_ACS_URL` | `home_url('/saml/acs')` | SP ACS URL |
 | `SAML_SP_SLO_URL` | `home_url('/saml/slo')` | SP SLO URL |
@@ -142,7 +141,6 @@ WPPack\Plugin\SamlLoginPlugin\
 | `SAML_DISPLAY_NAME_ATTRIBUTE` | `displayName` | 表示名属性名 |
 | `SAML_ROLE_ATTRIBUTE` | `null` | ロール属性名 |
 | `SAML_ROLE_MAPPING` | `null` | JSON ロールマッピング |
-| `SAML_ADD_USER_TO_BLOG` | `true` | マルチサイトでブログに自動追加 |
 
 ### X.509 証明書の設定
 

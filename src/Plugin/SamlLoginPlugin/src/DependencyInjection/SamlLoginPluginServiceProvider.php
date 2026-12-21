@@ -229,7 +229,6 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
             ssoUrl: $config->idpSsoUrl,
             sloUrl: $config->idpSloUrl,
             x509Cert: $config->idpX509Cert,
-            certFingerprint: $config->idpCertFingerprint,
         );
     }
 

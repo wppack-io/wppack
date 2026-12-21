@@ -35,7 +35,7 @@ final class SamlLoginSettingsController extends AbstractRestController
 {
     private const OPTION_NAME = 'wppack_saml_login';
 
-    private const SENSITIVE_FIELDS = ['idpX509Cert', 'idpCertFingerprint'];
+    private const SENSITIVE_FIELDS = ['idpX509Cert'];
 
     private const MASKED_VALUE = '********';
 
