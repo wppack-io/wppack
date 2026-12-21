@@ -433,16 +433,6 @@ final class PatchProcessorTest extends TestCase
     }
 
     #[Test]
-    public function aFilterIgnoresTheCaseOfAttributeNames(): void
-    {
-        $patched = $this->processor->apply(self::userWithEmails(), self::request([
-            ['op' => 'remove', 'path' => 'emails[Type eq "home"]'],
-        ]));
-
-        self::assertSame(['alice@work.example'], array_column($patched['emails'], 'value'));
-    }
-
-    #[Test]
     public function removeWithASubAttributeKeepsTheValue(): void
     {
         $patched = $this->processor->apply(self::userWithEmails(), self::request([

@@ -273,26 +273,6 @@ final class PatchProcessor
     }
 
     /**
-     * Attribute names are case-insensitive (RFC 7643 section 2.1).
-     *
-     * @param array<string, mixed> $item
-     */
-    private static function attributeOf(array $item, string $name): mixed
-    {
-        if (\array_key_exists($name, $item)) {
-            return $item[$name];
-        }
-
-        foreach ($item as $key => $value) {
-            if (strcasecmp((string) $key, $name) === 0) {
-                return $value;
-            }
-        }
-
-        return null;
-    }
-
-    /**
      * @param array<string, mixed> $item
      */
     private static function matches(FilterNode $filter, array $item): bool
@@ -307,7 +287,7 @@ final class PatchProcessor
             throw new InvalidPatchException('Unsupported value filter.', 'invalidFilter');
         }
 
-        $actual = self::attributeOf($item, $filter->attributePath);
+        $actual = $item[$filter->attributePath] ?? null;
 
         if ($filter->operator === 'pr') {
             return $actual !== null && $actual !== '' && $actual !== [];
