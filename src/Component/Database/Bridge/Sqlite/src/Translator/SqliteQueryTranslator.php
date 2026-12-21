@@ -1100,6 +1100,11 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         }
 
         $mergePk = $autoIncrementCol !== null && $autoIncrementCol === $pkColumnName;
+        // What a column without a collation of its own takes
+        $tableCollation = strtolower((string) ($stmt->entityOptions?->get('COLLATE') ?: $stmt->entityOptions?->get('DEFAULT COLLATE')));
+        $tableCharset = strtolower((string) ($stmt->entityOptions?->get('CHARSET') ?: $stmt->entityOptions?->get('DEFAULT CHARSET')
+            ?: $stmt->entityOptions?->get('CHARACTER SET') ?: $stmt->entityOptions?->get('DEFAULT CHARACTER SET')));
+        $tableDefault = $tableCollation !== '' ? $tableCollation : ($tableCharset === 'binary' ? 'binary' : null);
         $parts = [];
         $indexStatements = [];
         $triggers = [];
@@ -1107,7 +1112,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
 
         foreach ($fields as $field) {
             if ($field->type !== null) {
-                $parts[] = $this->buildColumnDef($field, $mergePk ? $pkColumnName : null);
+                $parts[] = $this->buildColumnDef($field, $mergePk ? $pkColumnName : null, $tableDefault);
 
                 // Detect ON UPDATE CURRENT_TIMESTAMP → generate trigger
                 $optionsBuild = strtoupper($field->options?->build() ?? '');
@@ -1169,7 +1174,10 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
      *
      * @param string|null $mergedPkColumn Column name that should get PRIMARY KEY AUTOINCREMENT
      */
-    private function buildColumnDef(\PhpMyAdmin\SqlParser\Components\CreateDefinition $field, ?string $mergedPkColumn): string
+    /**
+     * @param string|null $tableCollation the collation of the table, which a column without its own takes
+     */
+    private function buildColumnDef(\PhpMyAdmin\SqlParser\Components\CreateDefinition $field, ?string $mergedPkColumn, ?string $tableCollation = null): string
     {
         $name = $this->quoteId($field->name ?? '');
         $type = $this->mapSqliteType($field->type !== null ? ($field->type->name ?? '') : '');
@@ -1178,7 +1186,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
 
         // WordPress's tables are of a _ci collation: 'Foo' = 'foo', as a key
         // as well, and the order puts them together.
-        if (self::ignoresCase($field->type)) {
+        if (self::ignoresCase($field->type, $tableCollation)) {
             $clauses[] = 'COLLATE NOCASE';
         }
 
@@ -1213,10 +1221,10 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
 
     /**
      * Whether MySQL compares the text of a column of this type without its
-     * case: one of text, not binary nor of a _bin collation. NOCASE folds
-     * the letters of ASCII only.
+     * case: one of text, not binary nor of a _bin or _cs collation, its own
+     * or else the table's. NOCASE folds the letters of ASCII only.
      */
-    private static function ignoresCase(?\PhpMyAdmin\SqlParser\Components\DataType $type): bool
+    private static function ignoresCase(?\PhpMyAdmin\SqlParser\Components\DataType $type, ?string $tableCollation = null): bool
     {
         if ($type === null || !\in_array(strtoupper($type->name ?? ''), ['CHAR', 'VARCHAR', 'TINYTEXT', 'TEXT', 'MEDIUMTEXT', 'LONGTEXT', 'ENUM', 'SET'], true)
             || $type->options?->has('BINARY')) {
@@ -1225,8 +1233,13 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
 
         $collation = strtolower((string) $type->options?->get('COLLATE'));
         $charset = strtolower((string) ($type->options?->get('CHARACTER SET') ?: $type->options?->get('CHARSET')));
+        if ($charset === 'binary') {
+            return false;
+        }
+        // A character set of its own brings its default collation, of _ci.
+        $collation = $collation !== '' || $charset !== '' ? $collation : (string) $tableCollation;
 
-        return !str_ends_with($collation, '_bin') && $collation !== 'binary' && $charset !== 'binary';
+        return !str_ends_with($collation, '_bin') && !str_ends_with($collation, '_cs') && $collation !== 'binary';
     }
 
     /**
