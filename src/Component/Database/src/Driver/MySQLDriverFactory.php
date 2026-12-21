@@ -54,6 +54,7 @@ final class MySQLDriverFactory implements DriverFactoryInterface
             database: ltrim($dsn->getPath() ?? '', '/'),
             port: $dsn->getPort() ?? 3306,
             charset: $dsn->getOption('charset', 'utf8mb4'),
+            socket: $dsn->getOption('socket'),
         );
     }
 

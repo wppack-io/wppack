@@ -47,6 +47,14 @@ final class DriverFactoryTest extends TestCase
     }
 
     #[Test]
+    public function mysqlFactoryReadsTheSocket(): void
+    {
+        $driver = (new MySQLDriverFactory())->create(Dsn::fromString('mysql://user:pass@localhost:3306/mydb?socket=%2Ftmp%2Fmysql.sock'));
+
+        self::assertSame('/tmp/mysql.sock', (new \ReflectionProperty(MySQLDriver::class, 'socket'))->getValue($driver));
+    }
+
+    #[Test]
     public function mysqlFactoryDefinitions(): void
     {
         $definitions = MySQLDriverFactory::definitions();

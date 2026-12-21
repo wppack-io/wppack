@@ -27,11 +27,19 @@ if (defined('DATABASE_DSN') && DATABASE_DSN !== '') {
     $wppackDbPass = defined('DB_PASSWORD') ? DB_PASSWORD : '';
     $wppackDbHost = DB_HOST;
     $wppackDbPort = '3306';
+    $wppackDbSocket = '';
 
-    // Parse host:port (supports IPv6 bracket notation: [::1]:3306)
-    if (preg_match('/^\[([^\]]+)\]:(\d+)$/', $wppackDbHost, $m)) {
-        [$wppackDbHost, $wppackDbPort] = [$m[1], $m[2]];
-    } elseif (str_contains($wppackDbHost, ':') && !str_contains($wppackDbHost, '[')) {
+    // "host:3307", "host:/path/to.sock", "::1" and "[::1]:3307", as
+    // wpdb::parse_db_host() reads them
+    if (($wppackPos = strpos($wppackDbHost, ':/')) !== false) {
+        $wppackDbSocket = substr($wppackDbHost, $wppackPos + 1);
+        $wppackDbHost = substr($wppackDbHost, 0, $wppackPos) ?: 'localhost';
+    }
+
+    if (preg_match('/^\[?([0-9a-f]*:[0-9a-f:]*:[0-9a-f.]*)\]?(?::(\d+))?$/i', $wppackDbHost, $wppackMatch)) {
+        // mysqlnd takes an IPv6 address in brackets, as wpdb gives it
+        [$wppackDbHost, $wppackDbPort] = ['[' . $wppackMatch[1] . ']', $wppackMatch[2] ?? '3306'];
+    } elseif (str_contains($wppackDbHost, ':')) {
         [$wppackDbHost, $wppackDbPort] = explode(':', $wppackDbHost, 2);
     }
 
@@ -40,16 +48,17 @@ if (defined('DATABASE_DSN') && DATABASE_DSN !== '') {
     $wppackDbCharset = $wppackDbCharset !== '' ? $wppackDbCharset : 'utf8mb4';
 
     $wppackDatabaseDsn = \sprintf(
-        'mysql://%s:%s@%s:%s/%s?charset=%s',
+        'mysql://%s:%s@%s:%s/%s?charset=%s%s',
         rawurlencode($wppackDbUser),
         rawurlencode($wppackDbPass),
-        rawurlencode($wppackDbHost),
+        $wppackDbHost,
         $wppackDbPort,
         rawurlencode(DB_NAME),
         rawurlencode($wppackDbCharset),
+        $wppackDbSocket !== '' ? '&socket=' . rawurlencode($wppackDbSocket) : '',
     );
 
-    unset($wppackDbUser, $wppackDbPass, $wppackDbHost, $wppackDbPort, $wppackDbCharset);
+    unset($wppackDbUser, $wppackDbPass, $wppackDbHost, $wppackDbPort, $wppackDbSocket, $wppackPos, $wppackMatch, $wppackDbCharset);
 }
 
 if ($wppackDatabaseDsn === '') {
