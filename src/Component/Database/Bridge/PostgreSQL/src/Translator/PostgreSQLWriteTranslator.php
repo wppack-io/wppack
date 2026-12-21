@@ -555,35 +555,32 @@ final class PostgreSQLWriteTranslator
             $cast = match (true) {
                 str_starts_with($type, 'timestamp') => 'DATETIME',
                 $type === 'date' => 'DATE',
-                PostgreSQLQueryTranslator::isTextType($type) => 'CHAR',
                 default => null,
             };
             if ($cast !== null) {
                 $casts[$i] = $cast;
             }
         }
-        // A zero date anywhere else is changed by the query translator, or,
-        // bound, by the driver: only text says it is to be kept.
-        if ($casts === []) {
+        // Of a table that is unknown, any zero date is taken for a date, as
+        // PostgreSQLQueryTranslator does.
+        $isUnknown = $known === [];
+        if ($casts === [] && !$isUnknown) {
             return $rows;
         }
 
-        return implode(', ', array_map(static function (string $row) use ($casts): string {
+        return implode(', ', array_map(static function (string $row) use ($casts, $isUnknown): string {
             if (!preg_match('/^\((.*)\)$/s', $row, $m)) {
                 return $row;
             }
 
             $values = StatementSplitter::list($m[1]);
-            foreach ($casts as $i => $cast) {
+            foreach ($isUnknown ? array_fill_keys(array_keys($values), null) : $casts as $i => $cast) {
                 $value = $values[$i] ?? null;
-                $isZero = $value !== null && preg_match("/^'(?:[^'\\\\]|\\\\.|'')*'$/s", $value) === 1
-                    && isset(PostgreSQLQueryTranslator::ZERO_DATES[MySQLStringLiteral::decode($value)]);
-                if ($value === '?' || ($isZero && $cast === 'CHAR')) {
-                    // Text keeps a zero date: the cast says so to the query
-                    // translator and, bound, to the driver.
-                    $values[$i] = \sprintf('CAST(%s AS %s)', $value, $cast);
-                } elseif ($isZero) {
-                    $values[$i] = "'" . PostgreSQLQueryTranslator::ZERO_DATES[MySQLStringLiteral::decode((string) $value)] . "'";
+                if ($value === '?' && $cast !== null) {
+                    $values[$i] = \sprintf('CAST(? AS %s)', $cast);
+                } elseif ($value !== null && preg_match("/^'(?:[^'\\\\]|\\\\.|'')*'$/s", $value) === 1
+                    && isset(PostgreSQLQueryTranslator::ZERO_DATES[MySQLStringLiteral::decode($value)])) {
+                    $values[$i] = "'" . PostgreSQLQueryTranslator::ZERO_DATES[MySQLStringLiteral::decode($value)] . "'";
                 }
             }
 

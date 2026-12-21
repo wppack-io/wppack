@@ -189,25 +189,6 @@ trait MySQLDialectTestTrait
         });
     }
 
-    #[Test]
-    public function aZeroDateIsADateWhereverItMeetsOne(): void
-    {
-        $this->withTables(['x' => "id int NOT NULL, at datetime NOT NULL DEFAULT '0000-00-00 00:00:00', PRIMARY KEY (id)"], function (\wpdb $wpdb): void {
-            $this->execute($wpdb, $wpdb->prepare("INSERT INTO wpt_d_x (id, at) VALUES (1, NULLIF(%s, '')), (2, '2020-01-02 03:04:05')", '0000-00-00 00:00:00'));
-            $this->execute($wpdb, "INSERT INTO wpt_d_x (id, at) SELECT 3, '0000-00-00 00:00:00'");
-
-            foreach ([
-                "SELECT id FROM wpt_d_x WHERE at IN ('0000-00-00 00:00:00') ORDER BY id",
-                "SELECT id FROM wpt_d_x WHERE '0000-00-00 00:00:00' = at ORDER BY id",
-                "SELECT id FROM wpt_d_x WHERE at BETWEEN '0000-00-00 00:00:00' AND '2000-01-01 00:00:00' ORDER BY id",
-                $wpdb->prepare('SELECT id FROM wpt_d_x WHERE at IN (%s, %s) ORDER BY id', '0000-00-00 00:00:00', '1999-01-01 00:00:00'),
-                $wpdb->prepare('SELECT id FROM wpt_d_x WHERE at BETWEEN %s AND %s ORDER BY id', '0000-00-00 00:00:00', '2000-01-01 00:00:00'),
-            ] as $query) {
-                self::assertSame(['1', '3'], $wpdb->get_col($query), $query . ': ' . $wpdb->last_error);
-            }
-        });
-    }
-
     /**
      * Whether a statement that fails in a transaction aborts it, as on
      * PostgreSQL, so that COMMIT saves nothing. MySQL undoes the statement

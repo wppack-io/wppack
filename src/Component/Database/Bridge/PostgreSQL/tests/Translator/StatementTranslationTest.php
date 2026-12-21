@@ -277,11 +277,11 @@ final class StatementTranslationTest extends TestCase
     {
         yield 'the ID is returned' => [
             'INSERT INTO t (slug) VALUES (?)',
-            ['INSERT INTO t (slug) VALUES (CAST(? AS TEXT)) RETURNING "t"."id" AS "_wppack_insert_id"'],
+            ['INSERT INTO t (slug) VALUES (?) RETURNING "t"."id" AS "_wppack_insert_id"'],
         ];
         yield 'NULL and 0 ask for an ID' => [
             'INSERT INTO t (id, slug) VALUES (NULL, ?), (0, ?)',
-            ['INSERT INTO t (id, slug) VALUES (DEFAULT, CAST(? AS TEXT)), (DEFAULT, CAST(? AS TEXT)) RETURNING "t"."id" AS "_wppack_insert_id"'],
+            ['INSERT INTO t (id, slug) VALUES (DEFAULT, ?), (DEFAULT, ?) RETURNING "t"."id" AS "_wppack_insert_id"'],
         ];
         yield 'an ID that is given moves the sequence' => [
             'INSERT INTO t (id) VALUES (5)',
@@ -293,7 +293,7 @@ final class StatementTranslationTest extends TestCase
         yield 'a placeholder for the ID may ask for one' => [
             'INSERT INTO t (id, slug) VALUES (?, ?)',
             [
-                'INSERT INTO t (id, slug) VALUES (COALESCE(NULLIF(CAST(? AS BIGINT), 0), nextval(pg_get_serial_sequence(\'"t"\', \'id\'))), CAST(? AS TEXT)) RETURNING "t"."id" AS "_wppack_insert_id"',
+                'INSERT INTO t (id, slug) VALUES (COALESCE(NULLIF(CAST(? AS BIGINT), 0), nextval(pg_get_serial_sequence(\'"t"\', \'id\'))), ?) RETURNING "t"."id" AS "_wppack_insert_id"',
                 'SELECT setval(pg_get_serial_sequence(\'"t"\', \'id\'), GREATEST(COALESCE((SELECT MAX("id") FROM "t"), 0) + 1, nextval(pg_get_serial_sequence(\'"t"\', \'id\'))), false)',
             ],
         ];
@@ -307,11 +307,11 @@ final class StatementTranslationTest extends TestCase
         ];
         yield 'a variable that numbers the rows' => [
             'UPDATE t SET n = (@i := @i + 1) WHERE slug = ? ORDER BY n',
-            ['UPDATE "t" AS "_target" SET "n" = "_source"."v0"::integer FROM (SELECT "t"."id" AS "k0", "_values".* FROM t INNER JOIN (SELECT "id" AS _key, ROW_NUMBER() OVER (ORDER BY n) * 1 AS _number FROM t WHERE slug = ?::text) AS _counted ON t."id" = _counted._key CROSS JOIN LATERAL (SELECT _counted._number AS "v0") AS "_values") AS "_source" WHERE "_target"."id" = "_source"."k0"'],
+            ['UPDATE "t" AS "_target" SET "n" = "_source"."v0"::integer FROM (SELECT "t"."id" AS "k0", "_values".* FROM t INNER JOIN (SELECT "id" AS _key, ROW_NUMBER() OVER (ORDER BY n) * 1 AS _number FROM t WHERE slug = ?) AS _counted ON t."id" = _counted._key CROSS JOIN LATERAL (SELECT _counted._number AS "v0") AS "_values") AS "_source" WHERE "_target"."id" = "_source"."k0"'],
         ];
         yield 'what a function gives has the type of its column' => [
             "INSERT INTO t (slug, n) VALUES (?, NULLIF(?, ''))",
-            ['INSERT INTO t (slug, n) VALUES (CAST(? AS TEXT), CAST(NULLIF(?, \'\') AS BIGINT)) RETURNING "t"."id" AS "_wppack_insert_id"'],
+            ['INSERT INTO t (slug, n) VALUES (?, CAST(NULLIF(?, \'\') AS BIGINT)) RETURNING "t"."id" AS "_wppack_insert_id"'],
         ];
         yield 'a counter ordered by placeholders keeps them in their order' => [
             'UPDATE t SET t.n = (@i := @i + 1) WHERE t.id IN (?, ?) ORDER BY FIELD(t.id, ?, ?)',
@@ -326,11 +326,11 @@ final class StatementTranslationTest extends TestCase
         ];
         yield 'the unique key is the target, although it is updated' => [
             'INSERT INTO t (slug, n) VALUES (?, ?) ON DUPLICATE KEY UPDATE slug = VALUES(slug), n = VALUES(n)',
-            ['INSERT INTO t (slug, n) VALUES (CAST(? AS TEXT), ?) ON CONFLICT ("slug") DO UPDATE SET slug = excluded.slug, n = excluded.n RETURNING "t"."id" AS "_wppack_insert_id"'],
+            ['INSERT INTO t (slug, n) VALUES (?, ?) ON CONFLICT ("slug") DO UPDATE SET slug = excluded.slug, n = excluded.n RETURNING "t"."id" AS "_wppack_insert_id"'],
         ];
         yield 'REPLACE resets the other columns' => [
             'REPLACE INTO t (slug) VALUES (?)',
-            ['INSERT INTO t (slug) VALUES (CAST(? AS TEXT)) ON CONFLICT ("slug") DO UPDATE SET "id" = DEFAULT, "n" = DEFAULT RETURNING "t"."id" AS "_wppack_insert_id"'],
+            ['INSERT INTO t (slug) VALUES (?) ON CONFLICT ("slug") DO UPDATE SET "id" = DEFAULT, "n" = DEFAULT RETURNING "t"."id" AS "_wppack_insert_id"'],
         ];
         yield 'rows are told apart by the primary key' => [
             'DELETE FROM t ORDER BY n LIMIT 2',
@@ -354,11 +354,11 @@ final class StatementTranslationTest extends TestCase
         ];
         yield 'a zero date is changed in a column of dates only' => [
             "UPDATE d SET at = '0000-00-00 00:00:00', note = '0000-00-00 00:00:00' WHERE day = ? AND note = ? AND at <> ?",
-            ["UPDATE d SET at = '0001-01-01 00:00:00', note = '0000-00-00 00:00:00' WHERE day = ?::date AND note = ?::text AND at <> ?::timestamp"],
+            ["UPDATE d SET at = '0001-01-01 00:00:00', note = '0000-00-00 00:00:00' WHERE day = ?::date AND note = ? AND at <> ?::timestamp"],
         ];
         yield 'the same in the rows of an INSERT' => [
             "INSERT INTO d (at, day, note) VALUES (?, '0000-00-00', ?), ('0000-00-00 00:00:00', ?, '0000-00-00')",
-            ["INSERT INTO d (at, day, note) VALUES (CAST(? AS TIMESTAMP(0)), '0001-01-01', CAST(? AS TEXT)), ('0001-01-01 00:00:00', CAST(? AS DATE), CAST('0000-00-00' AS TEXT)) RETURNING 0 AS \"_wppack_insert_id\""],
+            ["INSERT INTO d (at, day, note) VALUES (CAST(? AS TIMESTAMP(0)), '0001-01-01', ?), ('0001-01-01 00:00:00', CAST(? AS DATE), '0000-00-00') RETURNING 0 AS \"_wppack_insert_id\""],
         ];
         yield 'AUTO_INCREMENT does not go below the IDs in use' => [
             'ALTER TABLE t AUTO_INCREMENT = 5',
