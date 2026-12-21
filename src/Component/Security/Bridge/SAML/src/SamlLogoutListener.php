@@ -28,9 +28,10 @@ final class SamlLogoutListener
     ) {}
 
     /**
-     * wp_logout: the user ID is the hook's first argument.
+     * wp_logout: the user ID is the hook's first argument. Last, as the
+     * single logout leaves for the IdP and exits.
      */
-    #[AsEventListener(event: 'wp_logout', priority: 5)]
+    #[AsEventListener(event: 'wp_logout', priority: \PHP_INT_MAX)]
     public function onLogout(WordPressEvent $event): void
     {
         $userId = (int) ($event->args[0] ?? 0);

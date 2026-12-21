@@ -16,6 +16,7 @@ namespace WPPack\Component\Security\Bridge\SAML\Tests;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
 use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\SAML\Configuration\IdpSettings;
@@ -117,5 +118,14 @@ final class SamlLogoutListenerTest extends TestCase
 
         // Session data should be cleared
         self::assertNull($this->sessionManager->getNameId($this->userId));
+    }
+
+    #[Test]
+    public function theSingleLogoutLeavesAfterTheOtherLogoutListeners(): void
+    {
+        $listener = (new \ReflectionMethod(SamlLogoutListener::class, 'onLogout'))->getAttributes(AsEventListener::class)[0]->newInstance();
+
+        // It redirects to the IdP and exits
+        self::assertSame(\PHP_INT_MAX, $listener->priority);
     }
 }

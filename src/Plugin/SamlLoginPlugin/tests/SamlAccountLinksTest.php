@@ -16,14 +16,12 @@ namespace WPPack\Plugin\SamlLoginPlugin\Tests;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
 use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\Authentication\BrowserBinding;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
 use WPPack\Component\Security\Bridge\SAML\SamlEntryPoint;
-use WPPack\Component\Security\Bridge\SAML\SamlLogoutListener;
 use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlUserResolver;
 use WPPack\Component\User\UserRepository;
@@ -80,15 +78,6 @@ final class SamlAccountLinksTest extends TestCase
         $links->forgetBrowser();
 
         self::assertSame([SamlEntryPoint::BINDING_COOKIE_NAME => ['', 1]], $written);
-    }
-
-    #[Test]
-    public function theBrowserIsForgottenBeforeTheSingleLogoutLeaves(): void
-    {
-        $priority = static fn(string $class, string $method): int => (new \ReflectionMethod($class, $method))->getAttributes(AsEventListener::class)[0]->newInstance()->priority;
-
-        // The single logout redirects to the IdP and exits
-        self::assertLessThan($priority(SamlLogoutListener::class, 'onLogout'), $priority(SamlAccountLinks::class, 'forgetBrowser'));
     }
 
     private function render(bool $linkIsTheOnlyLogin = false): string
