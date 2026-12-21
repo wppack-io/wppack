@@ -345,14 +345,6 @@ final class StatementTranslationTest extends TestCase
             'RENAME TABLE t TO v',
             ['ALTER TABLE "t" RENAME TO "v"', 'ALTER TABLE "v" RENAME CONSTRAINT "t_slug" TO "v_slug"', 'ALTER INDEX "t_n" RENAME TO "v_n"'],
         ];
-        yield 'a zero date is changed in a column of dates only' => [
-            "UPDATE d SET at = '0000-00-00 00:00:00', note = '0000-00-00 00:00:00' WHERE day = ? AND note = ? AND at <> ?",
-            ["UPDATE d SET at = '0001-01-01 00:00:00', note = '0000-00-00 00:00:00' WHERE day = ?::date AND note = ? AND at <> ?::timestamp"],
-        ];
-        yield 'the same in the rows of an INSERT' => [
-            "INSERT INTO d (at, day, note) VALUES (?, '0000-00-00', ?), ('0000-00-00 00:00:00', ?, '0000-00-00')",
-            ["INSERT INTO d (at, day, note) VALUES (CAST(? AS TIMESTAMP(0)), '0001-01-01', ?), ('0001-01-01 00:00:00', CAST(? AS DATE), '0000-00-00') RETURNING 0 AS \"_wppack_insert_id\""],
-        ];
         yield 'AUTO_INCREMENT does not go below the IDs in use' => [
             'ALTER TABLE t AUTO_INCREMENT = 5',
             ['SELECT setval(pg_get_serial_sequence(\'"t"\', \'id\'), GREATEST(COALESCE(MAX("id"), 0) + 1, 5), false) FROM "t"'],
@@ -476,11 +468,6 @@ final class StatementTranslationTest extends TestCase
             ];
 
             return new Result(match (true) {
-                $params === ['d'] => str_contains($sql, 'is_constraint') || str_contains($sql, 'is_primary') ? [] : [
-                    $column('at', 'timestamp without time zone', null, 0, 0),
-                    $column('day', 'date', null, 0, 0),
-                    $column('note', 'text', null, 0, 0),
-                ],
                 $params !== ['t'] => [],
                 str_contains($sql, 'is_constraint') => [['name' => 't_slug', 'is_constraint' => 1], ['name' => 't_n', 'is_constraint' => 0]],
                 str_contains($sql, 'is_primary') => [

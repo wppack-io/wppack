@@ -18,7 +18,6 @@ use PhpMyAdmin\SqlParser\Token;
 use PhpMyAdmin\SqlParser\TokenType;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
 use WPPack\Component\Database\Exception\UnsupportedFeatureException;
-use WPPack\Component\Database\Sql\MySQLStringLiteral;
 use WPPack\Component\Database\Translator\StatementSplitter;
 
 /**
@@ -415,7 +414,6 @@ final class PostgreSQLWriteTranslator
             [$rows, $isExplicitId] = $position !== false
                 ? $this->generateIds($clauses[''], $position, $table, (string) $autoIncrement)
                 : [$clauses[''], false];
-            $rows = $this->zeroDates($rows, $names, $known);
             $body = 'VALUES ' . $this->expressions->translateFragment($implicit === [] ? $rows : $this->extendRows($rows, $implicit));
         } elseif (preg_match('/^(?:SELECT|WITH|\()/i', $body)) {
             [$query, $isExtended] = $this->selectedAs($body, $names, $known, $implicit);
@@ -529,55 +527,6 @@ final class PostgreSQLWriteTranslator
                     $type === 'date' => \sprintf('CAST(%s AS DATE)', $value),
                     default => $value,
                 };
-            }
-
-            return '(' . implode(', ', $values) . ')';
-        }, StatementSplitter::list($rows)));
-    }
-
-    /**
-     * A zero date in a column of dates, as PostgreSQLQueryTranslator
-     * translateZeroDate() does in WHERE and SET: the literal becomes year 1,
-     * and a placeholder gets the type by which the driver knows to change it.
-     *
-     * @param list<string>                         $names
-     * @param array<string, array{type: string}>   $known
-     */
-    private function zeroDates(string $rows, array $names, array $known): string
-    {
-        $casts = [];
-        foreach ($names as $i => $name) {
-            $type = $known[$name]['type'] ?? '';
-            $cast = match (true) {
-                str_starts_with($type, 'timestamp') => 'DATETIME',
-                $type === 'date' => 'DATE',
-                default => null,
-            };
-            if ($cast !== null) {
-                $casts[$i] = $cast;
-            }
-        }
-        // Of a table that is unknown, any zero date is taken for a date, as
-        // PostgreSQLQueryTranslator does.
-        $isUnknown = $known === [];
-        if ($casts === [] && !$isUnknown) {
-            return $rows;
-        }
-
-        return implode(', ', array_map(static function (string $row) use ($casts, $isUnknown): string {
-            if (!preg_match('/^\((.*)\)$/s', $row, $m)) {
-                return $row;
-            }
-
-            $values = StatementSplitter::list($m[1]);
-            foreach ($isUnknown ? array_fill_keys(array_keys($values), null) : $casts as $i => $cast) {
-                $value = $values[$i] ?? null;
-                if ($value === '?' && $cast !== null) {
-                    $values[$i] = \sprintf('CAST(? AS %s)', $cast);
-                } elseif ($value !== null && preg_match("/^'(?:[^'\\\\]|\\\\.|'')*'$/s", $value) === 1
-                    && isset(PostgreSQLQueryTranslator::ZERO_DATES[MySQLStringLiteral::decode($value)])) {
-                    $values[$i] = "'" . PostgreSQLQueryTranslator::ZERO_DATES[MySQLStringLiteral::decode($value)] . "'";
-                }
             }
 
             return '(' . implode(', ', $values) . ')';

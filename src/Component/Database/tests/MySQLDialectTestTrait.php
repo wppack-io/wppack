@@ -161,22 +161,6 @@ trait MySQLDialectTestTrait
         });
     }
 
-    #[Test]
-    public function aZeroDateInTextIsText(): void
-    {
-        $this->withTables(['x' => "id int NOT NULL, at datetime NOT NULL DEFAULT '0000-00-00 00:00:00', v longtext, PRIMARY KEY (id)"], function (\wpdb $wpdb): void {
-            $wpdb->insert('wpt_d_x', ['id' => 1, 'at' => '0000-00-00 00:00:00', 'v' => '0000-00-00 00:00:00']);
-            $this->execute($wpdb, "INSERT INTO wpt_d_x (id, v) VALUES (2, '0000-00-00')");
-            $this->execute($wpdb, $wpdb->prepare('UPDATE wpt_d_x SET v = %s, at = %s WHERE id = 2', '0000-00-00', '0000-00-00 00:00:00'));
-
-            self::assertSame(
-                [['1', '0000-00-00 00:00:00', '0000-00-00 00:00:00'], ['2', '0000-00-00 00:00:00', '0000-00-00']],
-                $wpdb->get_results($wpdb->prepare('SELECT * FROM wpt_d_x WHERE v LIKE %s AND at = %s ORDER BY id', '0000%', '0000-00-00 00:00:00'), ARRAY_N),
-                $wpdb->last_error,
-            );
-        });
-    }
-
     /**
      * Whether a statement that fails in a transaction aborts it, as on
      * PostgreSQL, so that COMMIT saves nothing. MySQL undoes the statement
