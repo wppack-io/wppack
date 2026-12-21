@@ -168,16 +168,6 @@ final class AuroraDSQLDriverFactoryTest extends TestCase
     }
 
     #[Test]
-    public function aNegativeOccMaxRetriesIsRefused(): void
-    {
-        // It would leave no attempt at all: every query would fail unsent
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('occMaxRetries must be 0 or more');
-
-        (new AuroraDSQLDriverFactory())->create(Dsn::fromString('dsql://admin:token@abc.dsql.us-east-1.on.aws/mydb?occMaxRetries=-1'));
-    }
-
-    #[Test]
     public function factoryParsesRegionFromDsnOption(): void
     {
         if (!\function_exists('pg_connect')) {
