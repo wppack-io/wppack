@@ -771,9 +771,13 @@ final class PostgreSQLFunctionTranslator
     private function castTo(array $value, array $type): string
     {
         $type = strtoupper(trim(implode('', array_map(static fn(Token $t): string => $t->token, $type))));
-        $sql = $this->expressions->translateTokens($value);
         $isPlain = self::isName($value) || (\count($value) === 1 && $value[0]->type === TokenType::String);
         $name = (string) preg_replace('/[\s(].*$/s', '', $type);
+        // Text that is cast to text keeps a zero date, which the translator
+        // otherwise takes for a date.
+        $sql = \count($value) === 1 && $value[0]->type === TokenType::String && \in_array($name, ['CHAR', 'NCHAR'], true)
+            ? PostgreSQLQueryTranslator::quoteLiteral(MySQLStringLiteral::decode($value[0]->token))
+            : $this->expressions->translateTokens($value);
         $precision = preg_match('/\(\s*[\d\s,]+\)/', $type, $m) ? (string) preg_replace('/\s/', '', $m[0]) : '';
 
         if ($isPlain) {

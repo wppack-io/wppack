@@ -605,7 +605,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
     {
         $type = $this->columnType($tokens);
         if ($type !== null) {
-            return $type === 'text' || str_starts_with($type, 'character');
+            return self::isTextType($type);
         }
 
         return str_ends_with(trim($tokens[\count($tokens) - 1]->token, '`'), '_value') || $this->mayBeSelectedText($tokens);
@@ -1407,7 +1407,9 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             $rw->add('AS ' . $this->quoteId($value));
         } elseif (str_starts_with($token->token, "'")) {
             $rw->skip();
-            $rw->add(self::quoteLiteral($value));
+            // A zero date is taken for a date wherever nothing says it is
+            // text (translateZeroDate()): PostgreSQL refuses year 0 in one.
+            $rw->add(self::quoteLiteral(self::ZERO_DATES[$value] ?? $value));
             // '2024-01-01' + INTERVAL 1 DAY
             if (\in_array($rw->peek()?->token, ['+', '-'], true) && $rw->peekNth(2)?->keyword === 'INTERVAL') {
                 $rw->add('::timestamp');
@@ -1591,11 +1593,12 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
     /**
      * `post_date_gmt = '0000-00-00 00:00:00'`, and the same in SET. Year 0
      * does not exist in PostgreSQL; year 1 is before any real date as well,
-     * and unlike -infinity has a year to extract. Only a column of dates
-     * takes it: text, as an option's value, keeps what it was given.
+     * and unlike -infinity has a year to extract. A zero date is changed
+     * everywhere but in a column that is known to hold text, as an
+     * option's value, which keeps what it was given.
      *
-     * A placeholder gets the type of the column, by which the driver knows
-     * to change a zero date that is bound to it.
+     * A placeholder gets the type of the column, ?::text for text, by
+     * which the driver knows not to change a zero date that is bound to it.
      *
      * @param list<Token> $name
      */
@@ -1608,17 +1611,14 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             return false;
         }
 
-        // Where the column is unknown a literal is taken for a date, which
-        // text seldom holds: PostgreSQL would refuse year 0 in a date.
-        $type = $this->columnType($name);
-        $cast = $this->dateCast($type);
-        if ($cast === null && ($type !== null || $date === null)) {
+        $value = $this->typedDate((string) $text, $date, $this->columnType($name));
+        if ($value === null) {
             return false;
         }
 
         $operator = (string) $rw->peekNth($offset)?->token;
         $this->takeName($rw, $offset + 1);
-        $rw->add(\sprintf('%s %s %s', $this->nameSql($name), $operator, $date !== null ? self::quoteLiteral($date) : '?::' . $cast));
+        $rw->add(\sprintf('%s %s %s', $this->nameSql($name), $operator, $value));
 
         return true;
     }
@@ -1638,14 +1638,34 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             (new Lexer($column))->list->tokens,
             static fn(Token $token): bool => !\in_array($token->type, [TokenType::Whitespace, TokenType::Delimiter], true),
         ));
-        // As in translateZeroDate(), for a column that is unknown
-        $type = $this->columnType($name);
-        $cast = $this->dateCast($type);
-        if ($cast === null && ($type !== null || $date === null)) {
-            return null;
-        }
+        return $this->typedDate($date !== null ? MySQLStringLiteral::decode($value) : '', $date, $this->columnType($name));
+    }
 
-        return $date !== null ? self::quoteLiteral($date) : '?::' . $cast;
+    /**
+     * A zero date, or a placeholder, for a column of this type: null where
+     * the type does not say, and translateString() or the driver changes it.
+     *
+     * @param string      $text the zero date as given, if it is not a placeholder
+     * @param string|null $date what PostgreSQL keeps for it, null for a placeholder
+     */
+    private function typedDate(string $text, ?string $date, ?string $type): ?string
+    {
+        $cast = $this->dateCast($type) ?? (self::isTextType($type) ? 'text' : null);
+
+        return match (true) {
+            $cast === null => null,
+            $date === null => '?::' . $cast,
+            $cast === 'text' => self::quoteLiteral($text),
+            default => self::quoteLiteral($date),
+        };
+    }
+
+    /**
+     * @internal
+     */
+    public static function isTextType(?string $type): bool
+    {
+        return $type !== null && ($type === 'text' || str_starts_with($type, 'character'));
     }
 
     /**

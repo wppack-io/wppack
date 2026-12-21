@@ -454,10 +454,10 @@ class PostgreSQLDriver extends AbstractDriver
     }
 
     /**
-     * MySQL's zero dates, bound to a column of dates, become the earliest
-     * date PostgreSQL has. The translator gives such a placeholder the type
-     * of its column (?::timestamp, CAST(? AS DATE)); one for text keeps
-     * what it is given. See PostgreSQLQueryTranslator::translateZeroDate().
+     * MySQL's zero dates, bound, become the earliest date PostgreSQL has,
+     * which has no year 0. Only a placeholder that the translator marks as
+     * text (?::text, CAST(? AS TEXT)) keeps what it is given, as a column of text does in
+     * MySQL. See PostgreSQLQueryTranslator::translateZeroDate().
      *
      * @param array<int|string, mixed> $params
      * @return array<int|string, mixed>
@@ -470,13 +470,13 @@ class PostgreSQLDriver extends AbstractDriver
         }
 
         $marked = PlaceholderScanner::replace($sql, static fn(int $index): string => "\x00{$index}\x00");
-        preg_match_all('/\x00(\d+)\x00(?:::(?:timestamp|date)\b|\s+AS\s+(?:TIMESTAMP|DATE)\b)/i', $marked, $matches);
+        preg_match_all('/\x00(\d+)\x00(?:::text\b|\s+AS\s+TEXT\b)/i', $marked, $matches);
         $keys = array_keys($params);
+        $text = array_flip(array_map(static fn(string $index): int|string => $keys[(int) $index] ?? -1, $matches[1]));
 
-        foreach ($matches[1] as $index) {
-            $key = $keys[(int) $index] ?? null;
-            if ($key !== null && isset($zero[$key])) {
-                $params[$key] = PostgreSQLQueryTranslator::ZERO_DATES[$zero[$key]];
+        foreach ($zero as $key => $value) {
+            if (!isset($text[$key])) {
+                $params[$key] = PostgreSQLQueryTranslator::ZERO_DATES[$value];
             }
         }
 
