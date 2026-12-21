@@ -353,10 +353,10 @@ class PostgreSQLDriver extends AbstractDriver
      */
     private function createResult(\PgSql\Result $pgResult): Result
     {
-        /** @var list<array<string, mixed>> */
-        $rows = pg_fetch_all($pgResult, \PGSQL_ASSOC) ?: [];
+        /** @var list<list<mixed>> */
+        $rows = pg_fetch_all($pgResult, \PGSQL_NUM) ?: [];
 
-        $convert = [];
+        $names = $convert = $expressions = [];
         for ($i = 0, $count = $rows === [] ? 0 : pg_num_fields($pgResult); $i < $count; ++$i) {
             $converter = match ((int) pg_field_type_oid($pgResult, $i)) {
                 self::OID_BOOL => static fn(string $value): string => $value === 't' ? '1' : '0',
@@ -366,27 +366,28 @@ class PostgreSQLDriver extends AbstractDriver
                 self::OID_DATE, self::OID_TIMESTAMP, self::OID_TIMESTAMPTZ => self::restoreZeroDate(...),
                 default => null,
             };
-            $name = pg_field_name($pgResult, $i);
-            // The last of several columns of the same name is the one in the row.
-            unset($convert[$name]);
+            $names[] = pg_field_name($pgResult, $i);
+            if (pg_field_table($pgResult, $i, true) === false) {
+                $expressions[$i] = true;
+            }
             if ($converter !== null) {
-                $convert[$name] = $converter;
+                $convert[$i] = $converter;
             }
         }
         pg_free_result($pgResult);
 
         if ($convert !== []) {
             foreach ($rows as &$row) {
-                foreach ($convert as $name => $converter) {
-                    if ($row[$name] !== null) {
-                        $row[$name] = $converter($row[$name]);
+                foreach ($convert as $i => $converter) {
+                    if ($row[$i] !== null) {
+                        $row[$i] = $converter($row[$i]);
                     }
                 }
             }
             unset($row);
         }
 
-        return new Result($rows);
+        return Result::fromColumns($names, $rows, expressions: $expressions);
     }
 
     private static function restoreZeroDate(string $value): string

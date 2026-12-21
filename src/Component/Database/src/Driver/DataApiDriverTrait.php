@@ -139,10 +139,13 @@ trait DataApiDriverTrait
         $columnMetadata = $response->getColumnMetadata();
         $records = $response->getRecords();
 
-        $columnNames = [];
+        $columnNames = $expressions = [];
 
-        foreach ($columnMetadata as $col) {
+        foreach ($columnMetadata as $i => $col) {
             $columnNames[] = $col->getLabel() ?? $col->getName() ?? '';
+            if (($col->getTableName() ?? '') === '') {
+                $expressions[$i] = true;
+            }
         }
 
         $rows = [];
@@ -151,8 +154,8 @@ trait DataApiDriverTrait
             $row = [];
 
             foreach ($record as $i => $field) {
-                $name = $columnNames[$i] ?? "col_{$i}";
-                $row[$name] = $this->fieldToPhp($field);
+                $columnNames[$i] ??= "col_{$i}";
+                $row[] = $this->fieldToPhp($field);
             }
 
             $rows[] = $row;
@@ -173,7 +176,7 @@ trait DataApiDriverTrait
             ]);
         }
 
-        return new Result($rows, (int) $response->getNumberOfRecordsUpdated());
+        return Result::fromColumns(array_values($columnNames), $rows, (int) $response->getNumberOfRecordsUpdated(), $expressions);
     }
 
     protected function doExecuteStatement(string $sql, array $params = []): int

@@ -2625,4 +2625,110 @@ trait WpdbIntegrationTestTrait
         self::assertSame(202211, (int) $wpdb->get_var('SELECT PERIOD_ADD(202302, -3)'));
         self::assertSame(199912, (int) $wpdb->get_var('SELECT PERIOD_ADD(200001, -1)'));
     }
+
+    #[Test]
+    public function preparedSqlInsideAnotherKeepsItsValues(): void
+    {
+        // As core's get_adjacent_post() does
+        $wpdb = $this->getTestWpdb();
+        $posts = $wpdb->prefix . 'posts';
+        $wpdb->insert($posts, ['post_title' => 'nested', 'post_status' => 'private', 'post_author' => 7, 'post_content' => '']);
+
+        $inner = $wpdb->prepare('post_author = %d AND post_status = %s', 7, 'private');
+        $sql = $wpdb->prepare("SELECT post_title FROM {$posts} WHERE post_title = %s AND {$inner} AND post_type = %s", 'nested', 'post');
+
+        self::assertSame('nested', $wpdb->get_var($sql));
+        self::assertSame('nested', $wpdb->get_var($wpdb->prepare("SELECT post_title FROM ({$sql}) t WHERE post_title <> %s", 'x')));
+    }
+
+    #[Test]
+    public function expressionsThatDifferInAValueKeepTheirColumns(): void
+    {
+        // As core's count_users() does
+        $wpdb = $this->getTestWpdb();
+        $meta = $wpdb->prefix . 'usermeta';
+        foreach (['editor', 'editor', 'author'] as $i => $role) {
+            $wpdb->insert($meta, ['user_id' => 900 + $i, 'meta_key' => 'count_roles', 'meta_value' => '"' . $role . '"']);
+        }
+
+        $counts = [];
+        foreach (['editor', 'author', 'none'] as $role) {
+            $counts[] = $wpdb->prepare('COUNT(NULLIF(`meta_value` LIKE %s, false))', '%' . $wpdb->esc_like('"' . $role . '"') . '%');
+        }
+        $row = $wpdb->get_row('SELECT ' . implode(', ', $counts) . ", COUNT(*) FROM {$meta} WHERE meta_key = 'count_roles'", ARRAY_N);
+
+        self::assertSame(['2', '1', '0', '3'], $row);
+    }
+
+    #[Test]
+    public function argumentsAreReadByPosition(): void
+    {
+        $wpdb = $this->getTestWpdb();
+        $relationships = $wpdb->prefix . 'term_relationships';
+        $wpdb->insert($relationships, ['object_id' => 940, 'term_taxonomy_id' => 1]);
+        $wpdb->insert($relationships, ['object_id' => 940, 'term_taxonomy_id' => 2]);
+
+        $sql = $wpdb->prepare("SELECT COUNT(*) FROM {$relationships} WHERE object_id = 940 AND term_taxonomy_id IN (%d, %d)", array_unique([1, 1, 2]));
+        self::assertSame('2', $wpdb->get_var($sql));
+    }
+
+    #[Test]
+    public function aPercentSignEscapedTwiceIsStoredAsOne(): void
+    {
+        $wpdb = $this->getTestWpdb();
+        $options = $wpdb->prefix . 'options';
+        $wpdb->insert($options, ['option_name' => 'percent', 'option_value' => esc_sql('50% off')]);
+        self::assertSame('50% off', $wpdb->get_var("SELECT option_value FROM {$options} WHERE option_name = 'percent'"));
+
+        $wpdb->query($wpdb->prepare("UPDATE {$options} SET option_value = %s WHERE option_name = %s", esc_sql('60% off'), 'percent'));
+        self::assertSame('60% off', $wpdb->get_var("SELECT option_value FROM {$options} WHERE option_name = 'percent'"));
+    }
+
+    #[Test]
+    public function aFailedInsertLeavesNoInsertId(): void
+    {
+        $wpdb = $this->getTestWpdb();
+        $options = $wpdb->prefix . 'options';
+        $wpdb->insert($options, ['option_name' => 'taken', 'option_value' => '']);
+        self::assertGreaterThan(0, $wpdb->insert_id);
+
+        $suppressed = $wpdb->suppress_errors();
+        $before = \count($GLOBALS['EZSQL_ERROR'] ?? []);
+
+        try {
+            self::assertFalse($wpdb->insert($options, ['option_name' => 'taken', 'option_value' => '']));
+        } finally {
+            $wpdb->suppress_errors($suppressed);
+        }
+
+        self::assertSame(0, $wpdb->insert_id);
+        self::assertCount($before + 1, $GLOBALS['EZSQL_ERROR']);
+        self::assertStringContainsString('INSERT', $GLOBALS['EZSQL_ERROR'][$before]['query']);
+    }
+
+    #[Test]
+    public function formatsMakeNumbersOfEmptyValues(): void
+    {
+        $wpdb = $this->getTestWpdb();
+        $relationships = $wpdb->prefix . 'term_relationships';
+        $wpdb->insert($relationships, ['object_id' => 950, 'term_taxonomy_id' => 1, 'term_order' => ''], ['%d', '%d', '%d']);
+        $wpdb->insert($relationships, ['object_id' => 950, 'term_taxonomy_id' => 2, 'term_order' => false]);
+
+        self::assertSame(['0', '0'], $wpdb->get_col("SELECT term_order FROM {$relationships} WHERE object_id = 950"));
+    }
+
+    #[Test]
+    public function foundRowsCountsAJoinWithColumnsOfOneName(): void
+    {
+        $wpdb = $this->getTestWpdb();
+        $meta = $wpdb->prefix . 'postmeta';
+        foreach (['a', 'b', 'c'] as $value) {
+            $wpdb->insert($meta, ['post_id' => 960, 'meta_key' => 'found', 'meta_value' => $value]);
+        }
+
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT SQL_CALC_FOUND_ROWS a.*, b.* FROM {$meta} a JOIN {$meta} b ON a.meta_id = b.meta_id WHERE a.post_id = %d LIMIT %d", 960, 2));
+
+        self::assertCount(2, $rows);
+        self::assertSame('3', $wpdb->get_var('SELECT FOUND_ROWS()'));
+    }
 }

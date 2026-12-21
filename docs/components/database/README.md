@@ -135,7 +135,7 @@ $wpdb->query($wpdb->prepare("SELECT ... WHERE id = %d", 1))
 WPPackWpdb の内部動作:
 prepare() → "SELECT ... WHERE id = ?/*WPP:abc123def456*/"
              + PreparedBank[abc123def456] = [1]
-query()   → marker を SQL から除去、bank から params を取り出して即 unset
+query()   → marker を SQL から除去、bank から params を取り出す（エントリは残す）
            → driver->executeQuery("SELECT ... WHERE id = ?", [1])
            → ネイティブ prepared statement で実行
 ```

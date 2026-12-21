@@ -176,7 +176,8 @@ final class WPPackWpdb extends \wpdb
     public function prepare($query, ...$args)
     {
         if (\count($args) === 1 && \is_array($args[0])) {
-            $args = $args[0];
+            // By position, as vsprintf() reads them: array_unique() leaves gaps
+            $args = array_values($args[0]);
         }
 
         if ($args === []) {
@@ -278,6 +279,16 @@ final class WPPackWpdb extends \wpdb
             // `/*! ... */` is not a comment for MySQL.
             if (($c === '#' || $c === '-' || $c === '/')
                 && preg_match('~\G(?:/\*(?!!).*?\*/|(?:\#|--(?=\s|$))[^\n]*)~s', $query, $comment, 0, $i) === 1) {
+                // SQL that prepare() returned, inside this one (core's
+                // get_adjacent_post()): its values go between this one's.
+                $nested = $this->preparedBank->paramsOf($comment[0]);
+                if ($nested !== null) {
+                    array_push($boundParams, ...$nested);
+                    $i += \strlen($comment[0]) - 1;
+
+                    continue;
+                }
+
                 $out .= preg_replace_callback('/%%|' . self::PLACEHOLDER . '/', static function (array $m) use (&$paramIndex): string {
                     if ($m[0] === '%%') {
                         return '%';
@@ -320,7 +331,8 @@ final class WPPackWpdb extends \wpdb
                     $boundParams[] = match ($type) {
                         'd' => (int) $placeholder['raw'],
                         'f' => (float) ($format === '' ? $placeholder['raw'] : $value),
-                        default => $value,
+                        // The query filter takes it off SQL only (esc_sql())
+                        default => $this->remove_placeholder_escape($value),
                     };
                 }
 
@@ -559,7 +571,6 @@ final class WPPackWpdb extends \wpdb
             return false;
         }
 
-        $platform = $this->writer->getPlatform();
         $quotedTable = $this->quoteName($table);
 
         $setClauses = [];
@@ -570,7 +581,7 @@ final class WPPackWpdb extends \wpdb
             $params[] = $value;
         }
 
-        [$whereClauses, $params] = $this->buildWhereClauses($where, $platform, $params);
+        [$whereClauses, $params] = $this->buildWhereClauses($where, $params);
 
         $sql = \sprintf(
             'UPDATE %s SET %s WHERE %s',
@@ -601,10 +612,9 @@ final class WPPackWpdb extends \wpdb
             return false;
         }
 
-        $platform = $this->writer->getPlatform();
         $quotedTable = $this->quoteName($table);
 
-        [$whereClauses, $params] = $this->buildWhereClauses($where, $platform);
+        [$whereClauses, $params] = $this->buildWhereClauses($where);
 
         $sql = \sprintf(
             'DELETE FROM %s WHERE %s',
@@ -778,7 +788,7 @@ final class WPPackWpdb extends \wpdb
         $engine = $this->writer->getPlatform()->getEngine();
 
         // Capabilities every engine we support honours at runtime.
-        $universal = ['collation', 'group_concat', 'subqueries', 'utf8', 'utf8mb4'];
+        $universal = ['collation', 'group_concat', 'identifier_placeholders', 'subqueries', 'utf8', 'utf8mb4'];
 
         if (\in_array($db_cap, $universal, true)) {
             return true;
@@ -793,7 +803,6 @@ final class WPPackWpdb extends \wpdb
             'pgsql' => match ($db_cap) {
                 'set_charset' => true, // pg is UTF-8 natively via client_encoding
                 'utf8mb4_520' => true,
-                'identifier_placeholders' => true,
                 default => false,
             },
             'sqlite' => match ($db_cap) {
@@ -827,6 +836,8 @@ final class WPPackWpdb extends \wpdb
         $start = microtime(true);
         $this->time_start = $start;
         ++$this->num_queries;
+        $this->last_query = $sql;
+        $this->last_params = $params;
         $driver = $this->selectDriver($sql);
 
         try {
@@ -854,10 +865,8 @@ final class WPPackWpdb extends \wpdb
             // Prefix distinguishes translator failures from driver failures in last_error
             $this->last_error = '[Translation] ' . $e->getMessage();
             $this->errno = 0; // translation errors are not driver errors
-            $this->last_result = [];
-            $this->num_rows = 0;
 
-            return false;
+            return $this->failed($sql);
         }
 
         if ($translated === []) {
@@ -913,10 +922,8 @@ final class WPPackWpdb extends \wpdb
                 $this->errno = $e instanceof \WPPack\Component\Database\Exception\DriverException && $e->driverErrno !== null
                     ? $e->driverErrno
                     : 0;
-                $this->last_result = [];
-                $this->num_rows = 0;
 
-                return false;
+                return $this->failed($sql);
             }
         }
 
@@ -997,6 +1004,24 @@ final class WPPackWpdb extends \wpdb
 
         // As wpdb: a statement that changes the schema answers true
         return preg_match('/^\s*(?:create|alter|truncate|drop)\s/i', $sql) === 1 ? true : $this->rows_affected;
+    }
+
+    /**
+     * Ends a query that failed, as wpdb does: no insert_id, and the error in
+     * the log (and on the screen when errors are shown).
+     */
+    private function failed(string $sql): false
+    {
+        $this->last_result = [];
+        $this->num_rows = 0;
+
+        if (self::isRowWriter($sql)) {
+            $this->insert_id = 0;
+        }
+
+        $this->print_error($this->last_error);
+
+        return false;
     }
 
     /**
@@ -1172,9 +1197,11 @@ final class WPPackWpdb extends \wpdb
     }
 
     /**
-     * Execute a COUNT(*) query to determine total rows for SQL_CALC_FOUND_ROWS.
+     * Determine the total rows for SQL_CALC_FOUND_ROWS: ask MySQL, or on the
+     * other engines (and the Data API, which has no session) execute a
+     * COUNT(*) query.
      *
-     * Strips trailing LIMIT/OFFSET and comment / semicolon noise from the
+     * That strips trailing LIMIT/OFFSET and comment / semicolon noise from the
      * translated SQL before wrapping in COUNT(*). The COUNT(*) subquery
      * approach means leaving any LIMIT in place would cap the reported total
      * at the LIMIT value, so robustly normalising the tail is correctness-
@@ -1193,6 +1220,13 @@ final class WPPackWpdb extends \wpdb
     private function calculateFoundRows(DriverInterface $driver, string $translatedSql, array $params): void
     {
         try {
+            // MySQL counted them already, on this connection
+            if ($driver->getNativeConnection() instanceof \mysqli) {
+                $this->lastFoundRows = (int) $driver->executeQuery('SELECT FOUND_ROWS()')->fetchOne();
+
+                return;
+            }
+
             $countSql = $this->stripTrailingLimitClause($translatedSql);
 
             // Strip SQL_CALC_FOUND_ROWS — invalid inside a subquery, and the
@@ -1419,7 +1453,7 @@ final class WPPackWpdb extends \wpdb
      *
      * @return array{list<string>, list<mixed>}
      */
-    private function buildWhereClauses(array $where, Platform\PlatformInterface $platform, array $params = []): array
+    private function buildWhereClauses(array $where, array $params = []): array
     {
         $clauses = [];
 
@@ -1447,10 +1481,10 @@ final class WPPackWpdb extends \wpdb
      * process_fields() itself returns false, which we normalise to null for
      * a modern ?array contract on this private helper.
      *
-     * For non-mysqli drivers (SQLite, PostgreSQL, Aurora Data API) the
-     * DESCRIBE / SHOW FULL COLUMNS queries that feed process_fields are not
-     * available, so we skip the validation and trust the driver to surface
-     * an error at execute time.
+     * On the other engines the DESCRIBE / SHOW FULL COLUMNS queries that feed
+     * process_fields() are not available, so the driver surfaces an error at
+     * execute time. The formats are applied here: these engines do not turn
+     * '' into 0 for a number as MySQL does.
      *
      * @param array<string, mixed>      $data
      * @param array<string>|string|null $format
@@ -1459,15 +1493,10 @@ final class WPPackWpdb extends \wpdb
      */
     private function validateAndFlatten(string $table, array $data, array|string|null $format): ?array
     {
-        // process_fields() runs DESCRIBE / SHOW FULL COLUMNS queries, which
-        // only make sense on MySQL/MariaDB. Skip the pre-flight entirely for
-        // other engines and let execute-time errors surface through the
-        // Driver.
-        if (!$this->engineIs('mysql', 'mariadb')) {
-            return $data;
-        }
-
-        $processed = $this->process_fields($table, $data, $format ?? '');
+        $isMysql = $this->engineIs('mysql', 'mariadb');
+        $processed = $isMysql
+            ? $this->process_fields($table, $data, $format ?? '')
+            : $this->process_field_formats($data, $format ?? '');
 
         if ($processed === false) {
             return null;
@@ -1475,8 +1504,15 @@ final class WPPackWpdb extends \wpdb
 
         $flat = [];
 
-        foreach ($processed as $column => $info) {
-            $flat[$column] = \is_array($info) && \array_key_exists('value', $info) ? $info['value'] : $info;
+        foreach ($processed as $column => ['value' => $value, 'format' => $type]) {
+            $flat[$column] = match (true) {
+                // The query filter takes it off SQL only (esc_sql())
+                \is_string($value) && ($isMysql || $type === '%s') => $this->remove_placeholder_escape($value),
+                $isMysql, $value === null => $value,
+                $type === '%d', \is_bool($value) => (int) $value,
+                $type === '%f' => (float) $value,
+                default => $value,
+            };
         }
 
         return $flat;
@@ -1497,7 +1533,6 @@ final class WPPackWpdb extends \wpdb
             return false;
         }
 
-        $platform = $this->writer->getPlatform();
         $quotedTable = $this->quoteName($table);
 
         $columns = [];

@@ -48,6 +48,8 @@ final class WPPackWpdbTest extends TestCase
             translator: new NullQueryTranslator(),
             dbname: 'test',
         );
+        // Several tests run queries that fail
+        $this->wpdb->suppress_errors();
     }
 
     protected function tearDown(): void

@@ -136,6 +136,18 @@ final class PreparedBank
     }
 
     /**
+     * The params of a marker this instance made, or null.
+     *
+     * @return list<mixed>|null
+     */
+    public function paramsOf(string $marker): ?array
+    {
+        return preg_match(self::MARKER_PATTERN, $marker, $m) === 1 && $m[0] === $marker
+            ? $this->entries[$m[1]] ?? null
+            : null;
+    }
+
+    /**
      * Drop every entry. Called from WPPackWpdb::resetPreparedBank().
      */
     public function reset(): void

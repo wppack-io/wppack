@@ -110,38 +110,6 @@ class MySQLDriver extends AbstractDriver
         return "'" . $this->connection->real_escape_string($value) . "'";
     }
 
-    /**
-     * Set the session transaction isolation level. Aurora MySQL clusters
-     * running under high concurrency usually want READ COMMITTED to avoid
-     * gap-lock escalation from the InnoDB default REPEATABLE READ; WP core
-     * does not set this explicitly so the cluster default leaks through.
-     * Callers can opt in via a one-shot call just after connect().
-     *
-     * Values accepted (case-insensitive): READ UNCOMMITTED, READ COMMITTED,
-     * REPEATABLE READ, SERIALIZABLE.
-     */
-    public function setIsolationLevel(string $level): void
-    {
-        $this->ensureConnected();
-
-        $canonical = strtoupper(trim($level));
-        $allowed = [
-            'READ UNCOMMITTED',
-            'READ COMMITTED',
-            'REPEATABLE READ',
-            'SERIALIZABLE',
-        ];
-        if (!\in_array($canonical, $allowed, true)) {
-            throw new DriverException(
-                'Unsupported transaction isolation level: ' . $level,
-            );
-        }
-
-        if (!$this->connection->query("SET SESSION TRANSACTION ISOLATION LEVEL {$canonical}")) {
-            $this->throwQueryError();
-        }
-    }
-
     protected function doConnect(): void
     {
         if ($this->connection !== null) {
@@ -174,45 +142,6 @@ class MySQLDriver extends AbstractDriver
         $this->connection = $connection;
 
         $this->setCompatibleSqlMode();
-        $this->verifyCharsetAlignment();
-    }
-
-    /**
-     * Cross-check the charset / collation the server actually gave us
-     * against what the driver asked for. Aurora clusters running a
-     * mix of MySQL 5.7 and 8.0 can hand back `utf8mb4_0900_ai_ci`
-     * (8.0 default) when `utf8mb4_unicode_ci` was requested, and the
-     * sort order differs between the two — a silent collation
-     * mismatch produces wrong-looking WHERE results. Log a warning
-     * when divergence is detected so operators can pin the cluster
-     * parameter group explicitly.
-     */
-    private function verifyCharsetAlignment(): void
-    {
-        if ($this->connection === null) {
-            return;
-        }
-
-        $result = @$this->connection->query("SHOW VARIABLES WHERE Variable_name IN ('character_set_client', 'character_set_connection', 'collation_connection')");
-
-        if (!$result instanceof \mysqli_result) {
-            return;
-        }
-
-        $actual = [];
-        while ($row = $result->fetch_assoc()) {
-            $actual[(string) $row['Variable_name']] = (string) $row['Value'];
-        }
-        $result->free();
-
-        $clientCharset = $actual['character_set_client'] ?? null;
-        if ($clientCharset !== null && $clientCharset !== $this->charset) {
-            $this->logger?->warning('MySQL character set mismatch', [
-                'requested' => $this->charset,
-                'actual' => $clientCharset,
-                'variables' => $actual,
-            ]);
-        }
     }
 
     /**
@@ -505,11 +434,12 @@ class MySQLDriver extends AbstractDriver
                     return new Result([], (int) $stmt->affected_rows);
                 }
 
-                /** @var list<array<string, mixed>> */
-                $rows = $result->fetch_all(\MYSQLI_ASSOC);
+                $names = array_column($result->fetch_fields(), 'name');
+                /** @var list<list<mixed>> */
+                $rows = $result->fetch_all(\MYSQLI_NUM);
                 $result->free();
 
-                return new Result($rows);
+                return Result::fromColumns($names, $rows);
             }
 
             return new Result([], (int) $stmt->affected_rows);
