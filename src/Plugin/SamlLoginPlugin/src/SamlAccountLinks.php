@@ -44,7 +44,6 @@ final class SamlAccountLinks
         private readonly Request $request,
         private readonly bool $linkIsTheOnlyLogin = false,
         private readonly BrowserBinding $browserBinding = new BrowserBinding(SamlEntryPoint::BINDING_COOKIE_NAME),
-        private readonly bool $enabled = true,
     ) {}
 
     /**
@@ -55,9 +54,7 @@ final class SamlAccountLinks
     #[AsEventListener(event: 'wp_logout', priority: 1)]
     public function forgetBrowser(): void
     {
-        if ($this->enabled) {
-            $this->browserBinding->forget();
-        }
+        $this->browserBinding->forget();
     }
 
     /**
@@ -68,7 +65,7 @@ final class SamlAccountLinks
     {
         $user = $event->args[0] ?? null;
 
-        if (!$this->enabled || !$user instanceof \WP_User) {
+        if (!$user instanceof \WP_User) {
             return;
         }
 
@@ -98,10 +95,6 @@ final class SamlAccountLinks
     #[AsEventListener(event: 'admin_post_' . self::LINK_ACTION)]
     public function link(): void
     {
-        if (!$this->enabled) {
-            return;
-        }
-
         check_admin_referer(self::LINK_ACTION);
 
         $user = wp_get_current_user();
@@ -127,10 +120,6 @@ final class SamlAccountLinks
     #[AsEventListener(event: 'admin_post_' . self::UNLINK_ACTION)]
     public function unlink(): void
     {
-        if (!$this->enabled) {
-            return;
-        }
-
         check_admin_referer(self::UNLINK_ACTION);
 
         $user = wp_get_current_user();
@@ -153,10 +142,6 @@ final class SamlAccountLinks
     #[AsEventListener(event: 'admin_notices')]
     public function renderNotice(): void
     {
-        if (!$this->enabled) {
-            return;
-        }
-
         $notice = match (true) {
             $this->request->query->has('saml_linked') => ['success', __('The SAML account was linked.', 'wppack-saml-login')],
             $this->request->query->has('saml_unlinked') => ['success', __('The SAML account was unlinked.', 'wppack-saml-login')],

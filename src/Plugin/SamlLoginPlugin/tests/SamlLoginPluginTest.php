@@ -138,6 +138,7 @@ final class SamlLoginPluginTest extends TestCase
     public function theListenersAreOnTheirHooksOnceTheContainerIsBooted(): void
     {
         // As the kernel does, with another plugin adding the same pass
+        update_site_option('wppack_saml_login', ['idpEntityId' => 'https://idp.example.com', 'idpSsoUrl' => 'https://idp.example.com/sso']);
         $builder = new ContainerBuilder();
         $builder->getSymfonyBuilder()->register(Request::class, Request::class)->setSynthetic(true)->setPublic(true);
         $plugin = new SamlLoginPlugin(__FILE__);
@@ -158,6 +159,7 @@ final class SamlLoginPluginTest extends TestCase
 
             $added = array_combine($hooks, array_map(static fn(string $hook, int $count): int => self::callbackCount($hook) - $count, $hooks, $before));
         } finally {
+            delete_site_option('wppack_saml_login');
             // The listeners stay out of the other tests
             foreach ($hooks as $i => $hook) {
                 if ($saved[$i] === null) {

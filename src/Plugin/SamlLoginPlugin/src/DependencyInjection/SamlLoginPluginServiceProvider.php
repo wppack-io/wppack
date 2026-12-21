@@ -174,13 +174,6 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
         $builder->register(SamlLogoutHandler::class)
             ->addArgument(new Reference(SamlAuthFactory::class));
 
-        // Logout Listener (wp_logout → SAML SLO)
-        $builder->register(SamlLogoutListener::class)
-            ->setFactory([self::class, 'createLogoutListener'])
-            ->addArgument(new Reference(SamlLogoutHandler::class))
-            ->addArgument(new Reference(SamlSessionManager::class))
-            ->addArgument(new Reference(SamlLoginConfiguration::class));
-
         // SP Metadata Exporter
         $builder->register(SpMetadataExporter::class)
             ->addArgument(new Reference(SamlConfiguration::class));
@@ -201,21 +194,27 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
             ->addArgument(new Reference(Request::class))
             ->addArgument(new Reference(BlogContextInterface::class));
 
-        // Login Form (mixed mode)
-        // Linked SAML account on the user's profile
-        $builder->register(SamlAccountLinks::class)
-            ->setFactory([self::class, 'createAccountLinks'])
-            ->addArgument(new Reference(SamlEntryPoint::class))
-            ->addArgument(new Reference(UserRepositoryInterface::class))
-            ->addArgument(new Reference(Request::class))
-            ->addArgument(new Reference(SamlLoginConfiguration::class));
+        // The login form, the profile's account links and the single logout
+        // listen to WordPress (#[AsEventListener]) once SAML is configured
+        if (SamlLoginConfiguration::fromEnvironmentOrOptions()->isConfigured()) {
+            $builder->register(SamlLogoutListener::class)
+                ->addArgument(new Reference(SamlLogoutHandler::class))
+                ->addArgument(new Reference(SamlSessionManager::class));
 
-        $builder->register(SamlLoginForm::class)
-            ->setFactory([self::class, 'createLoginForm'])
-            ->addArgument(new Reference(SamlEntryPoint::class))
-            ->addArgument(new Reference(AuthenticationSession::class))
-            ->addArgument(new Reference(Request::class))
-            ->addArgument(new Reference(SamlLoginConfiguration::class));
+            $builder->register(SamlAccountLinks::class)
+                ->setFactory([self::class, 'createAccountLinks'])
+                ->addArgument(new Reference(SamlEntryPoint::class))
+                ->addArgument(new Reference(UserRepositoryInterface::class))
+                ->addArgument(new Reference(Request::class))
+                ->addArgument(new Reference(SamlLoginConfiguration::class));
+
+            $builder->register(SamlLoginForm::class)
+                ->setFactory([self::class, 'createLoginForm'])
+                ->addArgument(new Reference(SamlEntryPoint::class))
+                ->addArgument(new Reference(AuthenticationSession::class))
+                ->addArgument(new Reference(Request::class))
+                ->addArgument(new Reference(SamlLoginConfiguration::class));
+        }
 
         // Route Registry
         if (!$builder->hasDefinition(RouteRegistry::class)) {
@@ -309,17 +308,6 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
         );
     }
 
-    /**
-     * The single logout follows a logout only while SAML logins are configured.
-     */
-    public static function createLogoutListener(
-        SamlLogoutHandler $logoutHandler,
-        SamlSessionManager $sessionManager,
-        SamlLoginConfiguration $config,
-    ): SamlLogoutListener {
-        return new SamlLogoutListener($logoutHandler, $sessionManager, enabled: $config->isConfigured());
-    }
-
     public static function createAccountLinks(
         SamlEntryPoint $entryPoint,
         UserRepositoryInterface $userRepository,
@@ -331,7 +319,6 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
             $userRepository,
             $request,
             linkIsTheOnlyLogin: $config->ssoOnly && $config->linkExistingUsers === ExistingUserLinking::Never,
-            enabled: $config->isConfigured(),
         );
     }
 
@@ -345,7 +332,6 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
             $entryPoint,
             $authSession,
             $request,
-            enabled: $config->isConfigured(),
             ssoOnly: $config->ssoOnly,
         );
     }

@@ -29,7 +29,6 @@ final class SamlLoginForm
         private readonly SamlEntryPoint $entryPoint,
         private readonly AuthenticationSession $authSession,
         private readonly Request $request,
-        private readonly bool $enabled = true,
         private readonly bool $ssoOnly = false,
     ) {}
 
@@ -43,7 +42,7 @@ final class SamlLoginForm
     #[AsEventListener(event: 'login_init', priority: 9)]
     public function redirectToIdp(): void
     {
-        if ($this->enabled && $this->ssoOnly) {
+        if ($this->ssoOnly) {
             $this->entryPoint->onLoginInit();
         }
     }
@@ -51,8 +50,7 @@ final class SamlLoginForm
     #[AsEventListener(event: 'login_init')]
     public function redirectLoggedInUser(): void
     {
-        if (!$this->enabled
-            || !$this->authSession->isLoggedIn()
+        if (!$this->authSession->isLoggedIn()
             || !$this->request->isMethod('GET')
             || $this->request->query->has('action')
             || $this->request->query->has('loggedout')
@@ -80,7 +78,7 @@ final class SamlLoginForm
     #[AsEventListener(event: 'login_init')]
     public function startLogin(): void
     {
-        if (!$this->enabled || $this->request->query->getString('action') !== self::LOGIN_ACTION) {
+        if ($this->request->query->getString('action') !== self::LOGIN_ACTION) {
             return;
         }
 
@@ -92,10 +90,6 @@ final class SamlLoginForm
     #[AsEventListener(event: 'login_footer')]
     public function renderButton(): void
     {
-        if (!$this->enabled) {
-            return;
-        }
-
         $redirectTo = $this->request->query->getString('redirect_to');
         $url = esc_url(add_query_arg(
             // add_query_arg() does not encode values
@@ -147,7 +141,7 @@ final class SamlLoginForm
     {
         $errors = $event->filterValue;
 
-        if ($this->enabled && $errors instanceof \WP_Error && $this->request->query->has('saml_error')) {
+        if ($errors instanceof \WP_Error && $this->request->query->has('saml_error')) {
             $errors->add('saml_error', 'SAML authentication failed. Please try again.');
         }
     }

@@ -68,7 +68,7 @@ final class SamlLoginPlugin extends AbstractPlugin
 
         // The login form, the profile's account links and the SLO on logout
         // listen through the dispatcher (#[AsEventListener]): creating it
-        // adds them to their hooks. Each does nothing until SAML is configured.
+        // adds them to their hooks. They are defined once SAML is configured.
         if ($container->has(EventDispatcher::class)) {
             $container->get(EventDispatcher::class);
         }

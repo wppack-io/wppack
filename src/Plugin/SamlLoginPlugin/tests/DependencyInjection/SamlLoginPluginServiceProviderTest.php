@@ -60,6 +60,25 @@ final class SamlLoginPluginServiceProviderTest extends TestCase
         $this->provider = new SamlLoginPluginServiceProvider();
     }
 
+    protected function tearDown(): void
+    {
+        delete_site_option('wppack_saml_login');
+    }
+
+    private static function configure(): void
+    {
+        update_site_option('wppack_saml_login', ['idpEntityId' => 'https://idp.example.com', 'idpSsoUrl' => 'https://idp.example.com/sso']);
+    }
+
+    #[Test]
+    public function untilSamlIsConfiguredNothingListensToWordPress(): void
+    {
+        $this->provider->register($this->builder);
+
+        self::assertFalse($this->builder->hasDefinition(SamlLoginForm::class));
+        self::assertFalse($this->builder->hasDefinition(SamlLogoutListener::class));
+    }
+
     #[Test]
     public function implementsServiceProviderInterface(): void
     {
@@ -300,17 +319,16 @@ final class SamlLoginPluginServiceProviderTest extends TestCase
     #[Test]
     public function registersSamlLogoutListenerFromBridge(): void
     {
+        self::configure();
         $this->provider->register($this->builder);
 
         self::assertTrue($this->builder->hasDefinition(SamlLogoutListener::class));
 
         $definition = $this->builder->findDefinition(SamlLogoutListener::class);
         $arguments = $definition->getArguments();
-        self::assertCount(3, $arguments);
+        self::assertCount(2, $arguments);
         self::assertSame(SamlLogoutHandler::class, (string) $arguments[0]);
         self::assertSame(SamlSessionManager::class, (string) $arguments[1]);
-        self::assertSame(SamlLoginConfiguration::class, (string) $arguments[2]);
-        self::assertSame([SamlLoginPluginServiceProvider::class, 'createLogoutListener'], $definition->getFactory());
     }
 
     #[Test]
@@ -490,6 +508,7 @@ final class SamlLoginPluginServiceProviderTest extends TestCase
     #[Test]
     public function registersSamlLoginForm(): void
     {
+        self::configure();
         $this->provider->register($this->builder);
 
         self::assertTrue($this->builder->hasDefinition(SamlLoginForm::class));
@@ -508,6 +527,7 @@ final class SamlLoginPluginServiceProviderTest extends TestCase
     #[Test]
     public function canBeAddedViaContainerBuilder(): void
     {
+        self::configure();
         $result = $this->builder->addServiceProvider($this->provider);
 
         self::assertSame($this->builder, $result);

@@ -105,17 +105,6 @@ final class SamlLoginFormTest extends TestCase
         self::assertLessThan($priorities['redirectLoggedInUser'], $priorities['redirectToIdp']);
     }
 
-    #[Test]
-    public function untilSamlIsConfiguredTheFormDoesNothing(): void
-    {
-        $form = new SamlLoginForm($this->createEntryPoint(), $this->authSession, Request::create('https://example.com/wp-login.php?saml_error=true'), enabled: false);
-
-        ob_start();
-        $form->renderButton();
-        self::assertSame('', ob_get_clean());
-        self::assertSame([], self::errorsAfter($form, new \WP_Error())->get_error_codes());
-    }
-
     private static function errorsAfter(SamlLoginForm $form, \WP_Error $errors): \WP_Error
     {
         $event = new WordPressEvent('wp_login_errors', [$errors]);
