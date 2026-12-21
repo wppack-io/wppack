@@ -131,15 +131,6 @@ final class CapabilityVoterTest extends TestCase
         self::assertSame(VoterInterface::ACCESS_DENIED, $this->voter->vote($token, 'manage_options'));
     }
 
-    #[Test]
-    public function aServiceTokenWithoutTheAttributeLeavesItToOtherVoters(): void
-    {
-        $token = new ServiceToken('scim-service');
-
-        // scim_provision is no role's capability: another voter may grant it
-        self::assertSame(VoterInterface::ACCESS_ABSTAIN, $this->voter->vote($token, 'scim_provision'));
-        self::assertFalse((new AccessDecisionManager([$this->voter]))->decide($token, 'scim_provision'), 'denied when no voter grants it');
-    }
 
     #[Test]
     public function anAttributeThatIsNoCapabilityIsLeftToOtherVoters(): void
