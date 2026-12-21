@@ -118,7 +118,7 @@ define('DATABASE_DSN', 'dsql://admin@host/postgres?tokenDurationSecs=600&occMaxR
 | タイムゾーン | システムのタイムゾーンは UTC |
 | 一時テーブル、`GET_LOCK()` | 使えない |
 | 既存のカラム | 型の変更、`NOT NULL` の追加、主キーの変更、主キーのカラムの削除はできない |
-| 既存の行への書き込み | `ALTER TABLE ... ADD COLUMN` で `DEFAULT` か `NOT NULL` があると、既存の行に値を書く（`NOT NULL` で `DEFAULT` がなければ、MySQL と同じく 0・空文字列・ゼロ日付）。`TRUNCATE` は `DELETE` になる。どちらも 1 トランザクションで変更できる行数の上限を超えるため、3,000 行を超えるテーブルでは変換の時点で `UnsupportedFeatureException` になり、テーブルは変わらない |
+| 既存の行への書き込み | `ALTER TABLE ... ADD COLUMN` で `DEFAULT` か `NOT NULL` があると、既存の行に値を書く（`NOT NULL` で `DEFAULT` がなければ、MySQL と同じく 0・空文字列・ゼロ日付）。3,000 行を超えるテーブルでは、1 トランザクションで変更できる行数の上限を超えるため、変換の時点で `UnsupportedFeatureException` になり、テーブルは変わらない。`TRUNCATE` は `DELETE` になり、3,000 行を超えると DSQL がエラーを返す |
 | PL/pgSQL | `EXCEPTION` ブロックと、明示的なカーソルは使えない |
 | `public` スキーマ | `admin` だけがオブジェクトを作れる。ほかのユーザーで接続するときは、スキーマを作って権限を与え、DSN で `?schema=` を指定する |
 

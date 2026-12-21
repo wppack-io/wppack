@@ -269,10 +269,6 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
             }
         }
 
-        if ($field->options?->has('UNIQUE') || $field->options?->has('UNIQUE KEY')) {
-            $statements[] = $this->indexStatement($table, $from, $column, true);
-        }
-
         if ($from !== $to) {
             $statements[] = \sprintf('ALTER TABLE %s RENAME COLUMN %s TO %s', $this->quote($table), $column, $this->quote($to));
         }
@@ -281,20 +277,12 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
     }
 
     /**
-     * DSQL has no TRUNCATE: the rows are deleted, which DSQL refuses for more
-     * than 3,000 in one transaction.
+     * DSQL has no TRUNCATE: the rows are deleted.
      */
     protected function truncateTable(string $table): array
     {
         if (!preg_match('/^\w{1,63}$/', $table)) {
             throw $this->unsupported('TRUNCATE TABLE ' . $table, 'This is not a table name.');
-        }
-
-        if ($this->inspector->hasMoreRowsThan($table, self::MAX_CHANGED_ROWS) === true) {
-            throw $this->unsupported('TRUNCATE TABLE ' . $table, \sprintf(
-                'Aurora DSQL has no TRUNCATE and deletes at most %1$d rows in one transaction; the table has more. Delete its rows in batches, or drop it and create it again.',
-                self::MAX_CHANGED_ROWS,
-            ));
         }
 
         return ['DELETE FROM ' . $this->quote($table), $this->resetIdentity($table, 1)];

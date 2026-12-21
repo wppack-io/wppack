@@ -103,7 +103,7 @@ final class AuroraDSQLSessionTest extends TestCase
         $this->driver->executeStatement('BEGIN');
 
         try {
-            $this->driver->transaction(function () use (&$runs): never {
+            (new Connection($this->driver))->transactional(function () use (&$runs): never {
                 ++$runs;
                 throw new DriverException(self::CONFLICT);
             });
@@ -120,14 +120,15 @@ final class AuroraDSQLSessionTest extends TestCase
         $this->driver->executeStatement('BEGIN');
         $this->driver->executeStatement('INSERT INTO session_test VALUES (1)');
 
-        self::assertSame('done', $this->driver->transaction(function (AuroraDSQLDriver $driver): string {
-            $driver->executeStatement('INSERT INTO session_test VALUES (2)');
+        $connection = new Connection($this->driver);
+        self::assertSame('done', $connection->transactional(static function (Connection $inner): string {
+            $inner->executeStatement('INSERT INTO session_test VALUES (2)');
 
             return 'done';
         }));
 
         try {
-            $this->driver->transaction(static fn(): never => throw new \RuntimeException('failed'));
+            $connection->transactional(static fn(): never => throw new \RuntimeException('failed'));
         } catch (\RuntimeException) {
         }
 

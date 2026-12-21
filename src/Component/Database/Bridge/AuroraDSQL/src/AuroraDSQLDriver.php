@@ -200,7 +200,7 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
     {
         $this->renewAgedConnection();
 
-        if ($this->occMaxRetries === 0 || $this->inServerTransaction()) {
+        if ($this->occMaxRetries === 0 || $this->inTransaction()) {
             return parent::doExecuteQuery($sql, $params);
         }
 
@@ -214,7 +214,7 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
     {
         $this->renewAgedConnection();
 
-        if ($this->occMaxRetries === 0 || $this->inServerTransaction()) {
+        if ($this->occMaxRetries === 0 || $this->inTransaction()) {
             return parent::doExecuteStatement($sql, $params);
         }
 
@@ -247,9 +247,9 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
      * "server unavailable" is retried as well, unless it comes from COMMIT:
      * the changes may have been saved then, and would be made twice.
      *
-     * The callback should NOT call beginTransaction() or commit(). Inside an
-     * open transaction it runs once, as part of it: a retry would lose what
-     * came before, and only the caller ends that transaction.
+     * The callback should NOT call beginTransaction() or commit(). Not to be
+     * called inside an open transaction: Connection::transactional() runs the
+     * callback as part of it instead.
      *
      * @template T
      *
@@ -259,12 +259,6 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
      */
     public function transaction(callable $callback): mixed
     {
-        // A BEGIN here would only be warned about, and the COMMIT or ROLLBACK
-        // would end the caller's transaction
-        if ($this->inServerTransaction()) {
-            return $callback($this);
-        }
-
         $operation = function () use ($callback): mixed {
             $this->committing = false;
             $this->beginTransaction();
@@ -308,15 +302,9 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
             && $this->connectedAt !== null
             && time() - $this->connectedAt >= self::MAX_CONNECTION_AGE_SECS
             && !$this->hasStaticToken
-            && !$this->inServerTransaction()) {
+            && !$this->inTransaction()) {
             $this->close();
         }
-    }
-
-    private function inServerTransaction(): bool
-    {
-        return $this->inTransaction()
-            || ($this->connection !== null && pg_transaction_status($this->connection) !== \PGSQL_TRANSACTION_IDLE);
     }
 
     /**

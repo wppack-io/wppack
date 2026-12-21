@@ -189,12 +189,12 @@ final class Connection
      */
     public function transactional(callable $callback): mixed
     {
-        if ($this->driver instanceof TransactionRetryInterface) {
-            return $this->driver->transaction(fn(): mixed => $callback($this));
-        }
-
         if ($this->driver->inTransaction()) {
             return $callback($this);
+        }
+
+        if ($this->driver instanceof TransactionRetryInterface) {
+            return $this->driver->transaction(fn(): mixed => $callback($this));
         }
 
         $this->beginTransaction();
