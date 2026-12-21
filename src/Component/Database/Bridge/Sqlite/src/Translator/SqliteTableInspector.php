@@ -105,27 +105,6 @@ final class SqliteTableInspector
     }
 
     /**
-     * The CREATE TABLE statement of a table, and those of its indexes and
-     * triggers, as SQLite keeps them; null if the table is unknown.
-     *
-     * @return array{string, list<string>}|null
-     */
-    public function schema(string $table): ?array
-    {
-        $create = null;
-        $dependents = [];
-        foreach ($this->rows('SELECT type, sql FROM sqlite_master WHERE tbl_name = ? AND sql IS NOT NULL', [$this->table($table) ?? $table]) as $row) {
-            if ($row['type'] === 'table') {
-                $create = (string) $row['sql'];
-            } else {
-                $dependents[] = (string) $row['sql'];
-            }
-        }
-
-        return $create === null ? null : [$create, $dependents];
-    }
-
-    /**
      * The SQLite name of an index that MySQL knows by $name.
      */
     public function indexName(string $table, string $name): ?string

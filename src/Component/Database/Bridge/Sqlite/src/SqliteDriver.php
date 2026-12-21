@@ -1161,12 +1161,7 @@ final class SqliteDriver extends AbstractDriver
         $start = 0;
         foreach ($matches[0] as [$match, $offset]) {
             if ($match === ';') {
-                $statement = trim(substr($script, $start, $offset - $start));
-                // The statements of a trigger end with its END.
-                if (preg_match('/^CREATE\s+(?:TEMP(?:ORARY)?\s+)?TRIGGER\b/i', $statement) === 1 && preg_match('/\bEND$/i', $statement) !== 1) {
-                    continue;
-                }
-                $statements[] = $statement;
+                $statements[] = trim(substr($script, $start, $offset - $start));
                 $start = $offset + 1;
             }
         }

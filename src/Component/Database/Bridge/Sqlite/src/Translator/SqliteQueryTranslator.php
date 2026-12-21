@@ -1390,9 +1390,8 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
 
         $table = trim($m[1], '`"');
         $statements = [];
-        $operations = StatementSplitter::list($m[2]);
-        foreach ($operations as $operation) {
-            array_push($statements, ...$this->alterOperation($sql, $table, $operation, \count($operations) === 1));
+        foreach (StatementSplitter::list($m[2]) as $operation) {
+            array_push($statements, ...$this->alterOperation($sql, $table, $operation));
         }
 
         return $statements;
@@ -1401,7 +1400,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
     /**
      * @return list<string>
      */
-    private function alterOperation(string $sql, string $table, string $operation, bool $isAlone = true): array
+    private function alterOperation(string $sql, string $table, string $operation): array
     {
         $id = '(?:`[^`]+`|"[^"]+"|[\w$]+)';
         $quoted = $this->quoteId($table);
@@ -1469,32 +1468,12 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         if (preg_match("/^(?:CHANGE\\s+(?:COLUMN\\s+)?($id)\\s+|MODIFY\\s+(?:COLUMN\\s+)?)($id)\\s+(.+?)(?:\\s+(?:FIRST|AFTER\\s+$id))?$/is", $operation, $m) === 1) {
             $old = $unquote($m[1] !== '' ? $m[1] : $m[2]);
             $new = $unquote($m[2]);
-            $field = $this->columnDefinition($new, $m[3]);
-            $type = $this->buildMySQLTypeString($field);
-
-            // SQLite keeps NOT NULL and DEFAULT in the table it made: a change
-            // to them makes the table again.
-            $current = $this->inspector->columns($table)[strtolower($old)] ?? null;
-            $notNull = (bool) $field->options?->has('NOT NULL');
-            $default = $field->options?->get('DEFAULT', true);
-            $default = $default instanceof \PhpMyAdmin\SqlParser\Components\Expression && $default->expr !== null && $default->expr !== '' ? self::defaultOf($default->expr) : null;
-            if ($current !== null && !$current['primary'] && ($current['notNull'] !== $notNull || self::sameDefault($current['default'], $default) === false)) {
-                $definition = $this->buildColumnDef($field, null);
-                $statements = $this->rebuild($sql, $table, $old, static fn(): string => $definition, $isAlone, $notNull && !$current['notNull'] ? self::zeroOf($type) : null);
-                if ($old !== $new) {
-                    $statements[] = \sprintf('DELETE FROM _mysql_data_types_cache WHERE "table" = %s AND column_or_index = %s', $this->quoteLiteral($table), $this->quoteLiteral($old));
-                }
-                $statements[] = $this->buildCacheInsert($table, $new, $type);
-
-                return $statements;
-            }
-
             $statements = [];
             if ($old !== $new) {
                 $statements[] = \sprintf('ALTER TABLE %s RENAME COLUMN %s TO %s', $quoted, $this->quoteId($old), $this->quoteId($new));
                 $statements[] = \sprintf('DELETE FROM _mysql_data_types_cache WHERE "table" = %s AND column_or_index = %s', $this->quoteLiteral($table), $this->quoteLiteral($old));
             }
-            $statements[] = $this->buildCacheInsert($table, $new, $type);
+            $statements[] = $this->buildCacheInsert($table, $new, $this->buildMySQLTypeString($this->columnDefinition($new, $m[3])));
 
             return $statements;
         }
@@ -1520,112 +1499,13 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
             return $this->autoIncrementFrom($table, (int) $m[1]);
         }
 
-        // ALTER [COLUMN] name SET DEFAULT value, ALTER [COLUMN] name DROP DEFAULT
-        if (preg_match("/^ALTER\\s+(?:COLUMN\\s+)?($id)\\s+(?:SET\\s+DEFAULT\\s+(.+)|DROP\\s+DEFAULT)$/is", $operation, $m) === 1 && $this->inspector->isAvailable()) {
-            $default = isset($m[2]) ? ' DEFAULT ' . self::defaultOf(trim($m[2])) : '';
-
-            return $this->rebuild($sql, $table, $unquote($m[1]), static fn(string $definition): string => self::withoutDefault($definition) . $default, $isAlone, null);
-        }
-
         // What SQLite has no equivalent for, and which changes no data:
-        // the engine, the character set, comments.
+        // the engine, the character set, comments, defaults of columns.
         if (preg_match('/^(?:ENGINE|(?:DEFAULT\s+)?(?:CHARACTER\s+SET|CHARSET|COLLATE)|CONVERT\s+TO|COMMENT|ROW_FORMAT|ALGORITHM|LOCK|FORCE|ORDER\s+BY|ALTER\s+(?:COLUMN\s+)?\S+\s+(?:SET|DROP)\s+DEFAULT|(?:ENABLE|DISABLE)\s+KEYS)\b/i', $operation) === 1) {
             return [];
         }
 
         throw new UnsupportedFeatureException($sql, 'sqlite', [\sprintf('ALTER TABLE ... %s is not supported on SQLite.', $operation)]);
-    }
-
-    /**
-     * Makes the table again with one column defined anew, as SQLite tells
-     * to change what ALTER TABLE cannot: a new table, the rows copied, the
-     * old one dropped, the new one renamed, and the indexes and triggers made
-     * again. The script runs in a savepoint, and the counter of
-     * AUTOINCREMENT goes on where it was.
-     *
-     * @param \Closure(string): string $define the new definition of the column, from the old one
-     * @param string|null              $fill   what NULL becomes, as MySQL's NOT NULL gives the zero of the type
-     *
-     * @return list<string>
-     */
-    private function rebuild(string $sql, string $table, string $column, \Closure $define, bool $isAlone, ?string $fill): array
-    {
-        if (!$isAlone) {
-            throw new UnsupportedFeatureException($sql, 'sqlite', ['SQLite makes the table again to change NOT NULL or a DEFAULT. Change it in an ALTER TABLE of its own.']);
-        }
-
-        $schema = $this->inspector->schema($table);
-        $columns = $this->inspector->columns($table);
-        $open = $schema !== null ? strpos($schema[0], '(') : false;
-        $close = $schema !== null ? strrpos($schema[0], ')') : false;
-        if ($schema === null || $columns === [] || $open === false || $close === false) {
-            throw new UnsupportedFeatureException($sql, 'sqlite', [\sprintf('The table "%s" could not be read to change its column.', $table)]);
-        }
-        [$create, $dependents] = $schema;
-        $name = $this->inspector->table($table) ?? $table;
-
-        $definitions = StatementSplitter::list(substr($create, $open + 1, $close - $open - 1));
-        $renamed = null;
-        foreach ($definitions as $i => $definition) {
-            if (preg_match('/^("(?:[^"]|"")+"|`[^`]+`|\[[^\]]+\]|[\w$]+)/', $definition, $m) !== 1 || strcasecmp(trim($m[1], '"`[]'), $column) !== 0) {
-                continue;
-            }
-            $new = $define($definition);
-            // The key of the table stays as it is.
-            if (preg_match('/\bPRIMARY\s+KEY(?:\s+(?:ASC|DESC))?(?:\s+AUTOINCREMENT)?/i', $definition, $key) === 1 && stripos($new, 'PRIMARY KEY') === false) {
-                $new .= ' ' . $key[0];
-            }
-            $definitions[$i] = $new;
-            preg_match('/^("(?:[^"]|"")+"|`[^`]+`|\[[^\]]+\]|[\w$]+)/', $new, $n);
-            $renamed = str_replace('""', '"', trim($n[1] ?? $m[1], '"`[]'));
-        }
-        if ($renamed === null) {
-            throw new UnsupportedFeatureException($sql, 'sqlite', [\sprintf('The column "%s" was not found in "%s".', $column, $table)]);
-        }
-
-        $temporary = $name . '__wppack_rebuild';
-        $into = $from = [];
-        foreach ($columns as $current) {
-            $isChanged = strcasecmp($current['name'], $column) === 0;
-            $into[] = $this->quoteId($isChanged ? $renamed : $current['name']);
-            $from[] = $isChanged && $fill !== null ? \sprintf('COALESCE(%s, %s)', $this->quoteId($current['name']), $fill) : $this->quoteId($current['name']);
-        }
-
-        $statements = [
-            \sprintf('CREATE TABLE %s (%s)', $this->quoteId($temporary), implode(', ', $definitions)),
-            \sprintf('INSERT INTO %s (%s) SELECT %s FROM %s', $this->quoteId($temporary), implode(', ', $into), implode(', ', $from), $this->quoteId($name)),
-        ];
-        if (preg_match('/\bAUTOINCREMENT\b/i', $create) === 1) {
-            $statements[] = \sprintf('DELETE FROM sqlite_sequence WHERE name = %s', $this->quoteLiteral($temporary));
-            $statements[] = \sprintf('INSERT INTO sqlite_sequence (name, seq) SELECT %s, seq FROM sqlite_sequence WHERE name = %s', $this->quoteLiteral($temporary), $this->quoteLiteral($name));
-        }
-        $statements[] = \sprintf('DROP TABLE %s', $this->quoteId($name));
-        $statements[] = \sprintf('ALTER TABLE %s RENAME TO %s', $this->quoteId($temporary), $this->quoteId($name));
-        foreach ($dependents as $dependent) {
-            $statements[] = $renamed === $column ? $dependent : str_replace($this->quoteId($column), $this->quoteId($renamed), $dependent);
-        }
-        // Run last whatever happened: what a failure left behind goes.
-        $statements[] = \sprintf('DROP TABLE IF EXISTS %s', $this->quoteId($temporary));
-
-        return [SqliteDriver::scriptMarker() . ' ' . implode(";\n", $statements)];
-    }
-
-    /**
-     * Whether two defaults, as SQLite keeps them, are the same.
-     */
-    private static function sameDefault(?string $a, ?string $b): bool
-    {
-        $normal = static fn(?string $value): ?string => $value === null || strcasecmp($value, 'NULL') === 0 ? null : $value;
-
-        return $normal($a) === $normal($b);
-    }
-
-    /**
-     * A definition of a column without its DEFAULT.
-     */
-    private static function withoutDefault(string $definition): string
-    {
-        return (string) preg_replace("/\\s+DEFAULT\\s+(?:'(?:[^']|'')*'|\\((?:[^()]|\\([^()]*\\))*\\)|[-+]?[\\w.]+)/i", '', $definition);
     }
 
     /**
