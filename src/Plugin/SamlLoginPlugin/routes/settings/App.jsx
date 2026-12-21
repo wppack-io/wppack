@@ -117,7 +117,7 @@ const getProvisioningFields = () => [
 		id: 'linkExistingUsers',
 		label: __( 'Link Existing Users', 'wppack-saml-login' ),
 		description: __(
-			'When a login matches a WordPress user by email or login who has not linked a SAML account. Choose "Always" only if your IdP controls those values: anyone who can set them there can take over the account. Users created by SCIM are linked when the NameID is their username. Other users link their account from their profile: with SSO only and "Never", users who existed before SSO cannot log in until they do.',
+			'When a login matches a WordPress user by email who has not linked a SAML account. Choose "Always" only if your IdP controls the email: anyone who can set it there can take over the account. A username that matches the NameID never links, except for users created by SCIM. Other users link their account from their profile: with SSO only and "Never", users who existed before SSO cannot log in until they do.',
 			'wppack-saml-login'
 		),
 		type: 'text',
