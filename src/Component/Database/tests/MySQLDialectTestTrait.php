@@ -178,6 +178,18 @@ trait MySQLDialectTestTrait
     }
 
     #[Test]
+    public function anUpsertWithAPlaceholderForTheIdMeetsTheOtherKey(): void
+    {
+        $this->withTables(['o' => 'id bigint(20) unsigned NOT NULL AUTO_INCREMENT, name varchar(64) NOT NULL, v longtext, PRIMARY KEY (id), UNIQUE KEY name (name)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_o (name, v) VALUES ('a', 'old')");
+            $this->execute($wpdb, $wpdb->prepare('INSERT INTO wpt_d_o (id, name, v) VALUES (%d, %s, %s) ON DUPLICATE KEY UPDATE v = VALUES(v)', 0, 'a', 'new'));
+            $this->execute($wpdb, $wpdb->prepare('REPLACE INTO wpt_d_o (id, name, v) VALUES (%d, %s, %s)', 0, 'a', 'newer'));
+
+            self::assertSame([['a', 'newer']], $wpdb->get_results('SELECT name, v FROM wpt_d_o', ARRAY_N), $wpdb->last_error);
+        });
+    }
+
+    #[Test]
     public function aZeroDateIsADateWhereverItMeetsOne(): void
     {
         $this->withTables(['x' => "id int NOT NULL, at datetime NOT NULL DEFAULT '0000-00-00 00:00:00', PRIMARY KEY (id)"], function (\wpdb $wpdb): void {
