@@ -27,7 +27,6 @@ use WPPack\Component\Routing\RouteRegistry;
 use WPPack\Component\Sanitizer\Sanitizer;
 use WPPack\Component\Security\Authentication\AuthenticationManager;
 use WPPack\Component\Security\Authentication\AuthenticationManagerInterface;
-use WPPack\Component\Security\Authentication\ExistingUserLinking;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\SAML\Configuration\IdpSettings;
 use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
@@ -318,7 +317,7 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
             $entryPoint,
             $userRepository,
             $request,
-            linkIsTheOnlyLogin: $config->ssoOnly && $config->linkExistingUsers === ExistingUserLinking::Never,
+            ssoOnly: $config->ssoOnly,
         );
     }
 

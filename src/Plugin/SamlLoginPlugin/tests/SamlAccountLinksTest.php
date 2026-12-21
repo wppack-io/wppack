@@ -50,13 +50,13 @@ final class SamlAccountLinksTest extends TestCase
         is_multisite() ? wpmu_delete_user($this->userId) : wp_delete_user($this->userId);
     }
 
-    private function links(Request $request, bool $linkIsTheOnlyLogin = false): SamlAccountLinks
+    private function links(Request $request, bool $ssoOnly = false): SamlAccountLinks
     {
         return new SamlAccountLinks(
             new SamlEntryPoint($this->createMock(SamlAuthFactory::class), new AuthenticationSession(), $request, new SamlMessageStore()),
             new UserRepository(),
             $request,
-            $linkIsTheOnlyLogin,
+            $ssoOnly,
         );
     }
 
@@ -80,10 +80,10 @@ final class SamlAccountLinksTest extends TestCase
         self::assertSame([SamlEntryPoint::BINDING_COOKIE_NAME => ['', 1]], $written);
     }
 
-    private function render(bool $linkIsTheOnlyLogin = false): string
+    private function render(bool $ssoOnly = false): string
     {
         ob_start();
-        $this->links(Request::create(admin_url('profile.php')), $linkIsTheOnlyLogin)->render(new WordPressEvent('show_user_profile', [get_userdata($this->userId)]));
+        $this->links(Request::create(admin_url('profile.php')), $ssoOnly)->render(new WordPressEvent('show_user_profile', [get_userdata($this->userId)]));
 
         return (string) ob_get_clean();
     }
@@ -91,28 +91,11 @@ final class SamlAccountLinksTest extends TestCase
     #[Test]
     public function anUnlinkedUserIsOfferedALink(): void
     {
-        $_SERVER['HTTPS'] = 'on';
-
-        try {
-            $html = $this->render();
-        } finally {
-            unset($_SERVER['HTTPS']);
-        }
+        $html = $this->render();
 
         self::assertStringContainsString('Single Sign-On', $html);
         self::assertStringContainsString('Not linked', $html);
         self::assertStringContainsString('action=' . SamlAccountLinks::LINK_ACTION . '&#038;_wpnonce=' . wp_create_nonce(SamlAccountLinks::LINK_ACTION), $html);
-    }
-
-    #[Test]
-    public function onASiteThatIsNotHttpsNoLinkIsOffered(): void
-    {
-        unset($_SERVER['HTTPS']);
-
-        $html = $this->render();
-
-        self::assertStringContainsString('needs an HTTPS site', $html);
-        self::assertStringNotContainsString(SamlAccountLinks::LINK_ACTION, $html);
     }
 
     #[Test]
@@ -127,11 +110,11 @@ final class SamlAccountLinksTest extends TestCase
     }
 
     #[Test]
-    public function theOnlyWayToLogInIsNotOfferedForUnlinking(): void
+    public function onAnSsoOnlySiteTheLinkIsNotOfferedForUnlinking(): void
     {
         update_user_meta($this->userId, SamlUserResolver::NAMEID_META_KEY, 'linked-nameid');
 
-        $html = $this->render(linkIsTheOnlyLogin: true);
+        $html = $this->render(ssoOnly: true);
 
         self::assertStringContainsString('Linked', $html);
         self::assertStringContainsString('cannot be unlinked', $html);

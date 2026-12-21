@@ -28,10 +28,8 @@ use WPPack\Component\User\UserRepositoryInterface;
  * Linking after logging in is how an existing user connects a SAML account
  * that a login does not link by itself (see linkExistingUsers).
  *
- * On an SSO-only site whose logins never link existing users, the link is
- * the user's only way in: unlinking it is refused.
- *
- * Does nothing until SAML is configured.
+ * On an SSO-only site the link is how the user logs in: it is not offered
+ * for unlinking.
  */
 final class SamlAccountLinks
 {
@@ -42,7 +40,7 @@ final class SamlAccountLinks
         private readonly SamlEntryPoint $entryPoint,
         private readonly UserRepositoryInterface $userRepository,
         private readonly Request $request,
-        private readonly bool $linkIsTheOnlyLogin = false,
+        private readonly bool $ssoOnly = false,
         private readonly BrowserBinding $browserBinding = new BrowserBinding(SamlEntryPoint::BINDING_COOKIE_NAME),
     ) {}
 
@@ -71,12 +69,9 @@ final class SamlAccountLinks
         $linked = $this->linkedNameId($user) !== null;
         $action = $linked ? self::UNLINK_ACTION : self::LINK_ACTION;
         $url = wp_nonce_url(add_query_arg('action', $action, admin_url('admin-post.php')), $action);
-        $control = match (true) {
-            $linked && $this->linkIsTheOnlyLogin => \sprintf('<p class="description">%s</p>', esc_html__('You log in with this account, so it cannot be unlinked.', 'wppack-saml-login')),
-            // The link is tied to the browser by a Secure cookie
-            !$linked && !is_ssl() => \sprintf('<p class="description">%s</p>', esc_html__('Linking a SAML account needs an HTTPS site.', 'wppack-saml-login')),
-            default => \sprintf(' <a class="button" href="%s">%s</a>', esc_url($url), $linked ? esc_html__('Unlink', 'wppack-saml-login') : esc_html__('Link', 'wppack-saml-login')),
-        };
+        $control = $linked && $this->ssoOnly
+            ? \sprintf('<p class="description">%s</p>', esc_html__('You log in with this account, so it cannot be unlinked.', 'wppack-saml-login'))
+            : \sprintf(' <a class="button" href="%s">%s</a>', esc_url($url), $linked ? esc_html__('Unlink', 'wppack-saml-login') : esc_html__('Link', 'wppack-saml-login'));
 
         printf(
             '<h2>%s</h2><table class="form-table" role="presentation"><tbody><tr><th scope="row">%s</th><td>%s%s</td></tr></tbody></table>',
@@ -102,10 +97,6 @@ final class SamlAccountLinks
             wp_die(esc_html__('You need to log in to link an account.', 'wppack-saml-login'), '', ['response' => 403]);
         }
 
-        if (!is_ssl()) {
-            wp_die(esc_html__('Linking a SAML account needs an HTTPS site.', 'wppack-saml-login'), '', ['response' => 400]);
-        }
-
         // The IdP is another host
         wp_redirect($this->entryPoint->getLinkUrl($user, admin_url('profile.php')));
 
@@ -125,10 +116,6 @@ final class SamlAccountLinks
 
         if ($user->ID === 0) {
             wp_die(esc_html__('You need to log in to unlink an account.', 'wppack-saml-login'), '', ['response' => 403]);
-        }
-
-        if ($this->linkIsTheOnlyLogin) {
-            wp_die(esc_html__('You log in with this account, so it cannot be unlinked.', 'wppack-saml-login'), '', ['response' => 403]);
         }
 
         $this->userRepository->deleteMeta($user->ID, SamlUserResolver::NAMEID_META_KEY);

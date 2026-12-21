@@ -17,7 +17,6 @@ use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
 use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\Authentication\BrowserBinding;
-use WPPack\Component\Security\Authentication\ExistingUserLinking;
 use WPPack\Component\Security\Bridge\OAuth\OAuthAuthorizeController;
 use WPPack\Component\Security\Bridge\OAuth\OAuthEntryPoint;
 use WPPack\Component\Security\Bridge\OAuth\UserResolution\OAuthUserResolver;
@@ -32,9 +31,8 @@ use WPPack\Plugin\OAuthLoginPlugin\Configuration\ProviderConfiguration;
  * Linking after logging in is how an existing user connects an account that
  * a login does not link by itself (see the provider's link_existing_users).
  *
- * On an SSO-only site, the user's last linked account is their only way
- * in unless the provider's logins link existing users by any email:
- * unlinking it is refused.
+ * On an SSO-only site the linked accounts are how the user logs in: they
+ * are not offered for unlinking.
  */
 final class OAuthAccountLinks
 {
@@ -79,7 +77,7 @@ final class OAuthAccountLinks
         foreach ($this->providers as $provider) {
             $linked = $this->linkedSubject($user, $provider) !== null;
 
-            if ($linked && $this->isOnlyLogin($user, $provider)) {
+            if ($linked && $this->config->ssoOnly) {
                 $status = esc_html__('Linked', 'wppack-oauth-login');
                 $button = \sprintf('<p class="description">%s</p>', esc_html__('You log in with this account, so it cannot be unlinked.', 'wppack-oauth-login'));
             } elseif ($linked) {
@@ -89,9 +87,6 @@ final class OAuthAccountLinks
                 );
                 $status = esc_html__('Linked', 'wppack-oauth-login');
                 $button = \sprintf('<a class="button" href="%s">%s</a>', esc_url($url), esc_html__('Unlink', 'wppack-oauth-login'));
-            } elseif (!is_ssl() && $this->returnsCrossSite($provider)) {
-                $status = esc_html__('Not linked', 'wppack-oauth-login');
-                $button = \sprintf('<p class="description">%s</p>', esc_html__('Linking this account needs an HTTPS site.', 'wppack-oauth-login'));
             } else {
                 $url = add_query_arg([
                     'link' => '1',
@@ -134,10 +129,6 @@ final class OAuthAccountLinks
 
         check_admin_referer(self::unlinkNonceAction($provider->name));
 
-        if ($this->isOnlyLogin($user, $provider)) {
-            wp_die(esc_html__('You log in with this account, so it cannot be unlinked.', 'wppack-oauth-login'), '', ['response' => 403]);
-        }
-
         $this->userRepository->deleteMeta($user->ID, OAuthUserResolver::subjectMetaKey($provider->name));
 
         wp_safe_redirect(add_query_arg('oauth_unlinked', '1', admin_url('profile.php')));
@@ -162,41 +153,6 @@ final class OAuthAccountLinks
         printf('<div class="notice notice-%s is-dismissible"><p>%s</p></div>', esc_attr($notice[0]), esc_html($notice[1]));
     }
 
-    /**
-     * Whether the user could not log in again without this account: the
-     * site is SSO-only, a login of this provider would not surely link them
-     * again (verified_email needs a verified-email claim, which many
-     * providers never send), and no other provider is linked.
-     */
-    private function isOnlyLogin(\WP_User $user, ProviderConfiguration $provider): bool
-    {
-        if (!$this->config->ssoOnly || $provider->linkExistingUsers === ExistingUserLinking::Email) {
-            return false;
-        }
-
-        foreach ($this->providers as $other) {
-            if ($other->name !== $provider->name && $this->linkedSubject($user, $other) !== null) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /**
-     * Whether the provider's login comes back with a POST from another
-     * origin (Apple's form_post, the main site of a multisite), which brings
-     * the binding cookie only on an HTTPS site.
-     */
-    private function returnsCrossSite(ProviderConfiguration $provider): bool
-    {
-        if ($provider->type === 'apple') {
-            return true;
-        }
-
-        return is_multisite()
-            && parse_url(get_home_url(get_main_site_id()), \PHP_URL_HOST) !== parse_url(home_url(), \PHP_URL_HOST);
-    }
 
     private function linkedSubject(\WP_User $user, ProviderConfiguration $provider): ?string
     {
