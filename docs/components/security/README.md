@@ -194,9 +194,8 @@ WordPress のデフォルトフォーム認証を無効化し、OAuth / SAML の
 - 初回認証のあとのリクエストは、WordPress 自身が認証 Cookie でログインさせる（`getToken()` はそのユーザーのトークンを返す）
 
 ```php
-// 1. AuthenticationManager に OAuth/SAML + Cookie のみ登録
+// 1. AuthenticationManager に OAuth/SAML のみ登録
 $manager->addAuthenticator($oauthAuthenticator);  // or $samlAuthenticator
-$manager->addAuthenticator($cookieAuthenticator);
 // FormLoginAuthenticator は登録しない
 
 // 2. login_init で EntryPoint に任せる
