@@ -152,16 +152,6 @@ final class PasskeyActivationPromptTest extends TestCase
         self::assertSame(['onUserActivated wpmu_activate_user', 'renderPrompt wp_footer'], $listeners);
     }
 
-    #[Test]
-    public function untilItIsEnabledThePromptDoesNothing(): void
-    {
-        $prompt = new PasskeyActivationPrompt($this->transients, enabled: false);
-        $prompt->onUserActivated(new WordPressEvent('wpmu_activate_user', [42, 'pw', []]));
-
-        ob_start();
-        $prompt->renderPrompt();
-        self::assertSame('', ob_get_clean());
-    }
 
     private function extractToken(PasskeyActivationPrompt $prompt): string
     {

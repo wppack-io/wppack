@@ -39,6 +39,13 @@ use WPPack\Plugin\PasskeyLoginPlugin\Profile\PasskeyProfileSection;
 #[CoversClass(PasskeyLoginPluginServiceProvider::class)]
 final class PasskeyLoginPluginServiceProviderTest extends TestCase
 {
+    protected function tearDown(): void
+    {
+        delete_site_option(PasskeyLoginConfiguration::OPTION_NAME);
+
+        parent::tearDown();
+    }
+
     #[Test]
     public function registerAdminRegistersSettingsAndProfileServices(): void
     {
@@ -55,6 +62,7 @@ final class PasskeyLoginPluginServiceProviderTest extends TestCase
     #[Test]
     public function registerProducesCompleteServiceGraph(): void
     {
+        update_site_option(PasskeyLoginConfiguration::OPTION_NAME, ['allowSignup' => true]);
         $builder = new ContainerBuilder();
 
         (new PasskeyLoginPluginServiceProvider())->register($builder);
@@ -75,6 +83,31 @@ final class PasskeyLoginPluginServiceProviderTest extends TestCase
         ] as $id) {
             self::assertTrue($builder->hasDefinition($id), "missing: {$id}");
         }
+    }
+
+    #[Test]
+    public function whilePasskeysAreOffNothingListensOnTheLoginOrActivationPages(): void
+    {
+        update_site_option(PasskeyLoginConfiguration::OPTION_NAME, ['enabled' => false, 'allowSignup' => true]);
+        $builder = new ContainerBuilder();
+
+        (new PasskeyLoginPluginServiceProvider())->register($builder);
+
+        self::assertFalse($builder->hasDefinition(PasskeyLoginForm::class));
+        self::assertFalse($builder->hasDefinition(PasskeyActivationPrompt::class));
+        self::assertFalse($builder->hasDefinition(PasskeyActivationController::class));
+    }
+
+    #[Test]
+    public function untilPasskeysAreOfferedAtSignUpNothingListensOnTheActivationPage(): void
+    {
+        $builder = new ContainerBuilder();
+
+        (new PasskeyLoginPluginServiceProvider())->register($builder);
+
+        self::assertTrue($builder->hasDefinition(PasskeyLoginForm::class));
+        self::assertFalse($builder->hasDefinition(PasskeyActivationPrompt::class));
+        self::assertFalse($builder->hasDefinition(PasskeyActivationController::class));
     }
 
     #[Test]

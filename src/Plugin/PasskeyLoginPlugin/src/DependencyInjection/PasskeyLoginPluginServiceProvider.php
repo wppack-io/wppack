@@ -124,6 +124,7 @@ final class PasskeyLoginPluginServiceProvider implements ServiceProviderInterfac
         }
 
         // Configuration (constant > wp_options > env > default)
+        $config = PasskeyLoginConfiguration::fromEnvironmentOrOptions();
         $builder->register(PasskeyLoginConfiguration::class)
             ->setFactory([PasskeyLoginConfiguration::class, 'fromEnvironmentOrOptions']);
 
@@ -167,25 +168,27 @@ final class PasskeyLoginPluginServiceProvider implements ServiceProviderInterfac
             ->addArgument(new Reference(CredentialRepositoryInterface::class))
             ->addArgument(new Reference(AuthenticationSession::class));
 
-        // Login Form
-        $builder->register(PasskeyLoginForm::class)
-            ->addArgument(new Reference(AuthenticationSession::class))
-            ->addArgument(new Reference(Request::class))
-            ->addArgument(new Reference(PasskeyLoginConfiguration::class));
+        // Login Form, listening on wp-login.php while passkeys are on
+        if ($config->enabled) {
+            $builder->register(PasskeyLoginForm::class)
+                ->addArgument(new Reference(AuthenticationSession::class))
+                ->addArgument(new Reference(Request::class))
+                ->addArgument(new Reference(PasskeyLoginConfiguration::class));
+        }
 
-        // Activation Prompt + Controller
-        $builder->register(PasskeyActivationPrompt::class)
-            ->setFactory([self::class, 'createActivationPrompt'])
-            ->addArgument(new Reference(TransientManager::class))
-            ->addArgument(new Reference(PasskeyLoginConfiguration::class));
+        // Activation Prompt + Controller, while passkeys are offered at sign-up
+        if ($config->enabled && $config->allowSignup) {
+            $builder->register(PasskeyActivationPrompt::class)
+                ->addArgument(new Reference(TransientManager::class));
 
-        $builder->register(PasskeyActivationController::class)
-            ->addArgument(new Reference(CeremonyManager::class))
-            ->addArgument(new Reference(CredentialRepositoryInterface::class))
-            ->addArgument(new Reference(PasskeyConfiguration::class))
-            ->addArgument(new Reference(PasskeyActivationPrompt::class))
-            ->addArgument(new Reference(LoggerInterface::class))
-            ->addArgument(new Reference(BlogContextInterface::class));
+            $builder->register(PasskeyActivationController::class)
+                ->addArgument(new Reference(CeremonyManager::class))
+                ->addArgument(new Reference(CredentialRepositoryInterface::class))
+                ->addArgument(new Reference(PasskeyConfiguration::class))
+                ->addArgument(new Reference(PasskeyActivationPrompt::class))
+                ->addArgument(new Reference(LoggerInterface::class))
+                ->addArgument(new Reference(BlogContextInterface::class));
+        }
 
         // DB Migration Table
         $builder->register(PasskeyCredentialTable::class);
@@ -209,13 +212,5 @@ final class PasskeyLoginPluginServiceProvider implements ServiceProviderInterfac
             authenticatorAttachment: $config->authenticatorAttachment,
             maxCredentialsPerUser: $config->maxCredentialsPerUser,
         );
-    }
-
-    /**
-     * The prompt listens only while passkeys are on and offered at sign-up.
-     */
-    public static function createActivationPrompt(TransientManager $transients, PasskeyLoginConfiguration $config): PasskeyActivationPrompt
-    {
-        return new PasskeyActivationPrompt($transients, enabled: $config->enabled && $config->allowSignup);
     }
 }

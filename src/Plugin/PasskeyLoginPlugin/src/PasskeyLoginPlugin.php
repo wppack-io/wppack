@@ -96,8 +96,8 @@ final class PasskeyLoginPlugin extends AbstractPlugin
         $profileSection->setPluginFile($this->getFile());
 
         // The login form, the profile section and the activation prompt listen
-        // through the dispatcher (#[AsEventListener]), each while it is on:
-        // creating it adds them to their hooks
+        // through the dispatcher (#[AsEventListener]): creating it adds the
+        // ones defined to their hooks
         if ($container->has(EventDispatcher::class)) {
             $container->get(EventDispatcher::class);
         }

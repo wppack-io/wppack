@@ -65,17 +65,6 @@ final class PasskeyLoginFormTest extends TestCase
         ], $listeners);
     }
 
-    #[Test]
-    public function whilePasskeysAreOffTheFormDoesNothing(): void
-    {
-        $form = $this->form(Request::create('https://example.com/wp-login.php?passkey_error=1'), new PasskeyLoginConfiguration(enabled: false));
-
-        ob_start();
-        $form->addConditionalUiAttributes();
-        $form->renderButton();
-        self::assertSame('', ob_get_clean());
-        self::assertSame([], self::errorsAfter($form, new \WP_Error())->get_error_codes());
-    }
 
     private static function errorsAfter(PasskeyLoginForm $form, \WP_Error $errors): \WP_Error
     {

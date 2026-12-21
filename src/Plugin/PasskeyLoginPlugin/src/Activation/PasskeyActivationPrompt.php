@@ -30,13 +30,8 @@ final class PasskeyActivationPrompt
     private ?int $activatedUserId = null;
     private ?string $activationToken = null;
 
-    /**
-     * @param bool $enabled Passkeys are on and offered at sign-up: until then
-     *                      the prompt does nothing
-     */
     public function __construct(
         private readonly TransientManager $transients,
-        private readonly bool $enabled = true,
     ) {}
 
     /**
@@ -47,7 +42,7 @@ final class PasskeyActivationPrompt
     {
         $userId = (int) ($event->args[0] ?? 0);
 
-        if (!$this->enabled || $userId <= 0) {
+        if ($userId <= 0) {
             return;
         }
 
@@ -89,7 +84,7 @@ final class PasskeyActivationPrompt
     #[AsEventListener(event: 'wp_footer')]
     public function renderPrompt(): void
     {
-        if (!$this->enabled || $this->activatedUserId === null || $this->activationToken === null) {
+        if ($this->activatedUserId === null || $this->activationToken === null) {
             return;
         }
 

@@ -89,6 +89,7 @@ final class PasskeyLoginPluginTest extends TestCase
     public function theListenersAreOnTheirHooksOnceTheContainerIsBooted(): void
     {
         // As the kernel does, with another plugin adding the same pass
+        update_site_option(PasskeyLoginConfiguration::OPTION_NAME, ['allowSignup' => true]);
         $builder = new ContainerBuilder();
         $builder->getSymfonyBuilder()->register(Request::class, Request::class)->setSynthetic(true)->setPublic(true);
         $plugin = new PasskeyLoginPlugin(__FILE__);
@@ -109,6 +110,7 @@ final class PasskeyLoginPluginTest extends TestCase
 
             $added = array_combine($hooks, array_map(static fn(string $hook, int $count): int => self::callbackCount($hook) - $count, $hooks, $before));
         } finally {
+            delete_site_option(PasskeyLoginConfiguration::OPTION_NAME);
             // The listeners stay out of the other tests
             foreach ($hooks as $i => $hook) {
                 if ($saved[$i] === null) {
@@ -119,7 +121,7 @@ final class PasskeyLoginPluginTest extends TestCase
             }
         }
 
-        // Each listener checks the settings itself: all are on their hooks
+        // Passkeys on and offered at sign-up: all are on their hooks
         self::assertSame(array_fill_keys($hooks, 1), $added);
     }
 
