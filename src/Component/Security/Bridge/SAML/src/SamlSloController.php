@@ -43,7 +43,7 @@ final class SamlSloController
         // logged out here: the WordPress session is over already. Logging out
         // on any SAMLResponse would let any page log its visitors out.
         if ($this->logoutHandler->isLogoutResponse($this->request)) {
-            return new RedirectResponse($this->resolvePostLogoutRedirect());
+            return new RedirectResponse($this->resolvePostLogoutRedirect(), safe: false);
         }
 
         return new Response('', 400);
@@ -77,13 +77,17 @@ final class SamlSloController
         );
 
         if ($responseUrl === null) {
-            return new RedirectResponse($this->resolvePostLogoutRedirect());
+            return new RedirectResponse($this->resolvePostLogoutRedirect(), safe: false);
         }
 
         // The IdP's SLO URL, from the settings: another host.
         return new RedirectResponse($responseUrl, safe: false);
     }
 
+    /**
+     * This site or another of the network, whose hosts wp_safe_redirect()
+     * does not know: redirect to it with safe: false.
+     */
     private function resolvePostLogoutRedirect(): string
     {
         $relayState = $this->request->query->get('RelayState');

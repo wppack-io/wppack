@@ -226,6 +226,8 @@ final class SamlSloControllerTest extends TestCase
 
         self::assertInstanceOf(RedirectResponse::class, $response);
         self::assertSame($relayState, $response->url);
+        // Checked already: wp_safe_redirect() refuses the network's other hosts
+        self::assertFalse($response->safe);
     }
 
     #[Test]
