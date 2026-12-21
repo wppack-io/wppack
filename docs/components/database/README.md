@@ -550,7 +550,7 @@ Aurora DSQL では、他のトランザクションと競合すると `transacti
 | ドライバ | SQL で始めたトランザクションの検出 |
 |---|---|
 | PostgreSQL / Aurora DSQL | サーバーの状態（`pg_transaction_status()`）を読む |
-| SQLite | `BEGIN` / `COMMIT` / `ROLLBACK` の文を追う。トランザクションの外の `SAVEPOINT` は、MySQL と同じく何も残さない（SQLite のままでは終わらないトランザクションが始まるため） |
+| SQLite | `BEGIN` / `COMMIT` / `ROLLBACK` の文を追う |
 | MySQL | 追わない。`beginTransaction()` で始めたものだけを数える（mysqli はサーバーの状態を返さないため） |
 | Data API（MySQL / PostgreSQL） | 呼び出しごとに別のセッションで動くため、SQL の `START TRANSACTION` / `BEGIN`・`COMMIT`・`ROLLBACK` をトランザクション API に置き換える |
 

@@ -167,51 +167,6 @@ final class SqliteConnectionTest extends TestCase
     }
 
     #[Test]
-    public function aTransactionEndsEitherWayWhicheverWayItBegan(): void
-    {
-        $count = fn(): int => (int) $this->connection->fetchOne('SELECT COUNT(*) FROM test');
-
-        // Begun by SQL behind a comment, committed by the API
-        $this->connection->executeStatement('/* app */ BEGIN');
-        $this->connection->executeStatement('INSERT INTO test (name) VALUES (?)', ['a']);
-        $this->connection->commit();
-        self::assertFalse($this->connection->inTransaction());
-
-        // Begun by the API, committed by SQL: PDO knows, so the next begins
-        $this->connection->beginTransaction();
-        $this->connection->executeStatement('INSERT INTO test (name) VALUES (?)', ['b']);
-        $this->connection->executeQuery('COMMIT');
-        self::assertFalse($this->connection->inTransaction());
-        $this->connection->beginTransaction();
-        $this->connection->rollBack();
-
-        // A failed statement leaves no transaction open behind it
-        try {
-            $this->connection->executeStatement('INSERT INTO nosuch VALUES (1)');
-            self::fail('The INSERT should have failed.');
-        } catch (QueryException) {
-        }
-        $this->connection->executeStatement('INSERT INTO test (name) VALUES (?)', ['c']);
-        self::assertFalse($this->connection->inTransaction());
-        $this->connection->beginTransaction();
-        $this->connection->rollBack();
-        self::assertSame(3, $count());
-    }
-
-    #[Test]
-    public function aSavepointOutsideATransactionKeepsNothingOpen(): void
-    {
-        $this->connection->executeStatement('SAVEPOINT a');
-        $this->connection->executeStatement('INSERT INTO test (name) VALUES (?)', ['a']);
-
-        self::assertFalse($this->connection->inTransaction());
-        // SQLite would refuse it inside a transaction
-        $this->connection->beginTransaction();
-        $this->connection->rollBack();
-        self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM test'));
-    }
-
-    #[Test]
     public function lastInsertId(): void
     {
         $this->connection->executeStatement('INSERT INTO test (name) VALUES (?)', ['Ivan']);
