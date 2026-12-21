@@ -8,7 +8,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-12-15T08:24:00.750Z\n"
+"POT-Creation-Date: 2026-12-21T23:30:47.748Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -27,12 +27,52 @@ msgid "WPPack"
 msgstr ""
 
 # %s: Name of a provider.
-#: src/OAuthLoginForm.php:102 routes/settings/login-button.jsx:41
+#: src/OAuthLoginForm.php:120 routes/settings/login-button.jsx:41
 msgid "Login with %s"
 msgstr ""
 
-#: src/OAuthLoginForm.php:162
+#: src/OAuthLoginForm.php:180
 msgid "or"
+msgstr ""
+
+#: src/OAuthAccountLinks.php:81 src/OAuthAccountLinks.php:88
+msgid "Linked"
+msgstr ""
+
+#: src/OAuthAccountLinks.php:82
+msgid "You log in with this account, so it cannot be unlinked."
+msgstr ""
+
+#: src/OAuthAccountLinks.php:89
+msgid "Unlink"
+msgstr ""
+
+#: src/OAuthAccountLinks.php:96
+msgid "Not linked"
+msgstr ""
+
+#: src/OAuthAccountLinks.php:97
+msgid "Link"
+msgstr ""
+
+#: src/OAuthAccountLinks.php:110
+msgid "Linked Accounts"
+msgstr ""
+
+#: src/OAuthAccountLinks.php:127
+msgid "Unknown provider."
+msgstr ""
+
+#: src/OAuthAccountLinks.php:143
+msgid "The account was linked."
+msgstr ""
+
+#: src/OAuthAccountLinks.php:144
+msgid "The account was unlinked."
+msgstr ""
+
+#: src/OAuthAccountLinks.php:145
+msgid "The account could not be linked. It may be linked to another user, or you may need to unlink another account of this provider first."
 msgstr ""
 
 #: routes/settings/providers-control.jsx:16
@@ -88,12 +128,12 @@ msgid "Restrict to Google Workspace domain."
 msgstr ""
 
 #: routes/settings/providers-control.jsx:106
-#: routes/settings/providers-control.jsx:281
+#: routes/settings/providers-control.jsx:315
 msgid "Type"
 msgstr ""
 
 #: routes/settings/providers-control.jsx:115
-#: routes/settings/providers-control.jsx:287
+#: routes/settings/providers-control.jsx:321
 msgid "Name"
 msgstr ""
 
@@ -134,27 +174,47 @@ msgid "Auto-create Users"
 msgstr ""
 
 #: routes/settings/providers-control.jsx:184
-#: routes/settings/providers-control.jsx:267
-msgid "Label"
+msgid "Link Existing Users by Email"
 msgstr ""
 
-#: routes/settings/providers-control.jsx:191
-msgid "Button Style"
+#: routes/settings/providers-control.jsx:185
+msgid "When a login matches a WordPress user by email who has not linked this provider. Users can always link an account from their profile. With SSO only, users who existed before SSO (or were created by SCIM) cannot log in until they do: choose \"Always\" for a provider whose addresses your organisation controls (Entra ID with your tenant ID sends no verified flag)."
+msgstr ""
+
+#: routes/settings/providers-control.jsx:193
+msgid "Only when the provider verified the email"
+msgstr ""
+
+#: routes/settings/providers-control.jsx:200
+msgid "Always (the provider controls the addresses)"
 msgstr ""
 
 #: routes/settings/providers-control.jsx:207
+msgid "Never (link from the profile)"
+msgstr ""
+
+#: routes/settings/providers-control.jsx:218
+#: routes/settings/providers-control.jsx:301
+msgid "Label"
+msgstr ""
+
+#: routes/settings/providers-control.jsx:225
+msgid "Button Style"
+msgstr ""
+
+#: routes/settings/providers-control.jsx:241
 msgid "Login Button Preview"
 msgstr ""
 
-#: routes/settings/providers-control.jsx:258
+#: routes/settings/providers-control.jsx:292
 msgid "Add Provider"
 msgstr ""
 
-#: routes/settings/providers-control.jsx:259
+#: routes/settings/providers-control.jsx:293
 msgid "No provider yet. Add one to let users log in with it."
 msgstr ""
 
-#: routes/settings/providers-control.jsx:293
+#: routes/settings/providers-control.jsx:327
 msgid "Set in the configuration"
 msgstr ""
 

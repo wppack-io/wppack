@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: @wppack/saml-login-plugin 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-saml-login\n"
-"POT-Creation-Date: 2026-12-15T08:25:25.292Z\n"
+"POT-Creation-Date: 2026-12-21T23:30:43.167Z\n"
 "PO-Revision-Date: 2026-03-30 00:00+0900\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -27,6 +27,42 @@ msgstr "%s でログイン"
 
 msgid "or"
 msgstr "または"
+
+msgid "You log in with this account, so it cannot be unlinked."
+msgstr "このアカウントでログインしているため、連携を解除できません。"
+
+msgid "Unlink"
+msgstr "連携を解除"
+
+msgid "Link"
+msgstr "連携する"
+
+msgid "Single Sign-On"
+msgstr "シングルサインオン"
+
+msgid "SAML account"
+msgstr "SAML アカウント"
+
+msgid "Linked"
+msgstr "連携済み"
+
+msgid "Not linked"
+msgstr "未連携"
+
+msgid "You need to log in to link an account."
+msgstr "アカウントを連携するにはログインしてください。"
+
+msgid "You need to log in to unlink an account."
+msgstr "アカウントの連携を解除するにはログインしてください。"
+
+msgid "The SAML account was linked."
+msgstr "SAML アカウントを連携しました。"
+
+msgid "The SAML account was unlinked."
+msgstr "SAML アカウントの連携を解除しました。"
+
+msgid "The SAML account could not be linked. It may be linked to another user, or you may need to unlink your current SAML account first."
+msgstr "SAML アカウントを連携できませんでした。別のユーザーと連携しているか、先に現在の SAML アカウントの連携を解除する必要があるかもしれません。"
 
 msgid "Entity ID"
 msgstr "エンティティ ID"
@@ -76,12 +112,6 @@ msgstr "永続的"
 msgid "Transient"
 msgstr "一時的"
 
-msgid "Strict Mode"
-msgstr "厳格モード"
-
-msgid "Reject responses that do not follow the SAML specification."
-msgstr "SAML の仕様に従わないレスポンスを拒否します。"
-
 msgid "Require Signed Assertions"
 msgstr "署名付きアサーションを要求"
 
@@ -90,6 +120,18 @@ msgstr "ユーザーの自動作成"
 
 msgid "Create a WordPress user on the first login."
 msgstr "初回ログイン時に WordPress ユーザーを作成します。"
+
+msgid "Link Existing Users"
+msgstr "既存ユーザーとの連携"
+
+msgid "When a login matches a WordPress user by email who has not linked a SAML account. Choose \"Always\" only if your IdP controls the email: anyone who can set it there can take over the account. A username that matches the NameID never links, except for users created by SCIM. Other users link their account from their profile: with SSO only and \"Never\", users who existed before SSO cannot log in until they do."
+msgstr "ログインした人のメールアドレスが、SAML アカウントと連携していない WordPress ユーザーと一致したときの動作です。「常に連携する」は、メールアドレスを IdP が管理している場合だけ選んでください。IdP でメールアドレスを設定できる人は、そのアカウントを乗っ取れます。NameID と一致するユーザー名では、SCIM で作成したユーザーを除いて連携しません。ほかのユーザーはプロフィールから連携します。SSO 専用モードで「連携しない」を選ぶと、SSO の導入前からいるユーザーは連携するまでログインできません。"
+
+msgid "Never (users link from their profile)"
+msgstr "連携しない（ユーザーがプロフィールから連携）"
+
+msgid "Always (the IdP controls the addresses)"
+msgstr "常に連携する（メールアドレスを IdP が管理している場合）"
 
 msgid "Email Attribute"
 msgstr "メール属性"
@@ -108,9 +150,6 @@ msgstr "SSO 専用モード"
 
 msgid "Disable WordPress login form and redirect to SAML IdP."
 msgstr "WordPress のログインフォームを無効にし、SAML IdP にリダイレクトします。"
-
-msgid "Debug Mode"
-msgstr "デバッグモード"
 
 msgid "Allow Repeat Attribute Name"
 msgstr "属性名の重複を許可"

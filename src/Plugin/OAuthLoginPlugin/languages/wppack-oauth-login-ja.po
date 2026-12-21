@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: @wppack/oauth-login-plugin 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-oauth-login\n"
-"POT-Creation-Date: 2026-12-15T08:24:00.750Z\n"
+"POT-Creation-Date: 2026-12-21T23:30:47.748Z\n"
 "PO-Revision-Date: 2026-03-30 00:00+0900\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -27,6 +27,36 @@ msgstr "%s でログイン"
 
 msgid "or"
 msgstr "または"
+
+msgid "Linked"
+msgstr "連携済み"
+
+msgid "You log in with this account, so it cannot be unlinked."
+msgstr "このアカウントでログインしているため、連携を解除できません。"
+
+msgid "Unlink"
+msgstr "連携を解除"
+
+msgid "Not linked"
+msgstr "未連携"
+
+msgid "Link"
+msgstr "連携する"
+
+msgid "Linked Accounts"
+msgstr "連携アカウント"
+
+msgid "Unknown provider."
+msgstr "不明なプロバイダーです。"
+
+msgid "The account was linked."
+msgstr "アカウントを連携しました。"
+
+msgid "The account was unlinked."
+msgstr "アカウントの連携を解除しました。"
+
+msgid "The account could not be linked. It may be linked to another user, or you may need to unlink another account of this provider first."
+msgstr "アカウントを連携できませんでした。別のユーザーと連携しているか、先にこのプロバイダーの別のアカウントの連携を解除する必要があるかもしれません。"
 
 msgid "Light"
 msgstr "ライト"
@@ -99,6 +129,21 @@ msgstr "スペース区切り。空の場合はデフォルトを使用します
 
 msgid "Auto-create Users"
 msgstr "ユーザーの自動作成"
+
+msgid "Link Existing Users by Email"
+msgstr "メールアドレスによる既存ユーザーとの連携"
+
+msgid "When a login matches a WordPress user by email who has not linked this provider. Users can always link an account from their profile. With SSO only, users who existed before SSO (or were created by SCIM) cannot log in until they do: choose \"Always\" for a provider whose addresses your organisation controls (Entra ID with your tenant ID sends no verified flag)."
+msgstr "ログインした人のメールアドレスが、このプロバイダーと連携していない WordPress ユーザーと一致したときの動作です。ユーザーはいつでもプロフィールからアカウントを連携できます。SSO 専用モードでは、SSO の導入前からいるユーザーや SCIM で作成したユーザーは、連携するまでログインできません。メールアドレスを自分の組織で管理しているプロバイダーでは「常に連携する」を選んでください（テナント ID を指定した Entra ID は、確認済みかどうかの情報を送りません）。"
+
+msgid "Only when the provider verified the email"
+msgstr "プロバイダーがメールアドレスを確認済みのときだけ連携する"
+
+msgid "Always (the provider controls the addresses)"
+msgstr "常に連携する（メールアドレスをプロバイダーが管理している場合）"
+
+msgid "Never (link from the profile)"
+msgstr "連携しない（プロフィールから連携）"
 
 msgid "Label"
 msgstr "ラベル"

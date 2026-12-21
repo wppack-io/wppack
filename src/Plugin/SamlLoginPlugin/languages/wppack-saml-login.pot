@@ -8,7 +8,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-12-15T08:25:25.292Z\n"
+"POT-Creation-Date: 2026-12-21T23:30:43.167Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -26,12 +26,60 @@ msgstr ""
 msgid "WPPack"
 msgstr ""
 
-#: src/SamlLoginForm.php:62
+#: src/SamlLoginForm.php:99
 msgid "Login with %s"
 msgstr ""
 
-#: src/SamlLoginForm.php:65
+#: src/SamlLoginForm.php:102
 msgid "or"
+msgstr ""
+
+#: src/SamlAccountLinks.php:73
+msgid "You log in with this account, so it cannot be unlinked."
+msgstr ""
+
+#: src/SamlAccountLinks.php:74
+msgid "Unlink"
+msgstr ""
+
+#: src/SamlAccountLinks.php:74
+msgid "Link"
+msgstr ""
+
+#: src/SamlAccountLinks.php:78
+msgid "Single Sign-On"
+msgstr ""
+
+#: src/SamlAccountLinks.php:79
+msgid "SAML account"
+msgstr ""
+
+#: src/SamlAccountLinks.php:80
+msgid "Linked"
+msgstr ""
+
+#: src/SamlAccountLinks.php:80
+msgid "Not linked"
+msgstr ""
+
+#: src/SamlAccountLinks.php:97
+msgid "You need to log in to link an account."
+msgstr ""
+
+#: src/SamlAccountLinks.php:118
+msgid "You need to log in to unlink an account."
+msgstr ""
+
+#: src/SamlAccountLinks.php:132
+msgid "The SAML account was linked."
+msgstr ""
+
+#: src/SamlAccountLinks.php:133
+msgid "The SAML account was unlinked."
+msgstr ""
+
+#: src/SamlAccountLinks.php:134
+msgid "The SAML account could not be linked. It may be linked to another user, or you may need to unlink your current SAML account first."
 msgstr ""
 
 #: routes/settings/App.jsx:39 routes/settings/App.jsx:59
@@ -99,86 +147,90 @@ msgid "Transient"
 msgstr ""
 
 #: routes/settings/App.jsx:95
-msgid "Strict Mode"
-msgstr ""
-
-#: routes/settings/App.jsx:96
-msgid "Reject responses that do not follow the SAML specification."
-msgstr ""
-
-#: routes/settings/App.jsx:103
 msgid "Require Signed Assertions"
 msgstr ""
 
-#: routes/settings/App.jsx:110
+#: routes/settings/App.jsx:102
 msgid "Auto-create Users"
 msgstr ""
 
-#: routes/settings/App.jsx:111
+#: routes/settings/App.jsx:103
 msgid "Create a WordPress user on the first login."
 msgstr ""
 
-#: routes/settings/App.jsx:118
-msgid "Email Attribute"
+#: routes/settings/App.jsx:110
+msgid "Link Existing Users"
 msgstr ""
 
-#: routes/settings/App.jsx:122
-msgid "First Name Attribute"
+#: routes/settings/App.jsx:111
+msgid "When a login matches a WordPress user by email who has not linked a SAML account. Choose \"Always\" only if your IdP controls the email: anyone who can set it there can take over the account. A username that matches the NameID never links, except for users created by SCIM. Other users link their account from their profile: with SSO only and \"Never\", users who existed before SSO cannot log in until they do."
+msgstr ""
+
+#: routes/settings/App.jsx:119
+msgid "Never (users link from their profile)"
 msgstr ""
 
 #: routes/settings/App.jsx:126
-msgid "Last Name Attribute"
-msgstr ""
-
-#: routes/settings/App.jsx:130
-msgid "Display Name Attribute"
+msgid "Always (the IdP controls the addresses)"
 msgstr ""
 
 #: routes/settings/App.jsx:137
+msgid "Email Attribute"
+msgstr ""
+
+#: routes/settings/App.jsx:141
+msgid "First Name Attribute"
+msgstr ""
+
+#: routes/settings/App.jsx:145
+msgid "Last Name Attribute"
+msgstr ""
+
+#: routes/settings/App.jsx:149
+msgid "Display Name Attribute"
+msgstr ""
+
+#: routes/settings/App.jsx:156
 msgid "SSO Only Mode"
 msgstr ""
 
-#: routes/settings/App.jsx:138
+#: routes/settings/App.jsx:157
 msgid "Disable WordPress login form and redirect to SAML IdP."
 msgstr ""
 
-#: routes/settings/App.jsx:143
-msgid "Debug Mode"
-msgstr ""
-
-#: routes/settings/App.jsx:146
+#: routes/settings/App.jsx:164
 msgid "Allow Repeat Attribute Name"
 msgstr ""
 
-#: routes/settings/App.jsx:155
+#: routes/settings/App.jsx:173
 msgid "Identity Provider (IdP)"
 msgstr ""
 
-#: routes/settings/App.jsx:160
+#: routes/settings/App.jsx:178
 msgid "Service Provider (SP)"
 msgstr ""
 
-#: routes/settings/App.jsx:165
+#: routes/settings/App.jsx:183
 msgid "Security"
 msgstr ""
 
-#: routes/settings/App.jsx:170
+#: routes/settings/App.jsx:188
 msgid "User Provisioning"
 msgstr ""
 
-#: routes/settings/App.jsx:175
+#: routes/settings/App.jsx:193
 msgid "Advanced"
 msgstr ""
 
-#: routes/settings/App.jsx:225
+#: routes/settings/App.jsx:243
 msgid "SAML Login Settings"
 msgstr ""
 
-#: routes/settings/App.jsx:238
+#: routes/settings/App.jsx:256
 msgid "Failed to download metadata. Ensure SAML is configured."
 msgstr ""
 
-#: routes/settings/App.jsx:244
+#: routes/settings/App.jsx:262
 msgid "Download SP Metadata"
 msgstr ""
 
