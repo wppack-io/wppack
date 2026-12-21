@@ -21,7 +21,7 @@ use WPPack\Component\Security\Bridge\SAML\SamlEntryPoint;
 
 /**
  * The login page: the SSO button, its errors, and, on an SSO-only site,
- * the redirect to the IdP. Does nothing until SAML is configured.
+ * the redirect to the IdP.
  */
 final class SamlLoginForm
 {

@@ -551,4 +551,24 @@ final class SamlEntryPointTest extends TestCase
 
         self::assertFalse($configCalled, 'start() should not be called for action=postpass');
     }
+
+    #[Test]
+    public function aPersonalDataRequestIsConfirmedOnTheLoginPage(): void
+    {
+        $configCalled = false;
+        $factory = $this->createFactoryWithSpy($configCalled);
+
+        // Its link goes to people without an account here too
+        $entryPoint = new SamlEntryPoint(
+            $factory,
+            $this->authSession,
+            Request::create('https://example.com/wp-login.php?action=confirmaction&request_id=1&confirm_key=key'),
+            new SamlMessageStore(),
+        );
+        add_action('login_init', [$entryPoint, 'onLoginInit']);
+
+        do_action('login_init');
+
+        self::assertFalse($configCalled, 'start() should not be called for action=confirmaction');
+    }
 }

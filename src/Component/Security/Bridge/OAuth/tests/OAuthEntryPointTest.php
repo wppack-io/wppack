@@ -170,6 +170,25 @@ final class OAuthEntryPointTest extends TestCase
     }
 
     #[Test]
+    public function afterALogoutTheLoginPageStays(): void
+    {
+        $redirected = false;
+        add_filter('wp_redirect', function (string $location) use (&$redirected): string {
+            $redirected = true;
+
+            throw new \RuntimeException('redirect intercepted');
+        });
+
+        // The IdP's session would log the user straight back in
+        add_action('login_init', [$this->createEntryPoint(request: Request::create('https://example.com/wp-login.php?loggedout=true')), 'onLoginInit']);
+
+        do_action('login_init');
+        remove_all_filters('wp_redirect');
+
+        self::assertFalse($redirected);
+    }
+
+    #[Test]
     public function getLoginUrlBindsTheStateToThisBrowser(): void
     {
         $cookies = [];

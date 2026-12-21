@@ -47,11 +47,6 @@ final class BrowserBinding
         private readonly ?bool $secure = null,
     ) {}
 
-    public function getCookieName(): string
-    {
-        return $this->cookieName;
-    }
-
     /**
      * The hash to keep with a new request. Reuses the browser's cookie, so
      * logins started in several tabs all complete.

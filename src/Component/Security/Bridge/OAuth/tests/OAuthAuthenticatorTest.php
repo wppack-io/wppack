@@ -669,7 +669,8 @@ final class OAuthAuthenticatorTest extends TestCase
         $this->userInfoFlow(tokenStatus: 500);
 
         try {
-            $this->expectException(AuthenticationException::class);
+            // A runtime error: AuthenticationManager makes it a failed login
+            $this->expectException(\RuntimeException::class);
             $this->createAuthenticator(httpClient: new HttpClient())->authenticate(self::callbackRequest('state-token-500'));
         } finally {
             remove_all_filters('pre_http_request');

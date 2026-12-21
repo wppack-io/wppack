@@ -281,7 +281,7 @@ Site コンポーネントは複数のパッケージから利用されている
 | コンポーネント | クラス | 用途 |
 |---------------|-------|------|
 | Messenger | `AddMultisiteStampMiddleware` | メッセージに現在のブログ ID をスタンプ |
-| Security | `CookieAuthenticator` | 認証トークンにブログ ID を関連付け |
+| Security | `FormLoginAuthenticator` など | 認証トークンにブログ ID を関連付け |
 | Scheduler | `MultisiteScheduleGroupResolver` | ブログごとの EventBridge グループ名を解決 |
 | Media | `UploadDirSubscriber` | マルチサイトのアップロードパス構造を判定 |
 | Security/OAuth | `CrossSiteRedirector` | クロスサイト OAuth リダイレクトの判定 |

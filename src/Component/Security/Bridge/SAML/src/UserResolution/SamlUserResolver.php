@@ -295,14 +295,10 @@ final class SamlUserResolver implements SamlUserResolverInterface
     }
 
     /**
-     * A user found by email or login, not by NameID: bind them only when
-     * linking is allowed, and never when they are bound to another NameID.
-     * A user the IdP created by SCIM whose login is the NameID is the IdP's
-     * own: they are linked whatever the setting.
-     */
-    /**
-     * The linking setting is about email: a login that matches the NameID
-     * links only a user that SCIM created under it.
+     * A user found by email or login, not by NameID: never bound when they
+     * are bound to another NameID. An email match is bound when the linking
+     * setting allows it; a login that matches the NameID only when SCIM
+     * created the user under it, whatever the setting.
      */
     private function linkExistingUser(\WP_User $user, string $nameId, bool $isEmailMatch = false): void
     {

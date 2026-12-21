@@ -19,8 +19,10 @@ use WPPack\Component\Security\Authentication\Token\TokenInterface;
 /**
  * Decides a WordPress capability with user_can().
  *
- * Attributes with an upper-case letter (ROLE_EDITOR, EDIT_OWN_POST) are not
+ * Attributes written as constants (ROLE_EDITOR, EDIT_OWN_POST) are not
  * capabilities: it abstains, leaving them to RoleVoter and custom voters.
+ * Any other attribute is a capability, whatever its case (a plugin may
+ * name one "NextGEN Manage gallery").
  * A service token has the capabilities it lists; a visitor who is not
  * logged in has none.
  */
@@ -28,8 +30,7 @@ final class CapabilityVoter implements VoterInterface
 {
     public function vote(TokenInterface $token, string $attribute, mixed $subject = null): int
     {
-        // WordPress capabilities are lower case
-        if (strtolower($attribute) !== $attribute) {
+        if (preg_match('/^[A-Z][A-Z0-9_]*$/', $attribute) === 1) {
             return self::ACCESS_ABSTAIN;
         }
 

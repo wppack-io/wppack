@@ -78,9 +78,12 @@ final class SamlEntryPoint
             return;
         }
 
+        // confirmaction: the link of a personal data request, which people
+        // without an account here confirm too
         if ($this->request->isMethod('GET')
             && $action !== 'logout'
             && $action !== 'postpass'
+            && $action !== 'confirmaction'
         ) {
             $redirectTo = $this->request->query->getString('redirect_to');
             $destination = $redirectTo !== ''

@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace WPPack\Component\Security\Bridge\OAuth;
 
 use Psr\EventDispatcher\EventDispatcherInterface;
-use WPPack\Component\HttpClient\Exception\ExceptionInterface as HttpClientException;
 use WPPack\Component\HttpClient\HttpClient;
 use WPPack\Component\HttpFoundation\ParameterBag;
 use WPPack\Component\HttpFoundation\RedirectResponse;
@@ -123,16 +122,10 @@ final class OAuthAuthenticator implements AuthenticatorInterface
             throw new AuthenticationException('OAuth authentication failed.');
         }
 
-        // Pattern 1: Normal OAuth callback. The token endpoint, the JWKS, the
-        // ID token, the userinfo endpoint or the cross-site redirect may fail
-        // with a runtime error: that is a failed login, not a fatal error.
-        try {
-            return $this->handleOAuthCallback($request, $params);
-        } catch (AuthenticationException $e) {
-            throw $e;
-        } catch (\RuntimeException|HttpClientException $e) {
-            throw new AuthenticationException('OAuth authentication failed.', previous: $e);
-        }
+        // Pattern 1: Normal OAuth callback. A runtime error on the way (token
+        // endpoint, JWKS, userinfo) is a failed login: AuthenticationManager
+        // turns it into an AuthenticationException.
+        return $this->handleOAuthCallback($request, $params);
     }
 
     public function createToken(Passport $passport): TokenInterface

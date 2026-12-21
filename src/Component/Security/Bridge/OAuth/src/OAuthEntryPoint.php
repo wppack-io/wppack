@@ -64,8 +64,9 @@ final class OAuthEntryPoint
      * sends the browser to the IdP instead of showing the login form. Call
      * it from a login_init listener (the OAuth Login plugin's OAuthLoginForm
      * does). GET requests go to the IdP, except ?action= (logout,
-     * lostpassword) and ?oauth_error, so that a failed login shows its error
-     * instead of starting another.
+     * lostpassword), ?oauth_error, so that a failed login shows its error
+     * instead of starting another, and ?loggedout, as the IdP's session
+     * would log the user straight back in.
      *
      * There is no login_url filter: every login link on a page would start an
      * authorization request, store its state and set the binding cookie just
@@ -80,7 +81,7 @@ final class OAuthEntryPoint
             return;
         }
 
-        if ($this->request->query->has('oauth_error')) {
+        if ($this->request->query->has('oauth_error') || $this->request->query->has('loggedout')) {
             return;
         }
 

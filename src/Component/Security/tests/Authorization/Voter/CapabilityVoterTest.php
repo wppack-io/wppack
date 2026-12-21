@@ -304,4 +304,28 @@ final class CapabilityVoterTest extends TestCase
             wp_delete_user($authorId);
         }
     }
+
+    #[Test]
+    public function aCapabilityWithUpperCaseLettersIsACapability(): void
+    {
+        $role = get_role('editor');
+        self::assertNotNull($role);
+        $role->add_cap('NextGEN Manage gallery');
+        $editor = wp_insert_user([
+            'user_login' => 'cap_voter_' . uniqid(),
+            'user_email' => 'cap_voter_' . uniqid() . '@example.com',
+            'user_pass' => wp_generate_password(),
+            'role' => 'editor',
+        ]);
+        self::assertIsInt($editor);
+
+        try {
+            $token = new PostAuthenticationToken(get_userdata($editor), ['editor']);
+
+            self::assertSame(VoterInterface::ACCESS_GRANTED, $this->voter->vote($token, 'NextGEN Manage gallery'));
+        } finally {
+            $role->remove_cap('NextGEN Manage gallery');
+            is_multisite() ? wpmu_delete_user($editor) : wp_delete_user($editor);
+        }
+    }
 }

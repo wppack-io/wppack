@@ -142,7 +142,6 @@ $passport = new SelfValidatingPassport(
 | Authenticator | 説明 | フィルター |
 |---|---|---|
 | `FormLoginAuthenticator` | `wp-login.php` フォーム認証 | `authenticate` |
-| `CookieAuthenticator` | Cookie ベースセッション認証。管理画面では auth（HTTPS では secure_auth）Cookie、それ以外では logged_in Cookie で認証する（WordPress と同じ） | `determine_current_user` |
 | `ApplicationPasswordAuthenticator` | REST API Application Password | `determine_current_user` |
 
 ### レスポンス制御と WordPress デフォルトフロー
@@ -192,7 +191,7 @@ WordPress のデフォルトフォーム認証を無効化し、OAuth / SAML の
 **ポイント:**
 - `FormLoginAuthenticator` を登録しない
 - `login_init` のリスナーから `EntryPoint::onLoginInit()` を呼び、`wp-login.php` を IdP へリダイレクト
-- `CookieAuthenticator` はセッション維持に必要なため**必ず残す**（OAuth/SAML の初回認証後、以降のリクエストは Cookie ベースで認証されるため）
+- 初回認証のあとのリクエストは、WordPress 自身が認証 Cookie でログインさせる（`getToken()` はそのユーザーのトークンを返す）
 
 ```php
 // 1. AuthenticationManager に OAuth/SAML + Cookie のみ登録
@@ -340,7 +339,7 @@ interface VoterInterface
 
 | Voter | 説明 | 属性形式 |
 |---|---|---|
-| `CapabilityVoter` | `user_can()` ラッパー。大文字を含む属性は棄権し、ほかの Voter に任せる。サービストークンは持つケイパビリティだけを許可し、ログインしていない訪問者は拒否する | `'edit_posts'`, `'manage_options'` |
+| `CapabilityVoter` | `user_can()` ラッパー。定数の形の属性（大文字・数字・`_` だけ）は棄権し、ほかの Voter に任せる。サービストークンは持つケイパビリティだけを許可し、ログインしていない訪問者は拒否する | `'edit_posts'`, `'manage_options'` |
 | `RoleVoter` | ロールベースチェック | `'ROLE_ADMINISTRATOR'`, `'ROLE_EDITOR'` |
 
 ### AccessDecisionManager
@@ -351,7 +350,7 @@ interface VoterInterface
 - いずれかの Voter が `ACCESS_GRANTED` → 許可
 - 全 Voter が `ACCESS_ABSTAIN` → 拒否（`allowIfAllAbstain` で変更可能。`true` にすると、どの Voter も判断しない独自の属性は、ログインしていない訪問者にも許可されます）
 
-独自の属性は大文字で書いてください（`'VIEW_REPORTS'` など）。大文字を含む属性は `CapabilityVoter` が棄権するので、カスタム Voter が許可できます（`user_can()` が何でも許すマルチサイトの特権管理者に対しても棄権します）。小文字の属性はケイパビリティとして `user_can()` で決め、ユーザーが持たなければ拒否します。拒否はほかの Voter の許可より優先します。
+独自の属性は定数の形で書いてください（`'VIEW_REPORTS'` など、大文字・数字・`_` だけ）。その形の属性は `CapabilityVoter` が棄権するので、カスタム Voter が許可できます（`user_can()` が何でも許すマルチサイトの特権管理者に対しても棄権します）。それ以外の属性は、大文字を含むものも（`'NextGEN Manage gallery'` など）ケイパビリティとして `user_can()` で決め、ユーザーが持たなければ拒否します。拒否はほかの Voter の許可より優先します。
 
 ### カスタム Voter
 
@@ -460,7 +459,7 @@ $blogId = $token->getBlogId(); // int（認証時のブログ ID）or null（シ
 
 `getToken()` は、マネージャーが処理したログインがなくても、WordPress 自身がログインさせたユーザー（auth Cookie、Application Password など、コアが `determine_current_user` で先に解決したもの）のトークンを返します。そのため `$security->getUser()` や `isGranted()` は、Cookie でログインしているユーザーにも効きます。
 
-組み込み Authenticator（`FormLoginAuthenticator`、`CookieAuthenticator`、`ApplicationPasswordAuthenticator`）は `get_current_blog_id()` を使用してトークンにブログ ID を自動設定します。カスタム Authenticator でも同様に設定できます:
+組み込み Authenticator（`FormLoginAuthenticator`、`ApplicationPasswordAuthenticator`）は `get_current_blog_id()` を使用してトークンにブログ ID を自動設定します。カスタム Authenticator でも同様に設定できます:
 
 ```php
 public function createToken(Passport $passport): TokenInterface
@@ -559,7 +558,7 @@ final class TwoFactorListener { /* ... */ }
 | ユーザー列挙 | 一律エラーメッセージ（`getSafeMessage()`） | `AuthenticationException` |
 | 権限昇格 | DENY 優先の Voter チェーン | `AccessDecisionManager` |
 | 未検証 Badge | `ensureAllBadgesResolved()` で全 Badge 検証 | `AuthenticationManager` |
-| Cookie 改ざん | `wp_validate_auth_cookie()` に委譲 | `CookieAuthenticator` |
+| Cookie 改ざん | WordPress の `wp_validate_auth_cookie()` に任せる | WordPress コア |
 | アカウント乗っ取り（SSO） | NameID / Subject ID バインディングで既存ユーザーのメール一致時にも IdP 側 ID を検証 | `OAuthUserResolver`, `SamlUserResolver`（[詳細](./oauth-security.md#サブジェクト-id-バインディング)） |
 
 ## 依存関係
