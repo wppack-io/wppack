@@ -185,25 +185,8 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         }
 
         if (preg_match('/^(?:CREATE|ALTER|DROP|RENAME|TRUNCATE)\b/i', $trimmed)) {
-            // What is read of the tables to translate the statement is what
-            // it changes: the statements after it read them again.
             $this->inspector->forget();
-
-            try {
-                return $this->translateTrimmed($sql, $trimmed);
-            } finally {
-                $this->inspector->forget();
-            }
         }
-
-        return $this->translateTrimmed($sql, $trimmed);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function translateTrimmed(string $sql, string $trimmed): array
-    {
 
         // DROP TEMPORARY TABLE → DROP TABLE — SQLite has no TEMPORARY
         // keyword on DROP (temp tables just use plain DROP TABLE).
@@ -1477,7 +1460,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         if (preg_match("/^DROP\\s+(?:COLUMN\\s+)?($id)$/i", $operation, $m) === 1) {
             return [
                 \sprintf('ALTER TABLE %s DROP COLUMN %s', $quoted, $this->quoteId($unquote($m[1]))),
-                \sprintf('DELETE FROM _mysql_data_types_cache WHERE "table" = %s AND column_or_index = %s COLLATE NOCASE', $this->quoteLiteral($table), $this->quoteLiteral($unquote($m[1]))),
+                \sprintf('DELETE FROM _mysql_data_types_cache WHERE "table" = %s AND column_or_index = %s', $this->quoteLiteral($table), $this->quoteLiteral($unquote($m[1]))),
             ];
         }
 
@@ -1499,7 +1482,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
                 $definition = $this->buildColumnDef($field, null);
                 $statements = $this->rebuild($sql, $table, $old, static fn(): string => $definition, $isAlone, $notNull && !$current['notNull'] ? self::zeroOf($type) : null);
                 if ($old !== $new) {
-                    $statements[] = \sprintf('DELETE FROM _mysql_data_types_cache WHERE "table" = %s AND column_or_index = %s COLLATE NOCASE', $this->quoteLiteral($table), $this->quoteLiteral($old));
+                    $statements[] = \sprintf('DELETE FROM _mysql_data_types_cache WHERE "table" = %s AND column_or_index = %s', $this->quoteLiteral($table), $this->quoteLiteral($old));
                 }
                 $statements[] = $this->buildCacheInsert($table, $new, $type);
 
@@ -1509,7 +1492,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
             $statements = [];
             if ($old !== $new) {
                 $statements[] = \sprintf('ALTER TABLE %s RENAME COLUMN %s TO %s', $quoted, $this->quoteId($old), $this->quoteId($new));
-                $statements[] = \sprintf('DELETE FROM _mysql_data_types_cache WHERE "table" = %s AND column_or_index = %s COLLATE NOCASE', $this->quoteLiteral($table), $this->quoteLiteral($old));
+                $statements[] = \sprintf('DELETE FROM _mysql_data_types_cache WHERE "table" = %s AND column_or_index = %s', $this->quoteLiteral($table), $this->quoteLiteral($old));
             }
             $statements[] = $this->buildCacheInsert($table, $new, $type);
 
@@ -1555,10 +1538,10 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
 
     /**
      * Makes the table again with one column defined anew, as SQLite tells
-     * to change what ALTER TABLE cannot: the rows copied aside, the table
-     * dropped and made again, the rows copied back, and the indexes and
-     * triggers made again. The script runs in a savepoint, and the counter
-     * of AUTOINCREMENT goes on where it was.
+     * to change what ALTER TABLE cannot: a new table, the rows copied, the
+     * old one dropped, the new one renamed, and the indexes and triggers made
+     * again. The script runs in a savepoint, and the counter of
+     * AUTOINCREMENT goes on where it was.
      *
      * @param \Closure(string): string $define the new definition of the column, from the old one
      * @param string|null              $fill   what NULL becomes, as MySQL's NOT NULL gives the zero of the type
@@ -1582,7 +1565,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         $name = $this->inspector->table($table) ?? $table;
 
         $definitions = StatementSplitter::list(substr($create, $open + 1, $close - $open - 1));
-        $renamed = $original = null;
+        $renamed = null;
         foreach ($definitions as $i => $definition) {
             if (preg_match('/^("(?:[^"]|"")+"|`[^`]+`|\[[^\]]+\]|[\w$]+)/', $definition, $m) !== 1 || strcasecmp(trim($m[1], '"`[]'), $column) !== 0) {
                 continue;
@@ -1595,8 +1578,6 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
             $definitions[$i] = $new;
             preg_match('/^("(?:[^"]|"")+"|`[^`]+`|\[[^\]]+\]|[\w$]+)/', $new, $n);
             $renamed = str_replace('""', '"', trim($n[1] ?? $m[1], '"`[]'));
-            // The name as the table has it: MySQL ignores the case of one.
-            $original = str_replace('""', '"', trim($m[1], '"`[]'));
         }
         if ($renamed === null) {
             throw new UnsupportedFeatureException($sql, 'sqlite', [\sprintf('The column "%s" was not found in "%s".', $column, $table)]);
@@ -1610,25 +1591,18 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
             $from[] = $isChanged && $fill !== null ? \sprintf('COALESCE(%s, %s)', $this->quoteId($current['name']), $fill) : $this->quoteId($current['name']);
         }
 
-        // The rows wait in a copy while the table is made again under its
-        // own name: renaming a table in its place would fail on any view
-        // that reads it, which SQLite checks.
-        $statements = [\sprintf('CREATE TABLE %s AS SELECT * FROM %s', $this->quoteId($temporary), $this->quoteId($name))];
-        $isCounted = preg_match('/\bAUTOINCREMENT\b/i', $create) === 1;
-        if ($isCounted) {
+        $statements = [
+            \sprintf('CREATE TABLE %s (%s)', $this->quoteId($temporary), implode(', ', $definitions)),
+            \sprintf('INSERT INTO %s (%s) SELECT %s FROM %s', $this->quoteId($temporary), implode(', ', $into), implode(', ', $from), $this->quoteId($name)),
+        ];
+        if (preg_match('/\bAUTOINCREMENT\b/i', $create) === 1) {
             $statements[] = \sprintf('DELETE FROM sqlite_sequence WHERE name = %s', $this->quoteLiteral($temporary));
             $statements[] = \sprintf('INSERT INTO sqlite_sequence (name, seq) SELECT %s, seq FROM sqlite_sequence WHERE name = %s', $this->quoteLiteral($temporary), $this->quoteLiteral($name));
         }
         $statements[] = \sprintf('DROP TABLE %s', $this->quoteId($name));
-        $statements[] = \sprintf('CREATE TABLE %s (%s)', $this->quoteId($name), implode(', ', $definitions));
-        $statements[] = \sprintf('INSERT INTO %s (%s) SELECT %s FROM %s', $this->quoteId($name), implode(', ', $into), implode(', ', $from), $this->quoteId($temporary));
-        if ($isCounted) {
-            $statements[] = \sprintf('DELETE FROM sqlite_sequence WHERE name = %s', $this->quoteLiteral($name));
-            $statements[] = \sprintf('UPDATE sqlite_sequence SET name = %s WHERE name = %s', $this->quoteLiteral($name), $this->quoteLiteral($temporary));
-        }
-        $quoted = '/' . preg_quote($this->quoteId($original), '/') . '/i';
+        $statements[] = \sprintf('ALTER TABLE %s RENAME TO %s', $this->quoteId($temporary), $this->quoteId($name));
         foreach ($dependents as $dependent) {
-            $statements[] = $renamed === $original ? $dependent : (string) preg_replace($quoted, str_replace(['\\', '$'], ['\\\\', '\\$'], $this->quoteId($renamed)), $dependent);
+            $statements[] = $renamed === $column ? $dependent : str_replace($this->quoteId($column), $this->quoteId($renamed), $dependent);
         }
         // Run last whatever happened: what a failure left behind goes.
         $statements[] = \sprintf('DROP TABLE IF EXISTS %s', $this->quoteId($temporary));

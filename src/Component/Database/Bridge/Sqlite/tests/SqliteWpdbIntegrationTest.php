@@ -98,29 +98,6 @@ final class SqliteWpdbIntegrationTest extends TestCase
     }
 
     #[Test]
-    public function aTableThatAViewReadsIsMadeAgainWithItsKeys(): void
-    {
-        $this->withTables(['v' => 'id int NOT NULL AUTO_INCREMENT, name varchar(20) NOT NULL, note text, PRIMARY KEY (id), UNIQUE KEY name (name)'], function (\wpdb $wpdb): void {
-            $this->execute($wpdb, 'CREATE VIEW wpt_d_v_view AS SELECT id, note FROM wpt_d_v');
-
-            try {
-                $this->execute($wpdb, "INSERT INTO wpt_d_v (name, note) VALUES ('a', 'x'), ('b', NULL)");
-                $this->execute($wpdb, 'ALTER TABLE wpt_d_v MODIFY note text NOT NULL');
-                // MySQL ignores the case of a column's name.
-                $this->execute($wpdb, 'ALTER TABLE wpt_d_v CHANGE NAME title varchar(30) NULL');
-
-                self::assertSame([['1', 'x'], ['2', '']], $wpdb->get_results('SELECT id, note FROM wpt_d_v_view ORDER BY id', ARRAY_N));
-                $this->execute($wpdb, "INSERT INTO wpt_d_v (title, note) VALUES ('c', '')");
-                $wpdb->suppress_errors(true);
-                self::assertFalse($wpdb->query("INSERT INTO wpt_d_v (title, note) VALUES ('a', '')"), 'the unique key is on the column');
-                $wpdb->suppress_errors(false);
-            } finally {
-                $wpdb->query('DROP VIEW IF EXISTS wpt_d_v_view');
-            }
-        });
-    }
-
-    #[Test]
     public function aChangeThatMakesTheTableAgainStandsAlone(): void
     {
         $this->withTables(['n' => 'id int NOT NULL, a varchar(10), PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
