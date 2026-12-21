@@ -103,60 +103,6 @@ final class MySQLDriverTest extends TestCase
     }
 
     #[Test]
-    public function aTransactionBegunBySqlIsFollowed(): void
-    {
-        $this->driver->executeStatement('CREATE TEMPORARY TABLE tx_state (id int) ENGINE=InnoDB');
-
-        foreach ([
-            ['START TRANSACTION', true],
-            ['SAVEPOINT a', true],
-            ['ROLLBACK TO SAVEPOINT a', true],
-            ['COMMIT', false],
-            ['BEGIN', true],
-            // Commits implicitly; a temporary table does not
-            ['CREATE TEMPORARY TABLE tx_other (id int)', true],
-            ['CREATE TABLE IF NOT EXISTS wppack_tx_state (id int)', false],
-            ['BEGIN WORK', true],
-            ['ROLLBACK AND CHAIN', true],
-            ['ROLLBACK', false],
-            ['/* app */ START TRANSACTION', true],
-            ["-- app\nCOMMIT", false],
-        ] as [$sql, $open]) {
-            $this->driver->executeStatement($sql);
-            self::assertSame($open, $this->driver->inTransaction(), $sql);
-        }
-
-        $this->driver->executeStatement('DROP TABLE IF EXISTS wppack_tx_state');
-    }
-
-    #[Test]
-    public function transactionalJoinsATransactionBegunBySql(): void
-    {
-        $this->driver->executeStatement('CREATE TEMPORARY TABLE tx_state (id int) ENGINE=InnoDB');
-        $connection = new Connection($this->driver);
-
-        $connection->executeStatement('START TRANSACTION');
-        $connection->transactional(static fn(Connection $inner): int => $inner->executeStatement('INSERT INTO tx_state VALUES (1)'));
-
-        // A BEGIN would have committed it: the caller's ROLLBACK undoes the row
-        $connection->executeStatement('ROLLBACK');
-        self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM tx_state'));
-    }
-
-    #[Test]
-    public function aTransactionBegunByTheApiEndsWithSql(): void
-    {
-        $this->driver->beginTransaction();
-        $this->driver->executeStatement('COMMIT');
-        self::assertFalse($this->driver->inTransaction());
-
-        $this->driver->beginTransaction();
-        $this->driver->executeStatement('CREATE TABLE IF NOT EXISTS wppack_tx_state (id int)');
-        self::assertFalse($this->driver->inTransaction());
-        $this->driver->executeStatement('DROP TABLE IF EXISTS wppack_tx_state');
-    }
-
-    #[Test]
     public function anErrorOfAPreparedStatementKeepsItsErrno(): void
     {
         try {

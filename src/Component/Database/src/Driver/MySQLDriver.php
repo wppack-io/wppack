@@ -20,7 +20,6 @@ use WPPack\Component\Database\Platform\MariadbPlatform;
 use WPPack\Component\Database\Platform\MySQLPlatform;
 use WPPack\Component\Database\Platform\PlatformInterface;
 use WPPack\Component\Database\Result;
-use WPPack\Component\Database\Sql\LeadingComments;
 use WPPack\Component\Database\Statement;
 
 class MySQLDriver extends AbstractDriver
@@ -28,8 +27,6 @@ class MySQLDriver extends AbstractDriver
     protected ?\mysqli $connection;
     protected bool $inTx = false;
 
-    /** A transaction begun by SQL, such as $wpdb->query('START TRANSACTION'). */
-    private bool $inSqlTransaction = false;
     private ?PlatformInterface $platform = null;
     private bool $ownsConnection;
 
@@ -85,15 +82,9 @@ class MySQLDriver extends AbstractDriver
         return $this->connection !== null;
     }
 
-    /**
-     * A transaction begun by SQL counts as well. mysqli cannot ask the server,
-     * so the statements are followed: START TRANSACTION and BEGIN open one;
-     * COMMIT, ROLLBACK, the statements that commit implicitly (DDL, LOCK
-     * TABLES, ...) and a deadlock end it. SET autocommit = 0 is not followed.
-     */
     public function inTransaction(): bool
     {
-        return $this->inTx || $this->inSqlTransaction;
+        return $this->inTx;
     }
 
     public function getPlatform(): PlatformInterface
@@ -271,51 +262,17 @@ class MySQLDriver extends AbstractDriver
         }
 
         $this->connection = null;
-        $this->inTx = $this->inSqlTransaction = false;
+        $this->inTx = false;
     }
 
     protected function doExecuteQuery(string $sql, array $params = []): Result
     {
-        $result = $this->runQuery($sql, $params);
-        $this->trackSqlTransaction($sql);
-
-        return $result;
+        return $this->runQuery($sql, $params);
     }
 
     protected function doExecuteStatement(string $sql, array $params = []): int
     {
-        $affected = $this->runStatement($sql, $params);
-        $this->trackSqlTransaction($sql);
-
-        return $affected;
-    }
-
-    /**
-     * Follows the transactions that SQL begins and ends. Each of these also
-     * ends one that beginTransaction() began: BEGIN commits it first.
-     */
-    private function trackSqlTransaction(string $sql): void
-    {
-        $sql = LeadingComments::strip($sql);
-
-        if (preg_match('/^(?:START\s+TRANSACTION\b|BEGIN(?:\s+WORK)?\s*;?\s*$)/i', $sql) === 1) {
-            $this->inTx = false;
-            $this->inSqlTransaction = true;
-
-            return;
-        }
-
-        // AND CHAIN begins the next transaction at once
-        if (preg_match('/^(?:COMMIT|ROLLBACK)\b(?!\s+(?:WORK\s+)?TO\b)/i', $sql) === 1) {
-            $this->inTx = false;
-            $this->inSqlTransaction = preg_match('/\bAND\s+CHAIN\b/i', $sql) === 1;
-
-            return;
-        }
-
-        if (preg_match('/^(?:(?:CREATE|ALTER|DROP|RENAME|TRUNCATE)\b(?!\s+TEMPORARY\b)|(?:UN)?LOCK\s+TABLES?\b|(?:ANALYZE|OPTIMIZE|REPAIR)\b|GRANT\b|REVOKE\b|LOAD\s+DATA\b|SET\s+(?:@@(?:SESSION\.)?|SESSION\s+)?autocommit\s*=\s*(?:1|ON)\b)/i', $sql) === 1) {
-            $this->inTx = $this->inSqlTransaction = false;
-        }
+        return $this->runStatement($sql, $params);
     }
 
     /**
@@ -428,12 +385,11 @@ class MySQLDriver extends AbstractDriver
 
             $this->connection = null;
             $this->inTx = false;
-            $this->inSqlTransaction = false;
         }
 
         // A deadlock rolls back the whole transaction
         if ($errno === 1213) {
-            $this->inTx = $this->inSqlTransaction = false;
+            $this->inTx = false;
         }
 
         throw new DriverException($message, 0, $exception, $errno);
@@ -497,9 +453,7 @@ class MySQLDriver extends AbstractDriver
             $this->throwQueryError();
         }
 
-        // BEGIN commits a transaction that SQL began
         $this->inTx = true;
-        $this->inSqlTransaction = false;
     }
 
     protected function doCommit(): void
@@ -516,7 +470,7 @@ class MySQLDriver extends AbstractDriver
             $this->throwQueryError();
         }
 
-        $this->inTx = $this->inSqlTransaction = false;
+        $this->inTx = false;
     }
 
     protected function doRollBack(): void
@@ -533,7 +487,7 @@ class MySQLDriver extends AbstractDriver
             $this->throwQueryError();
         }
 
-        $this->inTx = $this->inSqlTransaction = false;
+        $this->inTx = false;
     }
 
     /**
