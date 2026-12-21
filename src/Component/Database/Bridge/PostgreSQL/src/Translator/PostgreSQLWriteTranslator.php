@@ -401,7 +401,6 @@ final class PostgreSQLWriteTranslator
         $names = $columns !== null ? array_map($this->unquote(...), $columns) : array_keys($known);
         $rowAlias = null;
         $isExplicitId = false;
-        $isGivenId = false;
         $implicit = $columns === null || $columns === [] ? [] : $this->inspector->implicitValues($table, $names);
 
         if ($columns === [] && preg_match('/^VALUES?\s*\(\s*\)$/i', $body)) {
@@ -413,9 +412,9 @@ final class PostgreSQLWriteTranslator
             $clauses[''] = $this->typedRows($clauses[''], $names, $known);
             $rowAlias = isset($clauses['AS']) ? $this->rowAlias($clauses['AS'], $names) : null;
             $position = $autoIncrement !== null ? array_search($autoIncrement, $names, true) : false;
-            [$rows, $isExplicitId, $isGivenId] = $position !== false
+            [$rows, $isExplicitId] = $position !== false
                 ? $this->generateIds($clauses[''], $position, $table, (string) $autoIncrement)
-                : [$clauses[''], false, false];
+                : [$clauses[''], false];
             $rows = $this->zeroDates($rows, $names, $known);
             $body = 'VALUES ' . $this->expressions->translateFragment($implicit === [] ? $rows : $this->extendRows($rows, $implicit));
         } elseif (preg_match('/^(?:SELECT|WITH|\()/i', $body)) {
@@ -424,7 +423,6 @@ final class PostgreSQLWriteTranslator
             $select = $this->expressions->translate($query);
             $body = \count($select) === 1 ? $select[0] : $this->expressions->translateFragment($body);
             $isExplicitId = \in_array($autoIncrement, $names, true);
-            $isGivenId = $isExplicitId;
         } else {
             $body = $this->expressions->translateFragment($body);
             $implicit = [];
@@ -437,9 +435,7 @@ final class PostgreSQLWriteTranslator
         // What the caller wrote for PostgreSQL is complete as it is.
         $isNative = preg_match('/\bON\s+CONFLICT\b|\bRETURNING\b/i', (string) preg_replace("/'(?:[^']|'')*'/", "''", $body)) === 1;
         if (!$isNative) {
-            // A placeholder in the ID mostly brings 0 ($wpdb->insert()), for a
-            // new ID: the conflict is on another key, as MySQL finds it.
-            $insertedIds = $isGivenId ? $names : array_values(array_diff($names, [$autoIncrement]));
+            $insertedIds = $isExplicitId ? $names : array_values(array_diff($names, [$autoIncrement]));
             $statement .= match (true) {
                 $updates !== null => $this->onDuplicateKey($m[3], $table, $insertedIds, $updates, $rowAlias),
                 $isReplace => $this->onReplace($table, $names, $insertedIds),
@@ -667,14 +663,12 @@ final class PostgreSQLWriteTranslator
      * NULL and 0 stand for the next ID in MySQL, as does a placeholder bound
      * to one of them: $wpdb->insert() sends 'id' => 0 as one.
      *
-     * @return array{string, bool, bool} the rows, whether any of them may bring
-     *                                    an ID, and whether one surely does
+     * @return array{string, bool} the rows, and whether any of them brings an ID
      */
     private function generateIds(string $rows, int $position, string $table, string $column): array
     {
         $result = [];
         $isExplicit = false;
-        $isGiven = false;
 
         foreach (StatementSplitter::list($rows) as $row) {
             $values = str_starts_with($row, '(') ? StatementSplitter::list(substr($row, 1, -1)) : [];
@@ -687,12 +681,11 @@ final class PostgreSQLWriteTranslator
                 $isExplicit = true;
             } else {
                 $isExplicit = true;
-                $isGiven = true;
             }
             $result[] = $row;
         }
 
-        return [implode(', ', $result), $isExplicit, $isGiven];
+        return [implode(', ', $result), $isExplicit];
     }
 
     /**

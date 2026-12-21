@@ -317,13 +317,6 @@ final class StatementTranslationTest extends TestCase
             'UPDATE t SET t.n = (@i := @i + 1) WHERE t.id IN (?, ?) ORDER BY FIELD(t.id, ?, ?)',
             ['UPDATE "t" AS "_target" SET "n" = "_source"."v0"::integer FROM (SELECT "t"."id" AS "k0", "_values".* FROM t INNER JOIN (SELECT t."id" AS _key, ROW_NUMBER() OVER (ORDER BY _o._o0) * 1 AS _number FROM (SELECT * FROM t WHERE t.id IN (?, ?)) AS t CROSS JOIN LATERAL (SELECT CASE WHEN t.id = ? THEN 1 WHEN t.id = ? THEN 2 ELSE 0 END AS _o0) AS _o) AS _counted ON t."id" = _counted._key CROSS JOIN LATERAL (SELECT _counted._number AS "v0") AS "_values") AS "_source" WHERE "_target"."id" = "_source"."k0"'],
         ];
-        yield 'a placeholder for the ID leaves the conflict to the other key' => [
-            'INSERT INTO t (id, slug) VALUES (?, ?) ON DUPLICATE KEY UPDATE slug = VALUES(slug)',
-            [
-                'INSERT INTO t (id, slug) VALUES (COALESCE(NULLIF(CAST(? AS BIGINT), 0), nextval(pg_get_serial_sequence(\'"t"\', \'id\'))), CAST(? AS TEXT)) ON CONFLICT ("slug") DO UPDATE SET slug = excluded.slug RETURNING "t"."id" AS "_wppack_insert_id"',
-                'SELECT setval(pg_get_serial_sequence(\'"t"\', \'id\'), GREATEST(COALESCE((SELECT MAX("id") FROM "t"), 0) + 1, nextval(pg_get_serial_sequence(\'"t"\', \'id\'))), false)',
-            ],
-        ];
         yield 'the unique key is the target, although it is updated' => [
             'INSERT INTO t (slug, n) VALUES (?, ?) ON DUPLICATE KEY UPDATE slug = VALUES(slug), n = VALUES(n)',
             ['INSERT INTO t (slug, n) VALUES (?, ?) ON CONFLICT ("slug") DO UPDATE SET slug = excluded.slug, n = excluded.n RETURNING "t"."id" AS "_wppack_insert_id"'],
