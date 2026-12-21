@@ -417,9 +417,8 @@ final class WPPackWpdb extends \wpdb
     }
 
     /**
-     * Drop any prepared-bank entries left behind by prepare() calls that were
-     * never followed by a matching query(). Intended for long-running processes
-     * (WP-CLI workers) where the wpdb instance is reused across many requests.
+     * Drop every prepared-bank entry. The bank keeps at most 10,000 entries
+     * by itself.
      */
     public function resetPreparedBank(): void
     {
@@ -722,9 +721,13 @@ final class WPPackWpdb extends \wpdb
         }
 
         $data = (string) $data;
+        $connection = $this->writer->getNativeConnection();
 
-        return $this->add_placeholder_escape($this->engineIs('mysql', 'mariadb')
-            ? $this->writer->escapeStringContent($data)
+        // As wpdb: mysqli escapes for the connection's charset. Elsewhere the
+        // SQL is MySQL's (the translator reads it), quotes and backslashes
+        // escaped, as MySQL reads them.
+        return $this->add_placeholder_escape($connection instanceof \mysqli
+            ? $connection->real_escape_string($data)
             : MySQLStringLiteral::escape($data));
     }
 

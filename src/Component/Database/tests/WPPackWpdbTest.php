@@ -1075,10 +1075,7 @@ final class WPPackWpdbTest extends TestCase
     #[Test]
     public function realEscapeDoublesEmbeddedQuotesOnSqlite(): void
     {
-        // wpdb::_real_escape used to return addslashes() output, which is
-        // MySQL-shaped and wrong for SQLite / PostgreSQL. It now delegates
-        // to Driver::escapeStringContent(), so SQLite callers get the SQL-
-        // standard doubled-quote form.
+        // The SQL is MySQL's, which the translator reads: a quote is doubled
         $driver = new SqliteDriver(':memory:');
         $driver->connect();
 
@@ -1089,6 +1086,8 @@ final class WPPackWpdbTest extends TestCase
         );
 
         self::assertSame("O''Brien", $wpdb->_real_escape("O'Brien"));
+        // A backslash too: MySQL would read \' as a quote and end the string
+        self::assertSame("a\\\\'' OR 1=1", $wpdb->_real_escape("a\\' OR 1=1"));
     }
 
     #[Test]

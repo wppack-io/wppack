@@ -27,16 +27,6 @@ use WPPack\Component\Database\Translator\NullQueryTranslator;
 final class AbstractDriverTest extends TestCase
 {
     #[Test]
-    public function escapeStringContentDoublesSingleQuotes(): void
-    {
-        $driver = $this->concreteDriver();
-
-        self::assertSame("O''Brien", $driver->escapeStringContent("O'Brien"));
-        self::assertSame("it''s a ''quoted'' phrase", $driver->escapeStringContent("it's a 'quoted' phrase"));
-        self::assertSame('no-quotes', $driver->escapeStringContent('no-quotes'));
-    }
-
-    #[Test]
     public function getQueryTranslatorDefaultsToNullQueryTranslator(): void
     {
         $driver = $this->concreteDriver();

@@ -93,10 +93,6 @@ class PostgreSQLDataApiDriver extends AbstractDriver
     protected function doExecuteStatement(string $sql, array $params = []): int
     {
         if (!str_contains($sql, PostgreSQLDriver::INSERT_ID_COLUMN)) {
-            if (preg_match('/^\s*INSERT\b/i', $sql)) {
-                $this->generatedId = 0;
-            }
-
             return $this->executeDataApiStatement($sql, $params);
         }
 

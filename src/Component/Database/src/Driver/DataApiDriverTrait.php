@@ -191,10 +191,13 @@ trait DataApiDriverTrait
         }
 
         // Aurora MySQL reports the AUTO_INCREMENT values of the rows it
-        // inserted here; Aurora PostgreSQL leaves the list empty.
+        // inserted here; Aurora PostgreSQL leaves the list empty. An INSERT
+        // into a table without one leaves 0, as mysqli does.
         $generated = $response->getGeneratedFields()[0] ?? null;
         if ($generated !== null) {
             $this->generatedId = (int) $this->fieldToPhp($generated);
+        } elseif (preg_match('/^\s*(INSERT|REPLACE)\b/i', $sql)) {
+            $this->generatedId = 0;
         }
 
         return (int) $response->getNumberOfRecordsUpdated();

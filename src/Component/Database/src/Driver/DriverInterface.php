@@ -93,14 +93,4 @@ interface DriverInterface
      * — the driver still executes queries with native parameter binding.
      */
     public function quoteStringLiteral(string $value): string;
-
-    /**
-     * Escape $value for splicing inside a single-quoted SQL literal, without
-     * wrapping quotes, for SQL that goes to this driver as it is
-     * (mysqli_real_escape_string on MySQL, pg_escape_string on PostgreSQL).
-     *
-     * Not for SQL that a query translator reads first, which is MySQL's:
-     * wpdb::_real_escape() escapes for that.
-     */
-    public function escapeStringContent(string $value): string;
 }

@@ -136,8 +136,7 @@ final class PreparedBank
     }
 
     /**
-     * Drop all remaining entries (orphans from prepare() calls that were never
-     * followed by a query()). Called from WPPackWpdb::resetPreparedBank().
+     * Drop every entry. Called from WPPackWpdb::resetPreparedBank().
      */
     public function reset(): void
     {

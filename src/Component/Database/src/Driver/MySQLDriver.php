@@ -110,13 +110,6 @@ class MySQLDriver extends AbstractDriver
         return "'" . $this->connection->real_escape_string($value) . "'";
     }
 
-    public function escapeStringContent(string $value): string
-    {
-        $this->ensureConnected();
-
-        return $this->connection->real_escape_string($value);
-    }
-
     /**
      * Set the session transaction isolation level. Aurora MySQL clusters
      * running under high concurrency usually want READ COMMITTED to avoid
@@ -267,19 +260,6 @@ class MySQLDriver extends AbstractDriver
 
     protected function doExecuteQuery(string $sql, array $params = []): Result
     {
-        return $this->runQuery($sql, $params);
-    }
-
-    protected function doExecuteStatement(string $sql, array $params = []): int
-    {
-        return $this->runStatement($sql, $params);
-    }
-
-    /**
-     * @param list<mixed> $params
-     */
-    private function runQuery(string $sql, array $params): Result
-    {
         $this->ensureConnected();
 
         if ($params === []) {
@@ -314,10 +294,7 @@ class MySQLDriver extends AbstractDriver
         return $this->executePrepared($sql, $params, true);
     }
 
-    /**
-     * @param list<mixed> $params
-     */
-    private function runStatement(string $sql, array $params): int
+    protected function doExecuteStatement(string $sql, array $params = []): int
     {
         $this->ensureConnected();
 
@@ -366,14 +343,6 @@ class MySQLDriver extends AbstractDriver
         }
 
         $this->fail(0, 'Unknown database error (no active connection).');
-    }
-
-    /**
-     * Raises the error of a statement, as throwQueryError() does.
-     */
-    private function failStatement(\mysqli_stmt $stmt): never
-    {
-        $this->fail($stmt->errno, $stmt->error);
     }
 
     private function fail(int $errno, string $message, ?\mysqli_sql_exception $exception = null): never
@@ -599,7 +568,7 @@ class MySQLDriver extends AbstractDriver
         }
 
         if (!$done) {
-            $this->failStatement($stmt);
+            $this->fail($stmt->errno, $stmt->error);
         }
     }
 }

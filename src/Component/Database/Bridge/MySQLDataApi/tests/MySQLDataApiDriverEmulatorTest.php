@@ -185,5 +185,10 @@ final class MySQLDataApiDriverEmulatorTest extends TestCase
         self::assertSame(2, $this->driver->lastInsertId());
         $this->driver->executeQuery("SELECT name FROM {$this->table}");
         self::assertSame(2, $this->driver->lastInsertId());
+
+        // A table without AUTO_INCREMENT: 0, as mysqli gives
+        $this->driver->executeStatement("CREATE TABLE {$this->table}_plain (name varchar(191))");
+        $this->driver->executeStatement("INSERT INTO {$this->table}_plain (name) VALUES (?)", ['c']);
+        self::assertSame(0, $this->driver->lastInsertId());
     }
 }

@@ -23,8 +23,9 @@ interface TransactionRetryInterface
 {
     /**
      * Run the callback inside a transaction, again after each conflict up to
-     * the limit of the driver. Nothing is repeated when a transaction is
-     * already open, since what came before the callback would be lost.
+     * the limit of the driver. Not to be called inside an open transaction:
+     * what came before the callback would be lost (Connection::transactional()
+     * runs the callback once there).
      *
      * @template T
      *
