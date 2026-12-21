@@ -180,6 +180,7 @@ readonly class ScimUserRepository
         $this->userRepository->updateMeta($userId, ScimConstants::META_ACTIVE, '0');
 
         $this->markDeleted($userId, true);
+        \WP_Session_Tokens::get_instance($userId)->destroy_all();
 
         // Only the sites the user belongs to: set_role('') on another site
         // would make the user a member of it, and reactivate() would then

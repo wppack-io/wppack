@@ -18,6 +18,7 @@ use WPPack\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use WPPack\Component\DependencyInjection\Container;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
 use WPPack\Component\EventDispatcher\DependencyInjection\RegisterEventListenersPass;
+use WPPack\Component\EventDispatcher\EventDispatcher;
 use WPPack\Component\Kernel\AbstractPlugin;
 use WPPack\Component\Kernel\Attribute\TextDomain;
 use WPPack\Component\Rest\DependencyInjection\RegisterRestControllersPass;
@@ -50,6 +51,12 @@ final class ScimPlugin extends AbstractPlugin
     public function register(ContainerBuilder $builder): void
     {
         if (!$this->blogContext->isMainSite()) {
+            // SCIM runs on the main site, but a deactivated user may log in
+            // on no site
+            if (ScimConfiguration::hasToken()) {
+                $this->serviceProvider->registerLoginCheck($builder);
+            }
+
             return;
         }
 
@@ -88,6 +95,11 @@ final class ScimPlugin extends AbstractPlugin
     public function boot(Container $container): void
     {
         if (!$this->blogContext->isMainSite()) {
+            // Creating the dispatcher adds the listeners to their hooks
+            if ($container->has(EventDispatcher::class)) {
+                $container->get(EventDispatcher::class);
+            }
+
             return;
         }
 

@@ -418,7 +418,7 @@ SCIM 2.0 仕様に準拠したディスカバリーエンドポイントを提�
 
 SCIM はマルチサイト環境を以下のように扱います:
 
-- **ルート登録**: メインサイトのみで REST API エンドポイントを登録。サブサイトでは SCIM プラグインは無効
+- **ルート登録**: メインサイトのみで REST API エンドポイントを登録。サブサイトでは、無効化したユーザーのログインを断る処理だけが動く
 - **ロール定義**: `create` / `update` / `delete` 操作は `forEachSite()` で全サイトに伝播
 - **メンバーシップ**: ユーザーメタ（`_wppack_scim_group_{roleName}`）はネットワーク共有のため全サイトで参照可能
 - **ユーザー削除**: ハードデリートはアカウントをネットワークから削除する（`UserRepository::deleteFromNetwork()`、`wpmu_delete_user()`）。サイトから外すだけの `wp_delete_user()` とは違い、ログインもメールアドレスの再利用もできるようになる
@@ -427,7 +427,8 @@ SCIM はマルチサイト環境を以下のように扱います:
 | レイヤー | シングル | マルチ | 目的 |
 |---------|--------|-------|------|
 | `_wppack_scim_active = '0'` | ✅ | ✅ | SCIM 状態管理 |
-| `wp_authenticate_user` フィルター | ✅ | ✅ | ログインブロック |
+| `wp_authenticate_user` / `wppack_security_check_login` フィルター | ✅ | ✅（全サイト） | ログインブロック（パスワード / SSO・パスキー） |
+| セッションの破棄 | ✅ | ✅ | ログイン中のセッションを終わらせる |
 | `set_role('')` | 現在サイト | 全サイト | ロール剥奪 |
 | `wp_users.deleted = 1` | — | ✅ | WP ネイティブ無効化（非推奨の `update_user_status()` と同じ列） |
 
@@ -442,7 +443,7 @@ SCIM はマルチサイト環境を以下のように扱います:
 | userName 変更 | `MutabilityException` でイミュータブル属性の変更を拒否 | `UserController`, `PatchProcessor` |
 | 不正なフィルター | `InvalidFilterException` でパース失敗を安全にハンドリング | `FilterParser` |
 | 重複・不正なユーザー | 使用中のログイン名・メールアドレスは `uniqueness`（409）、WordPress が保存を拒んだ値は `invalidValue`（400）。500 にしない | `ScimUserRepository` |
-| 無効化ユーザーのログイン | `wp_authenticate_user` フィルターで SCIM 無効化ユーザーのログインをブロック | `ScimUserStatusChecker` |
+| 無効化ユーザーのログイン | パスワード・SSO・パスキーのどのログインも断る | `ScimUserStatusChecker` |
 
 ## 依存パッケージ
 

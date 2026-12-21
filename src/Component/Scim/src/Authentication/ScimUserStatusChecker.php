@@ -18,7 +18,12 @@ use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Scim\Schema\ScimConstants;
 use WPPack\Component\User\UserRepositoryInterface;
 
+/**
+ * Refuses the login of a user the identity provider deactivated: with a
+ * password (wp_authenticate_user) and by SSO or a passkey.
+ */
 #[AsEventListener(event: 'wp_authenticate_user', priority: 30)]
+#[AsEventListener(event: 'wppack_security_check_login')]
 final readonly class ScimUserStatusChecker
 {
     public function __construct(

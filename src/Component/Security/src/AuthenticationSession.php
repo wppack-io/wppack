@@ -27,11 +27,15 @@ final class AuthenticationSession
      * to a user who is already identified; the other authenticate filters
      * check a password or the login form.
      *
+     * The wppack_security_check_login filter, for a plugin that blocks users
+     * however they log in (SCIM), takes and returns what core's
+     * wp_authenticate_user does: the user, or a WP_Error to refuse the login.
+     *
      * @return \WP_Error|null Null when the user may log in
      */
     public function checkLogin(\WP_User $user): ?\WP_Error
     {
-        $result = wp_authenticate_spam_check($user);
+        $result = apply_filters('wppack_security_check_login', wp_authenticate_spam_check($user));
 
         return $result instanceof \WP_Error ? $result : null;
     }

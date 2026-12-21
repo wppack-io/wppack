@@ -109,7 +109,7 @@ src/Plugin/ScimPlugin/
 > - SCIM グループメンバーシップはユーザーメタ（`_wppack_scim_group_{roleName} = '1'`）として保存される
 > - メンバー追加・削除は WordPress ロール割り当てに影響しない（メタデータのみ）
 > - ロール割り当ては将来の設定画面で制御予定
-> - ユーザー無効化時（`active=false`）は全サイトで `set_role('')` によるロール剥奪 + `wp_authenticate_user` フィルターによるログインブロック + マルチサイトでは `update_user_status()` によるネイティブ無効化
+> - ユーザー無効化時（`active=false`）は全サイトで `set_role('')` によるロール剥奪 + ログインブロック（パスワード・SSO・パスキー）+ セッションの破棄 + マルチサイトでは `update_user_status()` によるネイティブ無効化
 
 > **SSO との組み合わせ**
 >
@@ -320,5 +320,5 @@ define('SCIM_BEARER_TOKEN', 'your-onelogin-provisioning-token');
 - **HTTPS 必須**: Bearer トークンは平文で送信されるため、本番環境では HTTPS を必須化
 - **トークンベース認可**: SCIM API は `ServiceToken` を使用し、WordPress ユーザーに依存しない最小権限（`scim_provision`）で認可。`manage_options` のような広い権限を付与しない
 - **削除制御**: デフォルトで `SCIM_ALLOW_USER_DELETION=false`（無効化のみ）。完全削除は明示的に有効化が必要
-- **ユーザー無効化の多層防御**: SCIM メタ（`_wppack_scim_active = '0'`）+ `wp_authenticate_user` フィルターによるログインブロック + 全サイトでのロール剥奪 + マルチサイトでの `update_user_status()` ネイティブ無効化
-- **マルチサイト**: SCIM エンドポイントはメインサイトのみで登録。ロール定義 CRUD は全サイトに伝播
+- **ユーザー無効化の多層防御**: SCIM メタ（`_wppack_scim_active = '0'`）+ ログインブロック（パスワード・SSO・パスキー）+ セッションの破棄 + 全サイトでのロール剥奪 + マルチサイトでの `update_user_status()` ネイティブ無効化
+- **マルチサイト**: SCIM エンドポイントはメインサイトのみで登録。無効化したユーザーのログインは全サイトで断る。ロール定義 CRUD は全サイトに伝播

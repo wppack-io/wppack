@@ -24,6 +24,7 @@ use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Rest\DependencyInjection\RegisterRestControllersPass;
 use WPPack\Component\Rest\RestRegistry;
 use WPPack\Component\Role\RoleProvider;
+use WPPack\Component\Scim\Schema\ScimConstants;
 use WPPack\Component\Security\Authentication\AuthenticationManager;
 use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\DependencyInjection\RegisterAuthenticatorsPass;
@@ -187,6 +188,7 @@ final class ScimPluginTest extends TestCase
     #[Test]
     public function registerSkipsEverythingOnNonMainSite(): void
     {
+        delete_site_option(ScimConfiguration::OPTION_NAME);
         $builder = new ContainerBuilder();
         $plugin = new ScimPlugin(__FILE__, $this->makeBlogContext(isMainSite: false));
 
@@ -196,6 +198,37 @@ final class ScimPluginTest extends TestCase
         // including the admin settings page.
         self::assertFalse($builder->hasDefinition(ScimSettingsPage::class));
         self::assertFalse($builder->hasDefinition(ScimSettingsController::class));
+    }
+
+    #[Test]
+    public function aSubsiteRefusesTheLoginOfADeactivatedUser(): void
+    {
+        update_site_option(ScimConfiguration::OPTION_NAME, ['bearerToken' => 'test-token-12345678']);
+        $userId = (int) wp_insert_user([
+            'user_login' => 'scim_subsite_' . uniqid(),
+            'user_email' => 'scim_subsite_' . uniqid() . '@example.com',
+            'user_pass' => wp_generate_password(),
+        ]);
+        update_user_meta($userId, ScimConstants::META_ACTIVE, '0');
+
+        try {
+            $builder = new ContainerBuilder();
+            $plugin = new ScimPlugin(__FILE__, $this->makeBlogContext(isMainSite: false));
+            $plugin->register($builder);
+            foreach ($plugin->getCompilerPasses() as $pass) {
+                $builder->addCompilerPass($pass);
+            }
+            $plugin->boot($builder->compile());
+
+            $user = new \WP_User($userId);
+            self::assertInstanceOf(\WP_Error::class, (new AuthenticationSession())->checkLogin($user));
+            self::assertInstanceOf(\WP_Error::class, apply_filters('wp_authenticate_user', $user, ''));
+        } finally {
+            remove_all_filters('wppack_security_check_login');
+            remove_all_filters('wp_authenticate_user');
+            wp_delete_user($userId);
+            delete_site_option(ScimConfiguration::OPTION_NAME);
+        }
     }
 
     #[Test]

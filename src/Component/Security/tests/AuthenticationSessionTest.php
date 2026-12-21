@@ -91,6 +91,21 @@ final class AuthenticationSessionTest extends TestCase
     }
 
     #[Test]
+    public function aPluginMayRefuseAUserHoweverTheyLogIn(): void
+    {
+        $user = new \WP_User();
+        $user->ID = 42;
+        $refuse = static fn(mixed $u): mixed => $u instanceof \WP_User ? new \WP_Error('blocked', 'Blocked.') : $u;
+        add_filter('wppack_security_check_login', $refuse);
+
+        try {
+            self::assertSame('blocked', $this->authSession->checkLogin($user)?->get_error_code());
+        } finally {
+            remove_filter('wppack_security_check_login', $refuse);
+        }
+    }
+
+    #[Test]
     public function aSpammedUserOfAMultisiteMayNotLogIn(): void
     {
         if (!is_multisite()) {

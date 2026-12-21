@@ -24,6 +24,7 @@ use WPPack\Component\Option\OptionManager;
 use WPPack\Component\Rest\RestRegistry;
 use WPPack\Component\Role\RoleProvider;
 use WPPack\Component\Scim\Authentication\ScimBearerAuthenticator;
+use WPPack\Component\Scim\Authentication\ScimUserStatusChecker;
 use WPPack\Component\Scim\Controller\GroupController;
 use WPPack\Component\Scim\Controller\ResourceTypeController;
 use WPPack\Component\Scim\Controller\SchemaController;
@@ -82,6 +83,25 @@ final class ScimPluginServiceProvider implements ServiceProviderInterface
             ->addArgument(new Reference(RoleProvider::class))
             ->addArgument(new Reference(BlogContextInterface::class))
             ->addArgument(new Reference(OptionManager::class));
+    }
+
+    /**
+     * Register what refuses the login of a deactivated user (every site of a
+     * network).
+     */
+    public function registerLoginCheck(ContainerBuilder $builder): void
+    {
+        if (!$builder->hasDefinition(EventDispatcher::class)) {
+            (new EventDispatcherServiceProvider())->register($builder);
+        }
+
+        if (!$builder->hasDefinition(UserRepository::class)) {
+            $builder->register(UserRepository::class);
+            $builder->setAlias(UserRepositoryInterface::class, UserRepository::class);
+        }
+
+        $builder->register(ScimUserStatusChecker::class)
+            ->addArgument(new Reference(UserRepositoryInterface::class));
     }
 
     public function register(ContainerBuilder $builder): void

@@ -207,8 +207,11 @@ final class ScimUserRepositoryTest extends TestCase
         $userId = $this->insertUser('scim_deactivate');
         $user = new \WP_User($userId);
         $user->set_role('editor');
+        \WP_Session_Tokens::get_instance($userId)->create(time() + 3600);
 
         $this->repository->deactivate($userId);
+
+        self::assertSame([], \WP_Session_Tokens::get_instance($userId)->get_all());
 
         self::assertSame('0', $this->users->getMeta($userId, ScimConstants::META_ACTIVE, true));
         self::assertFalse($this->repository->isActive($userId));

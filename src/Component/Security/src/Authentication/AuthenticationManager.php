@@ -205,8 +205,8 @@ final class AuthenticationManager implements AuthenticationManagerInterface
 
     /**
      * A login handled outside wp_signon() (an SSO callback calls the manager
-     * directly) runs the checks wp_signon() would: the authenticate filters.
-     * Inside the authenticate filter, wp_signon() runs them itself.
+     * directly) runs AuthenticationSession::checkLogin(). Inside the
+     * authenticate filter, wp_signon() runs WordPress's checks itself.
      */
     private function ensureWordPressAllowsLogin(TokenInterface $token): void
     {
