@@ -44,7 +44,7 @@ final class PasskeyProfileSection
             return;
         }
 
-        if ($hookSuffix !== 'profile.php' && $hookSuffix !== 'user-edit.php') {
+        if ($hookSuffix !== 'profile.php') {
             return;
         }
 
@@ -84,11 +84,11 @@ final class PasskeyProfileSection
     }
 
     /**
-     * Rendered inside the profile form, then moved after it by the script.
+     * On the user's own profile only: the REST routes manage the passkeys of
+     * the current user. Rendered inside the profile form, then moved after it by the script.
      * The user (WP_User) is the hook's first argument.
      */
     #[AsEventListener(event: 'show_user_profile')]
-    #[AsEventListener(event: 'edit_user_profile')]
     public function render(WordPressEvent $event): void
     {
         $user = $event->args[0] ?? null;
@@ -97,14 +97,9 @@ final class PasskeyProfileSection
             return;
         }
 
-        if (get_current_user_id() !== $user->ID && !current_user_can('manage_options')) {
-            return;
-        }
-
         wp_localize_script('wppack-passkey-login-profile', 'wppPasskeyProfile', [
             'restUrl' => rest_url('wppack/v1/passkey'),
             'nonce' => wp_create_nonce('wp_rest'),
-            'userId' => $user->ID,
             'maxCredentials' => $this->config->maxCredentialsPerUser,
         ]);
 

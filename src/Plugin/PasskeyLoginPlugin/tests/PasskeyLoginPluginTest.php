@@ -99,7 +99,7 @@ final class PasskeyLoginPluginTest extends TestCase
             $builder->addCompilerPass($pass);
         }
 
-        $hooks = ['login_init', 'login_form', 'login_footer', 'wp_login_errors', 'wpmu_activate_user', 'wp_footer', 'admin_enqueue_scripts', 'show_user_profile', 'edit_user_profile'];
+        $hooks = ['login_init', 'login_form', 'login_footer', 'wp_login_errors', 'wpmu_activate_user', 'wp_footer', 'admin_enqueue_scripts', 'show_user_profile'];
         $before = array_map(static fn(string $hook): int => self::callbackCount($hook), $hooks);
         $saved = array_map(static fn(string $hook): ?\WP_Hook => isset($GLOBALS['wp_filter'][$hook]) ? clone $GLOBALS['wp_filter'][$hook] : null, $hooks);
 
@@ -188,7 +188,6 @@ final class PasskeyLoginPluginTest extends TestCase
         remove_all_actions('admin_enqueue_scripts');
         remove_all_actions('rest_api_init');
         remove_all_actions('show_user_profile');
-        remove_all_actions('edit_user_profile');
         delete_site_option('wppack_passkey_login_schema_version');
     }
 
@@ -266,7 +265,6 @@ final class PasskeyLoginPluginTest extends TestCase
         remove_all_actions('admin_enqueue_scripts');
         remove_all_actions('rest_api_init');
         remove_all_actions('show_user_profile');
-        remove_all_actions('edit_user_profile');
         remove_all_actions('login_form');
         remove_all_actions('signup_extra_fields');
         delete_site_option('wppack_passkey_login_schema_version');

@@ -65,6 +65,26 @@ final class PasskeyLoginFormTest extends TestCase
         ], $listeners);
     }
 
+    #[Test]
+    public function aUserAskedToReauthenticateIsNotSentBack(): void
+    {
+        $redirected = false;
+        $filter = static function (string $location) use (&$redirected): string {
+            $redirected = true;
+
+            return '';
+        };
+        add_filter('wp_redirect', $filter);
+        wp_set_current_user(1);
+
+        try {
+            $this->form(Request::create('https://example.com/wp-login.php?reauth=1'))->redirectLoggedInUser();
+        } finally {
+            remove_filter('wp_redirect', $filter);
+        }
+
+        self::assertFalse($redirected);
+    }
 
     private static function errorsAfter(PasskeyLoginForm $form, \WP_Error $errors): \WP_Error
     {

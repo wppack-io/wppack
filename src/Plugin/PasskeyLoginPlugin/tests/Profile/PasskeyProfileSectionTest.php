@@ -41,7 +41,6 @@ final class PasskeyProfileSectionTest extends TestCase
         wp_delete_user($this->userId);
         remove_all_actions('admin_enqueue_scripts');
         remove_all_actions('show_user_profile');
-        remove_all_actions('edit_user_profile');
     }
 
     private function section(?PasskeyLoginConfiguration $config = null): PasskeyProfileSection
@@ -63,7 +62,6 @@ final class PasskeyProfileSectionTest extends TestCase
         self::assertSame([
             'enqueueOnProfilePage admin_enqueue_scripts',
             'render show_user_profile',
-            'render edit_user_profile',
         ], $listeners);
     }
 
@@ -105,26 +103,6 @@ final class PasskeyProfileSectionTest extends TestCase
     }
 
     #[Test]
-    public function renderSilentlySkipsWhenViewingOtherUserWithoutAdminCap(): void
-    {
-        wp_set_current_user($this->userId); // regular user, not admin
-
-        $other = (int) wp_insert_user([
-            'user_login' => 'pk_other_' . uniqid(),
-            'user_email' => 'pk_other_' . uniqid() . '@example.com',
-            'user_pass' => wp_generate_password(),
-        ]);
-
-        ob_start();
-        $this->section()->render(new WordPressEvent('show_user_profile', [new \WP_User($other)]));
-        $out = (string) ob_get_clean();
-
-        self::assertSame('', $out);
-
-        wp_delete_user($other);
-    }
-
-    #[Test]
     public function renderEmitsWrapperMarkupForOwnProfile(): void
     {
         wp_set_current_user($this->userId);
@@ -136,26 +114,6 @@ final class PasskeyProfileSectionTest extends TestCase
         self::assertStringContainsString('wppack-passkey-profile-wrapper', $out);
         self::assertStringContainsString('wppack-passkey-profile', $out);
         self::assertStringContainsString('Passkeys', $out);
-    }
-
-    #[Test]
-    public function renderEmitsMarkupForAdminViewingOtherUser(): void
-    {
-        $admin = (int) wp_insert_user([
-            'user_login' => 'admin_' . uniqid(),
-            'user_email' => 'admin_' . uniqid() . '@example.com',
-            'user_pass' => wp_generate_password(),
-            'role' => 'administrator',
-        ]);
-        wp_set_current_user($admin);
-
-        ob_start();
-        $this->section()->render(new WordPressEvent('show_user_profile', [new \WP_User($this->userId)]));
-        $out = (string) ob_get_clean();
-
-        self::assertStringContainsString('wppack-passkey-profile', $out);
-
-        wp_delete_user($admin);
     }
 
     #[Test]

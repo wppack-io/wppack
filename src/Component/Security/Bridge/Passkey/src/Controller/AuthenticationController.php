@@ -158,8 +158,10 @@ final class AuthenticationController extends AbstractRestController
                 return $this->json(['error' => 'Passkey authentication failed.'], 403);
             }
 
-            if ($usesTwoFactor) {
-                remove_action('wp_login', ['Two_Factor_Core', 'wp_login']);
+            // Its priority differs between versions of the plugin
+            $priority = has_action('wp_login', ['Two_Factor_Core', 'wp_login']);
+            if ($usesTwoFactor && \is_int($priority)) {
+                remove_action('wp_login', ['Two_Factor_Core', 'wp_login'], $priority);
             }
 
             $this->authenticationSession->completeLogin($user, secure: is_ssl());
