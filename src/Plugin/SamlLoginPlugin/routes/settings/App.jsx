@@ -91,14 +91,6 @@ const getServiceProviderFields = ( siteUrl ) => [
 
 const getSecurityFields = () => [
 	toggleField(
-		'strict',
-		__( 'Strict Mode', 'wppack-saml-login' ),
-		__(
-			'Reject responses that do not follow the SAML specification.',
-			'wppack-saml-login'
-		)
-	),
-	toggleField(
 		'wantAssertionsSigned',
 		__( 'Require Signed Assertions', 'wppack-saml-login' )
 	),
@@ -167,7 +159,6 @@ const getAdvancedFields = () => [
 			'wppack-saml-login'
 		)
 	),
-	toggleField( 'debug', __( 'Debug Mode', 'wppack-saml-login' ) ),
 	toggleField(
 		'allowRepeatAttributeName',
 		__( 'Allow Repeat Attribute Name', 'wppack-saml-login' )

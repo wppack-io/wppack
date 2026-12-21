@@ -35,8 +35,6 @@ final class SamlLoginConfigurationTest extends TestCase
         'SAML_SP_ACS_URL',
         'SAML_SP_SLO_URL',
         'SAML_SP_NAMEID_FORMAT',
-        'SAML_STRICT',
-        'SAML_DEBUG',
         'SAML_WANT_ASSERTIONS_SIGNED',
         'SAML_ALLOW_REPEAT_ATTRIBUTE_NAME',
         'SAML_AUTO_PROVISION',
@@ -66,8 +64,6 @@ final class SamlLoginConfigurationTest extends TestCase
             idpCertFingerprint: 'AA:BB:CC',
             spEntityId: 'https://sp.example.com',
             spNameIdFormat: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
-            strict: false,
-            debug: true,
             wantAssertionsSigned: false,
             allowRepeatAttributeName: true,
             autoProvision: true,
@@ -84,8 +80,6 @@ final class SamlLoginConfigurationTest extends TestCase
         self::assertSame('AA:BB:CC', $config->idpCertFingerprint);
         self::assertSame('https://sp.example.com', $config->spEntityId);
         self::assertSame('urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress', $config->spNameIdFormat);
-        self::assertFalse($config->strict);
-        self::assertTrue($config->debug);
         self::assertFalse($config->wantAssertionsSigned);
         self::assertTrue($config->allowRepeatAttributeName);
         self::assertTrue($config->autoProvision);
@@ -108,8 +102,6 @@ final class SamlLoginConfigurationTest extends TestCase
         self::assertNull($config->idpCertFingerprint);
         self::assertSame('', $config->spEntityId);
         self::assertSame('urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified', $config->spNameIdFormat);
-        self::assertTrue($config->strict);
-        self::assertFalse($config->debug);
         self::assertTrue($config->wantAssertionsSigned);
         self::assertFalse($config->allowRepeatAttributeName);
         self::assertFalse($config->autoProvision);
@@ -281,8 +273,6 @@ final class SamlLoginConfigurationTest extends TestCase
 
         $config = SamlLoginConfiguration::fromEnvironment();
 
-        self::assertTrue($config->strict);
-        self::assertFalse($config->debug);
         self::assertTrue($config->wantAssertionsSigned);
         self::assertFalse($config->allowRepeatAttributeName);
         self::assertFalse($config->autoProvision);
@@ -312,15 +302,11 @@ final class SamlLoginConfigurationTest extends TestCase
         putenv('SAML_IDP_ENTITY_ID=https://idp.example.com');
         putenv('SAML_IDP_SSO_URL=https://idp.example.com/sso');
         putenv('SAML_IDP_X509_CERT=MIICert');
-        putenv('SAML_STRICT=false');
-        putenv('SAML_DEBUG=true');
         putenv('SAML_AUTO_PROVISION=yes');
         putenv('SAML_SSO_ONLY=true');
 
         $config = SamlLoginConfiguration::fromEnvironment();
 
-        self::assertFalse($config->strict);
-        self::assertTrue($config->debug);
         self::assertTrue($config->autoProvision);
         self::assertTrue($config->ssoOnly);
     }
@@ -388,8 +374,6 @@ final class SamlLoginConfigurationTest extends TestCase
             'idpEntityId' => 'https://idp.test',
             'idpSsoUrl' => 'https://idp.test/sso',
             'idpX509Cert' => 'cert',
-            'strict' => false,
-            'debug' => true,
             'wantAssertionsSigned' => false,
             'allowRepeatAttributeName' => true,
             'autoProvision' => true,
@@ -398,8 +382,6 @@ final class SamlLoginConfigurationTest extends TestCase
 
         $config = SamlLoginConfiguration::fromEnvironmentOrOptions();
 
-        self::assertFalse($config->strict);
-        self::assertTrue($config->debug);
         self::assertFalse($config->wantAssertionsSigned);
         self::assertTrue($config->allowRepeatAttributeName);
         self::assertTrue($config->autoProvision);

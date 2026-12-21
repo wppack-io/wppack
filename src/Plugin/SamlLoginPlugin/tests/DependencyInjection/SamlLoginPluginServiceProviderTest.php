@@ -440,8 +440,6 @@ final class SamlLoginPluginServiceProviderTest extends TestCase
             idpEntityId: 'https://idp.example.com',
             idpSsoUrl: 'https://idp.example.com/sso',
             idpX509Cert: 'MIICert',
-            strict: false,
-            debug: true,
             wantAssertionsSigned: false,
         );
 
@@ -450,8 +448,6 @@ final class SamlLoginPluginServiceProviderTest extends TestCase
 
         $samlConfig = SamlLoginPluginServiceProvider::createSamlConfiguration($config, $idpSettings, $spSettings);
 
-        self::assertFalse($samlConfig->isStrict());
-        self::assertTrue($samlConfig->isDebug());
         self::assertFalse($samlConfig->wantAssertionsSigned());
         self::assertSame($idpSettings, $samlConfig->getIdpSettings());
         self::assertSame($spSettings, $samlConfig->getSpSettings());

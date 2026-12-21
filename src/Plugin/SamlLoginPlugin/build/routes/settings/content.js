@@ -35585,7 +35585,7 @@ const getServiceProviderFields = (siteUrl) => [
 		}
 	] })
 ];
-const getSecurityFields = () => [toggleField("strict", (0, import_i18n.__)("Strict Mode", "wppack-saml-login"), (0, import_i18n.__)("Reject responses that do not follow the SAML specification.", "wppack-saml-login")), toggleField("wantAssertionsSigned", (0, import_i18n.__)("Require Signed Assertions", "wppack-saml-login"))];
+const getSecurityFields = () => [toggleField("wantAssertionsSigned", (0, import_i18n.__)("Require Signed Assertions", "wppack-saml-login"))];
 const getProvisioningFields = () => [
 	toggleField("autoProvision", (0, import_i18n.__)("Auto-create Users", "wppack-saml-login"), (0, import_i18n.__)("Create a WordPress user on the first login.", "wppack-saml-login")),
 	{
@@ -35607,11 +35607,7 @@ const getProvisioningFields = () => [
 	textField("lastNameAttribute", (0, import_i18n.__)("Last Name Attribute", "wppack-saml-login")),
 	textField("displayNameAttribute", (0, import_i18n.__)("Display Name Attribute", "wppack-saml-login"))
 ];
-const getAdvancedFields = () => [
-	toggleField("ssoOnly", (0, import_i18n.__)("SSO Only Mode", "wppack-saml-login"), (0, import_i18n.__)("Disable WordPress login form and redirect to SAML IdP.", "wppack-saml-login")),
-	toggleField("debug", (0, import_i18n.__)("Debug Mode", "wppack-saml-login")),
-	toggleField("allowRepeatAttributeName", (0, import_i18n.__)("Allow Repeat Attribute Name", "wppack-saml-login"))
-];
+const getAdvancedFields = () => [toggleField("ssoOnly", (0, import_i18n.__)("SSO Only Mode", "wppack-saml-login"), (0, import_i18n.__)("Disable WordPress login form and redirect to SAML IdP.", "wppack-saml-login")), toggleField("allowRepeatAttributeName", (0, import_i18n.__)("Allow Repeat Attribute Name", "wppack-saml-login"))];
 /** Returns the fields, and the form that lays them out section by section. */
 const describeSettings = ({ siteUrl }) => {
 	const sections = [

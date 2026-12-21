@@ -777,7 +777,7 @@ wp_set_auth_cookie($user->ID);
 | 権限昇格 | デフォルトロール制限 |
 | 情報漏洩 | エラーメッセージのサニタイズ |
 
-**本番環境では `strict: true` が必須**です（署名検証と InResponseTo 検証を有効化）。
+署名・InResponseTo などの検証は、設定にかかわらず常に行います。
 
 **CrossSiteRedirector**（マルチサイト SSO）は HMAC 署名 + ホストホワイトリスト + HTTPS でクロスサイトリダイレクトを保護します。
 
@@ -791,7 +791,6 @@ wp_set_auth_cookie($user->ID);
 ### ⚠ 開発者の責任
 
 - OAuth/SAML の設定で IdP のエンドポイント URL を正しく設定すること
-- SAML では本番環境で `strict: true` を有効にすること
 - JIT（Just-In-Time）ユーザープロビジョニング時のデフォルトロールを最小権限に設定すること
 - マルチサイトでは `allowedHosts` を明示的に設定すること
 
@@ -828,7 +827,6 @@ wp_set_auth_cookie($user->ID);
 ### SSO
 
 - [ ] OAuth で PKCE が有効になっているか（デフォルト有効）
-- [ ] SAML で `strict: true` が設定されているか
 - [ ] リダイレクト先が `wp_validate_redirect()` で検証されているか
 
 ### インフラストラクチャ

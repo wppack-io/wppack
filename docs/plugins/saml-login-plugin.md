@@ -132,8 +132,6 @@ WPPack\Plugin\SamlLoginPlugin\
 | `SAML_SP_ACS_URL` | `home_url('/saml/acs')` | SP ACS URL |
 | `SAML_SP_SLO_URL` | `home_url('/saml/slo')` | SP SLO URL |
 | `SAML_SP_NAMEID_FORMAT` | `unspecified` | NameID フォーマット |
-| `SAML_STRICT` | `true` | Strict モード（検証は値にかかわらず常に行う） |
-| `SAML_DEBUG` | `false` | デバッグモード |
 | `SAML_WANT_ASSERTIONS_SIGNED` | `true` | SP メタデータで Assertion の署名を求める（Response か Assertion の署名は常に必須） |
 | `SAML_AUTO_PROVISION` | `false` | JIT プロビジョニング |
 | `SAML_LINK_EXISTING_USERS` | `never` | ログインで既存ユーザーに NameID を結び付ける条件（`never` / `email`） |

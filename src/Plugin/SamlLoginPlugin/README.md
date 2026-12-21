@@ -58,8 +58,6 @@ define('SAML_DEFAULT_ROLE', 'subscriber');
 | `SAML_SP_ACS_URL` | `home_url('/saml/acs')` | SP ACS URL |
 | `SAML_SP_SLO_URL` | `home_url('/saml/slo')` | SP SLO URL |
 | `SAML_SP_NAMEID_FORMAT` | `emailAddress` | NameID format |
-| `SAML_STRICT` | `true` | Strict mode |
-| `SAML_DEBUG` | `false` | Debug mode |
 | `SAML_WANT_ASSERTIONS_SIGNED` | `true` | Ask for signed assertions in the SP metadata (a signed Response or Assertion is always required) |
 | `SAML_AUTO_PROVISION` | `false` | JIT user provisioning |
 | `SAML_LINK_EXISTING_USERS` | `never` | `email` binds the NameID to an existing user found by email on their first login (a matching login never links); use it only when the IdP controls the email. With `never`, users link their SAML account from their profile |

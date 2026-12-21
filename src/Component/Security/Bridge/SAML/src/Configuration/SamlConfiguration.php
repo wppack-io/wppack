@@ -18,8 +18,6 @@ final readonly class SamlConfiguration
     public function __construct(
         private IdpSettings $idpSettings,
         private SpSettings $spSettings,
-        private bool $strict = true,
-        private bool $debug = false,
         private bool $wantAssertionsSigned = true,
         private bool $wantNameIdEncrypted = false,
     ) {}
@@ -32,16 +30,6 @@ final readonly class SamlConfiguration
     public function getSpSettings(): SpSettings
     {
         return $this->spSettings;
-    }
-
-    public function isStrict(): bool
-    {
-        return $this->strict;
-    }
-
-    public function isDebug(): bool
-    {
-        return $this->debug;
     }
 
     public function wantAssertionsSigned(): bool

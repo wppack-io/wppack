@@ -81,14 +81,10 @@ final class SamlConfigurationTest extends TestCase
         $config = new SamlConfiguration(
             idpSettings: $this->idpSettings,
             spSettings: $this->spSettings,
-            strict: true,
-            debug: false,
         );
 
         self::assertSame($this->idpSettings, $config->getIdpSettings());
         self::assertSame($this->spSettings, $config->getSpSettings());
-        self::assertTrue($config->isStrict());
-        self::assertFalse($config->isDebug());
         self::assertTrue($config->wantAssertionsSigned());
         self::assertFalse($config->wantNameIdEncrypted());
     }
@@ -99,8 +95,6 @@ final class SamlConfigurationTest extends TestCase
         $config = new SamlConfiguration(
             idpSettings: $this->idpSettings,
             spSettings: $this->spSettings,
-            strict: true,
-            debug: false,
         );
 
         self::assertSame('https://idp.example.com/sso', $config->getIdpSsoUrl());

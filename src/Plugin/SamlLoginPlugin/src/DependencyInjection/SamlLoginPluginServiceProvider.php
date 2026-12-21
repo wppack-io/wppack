@@ -255,8 +255,6 @@ final class SamlLoginPluginServiceProvider implements ServiceProviderInterface
         return new SamlConfiguration(
             idpSettings: $idpSettings,
             spSettings: $spSettings,
-            strict: $config->strict,
-            debug: $config->debug,
             wantAssertionsSigned: $config->wantAssertionsSigned,
         );
     }

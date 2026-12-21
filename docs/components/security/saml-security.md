@@ -77,14 +77,10 @@ use WPPack\Component\Security\Bridge\SAML\Configuration\SamlConfiguration;
 $configuration = new SamlConfiguration(
     idpSettings: $idpSettings,
     spSettings: $spSettings,
-    strict: true,                   // 現在は検証に影響しない（下記）
-    debug: false,                   // デバッグモード
     wantAssertionsSigned: true,     // SP メタデータの WantAssertionsSigned
     wantNameIdEncrypted: false,     // NameID 暗号化要求
 );
 ```
-
-`SamlConfiguration::toOneLoginArray()` メソッドで `onelogin/php-saml` が要求する配列形式に変換されます。
 
 ## IdP メタデータの取り込み
 
@@ -718,11 +714,9 @@ Google Admin での設定:
 | ユーザー列挙 | 認証失敗時の一律エラーページ | `onAuthenticationFailure()` |
 | 権限昇格 | JIT プロビジョニング時のデフォルトロール制限 | `SamlUserResolver` |
 
-署名・宛先・Audience・有効期限・リプレイの検証は、`strict` と `wantAssertionsSigned` の値にかかわらず常に行います。`wantAssertionsSigned` は SP メタデータで IdP に Assertion の署名を求めるかどうかだけを決めます。
+署名・宛先・Audience・有効期限・リプレイの検証は、`wantAssertionsSigned` の値にかかわらず常に行います。`wantAssertionsSigned` は SP メタデータで IdP に Assertion の署名を求めるかどうかだけを決めます。
 
-本番環境では以下を推奨します:
-- `debug: false`
-- HTTPS の使用（ACS URL、SLO URL）
+本番環境では HTTPS を使ってください（ACS URL、SLO URL）。
 
 ### セキュリティイベントフック
 
