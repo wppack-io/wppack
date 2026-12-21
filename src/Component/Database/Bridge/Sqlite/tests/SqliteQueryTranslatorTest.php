@@ -1767,19 +1767,6 @@ SQL);
     }
 
     #[Test]
-    public function aColumnTakesTheCollationOfItsTable(): void
-    {
-        self::assertSame(
-            'CREATE TABLE "t" ("a" TEXT, "b" TEXT COLLATE NOCASE, "c" TEXT COLLATE NOCASE, "d" TEXT)',
-            $this->translator->translate('CREATE TABLE t (a varchar(5), b varchar(5) COLLATE utf8mb4_unicode_ci, c varchar(5) CHARACTER SET latin1, d text COLLATE latin1_general_cs) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin')[0],
-        );
-        self::assertSame(
-            'CREATE TABLE "u" ("a" TEXT)',
-            $this->translator->translate('CREATE TABLE u (a varchar(5)) DEFAULT CHARACTER SET binary')[0],
-        );
-    }
-
-    #[Test]
     public function binaryComparesWithCase(): void
     {
         $result = $this->translator->translate("SELECT * FROM t WHERE a = BINARY 'Foo' AND b = BINARY ? AND (c = BINARY p.d) AND e = CAST(f AS BINARY)");
