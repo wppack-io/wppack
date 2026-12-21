@@ -373,10 +373,12 @@ final class DatabaseManager
             throw new ConnectionException(\sprintf('DB_HOST "%s" is not a host.', (string) DB_HOST));
         }
 
-        [$host, $port, $socket] = $parsed;
+        [$host, $port, $socket, $isIpv6] = $parsed;
+        // mysqlnd takes an IPv6 address in brackets, as wpdb gives it.
+        $host = $isIpv6 && \extension_loaded('mysqlnd') ? '[' . $host . ']' : (string) $host;
 
         $driver = new Driver\MySQLDriver(
-            host: (string) $host,
+            host: $host,
             username: (string) DB_USER,
             password: (string) DB_PASSWORD,
             database: (string) DB_NAME,

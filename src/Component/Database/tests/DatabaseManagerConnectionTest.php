@@ -60,6 +60,32 @@ final class DatabaseManagerConnectionTest extends TestCase
     }
 
     #[Test]
+    public function anIpv6DbHostIsBracketedAsWpdbBracketsIt(): void
+    {
+        global $wpdb;
+        $original = $wpdb;
+        $wpdb = new class extends \wpdb {
+            public function __construct() {}
+
+            public function parse_db_host($host)
+            {
+                return ['::1', '3307', null, true];
+            }
+        };
+        $wpdb->users = 'wp_users';
+        $wpdb->usermeta = 'wp_usermeta';
+
+        try {
+            $driver = (new DatabaseManager())->getConnection()->getDriver();
+        } finally {
+            $wpdb = $original;
+        }
+
+        self::assertSame(\extension_loaded('mysqlnd') ? '[::1]' : '::1', (new \ReflectionProperty($driver, 'host'))->getValue($driver));
+        self::assertSame(3307, (new \ReflectionProperty($driver, 'port'))->getValue($driver));
+    }
+
+    #[Test]
     public function connectionIsAlwaysAvailable(): void
     {
         self::assertInstanceOf(Connection::class, $this->db->getConnection());
