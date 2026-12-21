@@ -156,14 +156,18 @@ final class AuthenticationManagerTest extends TestCase
     }
 
     #[Test]
-    public function aLoginOutsideWpSignonRunsTheAuthenticateFilters(): void
+    public function aLoginOutsideWpSignonRefusesASpammedUser(): void
     {
+        if (!is_multisite()) {
+            self::markTestSkipped('Multisite only.');
+        }
+
         $user = new \WP_User();
         $user->ID = 42;
         $user->user_login = 'testuser';
         $user->roles = ['subscriber'];
-        $block = static fn(mixed $u): mixed => $u instanceof \WP_User && $u->ID === 42 ? new \WP_Error('spammer', 'Spam.') : $u;
-        add_filter('authenticate', $block, 99);
+        $block = static fn(bool $spammed, \WP_User $u): bool => $u->ID === 42;
+        add_filter('check_is_user_spammed', $block, 10, 2);
 
         $this->manager->addAuthenticator($this->createRegularAuthenticator(true, $user));
 
@@ -171,7 +175,7 @@ final class AuthenticationManagerTest extends TestCase
             // As an SSO callback calls it: not from the authenticate filter
             $result = $this->manager->handleAuthentication(null, '', '');
         } finally {
-            remove_filter('authenticate', $block, 99);
+            remove_filter('check_is_user_spammed', $block);
         }
 
         self::assertInstanceOf(\WP_Error::class, $result);

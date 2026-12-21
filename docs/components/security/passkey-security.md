@@ -97,7 +97,7 @@ $name = AaguidResolver::resolve('unknown-aaguid');
 - **チャレンジは 1 回だけ**: `consumeChallenge()` は、チャレンジのトランジェントを自分で削除できたリクエストにだけデータを返します。同じチャレンジで同時に届いた 2 つのリクエストの片方は、`Invalid or expired challenge.` になります
 - **http のオリジン**: `localhost` と `*.localhost` の RP ID だけが http のオリジンを受け付けます（ブラウザが安全なコンテキストとして扱うため）。それ以外の RP ID では https のオリジンだけを受け付けます
 - **登録**: 登録のチャレンジは、それを作ったログイン中のユーザーにしか使えません。保存の直前に、ユーザーあたりの上限数（`maxCredentialsPerUser`）を改めて確認します
-- **ログイン**: パスキーの検証に通ったあと、`wp_signon()` と同じ `authenticate` フィルターでログインを確認し（スパムユーザーなどは 403）、`wp_login` アクションを実行します。ユーザー検証（PIN や生体認証）を経たパスキーは二要素なので、Two Factor プラグインのコールバックは外します。ユーザー検証を経ていないパスキーでは Two Factor が拒否します（二要素認証を使うユーザーには `userVerification: 'required'` が必要）。CAPTCHA などのコールバックは `wppack_security_login_skipped_callbacks` フィルターで外せます
+- **ログイン**: パスキーの検証に通ったあと、マルチサイトのスパム判定を行い（スパムユーザーは 403）、`wp_login` アクションを実行します。ユーザー検証（PIN や生体認証）を経たパスキーは二要素なので、Two Factor プラグインの `wp_login` は外します。ユーザー検証を経ていないパスキーでは、Two Factor を使うユーザーは 403 になります（二要素認証を使うユーザーには `userVerification: 'required'` が必要）
 
 ## データモデル
 

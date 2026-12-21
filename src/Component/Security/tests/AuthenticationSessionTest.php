@@ -74,92 +74,19 @@ final class AuthenticationSessionTest extends TestCase
     }
 
     #[Test]
-    public function checkLoginRefusesAUserAnAuthenticateFilterBlocks(): void
-    {
-        $user = new \WP_User();
-        $user->ID = 42;
-        $user->user_login = 'check_login_blocked';
-        $block = static fn(mixed $u): mixed => $u instanceof \WP_User && $u->ID === 42 ? new \WP_Error('blocked', 'Blocked.') : $u;
-        add_filter('authenticate', $block, 50);
-
-        try {
-            $error = $this->authSession->checkLogin($user);
-        } finally {
-            remove_filter('authenticate', $block, 50);
-        }
-
-        self::assertInstanceOf(\WP_Error::class, $error);
-        self::assertSame('blocked', $error->get_error_code());
-    }
-
-    #[Test]
-    public function aCallbackThatChecksTheLoginFormCanBeLeftOut(): void
+    public function aFilterThatChecksTheLoginFormDoesNotRefuseTheUser(): void
     {
         $user = new \WP_User();
         $user->ID = 42;
         $user->user_login = 'check_login_captcha';
         // As a CAPTCHA plugin does: no form response, no login
         $captcha = static fn(mixed $u): mixed => new \WP_Error('captcha', 'Solve the CAPTCHA.');
-        $after = static fn(mixed $u): mixed => $u;
-        $skip = static fn(array $callbacks, string $hook): array => $hook === 'authenticate' ? [...$callbacks, $captcha] : $callbacks;
-        add_filter('authenticate', $captcha, 25, 3);
-        add_filter('authenticate', $after, 25);
-        add_filter(AuthenticationSession::SKIPPED_CALLBACKS_FILTER, $skip, 10, 2);
-        $before = $GLOBALS['wp_filter']['authenticate']->callbacks[25];
+        add_filter('authenticate', $captcha, 25);
 
         try {
             self::assertNull($this->authSession->checkLogin($user));
-
-            // Only for the check: the filter is as it was, in the same order
-            self::assertSame(25, has_filter('authenticate', $captcha));
-            self::assertSame($before, $GLOBALS['wp_filter']['authenticate']->callbacks[25]);
         } finally {
-            remove_filter(AuthenticationSession::SKIPPED_CALLBACKS_FILTER, $skip);
             remove_filter('authenticate', $captcha, 25);
-            remove_filter('authenticate', $after, 25);
-        }
-    }
-
-    #[Test]
-    public function otherCallbacksStillRunWhenSomeAreLeftOut(): void
-    {
-        $user = new \WP_User();
-        $user->ID = 42;
-        $user->user_login = 'check_login_lockout';
-        $captcha = static fn(mixed $u): mixed => new \WP_Error('captcha', 'Solve the CAPTCHA.');
-        $lockout = static fn(mixed $u): mixed => $u instanceof \WP_User ? new \WP_Error('locked_out', 'Locked out.') : $u;
-        $skip = static fn(array $callbacks): array => [$captcha];
-        add_filter('authenticate', $captcha, 25);
-        add_filter('authenticate', $lockout, 30);
-        add_filter(AuthenticationSession::SKIPPED_CALLBACKS_FILTER, $skip, 10, 2);
-
-        try {
-            $error = $this->authSession->checkLogin($user);
-        } finally {
-            remove_filter(AuthenticationSession::SKIPPED_CALLBACKS_FILTER, $skip);
-            remove_filter('authenticate', $captcha, 25);
-            remove_filter('authenticate', $lockout, 30);
-        }
-
-        self::assertInstanceOf(\WP_Error::class, $error);
-        self::assertSame('locked_out', $error->get_error_code());
-    }
-
-    #[Test]
-    public function checkLoginRefusesAFilterThatSwapsTheUser(): void
-    {
-        $user = new \WP_User();
-        $user->ID = 42;
-        $user->user_login = 'check_login_swapped';
-        $other = new \WP_User();
-        $other->ID = 43;
-        $swap = static fn(mixed $u): mixed => $other;
-        add_filter('authenticate', $swap, 50);
-
-        try {
-            self::assertInstanceOf(\WP_Error::class, $this->authSession->checkLogin($user));
-        } finally {
-            remove_filter('authenticate', $swap, 50);
         }
     }
 
@@ -212,79 +139,6 @@ final class AuthenticationSessionTest extends TestCase
         }
 
         self::assertSame([$user->user_login, $userId], $fired);
-    }
-
-    #[Test]
-    public function aWpLoginCallbackCanBeLeftOut(): void
-    {
-        $userId = (int) wp_insert_user([
-            'user_login' => 'complete_login_' . uniqid(),
-            'user_email' => 'complete_login_' . uniqid() . '@example.com',
-            'user_pass' => wp_generate_password(),
-        ]);
-        $user = get_userdata($userId);
-        self::assertInstanceOf(\WP_User::class, $user);
-        $calls = [];
-        $secondFactor = static function () use (&$calls): void {
-            $calls[] = 'second factor';
-        };
-        $audit = static function () use (&$calls): void {
-            $calls[] = 'audit';
-        };
-        $skip = static fn(array $callbacks, string $hook): array => $hook === 'wp_login' ? [$secondFactor] : $callbacks;
-        add_action('wp_login', $secondFactor, \PHP_INT_MAX, 2);
-        add_action('wp_login', $audit);
-        add_filter(AuthenticationSession::SKIPPED_CALLBACKS_FILTER, $skip, 10, 2);
-
-        try {
-            $this->authSession->completeLogin($user);
-            $stillThere = has_action('wp_login', $secondFactor);
-        } finally {
-            remove_filter(AuthenticationSession::SKIPPED_CALLBACKS_FILTER, $skip);
-            remove_action('wp_login', $secondFactor, \PHP_INT_MAX);
-            remove_action('wp_login', $audit);
-            is_multisite() ? wpmu_delete_user($userId) : wp_delete_user($userId);
-        }
-
-        self::assertSame(['audit'], $calls);
-        self::assertSame(\PHP_INT_MAX, $stillThere);
-    }
-
-    #[Test]
-    public function aCallbackMayChangeTheHookWhileSomeAreLeftOut(): void
-    {
-        $userId = (int) wp_insert_user([
-            'user_login' => 'complete_login_' . uniqid(),
-            'user_email' => 'complete_login_' . uniqid() . '@example.com',
-            'user_pass' => wp_generate_password(),
-        ]);
-        $user = get_userdata($userId);
-        self::assertInstanceOf(\WP_User::class, $user);
-        $skipped = static function (): void {};
-        $later = static function (): void {};
-        $once = static function () use (&$once, $later): void {
-            // Runs once, and leaves another callback for later logins
-            remove_action('wp_login', $once);
-            add_action('wp_login', $later);
-        };
-        $skip = static fn(array $callbacks, string $hook): array => $hook === 'wp_login' ? [$skipped] : $callbacks;
-        add_action('wp_login', $skipped, 20, 2);
-        add_action('wp_login', $once);
-        add_filter(AuthenticationSession::SKIPPED_CALLBACKS_FILTER, $skip, 10, 2);
-
-        try {
-            $this->authSession->completeLogin($user);
-
-            self::assertFalse(has_action('wp_login', $once));
-            self::assertSame(10, has_action('wp_login', $later));
-            self::assertSame(20, has_action('wp_login', $skipped));
-        } finally {
-            remove_filter(AuthenticationSession::SKIPPED_CALLBACKS_FILTER, $skip);
-            remove_action('wp_login', $skipped, 20);
-            remove_action('wp_login', $once);
-            remove_action('wp_login', $later);
-            is_multisite() ? wpmu_delete_user($userId) : wp_delete_user($userId);
-        }
     }
 
     #[Test]

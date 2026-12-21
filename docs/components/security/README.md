@@ -156,25 +156,12 @@ $passport = new SelfValidatingPassport(
 
 WordPress 標準の `wp-login.php` を使う場合（`FormLoginAuthenticator`）は、認証の検証のみ Security コンポーネントが担当し、Cookie 設定やリダイレクトは WordPress 側で行われます。OAuth / SAML のように `wp_signon()` をバイパスする認証方式では、Authenticator が `RedirectResponse` を返し、`AuthenticationManager` が Cookie 設定（`wp_set_auth_cookie()`）を一元管理します。各 Authenticator は Cookie を直接操作せず、セッション確立は `AuthenticationManager` に委譲します。
 
-`wp_signon()` を通らないログイン（SSO のコールバックから `AuthenticationManager` を直接呼ぶ場合）でも、`wp_signon()` と同じチェックと通知を行います:
+`wp_signon()` を通らないログイン（SSO のコールバックから `AuthenticationManager` を直接呼ぶ場合）でも、`wp_signon()` のチェックのうち当てはまるものと通知を行います:
 
-- トークン作成後、`AuthenticationSession::checkLogin()` で `authenticate` フィルターを適用します。マルチサイトのスパム判定（`wp_authenticate_spam_check`）や、ユーザーをロック・ブロックするプラグインが拒否した場合は認証失敗です。このチェックはユーザーを読み込んだあとに行うため、拒否されたログインでも、SSO のユーザーの作成、既存ユーザーとの紐付け、プロフィールの同期は済んでいます（ログインはしません）
+- トークン作成後、`AuthenticationSession::checkLogin()` でマルチサイトのスパム判定（`wp_authenticate_spam_check`）を行います。`authenticate` フィルターのほかのコールバックはパスワードやログインフォームを確かめるもので、SSO で確認済みのユーザーには当てはまらないため実行しません（CAPTCHA などのプラグインに拒否されないように）。拒否された場合でも、SSO のユーザーの作成、既存ユーザーとの紐付け、プロフィールの同期は済んでいます（ログインはしません）
 - セッション確立は `AuthenticationSession::completeLogin()` で行い、Cookie 設定後に `wp_login` アクションを発火します（監査ログ、二要素認証プラグインなど）
 
-CAPTCHA やログインフォームのトークンを確かめるプラグインは、フォームの値が無いログインを拒否するので、SSO やパスキーのログインがすべて失敗します。そのコールバックは `wppack_security_login_skipped_callbacks` フィルター（`AuthenticationSession::SKIPPED_CALLBACKS_FILTER`）で外せます。フィルターはフック名（`authenticate` は `checkLogin()`、`wp_login` は `completeLogin()`）とユーザーを受け取ります。外すのはそのフックを実行する間だけで（その間は受け取った値をそのまま返すだけになり、フックの中の順番は変わりません）、`wp-login.php` のログインではそのまま動きます。パスキーのログインも同じチェックを通ります。
-
-```php
-add_filter('wppack_security_login_skipped_callbacks', function (array $callbacks, string $hook, WP_User $user): array {
-    // 例: CAPTCHA プラグインの authenticate コールバック
-    if ($hook === 'authenticate') {
-        $callbacks[] = [My_Captcha_Plugin::instance(), 'verify_login'];
-    }
-
-    return $callbacks;
-}, 10, 3);
-```
-
-Two Factor プラグインの二要素認証は、SSO のログインでは `wp_login` で求められます。パスキーのログインでは、ユーザー検証（PIN や生体認証）を経たパスキーはそれ自体が二要素なので、Two Factor のコールバックを外します。ユーザー検証を経ていないパスキーでは Two Factor が REST のログインを拒否するため、二要素認証を使うユーザーがパスキーでログインするには `userVerification` を `required` にしてください。
+Two Factor プラグインの二要素認証は、SSO のログインでは `wp_login` で求められます。パスキーのログインでは、ユーザー検証（PIN や生体認証）を経たパスキーはそれ自体が二要素なので、Two Factor の `wp_login` を外します。ユーザー検証を経ていないパスキーでは、Two Factor を使うユーザーのログインを拒否します。二要素認証を使うユーザーがパスキーでログインするには `userVerification` を `required` にしてください。
 
 `authenticate` フィルターの中（`wp_signon()` 経由）で動く場合は、これらを `wp_signon()` 自身が行うため重複して実行しません。
 
