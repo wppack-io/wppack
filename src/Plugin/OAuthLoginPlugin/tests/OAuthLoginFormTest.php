@@ -202,7 +202,7 @@ final class OAuthLoginFormTest extends TestCase
     {
         $providers = $this->createProviders();
         $config = $this->createConfig();
-        $redirectTo = 'https://example.com/wp-admin/edit.php';
+        $redirectTo = admin_url('edit.php?post_type=page&paged=2');
         $request = Request::create('https://example.com/wp-login.php?redirect_to=' . urlencode($redirectTo));
 
         $form = new OAuthLoginForm($providers, $config, $this->authSession, $request);
@@ -211,7 +211,7 @@ final class OAuthLoginFormTest extends TestCase
         $form->renderButtons();
         $output = ob_get_clean();
 
-        self::assertStringContainsString('return_to=', $output);
+        self::assertStringContainsString('return_to=' . rawurlencode($redirectTo) . '"', $output);
     }
 
     #[Test]

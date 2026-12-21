@@ -94,7 +94,8 @@ class OAuthLoginForm
 
         foreach ($this->providers as $provider) {
             $url = esc_url(add_query_arg([
-                'return_to' => $returnTo,
+                // add_query_arg() does not encode values
+                'return_to' => rawurlencode($returnTo),
             ], home_url($this->config->getAuthorizePath($provider->name))));
             $label = esc_html($provider->label);
             $icon = ProviderIcons::svg($provider->type) ?? ProviderIcons::svg($provider->name) ?? '';

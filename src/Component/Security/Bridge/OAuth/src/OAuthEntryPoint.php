@@ -48,7 +48,7 @@ final class OAuthEntryPoint
         } catch (\RuntimeException) {
             // The provider could not be reached or is misconfigured (OIDC
             // discovery): the login page shows the error and does not start
-            // another login (see register()), so wp-login.php stays usable
+            // another login (see onLoginInit()), so wp-login.php stays usable
             wp_safe_redirect(add_query_arg('oauth_error', '1', wp_login_url()));
 
             exit;
