@@ -269,10 +269,13 @@ abstract class AbstractNativeClusterAdapter extends AbstractHashableAdapter
     public function close(): void
     {
         if ($this->connection !== null) {
-            try {
-                $this->connection->close();
-            } catch (\Throwable) {
-                // Ignore close errors
+            // A persistent connection is for the next request
+            if (empty($this->connectionParams['persistent'])) {
+                try {
+                    $this->connection->close();
+                } catch (\Throwable) {
+                    // Ignore close errors
+                }
             }
             $this->connection = null;
         }

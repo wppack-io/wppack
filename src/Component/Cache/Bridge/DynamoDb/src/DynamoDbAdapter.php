@@ -69,7 +69,7 @@ final class DynamoDbAdapter extends AbstractAdapter
             return null;
         }
 
-        return $item['v']->getS();
+        return $item['v']->getS() ?? $item['v']->getB();
     }
 
     protected function doGetMultiple(array $keys): array
@@ -99,7 +99,7 @@ final class DynamoDbAdapter extends AbstractAdapter
         $item = [
             'p' => new AttributeValue(['S' => $pk]),
             'k' => new AttributeValue(['S' => $sk]),
-            'v' => new AttributeValue(['S' => $value]),
+            'v' => self::valueAttribute($value),
         ];
 
         if ($ttl > 0) {
@@ -133,7 +133,7 @@ final class DynamoDbAdapter extends AbstractAdapter
             $item = [
                 'p' => new AttributeValue(['S' => $pk]),
                 'k' => new AttributeValue(['S' => $sk]),
-                'v' => new AttributeValue(['S' => $value]),
+                'v' => self::valueAttribute($value),
             ];
 
             if ($ttl > 0) {
@@ -167,7 +167,7 @@ final class DynamoDbAdapter extends AbstractAdapter
         $item = [
             'p' => new AttributeValue(['S' => $pk]),
             'k' => new AttributeValue(['S' => $sk]),
-            'v' => new AttributeValue(['S' => $value]),
+            'v' => self::valueAttribute($value),
         ];
 
         if ($ttl > 0) {
@@ -361,7 +361,19 @@ final class DynamoDbAdapter extends AbstractAdapter
         ]);
     }
 
-    private function flushAll(): bool
+    /**
+     * A string attribute holds only UTF-8; igbinary, msgpack and binary data
+     * go into a binary one.
+     */
+    private static function valueAttribute(string $value): AttributeValue
+    {
+        return new AttributeValue([preg_match('//u', $value) === 1 ? 'S' : 'B' => $value]);
+    }
+
+    /**
+     * @param string $prefix Delete only the partitions that start with it
+     */
+    private function flushAll(string $prefix = ''): bool
     {
         $exclusiveStartKey = null;
 
@@ -370,6 +382,11 @@ final class DynamoDbAdapter extends AbstractAdapter
                 'TableName' => $this->table,
                 'ProjectionExpression' => 'p, k',
             ];
+
+            if ($prefix !== '') {
+                $input['FilterExpression'] = 'begins_with(p, :prefix)';
+                $input['ExpressionAttributeValues'] = [':prefix' => new AttributeValue(['S' => $prefix])];
+            }
 
             if ($exclusiveStartKey !== null) {
                 $input['ExclusiveStartKey'] = $exclusiveStartKey;
@@ -407,6 +424,11 @@ final class DynamoDbAdapter extends AbstractAdapter
     private function flushByPrefix(string $prefix): bool
     {
         $pk = rtrim($prefix, ':');
+
+        // Only a group ("wp:0:options:") is one partition, not the whole cache ("wp:")
+        if ($this->splitKey($prefix) !== [$pk, '']) {
+            return $this->flushAll($prefix);
+        }
 
         $exclusiveStartKey = null;
 

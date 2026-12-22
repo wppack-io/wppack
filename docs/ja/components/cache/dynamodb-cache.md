@@ -58,11 +58,8 @@ DynamoDB アダプタは **複合キー設計**（パーティションキー + 
 |------|-----|------|------|
 | `p` | String (S) | パーティションキー (HASH) | グループプレフィックス（例: `wp:1:posts`） |
 | `k` | String (S) | ソートキー (RANGE) | キャッシュキー（例: `my_cache_key`） |
-| `v` | String (S) | — | キャッシュ値（シリアライズ済み文字列。UTF-8 のみ） |
+| `v` | String (S) または Binary (B) | — | キャッシュ値（シリアライズ済み）。UTF-8 として正しくない値は B |
 | `t` | Number (N) | — | TTL Unix タイムスタンプ（DynamoDB TTL 対象属性） |
-
-> [!IMPORTANT]
-> 値は文字列属性（S）に保存するため、UTF-8 として正しくないデータを保存すると `AdapterException` がスローされます。`WPPACK_CACHE_REDIS_SERIALIZER` に `igbinary` や `msgpack` を指定しないでください。
 
 ### 複合キーの利点
 
@@ -250,13 +247,14 @@ define('WPPACK_CACHE_OPTIONS', [
 | `delete()` | `DeleteItem` | `dynamodb:DeleteItem` |
 | `deleteMultiple()` | `BatchWriteItem` (Delete) | `dynamodb:BatchWriteItem`, `dynamodb:DeleteItem` |
 | `increment()` / `decrement()` | `GetItem` + `PutItem` | `dynamodb:GetItem`, `dynamodb:PutItem` |
-| `flush(prefix)` | `Query` + `BatchWriteItem` | `dynamodb:Query`, `dynamodb:BatchWriteItem`, `dynamodb:DeleteItem` |
+| `flush(prefix)`（1 グループ） | `Query` + `BatchWriteItem` | `dynamodb:Query`, `dynamodb:BatchWriteItem`, `dynamodb:DeleteItem` |
+| `flush(prefix)`（キャッシュ全体） | `Scan`（フィルタ付き） + `BatchWriteItem` | `dynamodb:Scan`, `dynamodb:BatchWriteItem`, `dynamodb:DeleteItem` |
 | `flush('')` | `Scan` + `BatchWriteItem` | `dynamodb:Scan`, `dynamodb:BatchWriteItem`, `dynamodb:DeleteItem` |
 | `isAvailable()` | `DescribeTable` | `dynamodb:DescribeTable` |
 
 ### 制限付きポリシー（Scan 除外）
 
-本番環境では全テーブルスキャン（`flush('')`）を制限し、グループ単位の flush のみ許可することを推奨します。
+テーブルのスキャンを禁止し、グループ単位の flush だけを許可する場合は、`dynamodb:Scan` を外します。
 
 ```json
 {
@@ -278,8 +276,8 @@ define('WPPACK_CACHE_OPTIONS', [
 }
 ```
 
-> [!TIP]
-> `dynamodb:Scan` を除外するとアダプタの `flush('')`（全アイテム削除）は `AdapterException` で失敗しますが、`wp_cache_flush_group()`（グループ削除）は正常に動作します。大規模テーブルでの意図しない全削除を防げます。
+> [!WARNING]
+> `dynamodb:Scan` がないと、`wp_cache_flush()` とアダプタの `flush('')` は `AdapterException` で失敗します。`wp_cache_flush_group()` は動作します。WordPress 自身もデータベースの更新時などに `wp_cache_flush()` を呼ぶため、それが起きない環境でだけ使ってください。
 
 ### 読み取り専用ポリシー
 
@@ -450,17 +448,14 @@ aws configure --profile wordpress-dev
 | 操作 | 対象 | DynamoDB API | コスト |
 |------|------|-------------|--------|
 | `wp_cache_flush_group('posts')` | サイト固有の posts グループ | `Query(PK="wp:1:posts")` → `BatchWriteItem` | **低**（パーティション内のみ） |
+| `wp_cache_flush()` | プレフィックス（`wp:`）の全アイテム | `Scan`（フィルタ付き） → `BatchWriteItem` | **高**（テーブル全体を読み取る） |
 | アダプタの `flush('')` | 全アイテム | `Scan` → `BatchWriteItem` | **高**（テーブル全体） |
 
-- **prefix あり（グループ flush）**: `rtrim(prefix, ':')` で PK を取得 → `Query` でソートキー一覧を取得 → `BatchWriteItem` で 25 件ずつ削除
+- **グループの prefix（グループ flush）**: `rtrim(prefix, ':')` で PK を取得 → `Query` でソートキー一覧を取得 → `BatchWriteItem` で 25 件ずつ削除
+- **キャッシュ全体の prefix（`wp_cache_flush()`）**: `begins_with(p, prefix)` のフィルタ付き `Scan` → `BatchWriteItem` ループ。ほかのプレフィックスのアイテムは残る
 - **prefix なし（全 flush）**: `Scan` → `BatchWriteItem` ループ（ページネーション対応）
 
 グローバルグループは `blogId=0` で管理されるため、サイト固有の flush の影響を受けません。
-
-> [!WARNING]
-> `wp_cache_flush()` では DynamoDB のアイテムは削除されません（戻り値は `true`）。`ObjectCache` はプレフィックス（`wp:`）を渡しますが、アダプタはこれをパーティションキー `wp` の検索として扱い、一致するアイテムがないためです。全アイテムを削除するには、アダプタの `flush('')` を呼びます:
->
-> `Adapter::fromDsn(CACHE_DSN)->flush('');`
 
 ## TTL の仕組み
 
@@ -620,10 +615,9 @@ DynamoDB 前段にインメモリキャッシュを追加する場合は [DAX](h
 
 ### 大規模 flush の注意点
 
-- `flush('')`（全削除）は `Scan` を使用するため、テーブル全体を読み取る
+- `wp_cache_flush()` と `flush('')`（全削除）は `Scan` を使用するため、テーブル全体を読み取る
 - 大量のアイテムがある場合、読み取り容量ユニットを大量に消費する
 - 可能な限り `flushGroup()` でグループ単位の削除を使用すること
-- 本番環境では IAM ポリシーで `dynamodb:Scan` を除外することを推奨
 
 ### コスト最適化
 
@@ -631,8 +625,8 @@ DynamoDB 前段にインメモリキャッシュを追加する場合は [DAX](h
 |------|------------|-------------|
 | `get()` | 0.5 RCU（結果整合性）/ 1 RCU（強整合性） | アダプタは強整合性を使用 |
 | `set()` | 1 WCU（1KB 未満） | 大きな値はサイズに比例 |
-| `flush(prefix)` | Query RCU + Delete WCU | グループサイズに比例 |
-| `flush('')` | Scan RCU + Delete WCU | **テーブル全体に比例** |
+| グループ flush | Query RCU + Delete WCU | グループサイズに比例 |
+| `wp_cache_flush()` / `flush('')` | Scan RCU + Delete WCU | **テーブル全体に比例** |
 
 > [!TIP]
 > DynamoDB の無料利用枠には月 25 GB のストレージと 25 WCU / 25 RCU（プロビジョンド）が含まれます。小規模サイトでは無料枠内で運用可能です。

@@ -149,9 +149,9 @@ final class RedisAdapterFactory implements AdapterFactoryInterface
         $isCluster = !empty($params['redis_cluster']);
 
         return match ($class) {
-            'Redis' => new RedisAdapter($params),
+            'Redis' => $isCluster ? new RedisClusterAdapter($params) : new RedisAdapter($params),
             'RedisCluster' => new RedisClusterAdapter($params),
-            'Relay\Relay' => new RelayAdapter($params),
+            'Relay\Relay' => $isCluster ? new RelayClusterAdapter($params) : new RelayAdapter($params),
             'Relay\Cluster' => new RelayClusterAdapter($params),
             'Predis\Client', 'Predis\ClientInterface' => new PredisAdapter($params),
             default => throw new AdapterException(sprintf('Unsupported Redis client class "%s".', $class)),

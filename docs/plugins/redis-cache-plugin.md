@@ -312,7 +312,7 @@ If the extension does not support the specified algorithm, or if you use Predis,
 With `WPPACK_CACHE_HASH_ALLOPTIONS=true`, the `alloptions` of WordPress (all autoloaded options) are managed as the Redis HASH data type. The caches of `notoptions` and of the network options on multisite are covered as well:
 
 - **Benefit**: Options can be updated one at a time, which improves memory efficiency and write performance
-- **Limit**: The HASH is written when an autoloaded option is updated or deleted. On an empty cache WordPress stores `alloptions` with `wp_cache_add()`, which writes an ordinary string, so the strategy has no effect until then. With Predis, reading that string as a HASH throws an exception; use ext-redis or Relay with this option
+- **When you turn it off**: Run `wp cache flush`. A HASH that is still in the cache is not used and is not replaced until an autoloaded option is updated. Turning it on needs no flush
 - **Requirement**: The adapter implements `HashableAdapterInterface` (all Redis adapters do)
 
 ## Related documentation

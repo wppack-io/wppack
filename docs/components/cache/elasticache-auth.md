@@ -187,7 +187,6 @@ An adapter generates a new token when it first connects to the cache in a reques
 
 With persistent connections (`persistent=1`), an adapter also generates a new token for each request. In Standalone mode it sends `AUTH` again on a reused connection, so the expiration of the token is not a problem. ElastiCache disconnects IAM-authenticated connections after 12 hours at most.
 
-- The drop-in closes its connection at the end of the request. With ext-redis this also closes persistent connections
 - We recommend setting `tcp_keepalive` to check that the connection is alive (Standalone only)
 
 ```php

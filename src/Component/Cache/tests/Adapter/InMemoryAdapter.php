@@ -96,8 +96,8 @@ final class InMemoryAdapter implements AdapterInterface
             return null;
         }
 
-        $value = (int) unserialize($this->data[$key]) + $offset;
-        $this->data[$key] = serialize($value);
+        $value = (int) $this->data[$key] + $offset;
+        $this->data[$key] = (string) $value;
 
         return $value;
     }
@@ -108,8 +108,8 @@ final class InMemoryAdapter implements AdapterInterface
             return null;
         }
 
-        $value = (int) unserialize($this->data[$key]) - $offset;
-        $this->data[$key] = serialize($value);
+        $value = (int) $this->data[$key] - $offset;
+        $this->data[$key] = (string) $value;
 
         return $value;
     }

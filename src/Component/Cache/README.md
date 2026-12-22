@@ -44,7 +44,7 @@ The settings below apply to the [object cache drop-in](#object-cache-drop-in). E
 define('WPPACK_CACHE_MAX_TTL', 86400); // 24 hours
 ```
 
-Keys with TTL 0 (no expiration) or TTL exceeding `WPPACK_CACHE_MAX_TTL` are clamped to the configured value. Negative TTLs (immediate deletion) pass through unchanged. Does not apply to `increment()` / `decrement()` and to keys in Hash storage.
+Keys with TTL 0 (no expiration) or TTL exceeding `WPPACK_CACHE_MAX_TTL` are clamped to the configured value. Negative TTLs (immediate deletion) pass through unchanged. Does not apply to `increment()` / `decrement()`, which keep the expiration of the key, and to keys in Hash storage.
 
 ### Compression
 
@@ -77,9 +77,9 @@ WordPress stores all autoloaded options in a single serialized blob (`alloptions
 define('WPPACK_CACHE_HASH_ALLOPTIONS', true);
 ```
 
-Requires Redis / Valkey with ext-redis or Relay. Do not enable it with Predis. Other backends (Memcached, APCu, DynamoDB) keep using the blob.
+Requires Redis / Valkey. Other backends (Memcached, APCu, DynamoDB) keep using the blob.
 
-Run `wp cache flush` when you change the setting. After a flush, WordPress stores `alloptions` as a blob again; it becomes a Hash, and is served from the cache, once an autoloaded option is updated.
+Run `wp cache flush` when you turn the setting off. Turning it on needs no flush.
 
 ## Object Cache Drop-in
 

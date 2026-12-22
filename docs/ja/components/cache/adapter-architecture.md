@@ -448,7 +448,7 @@ ObjectCache::set()
 
 ### Hash 格納パス（alloptions 等）
 
-`WPPACK_CACHE_HASH_ALLOPTIONS` が有効で、アダプタが `HashableAdapterInterface` を実装している場合（`get()` / `set()` / `delete()` に適用。`add()` などほかの操作は通常パス）:
+`WPPACK_CACHE_HASH_ALLOPTIONS` が有効で、アダプタが `HashableAdapterInterface` を実装している場合（`get()` / `set()` / `add()` / `delete()` に適用。`getMultiple()` などほかの操作は通常パス）:
 
 ```
 WordPress                           WPPack

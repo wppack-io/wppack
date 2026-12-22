@@ -448,7 +448,7 @@ ObjectCache::set()
 
 ### Hash storage path (alloptions etc.)
 
-When `WPPACK_CACHE_HASH_ALLOPTIONS` is enabled and the adapter implements `HashableAdapterInterface` (applies to `get()` / `set()` / `delete()`; other operations such as `add()` use the normal path):
+When `WPPACK_CACHE_HASH_ALLOPTIONS` is enabled and the adapter implements `HashableAdapterInterface` (applies to `get()` / `set()` / `add()` / `delete()`; other operations such as `getMultiple()` use the normal path):
 
 ```
 WordPress                           WPPack

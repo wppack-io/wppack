@@ -287,14 +287,11 @@ define('WPPACK_CACHE_MAX_TTL', 86400); // 24 hours
 - Applies to `set()`, `setMultiple()`, `add()`, `addMultiple()`, and `replace()`
 - Negative TTLs (immediate deletion) are not clamped and go to the adapter unchanged
 - Does not apply to keys in Hash storage (they are stored without a TTL)
-- Does not apply to `increment()` / `decrement()`, which store the value again without a TTL
+- Does not apply to `increment()` / `decrement()`, which keep the expiration of the key
 
 ### Compression
 
-`ObjectCache` serializes data with PHP's standard `serialize()`, or with igbinary / msgpack if you select one with `WPPACK_CACHE_REDIS_SERIALIZER`. igbinary / msgpack need the PHP extension of the same name; without it, `serialize()` is used. Each value records its format, so earlier values stay readable after you change the setting. Fields in Hash storage always use `serialize()`.
-
-> [!WARNING]
-> igbinary / msgpack produce binary data. The DynamoDB adapter stores values in a string attribute (UTF-8), so it does not work with them.
+`ObjectCache` serializes data with PHP's standard `serialize()`, or with igbinary / msgpack if you select one with `WPPACK_CACHE_REDIS_SERIALIZER`. igbinary / msgpack need the PHP extension of the same name; without it, `serialize()` is used. Each value records its format, so earlier values stay readable after you change the setting. Non-negative integers are stored as plain digits, so that the backend can count with them. Fields in Hash storage always use `serialize()`.
 
 Compression happens at the adapter level, through `OPT_COMPRESSOR` of phpredis / Relay.
 
@@ -383,7 +380,7 @@ Hash storage requires an adapter that implements `HashableAdapterInterface`.
 |------------|:-----------:|------|
 | Redis / Valkey (ext-redis) | Yes | Standalone and Cluster |
 | Redis / Valkey (Relay) | Yes | Standalone and Cluster |
-| Redis / Valkey (Predis) | Yes | Not recommended (see the migration notes below) |
+| Redis / Valkey (Predis) | Yes | Standalone and Cluster |
 | Memcached | No | Falls back to a blob (standard behavior) |
 | APCu | No | Falls back to a blob (standard behavior) |
 | DynamoDB | No | Falls back to a blob (standard behavior) |
@@ -392,10 +389,9 @@ On an unsupported backend, setting `WPPACK_CACHE_HASH_ALLOPTIONS` to `true` fall
 
 #### Migration notes
 
-- **Clear the cache when you switch**: Run `wp cache flush` after changing the setting. Redis returns a `WRONGTYPE` error for a Hash command on a string (blob) key and for a string command on a Hash key. With ext-redis this counts as a cache miss, and the next `wp_cache_set()` stores the key again in the right format
-- **`wp_cache_add()` stores a blob**: The Hash strategies apply to `get()` / `set()` / `delete()`, not to `add()`. When `alloptions` is not in the cache, WordPress stores it with `wp_cache_add()`. The key is then a blob and does not become a Hash until the next `wp_cache_set()` (until an autoloaded option is updated). Meanwhile, reading `alloptions` is a cache miss
-- **Do not enable it with Predis**: Predis throws a `WRONGTYPE` error as an `AdapterException`. WordPress reads `alloptions` while it boots, so the site stops working once the key is a blob
-- **Keep all servers the same**: Switch the setting on all application servers behind the load balancer at the same time. If only some servers have it enabled, blob and Hash formats mix and `WRONGTYPE` errors keep occurring
+- **Turning it on needs no flush**: A blob that is already in the cache counts as a cache miss, and WordPress then stores `alloptions` as a Hash
+- **Clear the cache when you turn it off**: Run `wp cache flush`. A Hash that is still in the cache counts as a cache miss, and `wp_cache_add()` does not replace it, so `alloptions` is read from the database until an autoloaded option is updated
+- **Keep all servers the same**: Switch the setting on all application servers behind the load balancer at the same time. If only some servers have it enabled, blob and Hash formats mix, and each server misses what the others stored
 
 ### Verifying the setup
 
@@ -498,4 +494,4 @@ class CacheInvalidator
 | AWS managed service | — | ElastiCache, MemoryDB | ElastiCache | DynamoDB |
 | Cost | Free | Server cost | Server cost | Pay per use |
 | TTL accuracy | Depends on GC | Exact | Exact | DynamoDB TTL |
-| Prefix deletion | APCUIterator | SCAN | Limited | Per group only (Query) |
+| Prefix deletion | APCUIterator | SCAN | Limited | Query (one group), Scan (everything) |

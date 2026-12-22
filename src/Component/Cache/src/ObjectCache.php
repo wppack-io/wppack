@@ -251,6 +251,15 @@ final class ObjectCache
 
         if ($this->adapter !== null && !$this->isNonPersistent($group)) {
             $fullKey = $this->buildKey($key, $group);
+
+            // WordPress stores alloptions with wp_cache_add()
+            if ($this->findHashStrategy($key, $group) !== null) {
+                /** @var HashableAdapterInterface $adapter */
+                $adapter = $this->adapter;
+
+                return $adapter->hashGetAll($fullKey) === [] && $this->set($key, $data, $group, $expiration);
+            }
+
             $result = $this->adapter->add($fullKey, $this->encode($data), $this->clampTtl($expiration));
 
             if (!$result) {
@@ -385,7 +394,20 @@ final class ObjectCache
 
         if ($this->adapter !== null && !$this->isNonPersistent($group)) {
             $fullKey = $this->buildKey($key, $group);
-            $this->adapter->set($fullKey, $this->encode($newValue));
+
+            // Stored as digits (see encode()), the adapter counts itself and
+            // keeps the expiration
+            $counted = null;
+
+            if (ctype_digit(rtrim((string) $this->adapter->get($fullKey)))) {
+                $counted = $newValue >= $current
+                    ? $this->adapter->increment($fullKey, $newValue - $current)
+                    : $this->adapter->decrement($fullKey, $current - $newValue);
+            }
+
+            if ($counted === null) {
+                $this->adapter->set($fullKey, $this->encode($newValue));
+            }
         }
 
         return $newValue;
@@ -415,6 +437,12 @@ final class ObjectCache
 
         if ($this->adapter !== null && !$this->isNonPersistent($group)) {
             $groupPrefix = $this->buildGroupPrefix($group);
+
+            foreach (array_keys($this->hashState) as $fullKey) {
+                if (str_starts_with($fullKey, $groupPrefix)) {
+                    unset($this->hashState[$fullKey]);
+                }
+            }
 
             return $this->adapter->flush($groupPrefix);
         }
@@ -550,6 +578,8 @@ final class ObjectCache
     private function encode(mixed $data): string
     {
         return match (true) {
+            // For the adapter to be able to increment it
+            \is_int($data) && $data >= 0 => (string) $data,
             $this->config->serializer === 'igbinary' && \function_exists('igbinary_serialize') => (string) \igbinary_serialize($data),
             $this->config->serializer === 'msgpack' && \function_exists('msgpack_pack') => self::MSGPACK_MARK . \msgpack_pack($data),
             default => \serialize($data),
@@ -559,6 +589,8 @@ final class ObjectCache
     private function decode(string $value): mixed
     {
         return match (true) {
+            // Memcached leaves a space when a decrement takes a digit away
+            ctype_digit(rtrim($value)) => (int) $value,
             str_starts_with($value, self::IGBINARY_MARK) => \function_exists('igbinary_unserialize') ? \igbinary_unserialize($value) : false,
             str_starts_with($value, self::MSGPACK_MARK) => \function_exists('msgpack_unpack') ? \msgpack_unpack(substr($value, 1)) : false,
             default => \unserialize($value),

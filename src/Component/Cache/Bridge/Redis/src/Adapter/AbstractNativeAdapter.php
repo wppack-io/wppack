@@ -284,10 +284,14 @@ abstract class AbstractNativeAdapter extends AbstractHashableAdapter
     public function close(): void
     {
         if ($this->connection !== null) {
-            try {
-                $this->connection->close();
-            } catch (\Throwable) {
-                // Ignore close errors
+            // close() would also close a persistent connection, and WordPress
+            // calls wp_cache_close() at the end of every request
+            if (empty($this->connectionParams['persistent'])) {
+                try {
+                    $this->connection->close();
+                } catch (\Throwable) {
+                    // Ignore close errors
+                }
             }
             $this->connection = null;
         }

@@ -23,7 +23,7 @@ final class RelayClusterAdapter extends AbstractNativeClusterAdapter
     protected function createConnection(): \Relay\Cluster
     {
         /** @var list<string> $hosts */
-        $hosts = $this->connectionParams['hosts'] ?? ['127.0.0.1:6379'];
+        $hosts = $this->connectionParams['hosts'] ?? [($this->connectionParams['host'] ?? '127.0.0.1') . ':' . ($this->connectionParams['port'] ?? 6379)];
         $timeout = (float) ($this->connectionParams['timeout'] ?? 30);
         $readTimeout = (float) ($this->connectionParams['read_timeout'] ?? 0);
         $persistent = (bool) ($this->connectionParams['persistent'] ?? false);

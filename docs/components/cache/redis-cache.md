@@ -86,7 +86,7 @@ valkey[s]://[[user]:password@][host[:port]][/db-index][?options]
 - **Password**: Set it in the URL (`redis://:secret@host` or `redis://secret@host`) or with the `auth` query parameter. `redis://user:secret@host` authenticates as an ACL user. URL-encode special characters. `auth` takes precedence over the URL
 - **DB index**: Set it in the URL path (`redis://host/2`) or with the `dbindex` query parameter. With a socket, only `dbindex` works
 - **Socket**: `redis:///var/run/redis.sock` (omit the host and give the socket file as the path)
-- **Multiple hosts**: `redis:?host[node1:6379]&host[node2:6379]` (for Cluster / Sentinel). For Cluster, use `host[...]` even for a single node
+- **Multiple hosts**: `redis:?host[node1:6379]&host[node2:6379]` (for Cluster / Sentinel). For Cluster, a single node can also be the host of the URL (`redis://node1:6379?redis_cluster=1`)
 
 ### DSN options
 
@@ -115,7 +115,7 @@ Some options do not work with every connection mode or client:
 - **Predis**: ignores `persistent_id`, `retry_interval`, `tcp_keepalive`, `failover`, and `serializer`. Without `timeout` and `read_timeout`, the defaults of Predis apply
 
 > [!NOTE]
-> The drop-in closes its connection at the end of the request. With ext-redis this also closes a connection opened with `persistent`, so the next request does not reuse it.
+> A connection opened with `persistent` stays open after the request, and the next request reuses it.
 
 ### Overriding with the options array
 
@@ -205,9 +205,6 @@ define('CACHE_DSN', 'redis://master-pass@?host[sentinel1:26379]&host[sentinel2:2
 
 Authentication to Sentinel itself is not supported. The connections to Sentinel and to the master do not use TLS, even with `rediss://`.
 
-> [!WARNING]
-> With Predis, the password of the master and `dbindex` are not used. If you need them, use ext-redis or Relay.
-
 ## Client libraries
 
 ### Supported clients
@@ -246,14 +243,14 @@ Accepted class names:
 
 | `class` value | Adapter |
 |------------|----------------|
-| `Redis` | `RedisAdapter` |
+| `Redis` | `RedisAdapter` (`RedisClusterAdapter` with `redis_cluster=1`) |
 | `RedisCluster` | `RedisClusterAdapter` |
-| `Relay\Relay` | `RelayAdapter` |
+| `Relay\Relay` | `RelayAdapter` (`RelayClusterAdapter` with `redis_cluster=1`) |
 | `Relay\Cluster` | `RelayClusterAdapter` |
 | `Predis\Client` | `PredisAdapter` |
 | `Predis\ClientInterface` | `PredisAdapter` |
 
-The class is used as given; `redis_cluster=1` does not change it. For a cluster, choose `RedisCluster`, `Relay\Cluster`, or `Predis\Client`. Any other value throws an `AdapterException`.
+Any other value throws an `AdapterException`.
 
 ### Client library comparison
 
@@ -270,8 +267,8 @@ The class is used as given; `redis_cluster=1` does not change it. For a cluster,
 | **Shared hosting** | The extension may not be available | The extension may not be available | Always available |
 | **License** | PHP License | Proprietary (free to use) | MIT |
 
-> [!WARNING]
-> Predis Cluster cannot fetch keys of different slots together. `getMultiple()` (`wp_cache_get_multiple()`) throws an `AdapterException`, so use ext-redis or Relay with a cluster.
+> [!NOTE]
+> Predis Cluster cannot fetch keys of different slots together, so `getMultiple()` (`wp_cache_get_multiple()`) sends one `GET` per key. If you read many keys at once from a cluster, ext-redis or Relay is faster.
 
 ### Which client to choose
 
@@ -333,7 +330,7 @@ define('CACHE_DSN', 'valkeys:?host[my-cache-xxxxx.serverless.apne1.cache.amazona
 ```
 
 > [!IMPORTANT]
-> Serverless supports cluster mode enabled only, so `redis_cluster=1` is required. Give the endpoint with `host[...]`. In the form `valkeys://host:port?redis_cluster=1`, the host is not used to connect to the cluster. The client must support the Redis Cluster protocol (`\RedisCluster` of ext-redis, `\Relay\Cluster` of ext-relay).
+> Serverless supports cluster mode enabled only, so `redis_cluster=1` is required. The client must support the Redis Cluster protocol (`\RedisCluster` of ext-redis, `\Relay\Cluster` of ext-relay).
 
 #### Node-based — Standalone (cluster mode disabled)
 

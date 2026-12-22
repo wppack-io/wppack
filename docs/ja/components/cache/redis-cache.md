@@ -86,7 +86,7 @@ valkey[s]://[[user]:password@][host[:port]][/db-index][?options]
 - **パスワード**: URL（`redis://:secret@host`、または `redis://secret@host`）か `auth` クエリパラメータで指定。`redis://user:secret@host` と書くと、ACL ユーザーで認証する。記号は URL エンコードする。`auth` は URL の指定より優先される
 - **DB index**: URL パス（`redis://host/2`）または `dbindex` クエリパラメータで指定。ソケットでは `dbindex` だけが使える
 - **ソケット**: `redis:///var/run/redis.sock`（ホスト省略、パスでソケットファイル指定）
-- **マルチホスト**: `redis:?host[node1:6379]&host[node2:6379]`（Cluster / Sentinel 用）。Cluster はノードが 1 つでも `host[...]` で指定する
+- **マルチホスト**: `redis:?host[node1:6379]&host[node2:6379]`（Cluster / Sentinel 用）。Cluster のノードが 1 つなら URL のホストでも指定できる（`redis://node1:6379?redis_cluster=1`）
 
 ### DSN オプション
 
@@ -115,7 +115,7 @@ valkey[s]://[[user]:password@][host[:port]][/db-index][?options]
 - **Predis**: `persistent_id`, `retry_interval`, `tcp_keepalive`, `failover`, `serializer` は無視される。`timeout` と `read_timeout` を省略すると Predis のデフォルト値になる
 
 > [!NOTE]
-> ドロップインはリクエストの終わりに接続を閉じます。ext-redis では `persistent` を指定した接続もこのときに閉じられるため、次のリクエストでは再利用されません。
+> `persistent` を指定した接続はリクエストが終わっても閉じられず、次のリクエストで再利用されます。
 
 ### オプション配列での上書き
 
@@ -205,9 +205,6 @@ define('CACHE_DSN', 'redis://master-pass@?host[sentinel1:26379]&host[sentinel2:2
 
 Sentinel 自体への認証には対応していません。Sentinel とマスターへの接続は、`rediss://` を指定しても TLS になりません。
 
-> [!WARNING]
-> Predis では、マスターのパスワードと `dbindex` は使われません。これらが必要な場合は ext-redis か Relay を使ってください。
-
 ## クライアントライブラリ
 
 ### 対応クライアント一覧
@@ -246,14 +243,14 @@ define('CACHE_DSN', 'redis://127.0.0.1:6379?class=Predis%5CClient');
 
 | `class` 値 | 使用されるアダプタ |
 |------------|----------------|
-| `Redis` | `RedisAdapter` |
+| `Redis` | `RedisAdapter`（`redis_cluster=1` では `RedisClusterAdapter`） |
 | `RedisCluster` | `RedisClusterAdapter` |
-| `Relay\Relay` | `RelayAdapter` |
+| `Relay\Relay` | `RelayAdapter`（`redis_cluster=1` では `RelayClusterAdapter`） |
 | `Relay\Cluster` | `RelayClusterAdapter` |
 | `Predis\Client` | `PredisAdapter` |
 | `Predis\ClientInterface` | `PredisAdapter` |
 
-指定したクラスがそのまま使われ、`redis_cluster=1` でも切り替わりません。Cluster では `RedisCluster`、`Relay\Cluster`、`Predis\Client` のいずれかを指定してください。ほかの値を指定すると `AdapterException` がスローされます。
+ほかの値を指定すると `AdapterException` がスローされます。
 
 ### クライアントライブラリ比較
 
@@ -270,8 +267,8 @@ define('CACHE_DSN', 'redis://127.0.0.1:6379?class=Predis%5CClient');
 | **共有ホスティング** | 拡張不可の場合あり | 拡張不可の場合あり | 常に利用可能 |
 | **ライセンス** | PHP License | Proprietary（無料利用可） | MIT |
 
-> [!WARNING]
-> Predis の Cluster では、異なるスロットのキーをまとめて取得できません。`getMultiple()`（`wp_cache_get_multiple()`）が `AdapterException` をスローするため、Cluster では ext-redis か Relay を使ってください。
+> [!NOTE]
+> Predis の Cluster では、異なるスロットのキーをまとめて取得できないため、`getMultiple()`（`wp_cache_get_multiple()`）はキーごとに `GET` を送ります。Cluster から多くのキーを一度に読む場合は、ext-redis か Relay のほうが高速です。
 
 ### 選び方の指針
 
@@ -333,7 +330,7 @@ define('CACHE_DSN', 'valkeys:?host[my-cache-xxxxx.serverless.apne1.cache.amazona
 ```
 
 > [!IMPORTANT]
-> Serverless は cluster mode enabled のみのため、`redis_cluster=1` が必須です。エンドポイントは `host[...]` で指定してください。`valkeys://host:port?redis_cluster=1` の形式では、ホストが Cluster の接続先として使われません。クライアントは Redis Cluster プロトコルをサポートする必要があります（ext-redis の `\RedisCluster`、ext-relay の `\Relay\Cluster`）。
+> Serverless は cluster mode enabled のみのため、`redis_cluster=1` が必須です。クライアントは Redis Cluster プロトコルをサポートする必要があります（ext-redis の `\RedisCluster`、ext-relay の `\Relay\Cluster`）。
 
 #### ノードベース — Standalone（cluster mode disabled）
 

@@ -25,7 +25,7 @@ Create a table with the following schema:
 |-----------|------|-----|
 | `p` | String (S) | Partition Key (HASH) |
 | `k` | String (S) | Sort Key (RANGE) |
-| `v` | String (S) | Cache value (UTF-8 only) |
+| `v` | String (S) or Binary (B) | Cache value (B when it is not valid UTF-8) |
 | `t` | Number (N) | TTL timestamp (enable DynamoDB TTL on this attribute) |
 
 ### AWS CLI

@@ -99,8 +99,8 @@ final class InMemoryHashableAdapter implements HashableAdapterInterface
             return null;
         }
 
-        $value = (int) unserialize($this->data[$key]) + $offset;
-        $this->data[$key] = serialize($value);
+        $value = (int) $this->data[$key] + $offset;
+        $this->data[$key] = (string) $value;
 
         return $value;
     }
@@ -111,8 +111,8 @@ final class InMemoryHashableAdapter implements HashableAdapterInterface
             return null;
         }
 
-        $value = (int) unserialize($this->data[$key]) - $offset;
-        $this->data[$key] = serialize($value);
+        $value = (int) $this->data[$key] - $offset;
+        $this->data[$key] = (string) $value;
 
         return $value;
     }

@@ -16,6 +16,7 @@ namespace WPPack\Component\Cache\Bridge\Redis\Adapter;
 use Predis\Client;
 use Predis\Command\RawCommand;
 use Predis\Connection\Cluster\RedisCluster;
+use Predis\Response\ServerException;
 use WPPack\Component\Cache\Adapter\AbstractHashableAdapter;
 
 final class PredisAdapter extends AbstractHashableAdapter
@@ -38,7 +39,12 @@ final class PredisAdapter extends AbstractHashableAdapter
 
     protected function doGet(string $key): ?string
     {
-        $result = $this->getConnection()->get($key);
+        try {
+            $result = $this->getConnection()->get($key);
+        } catch (ServerException $e) {
+            self::ignoreOtherType($e);
+            $result = null;
+        }
 
         return $result === null ? null : (string) $result;
     }
@@ -47,6 +53,11 @@ final class PredisAdapter extends AbstractHashableAdapter
     {
         if ($keys === []) {
             return [];
+        }
+
+        // Predis does not spread MGET over the nodes of a cluster
+        if (!empty($this->connectionParams['redis_cluster'])) {
+            return array_combine($keys, array_map($this->doGet(...), $keys));
         }
 
         $values = $this->getConnection()->mget($keys);
@@ -205,7 +216,12 @@ final class PredisAdapter extends AbstractHashableAdapter
 
     protected function doHashGetAll(string $key): array
     {
-        $result = $this->getConnection()->hgetall($key);
+        try {
+            $result = $this->getConnection()->hgetall($key);
+        } catch (ServerException $e) {
+            self::ignoreOtherType($e);
+            $result = [];
+        }
 
         if ($result === []) {
             return [];
@@ -300,10 +316,13 @@ final class PredisAdapter extends AbstractHashableAdapter
     public function close(): void
     {
         if ($this->client !== null) {
-            try {
-                $this->client->disconnect();
-            } catch (\Throwable) {
-                // Ignore close errors
+            // A persistent connection is for the next request
+            if (empty($this->connectionParams['persistent'])) {
+                try {
+                    $this->client->disconnect();
+                } catch (\Throwable) {
+                    // Ignore close errors
+                }
             }
             $this->client = null;
         }
@@ -318,6 +337,17 @@ final class PredisAdapter extends AbstractHashableAdapter
         $this->client = $this->connect();
 
         return $this->client;
+    }
+
+    /**
+     * A key written with the other setting of the hash strategy is a miss, as
+     * it is with ext-redis, and is then replaced.
+     */
+    private static function ignoreOtherType(ServerException $e): void
+    {
+        if ($e->getErrorType() !== 'WRONGTYPE') {
+            throw $e;
+        }
     }
 
     private function connect(): Client
@@ -341,6 +371,12 @@ final class PredisAdapter extends AbstractHashableAdapter
         if (!empty($params['redis_sentinel'])) {
             $clientOptions['replication'] = 'sentinel';
             $clientOptions['service'] = $params['redis_sentinel'];
+            // For the master; the DSN names only the sentinels
+            $clientOptions['parameters'] = self::authParams($params['auth'] ?? null);
+
+            if ((int) ($params['dbindex'] ?? 0) > 0) {
+                $clientOptions['parameters']['database'] = (int) $params['dbindex'];
+            }
         }
 
         return new Client($connectionParams, $clientOptions);
@@ -358,9 +394,9 @@ final class PredisAdapter extends AbstractHashableAdapter
         $tls = (bool) ($params['tls'] ?? false);
 
         // Cluster mode: build array of connection params per node
-        if (!empty($params['redis_cluster']) && !empty($params['hosts'])) {
+        if (!empty($params['redis_cluster'])) {
             $nodes = [];
-            foreach ($params['hosts'] as $hostSpec) {
+            foreach ($params['hosts'] ?? [($params['host'] ?? '127.0.0.1') . ':' . ($params['port'] ?? 6379)] as $hostSpec) {
                 $parts = explode(':', $hostSpec);
                 $node = [
                     'scheme' => $tls ? 'tls' : 'tcp',

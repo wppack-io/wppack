@@ -126,7 +126,9 @@ final class ApcuAdapter extends AbstractAdapter
         }
 
         $newValue = (int) $value + $offset;
-        apcu_store($key, (string) $newValue);
+        $expiration = apcu_key_info($key);
+        $ttl = ($expiration['ttl'] ?? 0) > 0 ? max(1, $expiration['creation_time'] + $expiration['ttl'] - time()) : 0;
+        apcu_store($key, (string) $newValue, $ttl);
 
         return $newValue;
     }

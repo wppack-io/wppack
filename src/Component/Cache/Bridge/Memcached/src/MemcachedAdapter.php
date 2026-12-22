@@ -30,7 +30,8 @@ final class MemcachedAdapter extends AbstractAdapter
     {
         $result = $this->client->get($key);
 
-        if ($this->client->getResultCode() === \Memcached::RES_NOTFOUND) {
+        // Not found, or no server
+        if ($this->client->getResultCode() !== \Memcached::RES_SUCCESS) {
             return null;
         }
 
@@ -58,6 +59,14 @@ final class MemcachedAdapter extends AbstractAdapter
         return $results;
     }
 
+    /**
+     * Memcached takes more than 30 days for a Unix timestamp.
+     */
+    private static function expiration(int $ttl): int
+    {
+        return $ttl > 2592000 ? time() + $ttl : $ttl;
+    }
+
     protected function doSet(string $key, string $value, int $ttl = 0): bool
     {
         if ($ttl < 0) {
@@ -66,7 +75,7 @@ final class MemcachedAdapter extends AbstractAdapter
             return true;
         }
 
-        return $this->client->set($key, $value, $ttl);
+        return $this->client->set($key, $value, self::expiration($ttl));
     }
 
     protected function doSetMultiple(array $values, int $ttl = 0): array
@@ -81,7 +90,7 @@ final class MemcachedAdapter extends AbstractAdapter
             return array_fill_keys($keys, true);
         }
 
-        $this->client->setMulti($values, $ttl);
+        $this->client->setMulti($values, self::expiration($ttl));
         $success = $this->client->getResultCode() === \Memcached::RES_SUCCESS;
 
         return array_fill_keys($keys, $success);
@@ -93,7 +102,7 @@ final class MemcachedAdapter extends AbstractAdapter
             return true;
         }
 
-        return $this->client->add($key, $value, $ttl);
+        return $this->client->add($key, $value, self::expiration($ttl));
     }
 
     protected function doDelete(string $key): bool

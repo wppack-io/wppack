@@ -287,14 +287,11 @@ define('WPPACK_CACHE_MAX_TTL', 86400); // 24 時間
 - `set()`, `setMultiple()`, `add()`, `addMultiple()`, `replace()` に適用
 - 負の TTL（即時削除）はクランプされず、そのままアダプタに渡される
 - Hash 格納のキーには適用されない（TTL なしで保存される）
-- `increment()` / `decrement()` は値を TTL なしで保存し直すため、適用されない
+- `increment()` / `decrement()` はキーの有効期限を変えないため、適用されない
 
 ### 圧縮
 
-`ObjectCache` は PHP 標準の `serialize()`、または `WPPACK_CACHE_REDIS_SERIALIZER` で選んだ igbinary / msgpack でデータをシリアライズします。igbinary / msgpack には同じ名前の PHP 拡張が必要で、ない場合は `serialize()` を使います。値ごとに形式を記録するため、設定を変えても以前の値を読み取れます。Hash 格納のフィールドは常に `serialize()` を使います。
-
-> [!WARNING]
-> igbinary / msgpack はバイナリを出力します。DynamoDB アダプタは値を文字列属性（UTF-8）で保存するため、これらと併用できません。
+`ObjectCache` は PHP 標準の `serialize()`、または `WPPACK_CACHE_REDIS_SERIALIZER` で選んだ igbinary / msgpack でデータをシリアライズします。igbinary / msgpack には同じ名前の PHP 拡張が必要で、ない場合は `serialize()` を使います。値ごとに形式を記録するため、設定を変えても以前の値を読み取れます。0 以上の整数は、バックエンドで増減できるように数字のまま保存します。Hash 格納のフィールドは常に `serialize()` を使います。
 
 圧縮は phpredis / Relay の `OPT_COMPRESSOR` でアダプタレベルで処理されます。
 
@@ -383,7 +380,7 @@ Hash 格納にはアダプタが `HashableAdapterInterface` を実装してい�
 |------------|:-----------:|------|
 | Redis / Valkey（ext-redis） | 対応 | Standalone / Cluster 両対応 |
 | Redis / Valkey（Relay） | 対応 | Standalone / Cluster 両対応 |
-| Redis / Valkey（Predis） | 対応 | 使用は推奨しない（下記の注意事項を参照） |
+| Redis / Valkey（Predis） | 対応 | Standalone / Cluster 両対応 |
 | Memcached | 非対応 | blob フォールバック（従来動作） |
 | APCu | 非対応 | blob フォールバック（従来動作） |
 | DynamoDB | 非対応 | blob フォールバック（従来動作） |
@@ -392,10 +389,9 @@ Hash 格納にはアダプタが `HashableAdapterInterface` を実装してい�
 
 #### マイグレーション注意事項
 
-- **切り替え時のキャッシュクリア**: 設定を切り替えたら `wp cache flush` を実行してください。Redis は、文字列（blob）のキーへの Hash コマンドと、Hash のキーへの文字列コマンドに `WRONGTYPE` エラーを返します。ext-redis ではキャッシュミスとして扱われ、次に `wp_cache_set()` が呼ばれたときに正しい形式で保存し直します
-- **`wp_cache_add()` は blob で保存**: Hash 戦略は `get()` / `set()` / `delete()` に適用されます。`add()` には適用されません。WordPress は `alloptions` がキャッシュにないとき `wp_cache_add()` で保存するため、キーは blob になり、次に `wp_cache_set()` が呼ばれるまで（autoload のオプションが更新されるまで）Hash 形式になりません。その間、`alloptions` の読み取りはキャッシュミスになります
-- **Predis では有効にしない**: Predis は `WRONGTYPE` エラーを `AdapterException` としてスローします。`alloptions` は WordPress の起動時に読まれるため、キーが blob になるとサイトが動作しなくなります
-- **全サーバーの統一**: ロードバランサー配下の全アプリケーションサーバーで同時に設定を切り替えてください。一部のサーバーだけ有効化すると、blob 形式と Hash 形式が混在し、`WRONGTYPE` エラーが繰り返し発生します
+- **有効にするときのキャッシュクリアは不要**: キャッシュに残っている blob はキャッシュミスとして扱われ、WordPress が `alloptions` を Hash 形式で保存し直します
+- **無効にするときはキャッシュをクリア**: `wp cache flush` を実行してください。残っている Hash はキャッシュミスになり、`wp_cache_add()` では置き換わらないため、autoload のオプションが更新されるまで `alloptions` をデータベースから読むことになります
+- **全サーバーの統一**: ロードバランサー配下の全アプリケーションサーバーで同時に設定を切り替えてください。一部のサーバーだけ有効化すると、blob 形式と Hash 形式が混在し、ほかのサーバーが保存した値がキャッシュミスになります
 
 ### 動作確認
 
@@ -498,4 +494,4 @@ class CacheInvalidator
 | AWS マネージドサービス | — | ElastiCache, MemoryDB | ElastiCache | DynamoDB |
 | コスト | 無料 | サーバーコスト | サーバーコスト | 従量課金 |
 | TTL の精度 | GC 依存 | 正確 | 正確 | DynamoDB TTL |
-| プレフィックス削除 | APCUIterator | SCAN | 制限あり | グループ単位のみ（Query） |
+| プレフィックス削除 | APCUIterator | SCAN | 制限あり | Query（グループ単位）、Scan（全体） |

@@ -18,7 +18,9 @@ use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Cache\ObjectCache;
 use WPPack\Component\Cache\ObjectCacheConfig;
+use WPPack\Component\Cache\Strategy\AllOptionsHashStrategy;
 use WPPack\Component\Cache\Tests\Adapter\InMemoryAdapter;
+use WPPack\Component\Cache\Tests\Adapter\InMemoryHashableAdapter;
 
 final class ObjectCacheTest extends TestCase
 {
@@ -613,6 +615,33 @@ final class ObjectCacheTest extends TestCase
             self::assertEquals(['m' => $data], $reader->getMultiple(['m']));
             self::assertEquals($data, $reader->get('added'));
             self::assertSame(2, $reader->get('count'));
+        }
+    }
+
+    #[Test]
+    public function addStoresAlloptionsAsHash(): void
+    {
+        $adapter = new InMemoryHashableAdapter();
+        $config = new ObjectCacheConfig(prefix: 'wp:', hashStrategies: [new AllOptionsHashStrategy()]);
+        $cache = new ObjectCache($adapter, $config);
+
+        // As wp_load_alloptions() does on an empty cache
+        self::assertTrue($cache->add('alloptions', ['a' => '1', 'b' => '2'], 'options'));
+        self::assertFalse((new ObjectCache($adapter, $config))->add('alloptions', ['c' => '3'], 'options'));
+        self::assertSame(['a' => '1', 'b' => '2'], (new ObjectCache($adapter, $config))->get('alloptions', 'options'));
+
+        // The whole of it is written after the group was flushed
+        $cache->flushGroup('options');
+        $cache->set('alloptions', ['a' => '1', 'b' => '3'], 'options');
+        self::assertSame(['a' => '1', 'b' => '3'], (new ObjectCache($adapter, $config))->get('alloptions', 'options'));
+    }
+
+    #[Test]
+    public function integersKeepTheirType(): void
+    {
+        foreach ([0, 5, -5, '5', '5 ', 5.0, ''] as $value) {
+            $this->cache->set('typed', $value);
+            self::assertSame($value, (new ObjectCache($this->adapter, new ObjectCacheConfig(prefix: 'wp:')))->get('typed'));
         }
     }
 }

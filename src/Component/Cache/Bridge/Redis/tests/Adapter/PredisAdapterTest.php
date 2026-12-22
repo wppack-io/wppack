@@ -298,6 +298,7 @@ final class PredisAdapterTest extends TestCase
     {
         $adapter = new PredisAdapter([
             'redis_sentinel' => 'mymaster',
+            'dbindex' => 3,
             'sentinel_hosts' => [
                 ['host' => '127.0.0.1', 'port' => 26379],
                 ['host' => '127.0.0.1', 'port' => 26380],
@@ -311,6 +312,7 @@ final class PredisAdapterTest extends TestCase
 
         self::assertTrue($adapter->set('wppack_test:sentinel', 'value'));
         self::assertSame('value', $adapter->get('wppack_test:sentinel'));
+        self::assertSame('value', (new PredisAdapter(['host' => '127.0.0.1', 'port' => 6380, 'dbindex' => 3]))->get('wppack_test:sentinel'));
 
         $adapter->delete('wppack_test:sentinel');
         $adapter->close();

@@ -58,11 +58,8 @@ The DynamoDB adapter uses a **composite key** (partition key + sort key). To sup
 |------|-----|------|------|
 | `p` | String (S) | Partition key (HASH) | Group prefix (e.g. `wp:1:posts`) |
 | `k` | String (S) | Sort key (RANGE) | Cache key (e.g. `my_cache_key`) |
-| `v` | String (S) | — | Cache value (serialized string, UTF-8 only) |
+| `v` | String (S) or Binary (B) | — | Cache value (serialized). B when it is not valid UTF-8 |
 | `t` | Number (N) | — | TTL Unix timestamp (the DynamoDB TTL attribute) |
-
-> [!IMPORTANT]
-> Values are stored in a string attribute (S), so storing data that is not valid UTF-8 throws an `AdapterException`. Do not set `WPPACK_CACHE_REDIS_SERIALIZER` to `igbinary` or `msgpack`.
 
 ### Benefits of the composite key
 
@@ -250,13 +247,14 @@ This policy allows all cache operations (read / write / delete / flush).
 | `delete()` | `DeleteItem` | `dynamodb:DeleteItem` |
 | `deleteMultiple()` | `BatchWriteItem` (Delete) | `dynamodb:BatchWriteItem`, `dynamodb:DeleteItem` |
 | `increment()` / `decrement()` | `GetItem` + `PutItem` | `dynamodb:GetItem`, `dynamodb:PutItem` |
-| `flush(prefix)` | `Query` + `BatchWriteItem` | `dynamodb:Query`, `dynamodb:BatchWriteItem`, `dynamodb:DeleteItem` |
+| `flush(prefix)`, one group | `Query` + `BatchWriteItem` | `dynamodb:Query`, `dynamodb:BatchWriteItem`, `dynamodb:DeleteItem` |
+| `flush(prefix)`, whole cache | `Scan` (with a filter) + `BatchWriteItem` | `dynamodb:Scan`, `dynamodb:BatchWriteItem`, `dynamodb:DeleteItem` |
 | `flush('')` | `Scan` + `BatchWriteItem` | `dynamodb:Scan`, `dynamodb:BatchWriteItem`, `dynamodb:DeleteItem` |
 | `isAvailable()` | `DescribeTable` | `dynamodb:DescribeTable` |
 
 ### Restricted policy (without Scan)
 
-In production, we recommend forbidding full table scans (`flush('')`) and allowing only the flush of groups.
+To forbid table scans and allow only the flush of groups, leave out `dynamodb:Scan`.
 
 ```json
 {
@@ -278,8 +276,8 @@ In production, we recommend forbidding full table scans (`flush('')`) and allowi
 }
 ```
 
-> [!TIP]
-> Without `dynamodb:Scan`, `flush('')` of the adapter (deleting all items) fails with an `AdapterException`, but `wp_cache_flush_group()` (deleting a group) works normally. This prevents an unintended deletion of everything in a large table.
+> [!WARNING]
+> Without `dynamodb:Scan`, `wp_cache_flush()` and `flush('')` of the adapter fail with an `AdapterException`; `wp_cache_flush_group()` works. WordPress calls `wp_cache_flush()` itself, for example when it upgrades the database, so use this policy only where that does not happen.
 
 ### Read-only policy
 
@@ -450,17 +448,14 @@ The `splitKey()` method of the adapter splits the key into the partition key (PK
 | Operation | Target | DynamoDB API | Cost |
 |------|------|-------------|--------|
 | `wp_cache_flush_group('posts')` | The posts group of one site | `Query(PK="wp:1:posts")` → `BatchWriteItem` | **Low** (one partition only) |
+| `wp_cache_flush()` | All items under the prefix (`wp:`) | `Scan` (with a filter) → `BatchWriteItem` | **High** (reads the whole table) |
 | `flush('')` of the adapter | All items | `Scan` → `BatchWriteItem` | **High** (the whole table) |
 
-- **With a prefix (group flush)**: Gets the PK with `rtrim(prefix, ':')` → gets the sort keys with `Query` → deletes them with `BatchWriteItem`, 25 at a time
+- **Prefix of a group (group flush)**: Gets the PK with `rtrim(prefix, ':')` → gets the sort keys with `Query` → deletes them with `BatchWriteItem`, 25 at a time
+- **Prefix of the whole cache (`wp_cache_flush()`)**: Loops over `Scan` with the filter `begins_with(p, prefix)` → `BatchWriteItem`. Items with other prefixes stay
 - **Without a prefix (full flush)**: Loops over `Scan` → `BatchWriteItem` (with pagination)
 
 Global groups use `blogId=0`, so a flush of one site does not affect them.
-
-> [!WARNING]
-> `wp_cache_flush()` does not delete any items in DynamoDB (it returns `true`). `ObjectCache` passes the prefix (`wp:`), but the adapter treats it as a query for the partition key `wp`, which matches no items. To delete all items, call `flush('')` on the adapter:
->
-> `Adapter::fromDsn(CACHE_DSN)->flush('');`
 
 ## How TTL works
 
@@ -620,10 +615,9 @@ To add an in-memory cache in front of DynamoDB, consider [DAX](https://docs.aws.
 
 ### Notes on large flushes
 
-- `flush('')` (deleting everything) uses `Scan` and reads the whole table
+- `wp_cache_flush()` and `flush('')` (deleting everything) use `Scan` and read the whole table
 - With many items, it consumes many read capacity units
 - Whenever possible, delete by group with `flushGroup()`
-- In production, we recommend leaving `dynamodb:Scan` out of the IAM policy
 
 ### Cost optimization
 
@@ -631,8 +625,8 @@ To add an in-memory cache in front of DynamoDB, consider [DAX](https://docs.aws.
 |------|------------|-------------|
 | `get()` | 0.5 RCU (eventually consistent) / 1 RCU (strongly consistent) | The adapter uses strong consistency |
 | `set()` | 1 WCU (below 1 KB) | Large values cost in proportion to their size |
-| `flush(prefix)` | Query RCU + Delete WCU | In proportion to the group size |
-| `flush('')` | Scan RCU + Delete WCU | **In proportion to the whole table** |
+| Group flush | Query RCU + Delete WCU | In proportion to the group size |
+| `wp_cache_flush()` / `flush('')` | Scan RCU + Delete WCU | **In proportion to the whole table** |
 
 > [!TIP]
 > The free tier of DynamoDB includes 25 GB of storage and 25 WCU / 25 RCU (provisioned) per month. Small sites can run within the free tier.
