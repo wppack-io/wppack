@@ -25,6 +25,8 @@ final class PathParser
      * Examples:
      *   "userName" → ["userName"]
      *   "name.givenName" → ["name", "givenName"]
+     *   "urn:...:enterprise:2.0:User:department" → ["urn:...:enterprise:2.0:User", "department"]
+     *   "urn:...:core:2.0:User:userName" → ["userName"]
      *   "emails[type eq \"work\"].value" → ["emails", "value"] (filter ignored for simplicity)
      *
      * @return list<string>
@@ -41,13 +43,45 @@ final class PathParser
             throw new InvalidPatchException(sprintf('Invalid attribute path: "%s".', $path), 'invalidPath');
         }
 
+        // The name of a schema holds dots itself, and ends with its resource type
+        $schema = [];
+        if (preg_match('/^(urn:.+:\d+\.\d+:[^:.]+)(?:[:.](.+))?$/i', $cleaned, $matches) === 1) {
+            $cleaned = $matches[2] ?? '';
+
+            if ($cleaned === '') {
+                return [$matches[1]];
+            }
+
+            // The attributes of the core schemas are the resource's own
+            $schema = str_contains(strtolower($matches[1]), ':schemas:core:') ? [] : [$matches[1]];
+        }
+
         $segments = array_values(array_filter(explode('.', $cleaned), static fn(string $s): bool => $s !== ''));
 
         if ($segments === []) {
             throw new InvalidPatchException(sprintf('Invalid attribute path: "%s".', $path), 'invalidPath');
         }
 
-        return $segments;
+        return [...$schema, ...$segments];
+    }
+
+    /**
+     * The value at the given path, or null.
+     *
+     * @param array<string, mixed> $data
+     * @param list<string> $segments
+     */
+    public static function getValueAtPath(array $data, array $segments): mixed
+    {
+        foreach ($segments as $segment) {
+            if (!\is_array($data) || !isset($data[$segment])) {
+                return null;
+            }
+
+            $data = $data[$segment];
+        }
+
+        return $data;
     }
 
     /**

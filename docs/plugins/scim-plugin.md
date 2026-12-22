@@ -130,7 +130,7 @@ In addition to the default SCIM attribute mapping, custom SCIM attributes can be
 
 ### Declarative mapping (ScimAttributeMapping)
 
-`ScimAttributeMapping` maps the name of a SCIM attribute at the top level of the resource to a WordPress meta key:
+`ScimAttributeMapping` maps a SCIM attribute to a WordPress meta key:
 
 ```php
 use WPPack\Component\Scim\Mapping\ScimAttributeMapping;
@@ -140,13 +140,13 @@ use WPPack\Component\Scim\Mapping\UserAttributeMapper;
 $builder->findDefinition(UserAttributeMapper::class)
     ->setArgument('$customMappings', [
         new ScimAttributeMapping('userType', 'user_type'),
-        new ScimAttributeMapping('preferredLanguage', 'preferred_language'),
+        new ScimAttributeMapping('urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department', 'department'),
     ]);
 ```
 
-Only attributes with a string value are mapped. They are sanitized with `sanitize_text_field()` and saved as user meta. The saved values are also part of the data that PATCH changes are applied to. They are not included in SCIM responses.
+Only attributes with a string value are mapped. They are sanitized with `sanitize_text_field()` and saved as user meta. The saved values are also part of the data that PATCH changes are applied to. They are included in SCIM responses.
 
-Nested attributes, such as those of the Enterprise extension (`urn:ietf:params:scim:schemas:extension:enterprise:2.0:User`), cannot be mapped this way. Handle them with the event below.
+Write a nested attribute with a `.` (`name.middleName`), and an attribute of a schema extension after the schema's name and a `:`, as in the example.
 
 ### Customizing with events
 

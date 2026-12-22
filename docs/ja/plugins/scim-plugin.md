@@ -128,7 +128,7 @@ src/Plugin/ScimPlugin/
 
 ### 宣言的マッピング（ScimAttributeMapping）
 
-`ScimAttributeMapping` で、リソース直下の SCIM 属性名と WordPress メタキーの対応を定義します:
+`ScimAttributeMapping` で、SCIM 属性と WordPress メタキーの対応を定義します:
 
 ```php
 use WPPack\Component\Scim\Mapping\ScimAttributeMapping;
@@ -138,13 +138,13 @@ use WPPack\Component\Scim\Mapping\UserAttributeMapper;
 $builder->findDefinition(UserAttributeMapper::class)
     ->setArgument('$customMappings', [
         new ScimAttributeMapping('userType', 'user_type'),
-        new ScimAttributeMapping('preferredLanguage', 'preferred_language'),
+        new ScimAttributeMapping('urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department', 'department'),
     ]);
 ```
 
-値が文字列の属性だけを対象とし、`sanitize_text_field()` でサニタイズしてユーザーメタに保存します。保存した値は、PATCH の差分を適用する元のデータにも使います。SCIM レスポンスには含まれません。
+値が文字列の属性だけを対象とし、`sanitize_text_field()` でサニタイズしてユーザーメタに保存します。保存した値は、PATCH の差分を適用する元のデータにも使います。SCIM レスポンスにも含まれます。
 
-Enterprise 拡張（`urn:ietf:params:scim:schemas:extension:enterprise:2.0:User`）のような入れ子の属性には使えません。次のイベントで処理してください。
+入れ子の属性は `.` で（`name.middleName`）、スキーマ拡張の属性は、例のようにスキーマ名の後に `:` を付けて書きます。
 
 ### イベントによるカスタマイズ
 

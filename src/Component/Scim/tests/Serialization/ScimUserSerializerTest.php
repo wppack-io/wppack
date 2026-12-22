@@ -264,4 +264,22 @@ final class ScimUserSerializerTest extends TestCase
 
         self::assertSame('/scim/v2/Users/' . $user->ID, $result['meta']['location']);
     }
+
+    #[Test]
+    public function includesTheAttributesOfMappingsAndListeners(): void
+    {
+        $enterprise = 'urn:ietf:params:scim:schemas:extension:enterprise:2.0:User';
+        $user = $this->createUser('scim_custom');
+        $result = $this->serializer($this->baseAttributes($user->user_login) + [
+            'userType' => 'Employee',
+            'id' => 'not the mapper\'s',
+            $enterprise => ['department' => 'Sales'],
+        ])->serialize($user);
+
+        self::assertSame('Employee', $result['userType']);
+        self::assertSame(['department' => 'Sales'], $result[$enterprise]);
+        self::assertSame([ScimConstants::USER_SCHEMA, $enterprise], $result['schemas']);
+        self::assertSame((string) $user->ID, $result['id']);
+        self::assertArrayNotHasKey('lastModified', $result);
+    }
 }

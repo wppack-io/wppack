@@ -17,6 +17,7 @@ use Psr\EventDispatcher\EventDispatcherInterface;
 use WPPack\Component\Sanitizer\Sanitizer;
 use WPPack\Component\Scim\Event\ScimUserAttributesMappedEvent;
 use WPPack\Component\Scim\Event\ScimUserSerializedEvent;
+use WPPack\Component\Scim\Patch\PathParser;
 use WPPack\Component\Scim\Schema\ScimConstants;
 use WPPack\Component\User\UserRepositoryInterface;
 
@@ -91,7 +92,8 @@ readonly class UserAttributeMapper implements UserAttributeMapperInterface
 
         // Apply custom mappings
         foreach ($this->customMappings as $mapping) {
-            $value = $scimAttributes[$mapping->scimPath] ?? null;
+            $value = $scimAttributes[$mapping->scimPath]
+                ?? PathParser::getValueAtPath($scimAttributes, PathParser::parse($mapping->scimPath));
 
             if ($value !== null && \is_string($value)) {
                 $meta[$mapping->metaKey] = $this->sanitizer->text($value);
@@ -142,7 +144,7 @@ readonly class UserAttributeMapper implements UserAttributeMapperInterface
             $value = $this->userRepository->getMeta($user->ID, $mapping->metaKey, true);
 
             if (\is_string($value) && $value !== '') {
-                $scimAttributes[$mapping->scimPath] = $value;
+                $scimAttributes = PathParser::setValueAtPath($scimAttributes, PathParser::parse($mapping->scimPath), $value);
             }
         }
 

@@ -142,11 +142,11 @@ use WPPack\Component\Scim\Mapping\UserAttributeMapper;
 $builder->findDefinition(UserAttributeMapper::class)
     ->setArgument('$customMappings', [
         new ScimAttributeMapping('userType', 'user_type'),
-        new ScimAttributeMapping('preferredLanguage', 'preferred_language'),
+        new ScimAttributeMapping('urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department', 'department'),
     ]);
 ```
 
-使えるのは、リソース直下にあって値が文字列の属性だけです。Enterprise 拡張のような入れ子の属性は、次のイベントで処理してください。
+対象は、値が文字列の属性です。入れ子の属性は `.` で（`name.middleName`）、スキーマ拡張の属性はスキーマ名の後に `:` を付けて書きます。
 
 #### イベントによるカスタマイズ
 

@@ -268,4 +268,25 @@ final class UserAttributeMapperTest extends TestCase
             wp_delete_user($userId);
         }
     }
+
+    #[Test]
+    public function mapsAnAttributeOfTheEnterpriseExtensionBothWays(): void
+    {
+        $enterprise = 'urn:ietf:params:scim:schemas:extension:enterprise:2.0:User';
+        $mapper = new UserAttributeMapper($this->userRepository, $this->sanitizer, $this->dispatcher, [
+            new ScimAttributeMapping($enterprise . ':department', 'wp_department'),
+        ]);
+
+        $mapped = $mapper->toWordPress([$enterprise => ['department' => 'Sales']]);
+        self::assertSame('Sales', $mapped['meta']['wp_department']);
+
+        // Entra ID names it in one key, too
+        $mapped = $mapper->toWordPress([$enterprise . ':department' => 'Sales']);
+        self::assertSame('Sales', $mapped['meta']['wp_department']);
+
+        $userId = (int) wp_insert_user(['user_login' => 'scim_ent_' . uniqid(), 'user_pass' => wp_generate_password()]);
+        update_user_meta($userId, 'wp_department', 'Sales');
+        self::assertSame(['department' => 'Sales'], $mapper->toScim(new \WP_User($userId))[$enterprise]);
+        wp_delete_user($userId);
+    }
 }

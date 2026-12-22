@@ -20,6 +20,12 @@ use WPPack\Component\Scim\Schema\ScimConstants;
 
 final readonly class ScimUserSerializer
 {
+    /** Attributes with rules of their own below, or that only the server sets */
+    private const CORE_ATTRIBUTES = [
+        'externalId', 'userName', 'name', 'displayName', 'nickName', 'profileUrl', 'emails', 'active',
+        'locale', 'timezone', 'title', 'lastModified', 'schemas', 'id', 'groups', 'meta',
+    ];
+
     public function __construct(
         private UserAttributeMapperInterface $mapper,
         private RoleProvider $roleProvider,
@@ -67,6 +73,18 @@ final readonly class ScimUserSerializer
 
         if ($scimAttributes['title'] !== null) {
             $resource['title'] = $scimAttributes['title'];
+        }
+
+        // What custom mappings and ScimUserSerializedEvent listeners added
+        foreach (array_diff_key($scimAttributes, array_flip(self::CORE_ATTRIBUTES)) as $name => $value) {
+            if ($value === null || isset($resource[$name])) {
+                continue;
+            }
+
+            $resource[$name] = $value;
+            if (str_starts_with($name, 'urn:')) {
+                $resource['schemas'][] = $name;
+            }
         }
 
         $resource['groups'] = $this->serializeGroups($user, $baseUrl);

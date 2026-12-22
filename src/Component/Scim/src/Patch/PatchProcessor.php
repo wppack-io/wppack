@@ -108,7 +108,7 @@ final class PatchProcessor
         $segments = PathParser::parse($operation->path);
 
         // For multi-valued attributes, append instead of replace
-        $existing = self::getValueAtPath($resource, $segments);
+        $existing = PathParser::getValueAtPath($resource, $segments);
         if (\is_array($existing) && array_is_list($existing) && \is_array($operation->value)) {
             return PathParser::setValueAtPath($resource, $segments, array_merge($existing, $operation->value));
         }
@@ -161,7 +161,7 @@ final class PatchProcessor
 
         // Targeted removal from multi-valued attributes (e.g. Azure AD group member removal)
         if ($operation->value !== null && \is_array($operation->value)) {
-            $existing = self::getValueAtPath($resource, $segments);
+            $existing = PathParser::getValueAtPath($resource, $segments);
             if (\is_array($existing) && array_is_list($existing)) {
                 $valuesToRemove = [];
                 foreach ($operation->value as $item) {
@@ -199,7 +199,7 @@ final class PatchProcessor
     {
         $segments = PathParser::parse($attribute);
         $filter = $this->filterParser->parse($filterExpression);
-        $existing = self::getValueAtPath($resource, $segments);
+        $existing = PathParser::getValueAtPath($resource, $segments);
         $values = \is_array($existing) && array_is_list($existing) ? $existing : [];
         $matched = false;
 
@@ -319,25 +319,9 @@ final class PatchProcessor
         };
     }
 
-    /**
-     * @param array<string, mixed> $data
-     * @param list<string> $segments
-     */
-    private static function getValueAtPath(array $data, array $segments): mixed
-    {
-        foreach ($segments as $segment) {
-            if (!\is_array($data) || !isset($data[$segment])) {
-                return null;
-            }
-            $data = $data[$segment];
-        }
-
-        return $data;
-    }
-
     private function checkImmutablePath(string $path): void
     {
-        $rootAttribute = explode('.', $path)[0];
+        $rootAttribute = PathParser::parse($path)[0];
         if (\in_array($rootAttribute, self::IMMUTABLE_ATTRIBUTES, true)) {
             throw new MutabilityException(sprintf('Attribute "%s" is immutable.', $rootAttribute));
         }

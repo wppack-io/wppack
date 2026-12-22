@@ -160,4 +160,16 @@ final class PathParserTest extends TestCase
             PathParser::removeValueAtPath(['x' => 1], []),
         );
     }
+
+    #[Test]
+    public function parsesPathsThatNameTheirSchema(): void
+    {
+        $enterprise = 'urn:ietf:params:scim:schemas:extension:enterprise:2.0:User';
+
+        self::assertSame([$enterprise, 'department'], PathParser::parse($enterprise . ':department'));
+        self::assertSame([$enterprise, 'department'], PathParser::parse($enterprise . '.department'));
+        self::assertSame([$enterprise, 'manager', 'value'], PathParser::parse($enterprise . ':manager.value'));
+        self::assertSame([$enterprise], PathParser::parse($enterprise));
+        self::assertSame(['name', 'givenName'], PathParser::parse('urn:ietf:params:scim:schemas:core:2.0:User:name.givenName'));
+    }
 }
