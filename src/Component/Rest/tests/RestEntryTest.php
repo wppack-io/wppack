@@ -15,9 +15,11 @@ namespace WPPack\Component\Rest\Tests;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\HttpFoundation\Response;
 use WPPack\Component\Rest\Attribute\Permission;
 use WPPack\Component\Rest\RestEntry;
 use WPPack\Component\Rest\RestParamEntry;
+use WPPack\Component\Role\Exception\AccessDeniedException;
 
 final class RestEntryTest extends TestCase
 {
@@ -239,5 +241,25 @@ final class RestEntryTest extends TestCase
         $this->expectExceptionMessage('REST route "test/v1/guarded" declares a permission callback but has no controller');
 
         $entry->register();
+    }
+
+    #[Test]
+    public function responseKeepsItsContentAndAccessDeniedIsForbidden(): void
+    {
+        $handlers = [
+            'json' => static fn() => new Response('{"a":1}'),
+            'text' => static fn() => new Response('plain'),
+            'denied' => static fn() => throw new AccessDeniedException('No.'),
+        ];
+
+        foreach ($handlers as $name => $handler) {
+            (new RestEntry('test/v1', '/' . $name, ['GET'], new Permission(public: true), [], $handler))->register();
+        }
+
+        $request = static fn(string $name): \WP_REST_Response => rest_get_server()->dispatch(new \WP_REST_Request('GET', '/test/v1/' . $name));
+
+        self::assertSame('{"a":1}', json_encode($request('json')->get_data()));
+        self::assertSame('plain', $request('text')->get_data());
+        self::assertSame(403, $request('denied')->get_status());
     }
 }

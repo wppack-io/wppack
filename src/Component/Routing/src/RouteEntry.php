@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Component\Routing;
 
 use WPPack\Component\HttpFoundation\BinaryFileResponse;
+use WPPack\Component\HttpFoundation\Exception\ForbiddenException;
 use WPPack\Component\HttpFoundation\Exception\HttpException;
 use WPPack\Component\HttpFoundation\Exception\NotFoundException;
 use WPPack\Component\HttpFoundation\JsonResponse;
@@ -21,6 +22,7 @@ use WPPack\Component\HttpFoundation\RedirectResponse;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\HttpFoundation\Response;
 use WPPack\Component\Mime\MimeTypes;
+use WPPack\Component\Role\Exception\AccessDeniedException;
 use WPPack\Component\Routing\Response\BlockTemplateResponse;
 use WPPack\Component\Routing\Response\TemplateResponse;
 
@@ -90,15 +92,21 @@ final class RouteEntry
             return;
         }
 
-        foreach ($this->queryVars as $var) {
-            $value = get_query_var($var);
-            if ($value !== '' && $value !== false) {
-                $this->redirectTrailingSlash();
-                $this->dispatch();
-
-                return;
-            }
+        if ($this->isMatched()) {
+            $this->redirectTrailingSlash();
+            $this->dispatch();
         }
+    }
+
+    /**
+     * Whether WordPress matched the URL to the rewrite rule of this route.
+     * Its query vars do not tell: routes may share a name ({id}), and
+     * WordPress itself fills some on every page (year, page, ...).
+     */
+    private function isMatched(): bool
+    {
+        return ($GLOBALS['wp'] ?? null) instanceof \WP
+            && $GLOBALS['wp']->matched_rule === $this->regex;
     }
 
     /**
@@ -111,14 +119,7 @@ final class RouteEntry
             return false;
         }
 
-        foreach ($this->queryVars as $var) {
-            $value = get_query_var($var);
-            if ($value !== '' && $value !== false) {
-                return $this->normalizeTrailingSlash($redirectUrl);
-            }
-        }
-
-        return $redirectUrl;
+        return $this->isMatched() ? $this->normalizeTrailingSlash($redirectUrl) : $redirectUrl;
     }
 
     private function normalizeTrailingSlash(string $url): string
@@ -240,6 +241,9 @@ final class RouteEntry
             $this->sendResponse($response);
         } catch (HttpException $e) {
             $this->handleException($e);
+        } catch (AccessDeniedException $e) {
+            // denyAccessUnlessGranted() in the controller
+            $this->handleException(new ForbiddenException($e->getMessage()));
         }
     }
 

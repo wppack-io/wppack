@@ -186,4 +186,23 @@ class TypedTestShortcode extends AbstractShortcode
     {
         return sprintf('%d|%s', $atts['count'], $atts['enabled'] ? 'true' : 'false');
     }
+
+    #[Test]
+    public function invalidAttributeValueFallsBackToTheDefault(): void
+    {
+        $shortcode = new #[AsShortcode(name: 'typo')] class extends AbstractShortcode {
+            protected function configureAttributes(OptionsResolver $resolver): void
+            {
+                $resolver->setDefaults(['size' => 'small', 'text' => '']);
+                $resolver->setAllowedValues('size', ['small', 'large']);
+            }
+
+            public function render(array $atts, string $content): string
+            {
+                return '';
+            }
+        };
+
+        self::assertSame(['size' => 'small', 'text' => 'x'], $shortcode->resolveAttributes(['size' => 'lagre', 'text' => 'x']));
+    }
 }

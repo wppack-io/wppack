@@ -103,10 +103,9 @@ name: 'product_list'
 
 ### Naming parameters
 
-The name in `{param}` becomes a WordPress query variable as is. A request matches a route when any of the route's query variables has a value. For this reason, note the following two points.
+The name in `{param}` becomes a WordPress query variable as is. A request runs a route when WordPress matched its URL to the rewrite rule of that route, so different routes can use the same name, such as `/events/{event_year}` and `/events/{event_year}/{event_slug}`. A query string such as `?event_year=2024` on another URL does not run the route.
 
-- **Do not use the names of standard WordPress query variables**, such as `year`, `day`, `page`, `name`, and `p`. Variables that WordPress converts to integers, `year` in particular, are `0` on every page, so the route would run on every page of the site.
-- **Do not use the same name in different routes.** If you register both `/events/{event_year}` and `/events/{event_year}/{event_slug}`, both controllers run for either URL. Use separate names, such as `/events/{archive_year}` and `/events/{event_year}/{event_slug}`.
+The names of standard WordPress query variables, such as `year`, `name`, and `p`, work too, but WordPress also uses their values for the main query. `/events/{year}`, for example, makes the main query an archive of that year. Use names of your own if you do not want this.
 
 ### Trailing slash
 
@@ -348,7 +347,7 @@ class EventByYearController
 
 ## AbstractController
 
-Provides helper methods similar to Symfony's `AbstractController`. Using it is optional — a controller can be a POPO (plain old PHP object) and return responses created with `new`. Extending `AbstractController` requires the `wppack/security` package to be installed, even if you do not use the Security features.
+Provides helper methods similar to Symfony's `AbstractController`. Using it is optional — a controller can be a POPO (plain old PHP object) and return responses created with `new`.
 
 ```php
 use WPPack\Component\HttpFoundation\Exception\NotFoundException;
@@ -389,7 +388,7 @@ class ShowProductController extends AbstractController
 | `$this->getUser()` | `?\WP_User` | Get the authenticated user |
 | `$this->getUserId()` | `int` | Get the ID of the authenticated user (`0` if not logged in) |
 | `$this->isGranted($attribute, $subject)` | `bool` | Permission check |
-| `$this->denyAccessUnlessGranted($attribute, $subject, $message)` | `void` | Throws an exception without permission |
+| `$this->denyAccessUnlessGranted($attribute, $subject, $message)` | `void` | Throws an exception without permission (403) |
 
 ### Example with a multi-action controller
 
@@ -430,7 +429,7 @@ class EventController extends AbstractController
 
 ## Error handling
 
-When a controller throws an `HttpException`, the Routing component catches it and shows the appropriate error page. It does not catch exceptions other than `HttpException`.
+When a controller throws an `HttpException`, the Routing component catches it and shows the appropriate error page. The `AccessDeniedException` thrown by `denyAccessUnlessGranted()` is handled as a `ForbiddenException` (403). Other exceptions are not caught.
 
 ### Basic usage
 
@@ -816,7 +815,7 @@ A class that extends `AbstractController` can use the following Security methods
 - `$this->isGranted($attribute, $subject)` — permission check (`bool`)
 - `$this->denyAccessUnlessGranted($attribute, $subject, $message)` — throw `WPPack\Component\Security\Exception\AccessDeniedException` without permission
 
-`AccessDeniedException` is not an `HttpException`, so it is not converted to a 403 error page. To return a 403, use `#[IsGranted]`, or check the result of `isGranted()` and throw `ForbiddenException`.
+`AccessDeniedException` is handled as a `ForbiddenException` (403) by the [error handling](#error-handling).
 
 ### Setup
 
@@ -951,11 +950,11 @@ Keep them in a separate directory from REST API controllers (`src/Rest/Controlle
 - **HttpFoundation Component** — Request/Response foundation
 - **Mime Component** — used to detect the MIME type in `BinaryFileResponse`
 - **Role Component** — used for `#[IsGranted]`
+- **Security Component** — used for `AbstractController`, `#[CurrentUser]` injection, and `getUser()` / `isGranted()`
 
 ### Recommended
 
 - **Hook Component** — used for Named Hook attributes
 - **DependencyInjection Component** — used for DI in controllers
-- **Security Component** — used for `AbstractController`, `#[CurrentUser]` injection, and `getUser()` / `isGranted()`
 - **Templating Component** — used for template rendering with `render()` / `renderView()`
 - **Option Component** — used for `RouteRegistry::invalidate()`

@@ -44,6 +44,7 @@ final class RouteRegistryTest extends TestCase
 
     protected function tearDown(): void
     {
+        $GLOBALS['wp']->matched_rule = null;
         remove_all_filters('redirect_canonical');
     }
 
@@ -393,6 +394,7 @@ final class RouteRegistryTest extends TestCase
 
         // Simulate WordPress setting query vars
         set_query_var('item_slug', 'test-item');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertSame($request, $controller->capturedRequest);
@@ -428,6 +430,7 @@ final class RouteRegistryTest extends TestCase
         $entry = $routes['inject_user'];
 
         set_query_var('profile_page', '1');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertSame($user, $controller->capturedUser);
@@ -457,6 +460,7 @@ final class RouteRegistryTest extends TestCase
         $entry = $routes['resolve_params'];
 
         set_query_var('item_slug', 'my-item');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertSame('my-item', $controller->capturedSlug);
@@ -499,6 +503,7 @@ final class RouteRegistryTest extends TestCase
         $entry = $routes['inject_all'];
 
         set_query_var('item_slug', 'test-slug');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertSame($user, $controller->capturedUser);
@@ -531,6 +536,7 @@ final class RouteRegistryTest extends TestCase
         $entry = $routes['invoke_inject'];
 
         set_query_var('item_slug', 'invoke-item');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertSame($request, $controller->capturedRequest);
@@ -564,6 +570,7 @@ final class RouteRegistryTest extends TestCase
         $entry = $routes['no_security_user'];
 
         set_query_var('no_security_page', '1');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertTrue($controller->called);
@@ -598,6 +605,7 @@ final class RouteRegistryTest extends TestCase
         $entry = $routes['set_security'];
 
         set_query_var('secure_page', '1');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertSame($user, $controller->capturedUser);
@@ -632,6 +640,7 @@ final class RouteRegistryTest extends TestCase
         $entry = $routes['renderer_test'];
 
         set_query_var('renderer_page', '1');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertSame('<p>test</p>', $controller->result);
@@ -661,6 +670,7 @@ final class RouteRegistryTest extends TestCase
         $entry = $routes['snake_case_test'];
 
         set_query_var('product_name', 'test-product');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertSame('test-product', $controller->capturedValue);
@@ -762,6 +772,7 @@ final class RouteRegistryTest extends TestCase
         $entry = $routes['no_request'];
 
         set_query_var('slug', 'test');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertTrue($controller->called);
@@ -793,6 +804,7 @@ final class RouteRegistryTest extends TestCase
         $entry = $routes['is_granted_allow'];
 
         set_query_var('granted_page', '1');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertTrue($controller->called);
@@ -824,6 +836,7 @@ final class RouteRegistryTest extends TestCase
         $entry = $routes['is_granted_deny'];
 
         set_query_var('granted_deny_page', '1');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
 
         // ForbiddenException is caught by RouteEntry::dispatch() and handled via wp_die
         ob_start();
@@ -858,6 +871,7 @@ final class RouteRegistryTest extends TestCase
         $entry = $routes['class_granted'];
 
         set_query_var('class_granted_page', '1');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
 
         // ForbiddenException is caught by RouteEntry::dispatch() and handled via wp_die
         ob_start();
@@ -999,6 +1013,7 @@ final class RouteRegistryTest extends TestCase
         $entry = $registry->get('inject_path_params');
 
         set_query_var('product_slug', 'my-product');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertSame('my-product', $controller->capturedSlug);
@@ -1025,6 +1040,7 @@ final class RouteRegistryTest extends TestCase
 
         set_query_var('year', '2024');
         set_query_var('month', '03');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertSame('2024', $request->attributes->get('year'));
@@ -1098,6 +1114,7 @@ final class RouteRegistryTest extends TestCase
         self::assertSame(['_route_add_static'], $entry->queryVars);
 
         set_query_var('_route_add_static', '1');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertTrue($controller->called);
@@ -1123,6 +1140,7 @@ final class RouteRegistryTest extends TestCase
 
         $entry = $registry->get('add_method');
         set_query_var('_route_add_method', '1');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertFalse($controller->called);
@@ -1148,6 +1166,7 @@ final class RouteRegistryTest extends TestCase
 
         $entry = $registry->get('add_method_ok');
         set_query_var('_route_add_method_ok', '1');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertTrue($controller->called);
@@ -1175,6 +1194,7 @@ final class RouteRegistryTest extends TestCase
         self::assertSame(['product_slug'], $entry->queryVars);
 
         set_query_var('product_slug', 'my-product');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertSame('my-product', $controller->capturedSlug);
@@ -1248,6 +1268,7 @@ final class RouteRegistryTest extends TestCase
 
         $entry = $registry->get('add_granted_deny');
         set_query_var('_route_add_granted_deny', '1');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
 
         ob_start();
         $entry->handleTemplateRedirect();
@@ -1280,6 +1301,7 @@ final class RouteRegistryTest extends TestCase
 
         $entry = $registry->get('add_secure');
         set_query_var('_route_add_secure', '1');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertSame($user, $controller->capturedUser);
@@ -1303,6 +1325,7 @@ final class RouteRegistryTest extends TestCase
         $registry->register($controller);
 
         set_query_var('canonical_slug', 'test-value');
+        $GLOBALS['wp']->matched_rule = RouteEntry::compilePath('/canonical/{canonical_slug}');
 
         $result = apply_filters('redirect_canonical', 'https://example.com/canonical/test-value/', 'https://example.com/canonical/test-value');
 
@@ -1350,6 +1373,7 @@ final class RouteRegistryTest extends TestCase
 
         // Only route A matches
         set_query_var('multi_a_slug', 'matched');
+        $GLOBALS['wp']->matched_rule = RouteEntry::compilePath('/multi-a/{multi_a_slug}');
 
         $result = apply_filters('redirect_canonical', 'https://example.com/multi-a/matched/', 'https://example.com/multi-a/matched');
 
@@ -1398,6 +1422,7 @@ final class RouteRegistryTest extends TestCase
 
         // Static path uses sentinel query var
         set_query_var('_route_canonical_sentinel', '1');
+        $GLOBALS['wp']->matched_rule = RouteEntry::compilePath('/static/page');
 
         $result = apply_filters('redirect_canonical', 'https://example.com/static/page/', 'https://example.com/static/page');
 
@@ -1418,6 +1443,7 @@ final class RouteRegistryTest extends TestCase
         $registry->addRoute('/api-route/{api_slug}', $controller, name: 'add_canonical');
 
         set_query_var('api_slug', 'test');
+        $GLOBALS['wp']->matched_rule = RouteEntry::compilePath('/api-route/{api_slug}');
 
         $result = apply_filters('redirect_canonical', 'https://example.com/api-route/test/', 'https://example.com/api-route/test');
 
@@ -1438,6 +1464,7 @@ final class RouteRegistryTest extends TestCase
         $registry->register($controller);
 
         set_query_var('trailing_slug', 'test');
+        $GLOBALS['wp']->matched_rule = RouteEntry::compilePath('/trailing/{trailing_slug}/');
 
         $result = apply_filters('redirect_canonical', 'https://example.com/trailing/test', 'https://example.com/trailing/test');
 

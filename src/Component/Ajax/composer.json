@@ -7,10 +7,8 @@
     "php": "^8.2",
     "wordpress/core-implementation": "^7.2",
     "wppack/http-foundation": "^1.0",
-    "wppack/role": "^1.0"
-  },
-  "suggest": {
-    "wppack/security": "Required for #[CurrentUser] injection and AbstractAjaxController"
+    "wppack/role": "^1.0",
+    "wppack/security": "^1.0"
   },
   "autoload": {
     "psr-4": {

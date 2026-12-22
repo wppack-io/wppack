@@ -98,7 +98,7 @@ Arguments of `RestRegistry`:
 | `security` | `?Security` | `#[CurrentUser]` injection and the Security methods of `AbstractRestController` |
 | `isGrantedChecker` | `?IsGrantedChecker` | Decides `#[IsGranted]`. If omitted, `current_user_can()` is used |
 
-Extending `AbstractRestController` requires the `wppack/security` package to be installed, even if you do not use the Security features. You can also return a `JsonResponse` or an array directly without extending it.
+Extending `AbstractRestController` is optional. You can also return a `JsonResponse` or an array directly without extending it.
 
 ### DI container integration
 
@@ -230,10 +230,11 @@ All `#[IsGranted]` attributes on the class and the method, and the `#[Permission
 ```
 Return value of the controller method → conversion for the WP REST API
 ├── JsonResponse            → WP_REST_Response (data + status + headers)
-├── Response                → WP_REST_Response (status + headers; the body is not sent)
+├── Response                → WP_REST_Response (body + status + headers; a JSON body is decoded)
 ├── array and other values  → converted with rest_ensure_response()
 ├── null                    → 204 No Content
-└── throw HttpException     → converted to WP_Error
+├── throw HttpException     → converted to WP_Error
+└── throw AccessDeniedException → converted to WP_Error (403)
 ```
 
 ### `AbstractRestController` helpers
@@ -245,7 +246,7 @@ Return value of the controller method → conversion for the WP REST API
 | `noContent($headers)` | `Response` | 204 |
 | `response($data, $statusCode, $headers)` | `Response` | 200 (default) |
 
-The `$data` passed to `response()` is not included in the REST API response. Use `json()` to return a body.
+A string passed to `response()` as `$data` is used as the body as is, and any other value is encoded as JSON. The REST API sends the body as JSON: a body that is valid JSON is returned as that data, and any other body as a JSON string.
 
 ### Using Security
 
@@ -262,7 +263,7 @@ public function me(#[CurrentUser] \WP_User $user): JsonResponse
 }
 ```
 
-The `AccessDeniedException` thrown by `denyAccessUnlessGranted()` is not an `HttpException`, so it is not converted to a `WP_Error`. To return a 403, use `#[IsGranted]`, or check the result of `isGranted()` and throw `ForbiddenException`.
+The `AccessDeniedException` thrown by `denyAccessUnlessGranted()` is converted to a `WP_Error` with the code `http_forbidden` and the status 403.
 
 ## Request
 

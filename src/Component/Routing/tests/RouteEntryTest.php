@@ -17,10 +17,12 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\HttpFoundation\Exception\ForbiddenException;
+use WPPack\Component\HttpFoundation\Exception\HttpException;
 use WPPack\Component\HttpFoundation\Exception\NotFoundException;
 use WPPack\Component\HttpFoundation\JsonResponse;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\HttpFoundation\Response;
+use WPPack\Component\Role\Exception\AccessDeniedException;
 use WPPack\Component\Routing\Response\BlockTemplateResponse;
 use WPPack\Component\Routing\Response\TemplateResponse;
 use WPPack\Component\Routing\RouteEntry;
@@ -42,6 +44,7 @@ final class RouteEntryTest extends TestCase
 
     protected function tearDown(): void
     {
+        $GLOBALS['wp']->matched_rule = null;
         if ($this->wpDieFilter !== null) {
             remove_filter('wp_die_handler', $this->wpDieFilter, \PHP_INT_MAX);
             remove_filter('wp_die_ajax_handler', $this->wpDieFilter, \PHP_INT_MAX);
@@ -396,6 +399,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('test_slug', 'hello');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertTrue($called);
@@ -452,6 +456,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('test_slug', 'hello');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertSame('/custom/template.php', $entry->filterTemplateInclude('/original/template.php'));
@@ -470,6 +475,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('test_slug', 'hello');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         // No pending template should be set when handler returns null
@@ -492,6 +498,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('test_slug', 'hello');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertSame('Hello', get_query_var('title'));
@@ -515,6 +522,7 @@ final class RouteEntryTest extends TestCase
         $this->expectException(\TypeError::class);
 
         set_query_var('test_slug', 'hello');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
     }
 
@@ -625,6 +633,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('test_slug', 'not-found');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         @$entry->handleTemplateRedirect();
 
         self::assertSame('/path/to/404.php', $entry->filterTemplateInclude('/original.php'));
@@ -650,6 +659,7 @@ final class RouteEntryTest extends TestCase
         // Both query vars have values, but dispatch should only happen once
         set_query_var('event_year', '2024');
         set_query_var('event_month', '03');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertSame(1, $dispatchCount);
@@ -672,6 +682,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('test_slug', 'hello');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         // When block template is found, pendingBlockTemplate is set to template-canvas.php
@@ -703,6 +714,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('test_slug', 'hello');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
 
         try {
             $entry->handleTemplateRedirect();
@@ -729,6 +741,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('test_slug', 'hello');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
 
         // wp_die() in test environment throws WPDieException
         try {
@@ -763,6 +776,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('test_slug', 'hello');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
 
         try {
             $entry->handleTemplateRedirect();
@@ -799,6 +813,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('test_slug', 'hello');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
 
         // wp_die() in test environment throws WPDieException
         try {
@@ -909,6 +924,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('test_slug', 'hello');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('Non-HTTP exception');
@@ -933,6 +949,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('test_slug', 'hello');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
 
         self::assertSame(
             'https://example.com/test/hello',
@@ -988,6 +1005,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('_route_static_route', '1');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
 
         self::assertSame(
             'https://example.com/static-page',
@@ -1009,6 +1027,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('slug', 'hello');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
 
         self::assertSame(
             'https://example.com/test/hello/',
@@ -1029,6 +1048,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('test_slug', 'hello');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
 
         self::assertSame(
             'https://example.com/test/hello?utm=1',
@@ -1049,6 +1069,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('test_slug', 'hello');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
 
         // http→https change is preserved, only trailing slash is removed
         self::assertSame(
@@ -1150,6 +1171,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('_route_method_route', '1');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertFalse($called);
@@ -1177,6 +1199,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('_route_method_allow', '1');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertTrue($called);
@@ -1204,6 +1227,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('_route_any_method', '1');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertTrue($called);
@@ -1231,6 +1255,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('_route_multi_method', '1');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertFalse($called);
@@ -1256,6 +1281,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('_route_no_request', '1');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
         $entry->handleTemplateRedirect();
 
         self::assertTrue($called);
@@ -1287,6 +1313,7 @@ final class RouteEntryTest extends TestCase
         );
 
         set_query_var('test_slug', 'hello');
+        $GLOBALS['wp']->matched_rule = $entry->regex;
 
         // The filter returns a JsonResponse, which triggers handleJson → wp_send_json
         // wp_send_json echoes JSON and calls wp_die (via wp_doing_ajax), which throws WPDieException
@@ -1305,5 +1332,51 @@ final class RouteEntryTest extends TestCase
         // Verify the 404 was still set before the filter overrode
         global $wp_query;
         self::assertTrue($wp_query->is_404());
+    }
+
+    #[Test]
+    public function routesThatShareAVariableAreToldApart(): void
+    {
+        $called = [];
+        $entries = [];
+        foreach (['/events/{year}' => 'list', '/events/{year}/{slug}' => 'detail'] as $path => $name) {
+            $entries[$name] = new RouteEntry($name, RouteEntry::compilePath($path), RouteEntry::buildQueryFromPath($path), RoutePosition::Top, [], function () use (&$called, $name) {
+                $called[] = $name;
+
+                return null;
+            });
+        }
+
+        // WordPress itself sets "year" to 0 on every page
+        set_query_var('year', 0);
+        $GLOBALS['wp']->matched_rule = 'other';
+        array_map(static fn(RouteEntry $entry) => $entry->handleTemplateRedirect(), $entries);
+        self::assertSame([], $called);
+
+        set_query_var('year', 2026);
+        $GLOBALS['wp']->matched_rule = $entries['list']->regex;
+        array_map(static fn(RouteEntry $entry) => $entry->handleTemplateRedirect(), $entries);
+        self::assertSame(['list'], $called);
+    }
+
+    #[Test]
+    public function accessDeniedInTheControllerIsForbidden(): void
+    {
+        $entry = new RouteEntry('denied', '^denied/?$', 'index.php?', RoutePosition::Top, [], static fn() => throw new AccessDeniedException('No.'));
+        $GLOBALS['wp']->matched_rule = $entry->regex;
+        $status = null;
+        $listener = static function (HttpException $e) use (&$status): void {
+            $status = $e->getStatusCode();
+        };
+        add_action('wppack_routing_exception', $listener);
+
+        try {
+            $entry->handleTemplateRedirect();
+        } catch (\WPDieException) {
+        } finally {
+            remove_action('wppack_routing_exception', $listener);
+        }
+
+        self::assertSame(403, $status);
     }
 }

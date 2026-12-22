@@ -153,8 +153,10 @@ protected function configureAttributes(OptionsResolver $resolver): void
 }
 ```
 
+`setAllowedValues()` で許可していない値が記事に書かれると、そのアトリビュートのデフォルト値が使われます。値は型変換の前に確認されるため、`'int'` や `'float'` を指定したアトリビュートでは `[5, '5', 10, '10']` のように文字列も並べてください。
+
 > [!WARNING]
-> `setAllowedValues()` で許可していない値が記事に書かれると、`Symfony\Component\OptionsResolver\Exception\InvalidOptionsException` がスローされます。`ShortcodeRegistry` はこの例外をキャッチしません。記事の入力ミスでページがエラーになるのを避けるには、`setAllowedValues()` の代わりに `setNormalizer()` で不正な値をデフォルト値に置き換えてください。`setRequired()` は使えません。デフォルト値を求めるために、内部でアトリビュートなしの解決を行うからです。
+> `setRequired()` は使えません。デフォルト値を求めるために、内部でアトリビュートなしの解決を行うからです。
 
 ### 依存性注入を使用したショートコード
 

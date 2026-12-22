@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Shortcode;
 
+use Symfony\Component\OptionsResolver\Exception\InvalidOptionsException;
 use WPPack\Component\OptionsResolver\OptionsResolver;
 use WPPack\Component\Shortcode\Attribute\AsShortcode;
 
@@ -71,6 +72,15 @@ abstract class AbstractShortcode
         // Apply shortcode_atts() for WordPress filter compatibility
         $defaults = $resolver->resolve([]);
         $atts = shortcode_atts($defaults, $atts, $this->name);
+
+        // What an editor mistypes in a post must not break the page
+        foreach ($atts as $name => $value) {
+            try {
+                $resolver->resolve([$name => $value]);
+            } catch (InvalidOptionsException) {
+                $atts[$name] = $defaults[$name];
+            }
+        }
 
         return $resolver->resolve($atts);
     }

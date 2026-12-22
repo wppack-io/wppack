@@ -118,6 +118,9 @@ final class AjaxHandlerRegistry
                         wp_send_json_error($result->data, $result->statusCode);
                     }
                 }
+            } catch (AccessDeniedException $e) {
+                // denyAccessUnlessGranted() in the handler
+                wp_send_json_error($e->getMessage(), 403);
             } catch (HttpException $e) {
                 $message = $e->getStatusCode() < 500
                     ? $e->getMessage()

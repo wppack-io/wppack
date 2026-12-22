@@ -98,7 +98,7 @@ $registry->register(new ProductController());
 | `security` | `?Security` | `#[CurrentUser]` の注入と `AbstractRestController` の Security メソッド |
 | `isGrantedChecker` | `?IsGrantedChecker` | `#[IsGranted]` の判定。省略時は `current_user_can()` で判定 |
 
-`AbstractRestController` を継承するには、Security の機能を使わない場合でも `wppack/security` パッケージのインストールが必要。継承せずに `JsonResponse` や配列を直接返すこともできる。
+`AbstractRestController` の継承は任意。継承せずに `JsonResponse` や配列を直接返すこともできる。
 
 ### DI コンテナとの統合
 
@@ -230,10 +230,11 @@ capability チェックには `#[IsGranted]`（Role コンポーネントの `WP
 ```
 Controller メソッドの返り値 → WP REST API への変換
 ├── JsonResponse            → WP_REST_Response（data + status + headers）
-├── Response                → WP_REST_Response（status + headers。本文は送られない）
+├── Response                → WP_REST_Response（本文 + status + headers。JSON の本文はデコードされる）
 ├── array などその他の値    → rest_ensure_response() で変換
 ├── null                    → 204 No Content
-└── throw HttpException     → WP_Error に変換
+├── throw HttpException     → WP_Error に変換
+└── throw AccessDeniedException → WP_Error に変換（403）
 ```
 
 ### `AbstractRestController` ヘルパー
@@ -245,7 +246,7 @@ Controller メソッドの返り値 → WP REST API への変換
 | `noContent($headers)` | `Response` | 204 |
 | `response($data, $statusCode, $headers)` | `Response` | 200（デフォルト） |
 
-`response()` に渡した `$data` は REST API のレスポンスには含まれない。本文を返すには `json()` を使う。
+`response()` に渡した `$data` は、文字列ならそのまま、それ以外は JSON にエンコードして本文になる。REST API は本文を JSON で送る。本文が正しい JSON ならそのデータを、それ以外は JSON の文字列を返す。
 
 ### Security の利用
 
@@ -262,7 +263,7 @@ public function me(#[CurrentUser] \WP_User $user): JsonResponse
 }
 ```
 
-`denyAccessUnlessGranted()` がスローする `AccessDeniedException` は `HttpException` ではないため、`WP_Error` には変換されない。403 を返すには、`#[IsGranted]` を使うか、`isGranted()` の結果を見て `ForbiddenException` を throw すること。
+`denyAccessUnlessGranted()` がスローする `AccessDeniedException` は、コード `http_forbidden`、ステータス 403 の `WP_Error` に変換される。
 
 ## Request
 

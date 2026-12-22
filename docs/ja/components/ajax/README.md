@@ -225,7 +225,7 @@ $response = new JsonResponse(['error' => 'Not found'], 404);            // → w
 
 ### HttpException によるエラーレスポンス
 
-ハンドラーから HttpFoundation の `HttpException` を throw すると、`wp_send_json_error()` に変換されます。`data` には例外のメッセージが入ります。ステータスコードが 500 以上の場合、メッセージは `An internal error occurred.` に置き換えられます。`HttpException` 以外の例外は変換されません。
+ハンドラーから HttpFoundation の `HttpException` を throw すると、`wp_send_json_error()` に変換されます。`data` には例外のメッセージが入ります。ステータスコードが 500 以上の場合、メッセージは `An internal error occurred.` に置き換えられます。`denyAccessUnlessGranted()` がスローする `AccessDeniedException` は、そのメッセージを持つ 403 のエラーになります。それ以外の例外は変換されません。
 
 ```php
 use WPPack\Component\HttpFoundation\Exception\NotFoundException;
@@ -283,10 +283,9 @@ class ProductController extends AbstractAjaxController
 | `json(mixed, int, array): JsonResponse` | JSON レスポンスを生成 |
 
 > [!WARNING]
-> `AbstractAjaxController` を継承するには、`json()` だけを使う場合でも `wppack/security` パッケージが必要です。`getUser()`、`isGranted()`、`denyAccessUnlessGranted()` は、Security が未設定の場合に `LogicException` をスローします。
+> `getUser()`、`isGranted()`、`denyAccessUnlessGranted()` は、Security が未設定の場合に `LogicException` をスローします。
 
-> [!NOTE]
-> `denyAccessUnlessGranted()` がスローする `AccessDeniedException` は `HttpException` ではないため、JSON のエラーレスポンスには変換されません。403 を返すには、`#[IsGranted]` を使うか、上の例のように `ForbiddenException` を throw してください。
+`denyAccessUnlessGranted()` がスローする `AccessDeniedException` は、ステータス 403 の JSON エラーレスポンスに変換されます。
 
 #### `#[IsGranted]` と `AbstractAjaxController` の使い分け
 
@@ -392,7 +391,7 @@ class ProductController
 
 ### CurrentUser インジェクション
 
-`#[CurrentUser]` アトリビュートを `\WP_User` パラメータに付与すると、現在のログインユーザーが注入されます。`wppack/security` パッケージが必要です。
+`#[CurrentUser]` アトリビュートを `\WP_User` パラメータに付与すると、現在のログインユーザーが注入されます。
 
 ```php
 use WPPack\Component\Ajax\Attribute\Ajax;
@@ -552,8 +551,8 @@ src/
 ### 必須
 - **HttpFoundation コンポーネント** — `Request` / `JsonResponse` / HTTP 例外
 - **Role コンポーネント** — `#[IsGranted]`
+- **Security コンポーネント** — `AbstractAjaxController` と `#[CurrentUser]`
 
 ### 推奨
-- **Security コンポーネント** — `AbstractAjaxController` と `#[CurrentUser]`
 - **Cache コンポーネント** — レスポンスキャッシュ用
 - **Logger コンポーネント** — リクエストログ用

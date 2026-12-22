@@ -225,7 +225,7 @@ The `headers` of the `JsonResponse` are not sent.
 
 ### Error responses with HttpException
 
-When a handler throws an `HttpException` of HttpFoundation, it is converted to `wp_send_json_error()`. `data` contains the exception message. If the status code is 500 or higher, the message is replaced with `An internal error occurred.`. Exceptions other than `HttpException` are not converted.
+When a handler throws an `HttpException` of HttpFoundation, it is converted to `wp_send_json_error()`. `data` contains the exception message. If the status code is 500 or higher, the message is replaced with `An internal error occurred.`. The `AccessDeniedException` thrown by `denyAccessUnlessGranted()` becomes a 403 error with its message. Other exceptions are not converted.
 
 ```php
 use WPPack\Component\HttpFoundation\Exception\NotFoundException;
@@ -283,10 +283,9 @@ class ProductController extends AbstractAjaxController
 | `json(mixed, int, array): JsonResponse` | Create a JSON response |
 
 > [!WARNING]
-> Extending `AbstractAjaxController` requires the `wppack/security` package, even if you only use `json()`. `getUser()`, `isGranted()`, and `denyAccessUnlessGranted()` throw a `LogicException` when Security is not set.
+> `getUser()`, `isGranted()`, and `denyAccessUnlessGranted()` throw a `LogicException` when Security is not set.
 
-> [!NOTE]
-> The `AccessDeniedException` thrown by `denyAccessUnlessGranted()` is not an `HttpException`, so it is not converted to a JSON error response. To return a 403, use `#[IsGranted]`, or throw `ForbiddenException` as in the example above.
+The `AccessDeniedException` thrown by `denyAccessUnlessGranted()` is converted to a JSON error response with the status 403.
 
 #### Choosing between `#[IsGranted]` and `AbstractAjaxController`
 
@@ -392,7 +391,7 @@ class ProductController
 
 ### CurrentUser injection
 
-Put the `#[CurrentUser]` attribute on a `\WP_User` parameter to inject the logged-in user. This requires the `wppack/security` package.
+Put the `#[CurrentUser]` attribute on a `\WP_User` parameter to inject the logged-in user.
 
 ```php
 use WPPack\Component\Ajax\Attribute\Ajax;
@@ -552,8 +551,8 @@ src/
 ### Required
 - **HttpFoundation component** — `Request` / `JsonResponse` / HTTP exceptions
 - **Role component** — `#[IsGranted]`
+- **Security component** — `AbstractAjaxController` and `#[CurrentUser]`
 
 ### Recommended
-- **Security component** — `AbstractAjaxController` and `#[CurrentUser]`
 - **Cache component** — response caching
 - **Logger component** — request logging

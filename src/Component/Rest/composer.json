@@ -7,11 +7,11 @@
     "php": "^8.2",
     "wordpress/core-implementation": "^7.2",
     "wppack/http-foundation": "^1.0",
-    "wppack/role": "^1.0"
+    "wppack/role": "^1.0",
+    "wppack/security": "^1.0"
   },
   "suggest": {
-    "wppack/dependency-injection": "Required for the dependency injection integration",
-    "wppack/security": "Required for #[CurrentUser] injection and getUser() in controllers"
+    "wppack/dependency-injection": "Required for the dependency injection integration"
   },
   "autoload": {
     "psr-4": {

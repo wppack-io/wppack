@@ -153,8 +153,10 @@ protected function configureAttributes(OptionsResolver $resolver): void
 }
 ```
 
+If a post contains a value that `setAllowedValues()` does not allow, the default value of that attribute is used. The value is checked before the type conversion, so for an attribute with `'int'` or `'float'` list the strings as well, such as `[5, '5', 10, '10']`.
+
 > [!WARNING]
-> If a post contains a value that `setAllowedValues()` does not allow, `Symfony\Component\OptionsResolver\Exception\InvalidOptionsException` is thrown. `ShortcodeRegistry` does not catch it. To keep a typo in a post from breaking the page, use `setNormalizer()` instead of `setAllowedValues()` and replace invalid values with the default. `setRequired()` cannot be used, because the component resolves the options without any attributes internally to get the default values.
+> `setRequired()` cannot be used, because the component resolves the options without any attributes internally to get the default values.
 
 ### Shortcode with dependency injection
 

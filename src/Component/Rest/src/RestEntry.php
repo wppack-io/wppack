@@ -19,6 +19,7 @@ use WPPack\Component\HttpFoundation\Response;
 use WPPack\Component\Rest\Attribute\Permission;
 use WPPack\Component\Role\Attribute\IsGranted;
 use WPPack\Component\Role\Authorization\IsGrantedChecker;
+use WPPack\Component\Role\Exception\AccessDeniedException;
 
 final class RestEntry
 {
@@ -94,7 +95,7 @@ final class RestEntry
                 }
 
                 if ($response instanceof Response) {
-                    $wpResponse = new \WP_REST_Response(null, $response->statusCode);
+                    $wpResponse = new \WP_REST_Response($response->content !== '' ? (json_decode($response->content) ?? $response->content) : null, $response->statusCode);
                     foreach ($response->headers as $name => $value) {
                         $wpResponse->header($name, $value);
                     }
@@ -107,6 +108,9 @@ final class RestEntry
                 }
 
                 return rest_ensure_response($response);
+            } catch (AccessDeniedException $e) {
+                // denyAccessUnlessGranted() in the controller
+                return new \WP_Error('http_forbidden', $e->getMessage(), ['status' => 403]);
             } catch (HttpException $e) {
                 return new \WP_Error(
                     $e->getErrorCode(),

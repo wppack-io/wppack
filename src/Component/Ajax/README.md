@@ -73,7 +73,7 @@ If an `AjaxHandlerRegistry` is constructed with a `Request` instance, that insta
 
 ### CurrentUser Injection
 
-Handler methods can receive the current WordPress user by adding the `#[CurrentUser]` attribute to a `\WP_User` parameter (requires `wppack/security`):
+Handler methods can receive the current WordPress user by adding the `#[CurrentUser]` attribute to a `\WP_User` parameter:
 
 ```php
 use WPPack\Component\Ajax\Access;
@@ -130,10 +130,10 @@ Available methods:
 - `getUser(): ?\WP_User` — Get the current authenticated user
 - `getUserId(): int` — Get the ID of the current user (`0` if not logged in)
 - `isGranted(string $attribute, mixed $subject = null): bool` — Check authorization
-- `denyAccessUnlessGranted(string $attribute, mixed $subject = null, string $message = 'Access Denied.'): void` — Throw `AccessDeniedException` if not granted
+- `denyAccessUnlessGranted(string $attribute, mixed $subject = null, string $message = 'Access Denied.'): void` — Throw `AccessDeniedException` if not granted (sent as a 403 JSON error)
 - `json(mixed $data, int $statusCode = 200, array $headers = []): JsonResponse` — Create a JSON response
 
-Extending `AbstractAjaxController` requires `wppack/security`. The methods other than `json()` also need `Security` to be passed to `AjaxHandlerRegistry`.
+`getUser()`, `isGranted()` and `denyAccessUnlessGranted()` need `Security` to be passed to `AjaxHandlerRegistry`.
 
 ### AjaxHandlerRegistry
 

@@ -103,10 +103,9 @@ name: 'product_list'
 
 ### パラメータ名の付け方
 
-`{param}` の名前はそのまま WordPress のクエリ変数になります。リクエストがどのルートに当たるかは、ルートのクエリ変数のどれかに値があるかどうかで判定されます。そのため、次の 2 点に注意してください。
+`{param}` の名前はそのまま WordPress のクエリ変数になります。ルートが実行されるのは、WordPress がリクエストの URL をそのルートのリライトルールに一致させたときです。そのため、`/events/{event_year}` と `/events/{event_year}/{event_slug}` のように、異なるルートで同じ名前を使えます。別の URL に `?event_year=2024` のようなクエリ文字列を付けても、ルートは実行されません。
 
-- **WordPress 標準のクエリ変数の名前を使わない。** `year`、`day`、`page`、`name`、`p` などです。特に `year` のように WordPress が整数に変換する変数はどのページでも `0` になるため、そのルートがサイトのすべてのページで実行されます。
-- **異なるルートで同じ名前を使わない。** `/events/{event_year}` と `/events/{event_year}/{event_slug}` を同時に登録すると、どちらの URL でも両方の Controller が実行されます。`/events/{archive_year}` と `/events/{event_year}/{event_slug}` のように名前を分けてください。
+`year`、`name`、`p` など WordPress 標準のクエリ変数の名前も使えますが、WordPress はその値をメインクエリにも使います。たとえば `/events/{year}` では、メインクエリがその年のアーカイブになります。これを避けるには独自の名前を使ってください。
 
 ### 末尾スラッシュ
 
@@ -348,7 +347,7 @@ class EventByYearController
 
 ## AbstractController
 
-Symfony の `AbstractController` と同様のヘルパーメソッドを提供。使用は任意 — Controller は POPO（plain old PHP object）でもレスポンスを `new` で直接返しても動作する。`AbstractController` を継承するには、Security の機能を使わない場合でも `wppack/security` パッケージのインストールが必要。
+Symfony の `AbstractController` と同様のヘルパーメソッドを提供。使用は任意 — Controller は POPO（plain old PHP object）でもレスポンスを `new` で直接返しても動作する。
 
 ```php
 use WPPack\Component\HttpFoundation\Exception\NotFoundException;
@@ -389,7 +388,7 @@ class ShowProductController extends AbstractController
 | `$this->getUser()` | `?\WP_User` | 認証済みユーザー取得 |
 | `$this->getUserId()` | `int` | 認証済みユーザーの ID 取得（未ログインなら `0`） |
 | `$this->isGranted($attribute, $subject)` | `bool` | 権限チェック |
-| `$this->denyAccessUnlessGranted($attribute, $subject, $message)` | `void` | 権限がなければ例外 |
+| `$this->denyAccessUnlessGranted($attribute, $subject, $message)` | `void` | 権限がなければ例外（403） |
 
 ### 複数アクション Controller での使用例
 
@@ -430,7 +429,7 @@ class EventController extends AbstractController
 
 ## エラーハンドリング
 
-Controller から `HttpException` を throw すると、Routing コンポーネントが自動的にキャッチして適切なエラーページを表示します。`HttpException` 以外の例外はキャッチしません。
+Controller から `HttpException` を throw すると、Routing コンポーネントが自動的にキャッチして適切なエラーページを表示します。`denyAccessUnlessGranted()` がスローする `AccessDeniedException` は `ForbiddenException`（403）として扱います。それ以外の例外はキャッチしません。
 
 ### 基本的な使い方
 
@@ -816,7 +815,7 @@ class DashboardController extends AbstractController
 - `$this->isGranted($attribute, $subject)` — 権限チェック（`bool`）
 - `$this->denyAccessUnlessGranted($attribute, $subject, $message)` — 権限がなければ `WPPack\Component\Security\Exception\AccessDeniedException` を throw
 
-`AccessDeniedException` は `HttpException` ではないため、403 のエラーページには変換されません。403 を返すには、`#[IsGranted]` を使うか、`isGranted()` の結果を見て `ForbiddenException` を throw してください。
+`AccessDeniedException` は `ForbiddenException`（403）として[エラーハンドリング](#エラーハンドリング)で処理されます。
 
 ### 構成
 
@@ -951,11 +950,11 @@ REST API コントローラー（`src/Rest/Controller/`）とは別のディレ�
 - **HttpFoundation Component** — Request/Response 基盤
 - **Mime Component** — `BinaryFileResponse` の MIME 型判定に使用
 - **Role Component** — `#[IsGranted]` に使用
+- **Security Component** — `AbstractController`、`#[CurrentUser]` 注入、`getUser()` / `isGranted()` に使用
 
 ### 推奨
 
 - **Hook Component** — Named Hook アトリビュートで使用
 - **DependencyInjection Component** — Controller の DI に使用
-- **Security Component** — `AbstractController`、`#[CurrentUser]` 注入、`getUser()` / `isGranted()` に使用
 - **Templating Component** — `render()` / `renderView()` によるテンプレートレンダリングに使用
 - **Option Component** — `RouteRegistry::invalidate()` に使用
