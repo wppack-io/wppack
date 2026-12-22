@@ -32,6 +32,8 @@ final class DashboardWidgetRegistry
 
     public function unregister(string $widgetId): void
     {
-        remove_meta_box($widgetId, 'dashboard', 'normal');
+        foreach (['normal', 'side', 'column3', 'column4'] as $context) {
+            remove_meta_box($widgetId, 'dashboard', $context);
+        }
     }
 }

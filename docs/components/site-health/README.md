@@ -202,22 +202,7 @@ class ExternalApiCheck implements HealthCheckInterface
 }
 ```
 
-`SiteHealthRegistry` registers only `async_direct_test`, which the scheduled WordPress check (cron) runs directly. The Site Health screen calls asynchronous tests through the AJAX action `health-check-{id}` (the first `_` in `id` is replaced with `-`), but no handler is registered for it. To show the result on the screen as well, register the handler yourself:
-
-```php
-use WPPack\Component\HttpClient\HttpClient;
-
-add_action('wp_ajax_health-check-external-api_connectivity', function (): void {
-    check_ajax_referer('health-check-site-status');
-
-    if (!current_user_can('view_site_health_checks')) {
-        wp_send_json_error();
-    }
-
-    $check = new ExternalApiCheck(new HttpClient());
-    wp_send_json_success($check->run()->toArray('external_api_connectivity', 'security'));
-});
-```
+`SiteHealthRegistry` handles both ways WordPress runs an asynchronous test: the AJAX request of the Site Health screen (`health-check-{id}`, with the first `_` in `id` replaced with `-`), and the scheduled check (cron), which runs it directly. The AJAX request goes to `admin-ajax.php`, so call `register()` on a hook that also runs there and in cron, such as `init`.
 
 ### Adding debug information
 
@@ -370,7 +355,7 @@ add_action('init', function () {
 
 `add()` has a fluent interface and accepts both `HealthCheckInterface` and `DebugSectionInterface`. Each object needs the matching attribute (`#[AsHealthCheck]` / `#[AsDebugInfo]`); without it, `InvalidArgumentException` is thrown.
 
-`register()` calls `add_filter('site_status_tests', ...)` and `add_filter('debug_information', ...)` internally. It is idempotent, so calling it more than once is safe. Calling `add()` after `register()` throws `LogicException`.
+`register()` calls `add_filter('site_status_tests', ...)` and `add_filter('debug_information', ...)` internally, and adds a `wp_ajax_health-check-{id}` action for each asynchronous check. It is idempotent, so calling it more than once is safe. Calling `add()` after `register()` throws `LogicException`.
 
 ### With the DI container
 

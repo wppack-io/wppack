@@ -36,6 +36,13 @@ final class WidgetRegistry
     public function unregister(string $widgetClass): void
     {
         unregister_widget($widgetClass);
+
+        // One that was registered as an object, as register() does
+        foreach ($GLOBALS['wp_widget_factory']->widgets ?? [] as $widget) {
+            if ($widget::class === $widgetClass) {
+                unregister_widget($widget);
+            }
+        }
     }
 
     /**

@@ -172,7 +172,7 @@ $registry = new WidgetRegistry(
 $registry->register(new RecentPostsWidget());
 $registry->register(new SocialLinksWidget());
 
-// Unregister a widget that was registered by class name (such as a core widget)
+// Unregister a widget (such as a core widget)
 $registry->unregister(\WP_Widget_Calendar::class);
 
 // Register a sidebar
@@ -187,7 +187,7 @@ $registry->registerSidebar([
 ]);
 ```
 
-`unregister()` calls `unregister_widget()` with a class name. WordPress does not track widgets registered as instances by class name, so `unregister()` cannot remove widgets registered with `WidgetRegistry::register()`.
+`unregister()` takes a class name. It removes widgets registered by class name, as WordPress core does, and widgets registered as instances, as `WidgetRegistry::register()` does.
 
 ## Hook attributes
 

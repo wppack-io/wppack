@@ -42,7 +42,7 @@ final class AdminPageRegistry
         // Track submenu positions for sorting
         $parent = $page->parent;
         if ($parent !== null && $page->position !== null) {
-            if ($network && $parent === 'options-general.php') {
+            if ($page->isNetwork() && $parent === 'options-general.php') {
                 $parent = 'settings.php';
             }
             $this->submenuPositions[$parent][$page->slug] = $page->position;

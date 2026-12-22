@@ -202,22 +202,7 @@ class ExternalApiCheck implements HealthCheckInterface
 }
 ```
 
-`SiteHealthRegistry` が登録するのは、WordPress の定期チェック（cron）が直接実行する `async_direct_test` だけです。サイトヘルス画面は非同期テストを AJAX アクション `health-check-{id}`（`id` の最初の `_` は `-` に置き換え）で呼び出しますが、このハンドラーは登録されません。画面にも結果を表示するには、ハンドラーを自分で登録します：
-
-```php
-use WPPack\Component\HttpClient\HttpClient;
-
-add_action('wp_ajax_health-check-external-api_connectivity', function (): void {
-    check_ajax_referer('health-check-site-status');
-
-    if (!current_user_can('view_site_health_checks')) {
-        wp_send_json_error();
-    }
-
-    $check = new ExternalApiCheck(new HttpClient());
-    wp_send_json_success($check->run()->toArray('external_api_connectivity', 'security'));
-});
-```
+`SiteHealthRegistry` は、WordPress が非同期テストを実行する 2 つの経路に対応します。サイトヘルス画面の AJAX リクエスト（`health-check-{id}`。`id` の最初の `_` は `-` に置き換え）と、テストを直接実行する定期チェック（cron）です。AJAX リクエストは `admin-ajax.php` に送られるため、`register()` は `init` など、そこでも cron でも実行されるフックで呼び出してください。
 
 ### デバッグ情報の追加
 
@@ -370,7 +355,7 @@ add_action('init', function () {
 
 `add()` はフルエントインターフェースを提供し、`HealthCheckInterface` と `DebugSectionInterface` の両方を受け付けます。各オブジェクトには対応するアトリビュート（`#[AsHealthCheck]` / `#[AsDebugInfo]`）が必要で、ない場合は `InvalidArgumentException` がスローされます。
 
-`register()` は内部で `add_filter('site_status_tests', ...)` と `add_filter('debug_information', ...)` を登録します。冪等なので複数回呼んでも安全です。`register()` の後に `add()` を呼ぶと `LogicException` がスローされます。
+`register()` は内部で `add_filter('site_status_tests', ...)` と `add_filter('debug_information', ...)` を登録し、非同期チェックごとに `wp_ajax_health-check-{id}` アクションも登録します。冪等なので複数回呼んでも安全です。`register()` の後に `add()` を呼ぶと `LogicException` がスローされます。
 
 ### DI コンテナ使用時
 

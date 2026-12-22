@@ -37,6 +37,11 @@ class SettingsRenderer
 
         echo '<div class="wrap">';
         echo '<h1>' . $this->escHtml(get_admin_page_title()) . '</h1>';
+
+        // WordPress shows them itself only under "Settings"
+        if ($page->parent !== 'options-general.php') {
+            settings_errors();
+        }
     }
 
     public function renderForm(AbstractSettingsPage $page): void

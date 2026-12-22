@@ -67,6 +67,16 @@ final class WidgetRegistryTest extends TestCase
     }
 
     #[Test]
+    public function unregisterRemovesAWidgetItRegistered(): void
+    {
+        $widget = new RegistryConcreteTestWidget();
+        $this->registry->register($widget);
+        $this->registry->unregister(RegistryConcreteTestWidget::class);
+
+        self::assertNotContains($widget, $GLOBALS['wp_widget_factory']->widgets);
+    }
+
+    #[Test]
     public function registerSidebarCallsWordPressFunction(): void
     {
         $this->registry->registerSidebar([

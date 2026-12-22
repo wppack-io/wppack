@@ -49,7 +49,7 @@ use WPPack\Component\DashboardWidget\DashboardWidgetRegistry;
 add_action('wp_dashboard_setup', function (): void {
     $registry = new DashboardWidgetRegistry();
     $registry->register(new SiteStatsWidget());
-    $registry->unregister('dashboard_activity'); // Widgets in the 'normal' context
+    $registry->unregister('dashboard_activity');
 });
 ```
 

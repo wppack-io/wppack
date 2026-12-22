@@ -206,6 +206,9 @@ abstract class AbstractSettingsPage
 
         register_setting($this->optionGroup, $this->optionName, $args);
 
+        // options.php asks for manage_options otherwise
+        add_filter('option_page_capability_' . $this->optionGroup, fn(): string => $this->capability);
+
         foreach ($configurator->getSections() as $section) {
             add_settings_section(
                 $section->id,

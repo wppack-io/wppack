@@ -42,6 +42,15 @@ final class SettingsRegistryTest extends TestCase
     }
 
     #[Test]
+    public function optionsPageAsksForTheCapabilityOfThePage(): void
+    {
+        $page = new RegistryTestSettingsPage();
+        $page->initSettings();
+
+        self::assertSame($page->capability, apply_filters('option_page_capability_' . $page->optionGroup, 'other'));
+    }
+
+    #[Test]
     public function registerAddsAdminMenuHook(): void
     {
         $page = new RegistryTestSettingsPage();

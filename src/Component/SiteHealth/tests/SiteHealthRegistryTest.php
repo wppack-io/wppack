@@ -270,4 +270,15 @@ final class SiteHealthRegistryTest extends TestCase
         self::assertArrayHasKey('test_direct', $tests['direct']);
         self::assertArrayHasKey('test-section', $debugInfo);
     }
+
+    #[Test]
+    public function asyncCheckAnswersTheSiteHealthScreen(): void
+    {
+        $registry = new SiteHealthRegistry();
+        $registry->add(new AsyncHealthCheckStub());
+        $registry->register();
+
+        self::assertNotFalse(has_action('wp_ajax_health-check-test-async'));
+        remove_all_actions('wp_ajax_health-check-test-async');
+    }
 }

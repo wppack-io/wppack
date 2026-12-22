@@ -74,7 +74,7 @@ add_action('widgets_init', function () use ($templateRenderer): void {
     );
 
     $registry->register(new RecentPostsWidget());
-    $registry->unregister(\WP_Widget_Calendar::class); // Widgets registered by class name
+    $registry->unregister(\WP_Widget_Calendar::class);
     $registry->registerSidebar([
         'name' => 'Main Sidebar',
         'id' => 'main-sidebar',

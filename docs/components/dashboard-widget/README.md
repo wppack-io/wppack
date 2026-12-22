@@ -367,7 +367,7 @@ add_action('wp_dashboard_setup', function (): void {
 });
 ```
 
-`unregister(string $widgetId)` removes a widget from the `normal` column of the site dashboard. Widgets in other columns are not removed.
+`unregister(string $widgetId)` removes a widget from the site dashboard, whatever column it is in.
 
 ```php
 $registry->unregister('dashboard_right_now');

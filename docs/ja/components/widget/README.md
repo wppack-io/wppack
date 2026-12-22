@@ -172,7 +172,7 @@ $registry = new WidgetRegistry(
 $registry->register(new RecentPostsWidget());
 $registry->register(new SocialLinksWidget());
 
-// クラス名で登録されたウィジェット（コアのウィジェットなど）の登録解除
+// ウィジェット（コアのウィジェットなど）の登録解除
 $registry->unregister(\WP_Widget_Calendar::class);
 
 // サイドバー登録
@@ -187,7 +187,7 @@ $registry->registerSidebar([
 ]);
 ```
 
-`unregister()` はクラス名で `unregister_widget()` を呼び出します。WordPress はインスタンスで登録されたウィジェットをクラス名では管理しないため、`WidgetRegistry::register()` で登録したウィジェットは解除できません。
+`unregister()` にはクラス名を渡します。WordPress コアのようにクラス名で登録されたウィジェットも、`WidgetRegistry::register()` のようにインスタンスで登録されたウィジェットも解除できます。
 
 ## Hook アトリビュート
 

@@ -118,10 +118,7 @@ use WPPack\Component\Setting\Attribute\AsSettingsPage;
 class MyPluginSettings extends AbstractSettingsPage { /* ... */ }
 ```
 
-ページの表示に必要な権限は `#[IsGranted]`（`WPPack\Component\Role\Attribute\IsGranted`）で指定します。デフォルトは `'manage_options'` です。
-
-> [!NOTE]
-> `#[IsGranted]` はページの表示だけに適用されます。保存先の `options.php` は `manage_options` を要求するため、ほかの権限で保存を許可するには WordPress の `option_page_capability_{optionGroup}` フィルターで同じ権限を返します。
+ページの表示と保存に必要な権限は `#[IsGranted]`（`WPPack\Component\Role\Attribute\IsGranted`）で指定します。デフォルトは `'manage_options'` です。保存のときは、`AbstractSettingsPage` が WordPress の `option_page_capability_{optionGroup}` フィルターで同じ権限を `options.php` に渡します。
 
 ### AbstractSettingsPage
 
@@ -289,7 +286,7 @@ $registry->register(new MyPluginSettings());
 class MyPluginSettings extends AbstractSettingsPage { /* ... */ }
 ```
 
-WordPress が保存完了やバリデーションの通知を自動で表示するのは、親メニューが `options-general.php` のページだけです。それ以外のページでは、カスタムレンダラーの `renderHeader()` で `settings_errors()` を呼び出してください。
+デフォルトのレンダラーでは、保存完了やバリデーションの通知がどのページにも表示されます。親メニューが `options-general.php` のページでは WordPress が表示し、それ以外のページでは `renderHeader()` が `settings_errors()` を呼び出します。`options-general.php` 以外のページで `__invoke()` を定義するか、カスタムレンダラーで `parent::renderHeader()` を呼ばない場合は、自分で `settings_errors()` を呼び出してください。
 
 ### SettingsRenderer
 

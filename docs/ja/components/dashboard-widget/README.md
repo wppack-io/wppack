@@ -367,7 +367,7 @@ add_action('wp_dashboard_setup', function (): void {
 });
 ```
 
-`unregister(string $widgetId)` は、サイトのダッシュボードの `normal` 列にあるウィジェットを削除します。ほかの列のウィジェットは削除されません。
+`unregister(string $widgetId)` は、どの列にあるウィジェットでもサイトのダッシュボードから削除します。
 
 ```php
 $registry->unregister('dashboard_right_now');

@@ -118,10 +118,7 @@ use WPPack\Component\Setting\Attribute\AsSettingsPage;
 class MyPluginSettings extends AbstractSettingsPage { /* ... */ }
 ```
 
-Specify the capability required to view the page with `#[IsGranted]` (`WPPack\Component\Role\Attribute\IsGranted`). The default is `'manage_options'`.
-
-> [!NOTE]
-> `#[IsGranted]` applies only to viewing the page. The form is saved through `options.php`, which requires `manage_options`. To allow saving with another capability, return the same capability from the WordPress `option_page_capability_{optionGroup}` filter.
+Specify the capability required to view and save the page with `#[IsGranted]` (`WPPack\Component\Role\Attribute\IsGranted`). The default is `'manage_options'`. For saving, `AbstractSettingsPage` passes the capability to `options.php` with the WordPress `option_page_capability_{optionGroup}` filter.
 
 ### AbstractSettingsPage
 
@@ -289,7 +286,7 @@ Use `parent: null` to register a top-level menu.
 class MyPluginSettings extends AbstractSettingsPage { /* ... */ }
 ```
 
-WordPress shows the "saved" and validation notices automatically only on pages whose parent menu is `options-general.php`. On other pages, call `settings_errors()` in `renderHeader()` of a custom renderer.
+The default renderer shows the "saved" and validation notices on every page. On pages whose parent menu is `options-general.php` WordPress shows them, and on other pages `renderHeader()` calls `settings_errors()`. If a page outside `options-general.php` defines `__invoke()`, or its custom renderer does not call `parent::renderHeader()`, call `settings_errors()` yourself.
 
 ### SettingsRenderer
 

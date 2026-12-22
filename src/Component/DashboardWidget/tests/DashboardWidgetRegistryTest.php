@@ -47,6 +47,17 @@ final class DashboardWidgetRegistryTest extends TestCase
     }
 
     #[Test]
+    public function unregisterRemovesWidgetFromTheSideColumn(): void
+    {
+        global $wp_meta_boxes;
+
+        add_meta_box('side_widget', 'Side', '__return_null', 'dashboard', 'side');
+        $this->registry->unregister('side_widget');
+
+        self::assertFalse($wp_meta_boxes['dashboard']['side']['default']['side_widget']);
+    }
+
+    #[Test]
     public function unregisterRemovesWidgetFromMetaBoxes(): void
     {
         global $wp_meta_boxes;

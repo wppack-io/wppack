@@ -81,6 +81,28 @@ final class SiteHealthRegistry
 
         add_filter('site_status_tests', [$this, 'onSiteStatusTests']);
         add_filter('debug_information', [$this, 'onDebugInformation']);
+
+        foreach ($this->healthChecks as $entry) {
+            if ($entry['attribute']->async) {
+                // site-health.js replaces the first "_" of the ID
+                $action = preg_replace('/_/', '-', $entry['attribute']->id, 1);
+                add_action('wp_ajax_health-check-' . $action, fn() => $this->sendResult($entry['check'], $entry['attribute']));
+            }
+        }
+    }
+
+    /**
+     * Answer the Site Health screen, which asks for each async check.
+     */
+    private function sendResult(HealthCheckInterface $check, AsHealthCheck $attribute): void
+    {
+        check_ajax_referer('health-check-site-status');
+
+        if (!current_user_can('view_site_health_checks')) {
+            wp_send_json_error(null, 403);
+        }
+
+        wp_send_json_success($check->run()->toArray($attribute->id, $attribute->category));
     }
 
     /**
