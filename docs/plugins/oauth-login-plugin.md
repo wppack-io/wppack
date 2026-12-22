@@ -228,7 +228,7 @@ The available types are `amazon`, `apple`, `auth0`, `cognito`, `d-account`, `dis
 | `tenant_id` | - | Microsoft Entra ID tenant ID (required for the `entra-id` type). A GUID or `common` / `organizations` / `consumers` |
 | `hosted_domain` | `null` | Google Workspace domain restriction (for the `google` type) |
 | `discovery_url` | `null` | OIDC Discovery URL (required for the `oidc` type) |
-| `scopes` | Depends on the type | OAuth scopes, as an array. `['openid', 'email', 'profile']` for most types, `['user:email']` for GitHub |
+| `scopes` | Depends on the type | OAuth scopes: an array in `OAUTH_PROVIDERS`, space-separated on the settings page. `['openid', 'email', 'profile']` for most types, `['user:email']` for GitHub |
 | `auto_provision` | Global value | JIT provisioning for this provider |
 | `link_existing_users` | `verified_email` | When a login is linked to an existing user (`verified_email` / `email` / `never`) |
 | `domain` | - | Provider domain (required for the `okta`, `auth0`, `onelogin`, `keycloak` and `cognito` types) |

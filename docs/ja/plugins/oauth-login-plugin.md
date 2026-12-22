@@ -227,7 +227,7 @@ define('OAUTH_PROVIDERS', [
 | `tenant_id` | - | Microsoft Entra ID テナント ID（`entra-id` タイプで必須）。GUID か `common` / `organizations` / `consumers` |
 | `hosted_domain` | `null` | Google Workspace ドメイン制限（`google` タイプ用） |
 | `discovery_url` | `null` | OIDC Discovery URL（`oidc` タイプで必須） |
-| `scopes` | タイプ依存 | OAuth スコープ。多くの種別は `['openid', 'email', 'profile']`、GitHub は `['user:email']`。配列で指定する |
+| `scopes` | タイプ依存 | OAuth スコープ。多くの種別は `['openid', 'email', 'profile']`、GitHub は `['user:email']`。`OAUTH_PROVIDERS` では配列、設定画面では空白区切りで指定する |
 | `auto_provision` | グローバル値 | プロバイダー別の JIT プロビジョニング設定 |
 | `link_existing_users` | `verified_email` | ログインで既存ユーザーに結び付ける条件（`verified_email` / `email` / `never`） |
 | `domain` | - | プロバイダードメイン（`okta`, `auth0`, `onelogin`, `keycloak`, `cognito` タイプで必須） |

@@ -112,7 +112,7 @@ final readonly class OAuthLoginConfiguration
                 domain: isset($p['domain']) ? (string) $p['domain'] : null,
                 hostedDomain: isset($p['hosted_domain']) ? (string) $p['hosted_domain'] : null,
                 discoveryUrl: isset($p['discovery_url']) ? (string) $p['discovery_url'] : null,
-                scopes: isset($p['scopes']) && \is_array($p['scopes']) ? array_values(array_map('strval', $p['scopes'])) : null,
+                scopes: self::parseScopes($p['scopes'] ?? null),
                 autoProvision: (bool) ($p['auto_provision'] ?? $globalAutoProvision),
                 buttonStyle: isset($p['button_style']) ? (string) $p['button_style'] : null,
                 linkExistingUsers: ExistingUserLinking::tryFrom((string) ($p['link_existing_users'] ?? '')) ?? ExistingUserLinking::VerifiedEmail,
@@ -163,7 +163,7 @@ final readonly class OAuthLoginConfiguration
                 domain: isset($p['domain']) ? (string) $p['domain'] : null,
                 hostedDomain: isset($p['hosted_domain']) ? (string) $p['hosted_domain'] : null,
                 discoveryUrl: isset($p['discovery_url']) ? (string) $p['discovery_url'] : null,
-                scopes: isset($p['scopes']) && \is_array($p['scopes']) ? array_values(array_map('strval', $p['scopes'])) : null,
+                scopes: self::parseScopes($p['scopes'] ?? null),
                 autoProvision: (bool) ($p['auto_provision'] ?? $globalAutoProvision),
                 buttonStyle: isset($p['button_style']) ? (string) $p['button_style'] : null,
                 linkExistingUsers: ExistingUserLinking::tryFrom((string) ($p['link_existing_users'] ?? '')) ?? ExistingUserLinking::VerifiedEmail,
@@ -183,5 +183,20 @@ final readonly class OAuthLoginConfiguration
             callbackPath: $callbackPath,
             verifyPath: $verifyPath,
         );
+    }
+
+    /**
+     * A list from the OAUTH_PROVIDERS constant, or the settings page's
+     * space-separated string.
+     *
+     * @return list<string>|null null for the provider's default scopes
+     */
+    private static function parseScopes(mixed $scopes): ?array
+    {
+        if (\is_string($scopes)) {
+            return preg_split('/[\s,]+/', $scopes, -1, \PREG_SPLIT_NO_EMPTY) ?: null;
+        }
+
+        return \is_array($scopes) ? array_values(array_map('strval', $scopes)) : null;
     }
 }

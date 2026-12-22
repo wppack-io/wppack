@@ -447,6 +447,25 @@ final class OAuthLoginConfigurationTest extends TestCase
     }
 
     #[Test]
+    public function fromEnvironmentOrOptionsReadsTheScopesOfTheSettingsPage(): void
+    {
+        $provider = ['type' => 'oidc', 'client_id' => 'id', 'client_secret' => 'secret'];
+
+        update_site_option(OAuthLoginConfiguration::OPTION_NAME, [
+            'providers' => [
+                'custom' => $provider + ['scopes' => ' openid  email groups '],
+                'default' => $provider + ['scopes' => ''],
+            ],
+        ]);
+
+        $config = OAuthLoginConfiguration::fromEnvironmentOrOptions();
+        delete_site_option(OAuthLoginConfiguration::OPTION_NAME);
+
+        self::assertSame(['openid', 'email', 'groups'], $config->providers['custom']->scopes);
+        self::assertNull($config->providers['default']->scopes);
+    }
+
+    #[Test]
     public function fromEnvironmentOrOptionsReadsGlobalSettingsFromOptions(): void
     {
         update_site_option(OAuthLoginConfiguration::OPTION_NAME, [
