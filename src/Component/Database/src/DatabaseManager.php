@@ -107,6 +107,8 @@ final class DatabaseManager
      */
     public function executeStatement(string $query, array $params = []): int
     {
+        $this->stickToWriter();
+
         return $this->connection->executeStatement($query, $params);
     }
 
@@ -250,8 +252,19 @@ final class DatabaseManager
         return $result;
     }
 
+    /**
+     * A $wpdb query after this one must not read from a replica that is behind.
+     */
+    private function stickToWriter(): void
+    {
+        if ($this->wpdb instanceof WPPackWpdb) {
+            $this->wpdb->stickToWriter();
+        }
+    }
+
     public function beginTransaction(): void
     {
+        $this->stickToWriter();
         $this->connection->beginTransaction();
     }
 

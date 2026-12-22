@@ -192,16 +192,13 @@ $sql = $exporter->exportToString($config);
 
 ### SQLite / PostgreSQL から読み取る
 
-SQLite と PostgreSQL の SchemaReader は、そのエンジンの SQL をそのまま実行します。db.php ドロップインを使っているときは、トランスレータのない `Connection` を `DatabaseManager` に渡してください。`new DatabaseManager()` では、これらの SQL も MySQL の SQL として変換されてしまい、エクスポートできません。
+エンジンに合った SchemaReader を渡します。db.php ドロップインを使っているときも、ほかは上の例と同じです。
 
 ```php
 use WPPack\Component\Database\Bridge\Sqlite\SchemaReader\SqliteSchemaReader;
-use WPPack\Component\Database\Connection;
 use WPPack\Component\Database\DatabaseManager;
 
-global $wpdb; // WPPackWpdb
-
-$db = new DatabaseManager(new Connection($wpdb->getWriter()));
+$db = new DatabaseManager();
 $reader = new SqliteSchemaReader(); // PostgreSQL / Aurora DSQL では PostgreSQLSchemaReader
 ```
 

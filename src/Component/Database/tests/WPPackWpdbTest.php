@@ -17,7 +17,9 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use WPPack\Component\Database\Bridge\Sqlite\SqliteDriver;
+use WPPack\Component\Database\DatabaseManager;
 use WPPack\Component\Database\Driver\DriverInterface;
+use WPPack\Component\Database\Exception\DriverException;
 use WPPack\Component\Database\Platform\MySQLPlatform;
 use WPPack\Component\Database\Result;
 use WPPack\Component\Database\Translator\NullQueryTranslator;
@@ -1150,5 +1152,46 @@ final class WPPackWpdbTest extends TestCase
 
         $serialized = var_export($capturedContext, true);
         self::assertStringNotContainsString('super-secret-password', $serialized);
+    }
+
+    #[Test]
+    public function readsStickToWriterAfterAWriteOfDatabaseManager(): void
+    {
+        $drivers = [];
+        foreach (['writer', 'reader'] as $name) {
+            $drivers[$name] = new SqliteDriver(':memory:');
+            $drivers[$name]->connect();
+            $drivers[$name]->executeStatement('CREATE TABLE t (tag TEXT)');
+        }
+
+        $original = $GLOBALS['wpdb'];
+
+        try {
+            $wpdb = new WPPackWpdb(writer: $drivers['writer'], translator: new NullQueryTranslator(), dbname: 'test', reader: $drivers['reader']);
+            (new DatabaseManager())->executeStatement("INSERT INTO t (tag) VALUES ('new')");
+
+            self::assertSame('new', $wpdb->get_var('SELECT tag FROM t'));
+        } finally {
+            $GLOBALS['wpdb'] = $original;
+        }
+    }
+
+    #[Test]
+    public function unreachableDatabaseIsLeftToWordPress(): void
+    {
+        $driver = $this->createMock(DriverInterface::class);
+        $driver->method('connect')->willThrowException(new DriverException('no route to db.internal'));
+        $original = $GLOBALS['wpdb'];
+        $log = ini_set('error_log', '/dev/null');
+
+        try {
+            $wpdb = new WPPackWpdb(writer: $driver, translator: new NullQueryTranslator(), dbname: 'test');
+        } finally {
+            $GLOBALS['wpdb'] = $original;
+            ini_set('error_log', (string) $log);
+        }
+
+        self::assertInstanceOf(\WP_Error::class, $wpdb->error);
+        self::assertStringNotContainsString('db.internal', $wpdb->error->get_error_message());
     }
 }

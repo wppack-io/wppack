@@ -688,6 +688,7 @@ For the full list of conversions and the design decisions, see [Query Translatio
 **SQLite:**
 - `CHANGE COLUMN` (rename) → `ALTER TABLE RENAME COLUMN` (SQLite 3.25.0+). A type change under the same name only rewrites the recorded MySQL type (the column stays as it is, because SQLite is dynamically typed)
 - `DROP COLUMN` → passed through (native in SQLite 3.35.0+)
+- `PRAGMA` statements → passed through
 - Functions with no counterpart in SQLite, such as `REGEXP`, `CONCAT_WS`, `DATE_FORMAT`, `DATEDIFF`, `WEEK` and `LOCATE`, are registered automatically as PHP user-defined functions ([list](./sqlite-database.md#user-defined-functions))
 - CREATE TABLE is built directly from the AST's `CreateDefinition[]`. `PRIMARY KEY` + `AUTOINCREMENT` are merged automatically
 - An inline `KEY name (col)` is split into a `CREATE INDEX` statement automatically (SQLite does not support KEY inside CREATE TABLE)
@@ -749,6 +750,8 @@ Engine-specific implementations are separate Bridge packages. Install only the o
 Symlink or copy the package's `drop-in/db.php` to `wp-content/db.php` to replace WordPress's database layer completely with `WPPackWpdb`. Real prepared statements are then used on every engine, MySQL/MariaDB included.
 
 The drop-in looks for the Composer autoloader in `vendor/autoload.php` below `ABSPATH`, then its parent, then the parent of that. If there is none, or if no driver can be created from the DSN, it raises an `E_USER_WARNING` and leaves the work to WordPress's standard `$wpdb`.
+
+When the database cannot be reached, WordPress shows its own error page (`wp-content/db-error.php` if you have one). The reason is written to the PHP error log.
 
 **Defining `DATABASE_DSN` is all it takes to run WordPress on any supported database engine.** The `DB_*` constants such as `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` are not needed.
 
@@ -856,7 +859,7 @@ The environment variable `WPPACK_DB_LOG_VALUES=1` adds the raw values and the in
 
 #### PSR-14 event dispatcher
 
-PSR-14 events are dispatched for APM integration (OpenTelemetry spans, X-Ray subsegments, New Relic segments). Install `psr/event-dispatcher` separately. The dispatcher can only be passed to the constructor, so it is not available with the `$wpdb` that the db.php drop-in creates. `DatabaseQueryFailedEvent` fires when a query or its translation fails, and has `errorMessage` in place of `elapsedMs` and `rowCount`.
+PSR-14 events are dispatched for APM integration (OpenTelemetry spans, X-Ray subsegments, New Relic segments). The dispatcher can only be passed to the constructor, so it is not available with the `$wpdb` that the db.php drop-in creates. `DatabaseQueryFailedEvent` fires when a query or its translation fails, and has `errorMessage` in place of `elapsedMs` and `rowCount`.
 
 ```php
 use Psr\EventDispatcher\EventDispatcherInterface;
@@ -930,7 +933,7 @@ Name a reader replica in `DATABASE_READER_DSN`, and SELECT/SHOW/DESCRIBE/EXPLAIN
 
 **Read your own writes**: once INSERT/UPDATE/DELETE/DDL/BEGIN/SAVEPOINT has run in a request, later SELECTs stay on the writer too. This sticky state lasts until the end of the request, so that a read right after a write does not return old data because of replication lag.
 
-This only covers queries that go through `$wpdb`. `executeStatement()` and `beginTransaction()` of `DatabaseManager` go straight to the writer and do not make it sticky. A read with `$wpdb` right after them may reach the reader.
+Writes and `beginTransaction()` of `DatabaseManager` count as well. Queries that you run on `getConnection()` or on a driver directly go to the writer but do not make it sticky; a read with `$wpdb` right after them may reach the reader. In that case, call `$wpdb->stickToWriter()`.
 
 To separate units of work in a long-running WP-CLI worker, call `$wpdb->resetReaderStickiness()` explicitly.
 
@@ -995,6 +998,7 @@ Thrown exceptions are cached as well, so the parser does not run again and again
 ### Required
 - `wppack/dsn` — DSN parser
 - `psr/log` — logger interface
+- `psr/event-dispatcher` — interface of the event dispatcher
 - WordPress 7.2+
 
 ### Recommended

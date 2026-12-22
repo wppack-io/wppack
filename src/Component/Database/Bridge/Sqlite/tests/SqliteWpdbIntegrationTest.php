@@ -15,7 +15,9 @@ namespace WPPack\Component\Database\Bridge\Sqlite\Tests;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\Database\Bridge\Sqlite\SchemaReader\SqliteSchemaReader;
 use WPPack\Component\Database\Bridge\Sqlite\SqliteDriver;
+use WPPack\Component\Database\DatabaseManager;
 use WPPack\Component\Database\Tests\MySQLDialectTestTrait;
 use WPPack\Component\Database\Tests\WpdbIntegrationTestTrait;
 use WPPack\Component\Database\WPPackWpdb;
@@ -140,5 +142,25 @@ final class SqliteWpdbIntegrationTest extends TestCase
     protected function getTestWpdb(): \wpdb
     {
         return $this->testWpdb;
+    }
+
+    /**
+     * The export reads the schema through the drop-in, which translates it.
+     */
+    #[Test]
+    public function schemaReaderWorksThroughTheDropIn(): void
+    {
+        $this->withTables(['export' => 'id bigint(20) unsigned NOT NULL AUTO_INCREMENT, name varchar(20) NOT NULL, PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_export (name) VALUES ('a')");
+            $db = new DatabaseManager();
+            $reader = new SqliteSchemaReader();
+
+            self::assertContains('wpt_d_export', $reader->getTableNames($db));
+            $schema = $reader->readTableSchema($db, 'wpt_d_export');
+            self::assertSame(['id', 'name'], array_column($schema->columns, 'name'));
+            self::assertSame(['id'], $schema->primaryKey);
+            self::assertSame('auto_increment', $schema->columns[0]->extra);
+            self::assertSame('a', iterator_to_array($reader->readRows($db, 'wpt_d_export', 10))[0][0]['name']);
+        });
     }
 }

@@ -51,6 +51,8 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         '/^CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\b.*\bEXECUTE\s+(?:FUNCTION|PROCEDURE)\b/is',
         '/^CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b.*\bLANGUAGE\s+[\'"]?(?:sql|plpgsql)\b.*\bAS\s+[$\']/is',
         '/^CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b.*\$\s*LANGUAGE\s+[\'"]?(?:sql|plpgsql)\b/is',
+        // MySQL's information_schema has other columns and no current_schema()
+        '/^SELECT\b.*\bFROM\s+information_schema\..*\bcurrent_schema\(\)/is',
     ];
 
     private readonly TableInspector $inspector;

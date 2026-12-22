@@ -261,9 +261,8 @@ final class Connection
     /**
      * Run the operation, applying the translator if one is configured. When a
      * translator expands one MySQL statement to multiple native statements
-     * (e.g. AUTO_INCREMENT → CREATE SEQUENCE + CREATE TABLE), the auxiliary
-     * statements are executed first and the main statement's result is
-     * returned. Statements whose translation strips placeholders receive a
+     * (e.g. INSERT with an ID → INSERT + setval()), the result of the first
+     * one is returned, as WPPackWpdb does. Statements whose translation strips placeholders receive a
      * trimmed param list (LIMIT clauses dropped by CREATE SEQUENCE etc.).
      *
      * @param list<mixed> $params
@@ -281,12 +280,12 @@ final class Connection
             return 0;
         }
 
-        $last = null;
+        $results = [];
         foreach ($translated as $stmt) {
             $stmtParams = str_contains($stmt, '?') ? $params : [];
-            $last = $operation($stmt, $stmtParams);
+            $results[] = $operation($stmt, $stmtParams);
         }
 
-        return $last;
+        return $results[0];
     }
 }

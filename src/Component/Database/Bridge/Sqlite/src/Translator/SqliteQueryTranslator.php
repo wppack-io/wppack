@@ -177,6 +177,11 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         $sql = $this->normalizeLiterals($sql);
         $trimmed = rtrim(trim($sql), "; \t\r\n");
 
+        // SQLite's own, for the export
+        if (preg_match('/^PRAGMA\s/i', $trimmed)) {
+            return [$trimmed];
+        }
+
         // DO expr → SELECT expr (MySQL no-op / connection ping)
         if (preg_match('/^DO\s+/i', $trimmed)) {
             return $this->translate((string) preg_replace('/^DO\s+/i', 'SELECT ', $trimmed));

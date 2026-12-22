@@ -18,6 +18,7 @@ use Psr\Log\LoggerInterface;
 use WPPack\Component\Database\Driver\DriverInterface;
 use WPPack\Component\Database\Event\DatabaseQueryCompletedEvent;
 use WPPack\Component\Database\Event\DatabaseQueryFailedEvent;
+use WPPack\Component\Database\Exception\DriverException;
 use WPPack\Component\Database\Sql\LiteralBinder;
 use WPPack\Component\Database\Sql\MySQLStringLiteral;
 use WPPack\Component\Database\Sql\PlaceholderScanner;
@@ -125,7 +126,15 @@ final class WPPackWpdb extends \wpdb
         // ready before any caller runs a query. Standard wpdb's constructor
         // does the same via parent::__construct(); we skip parent to avoid
         // its mysqli-only logic, so replicate the connect step here.
-        $this->db_connect();
+        try {
+            $this->db_connect();
+        } catch (DriverException $e) {
+            // WordPress shows db-error.php or its own page for it (dead_db())
+            error_log('WPPack Database: ' . $e->getMessage());
+            $this->ready = false;
+            // Shown to anyone who opens wp-admin: no host or user name
+            $this->error = new \WP_Error('db_connect_fail', 'Error establishing a database connection');
+        }
     }
 
     /**
@@ -1073,6 +1082,15 @@ final class WPPackWpdb extends \wpdb
         $this->stickyWriter = true;
 
         return $this->writer;
+    }
+
+    /**
+     * Keep every following query on the writer, after a write that did not
+     * go through query() (DatabaseManager).
+     */
+    public function stickToWriter(): void
+    {
+        $this->stickyWriter = true;
     }
 
     /**

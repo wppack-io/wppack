@@ -688,6 +688,7 @@ WordPress は MySQL SQL を生成するため、非 MySQL エンジンではク�
 **SQLite:**
 - `CHANGE COLUMN`（リネーム）→ `ALTER TABLE RENAME COLUMN`（SQLite 3.25.0+）。同名の型変更は、記録してある MySQL の型だけを書き換える（動的型付けのため列は変えない）
 - `DROP COLUMN` → パススルー（SQLite 3.35.0+ でネイティブ対応）
+- `PRAGMA` 文 → パススルー
 - `REGEXP`, `CONCAT_WS`, `DATE_FORMAT`, `DATEDIFF`, `WEEK`, `LOCATE` など、SQLite に相当する関数がないものは PHP ユーザー定義関数として自動登録（[一覧](./sqlite-database.md#user-defined-functions)）
 - CREATE TABLE は AST `CreateDefinition[]` から直接構築。`PRIMARY KEY` + `AUTOINCREMENT` は自動マージ
 - インライン `KEY name (col)` は `CREATE INDEX` 文に自動分離（SQLite は CREATE TABLE 内の KEY をサポートしない）
@@ -749,6 +750,8 @@ WordPress は MySQL SQL を生成するため、非 MySQL エンジンではク�
 パッケージの `drop-in/db.php` を `wp-content/db.php` にシンボリックリンクまたはコピーすることで、WordPress のデータベースレイヤーを `WPPackWpdb` に完全に置き換えます。すべてのエンジン（MySQL/MariaDB 含む）で真の prepared statement が有効になります。
 
 ドロップインは `ABSPATH`、その親、さらにその親の `vendor/autoload.php` の順に Composer のオートローダーを探します。見つからないときや、DSN からドライバを作れないときは、`E_USER_WARNING` を出して WordPress 標準の `$wpdb` に任せます。
+
+データベースに接続できないときは、WordPress のエラー画面（`wp-content/db-error.php` があればそれ）が表示されます。原因は PHP のエラーログに記録されます。
 
 **`DATABASE_DSN` を定義するだけで、WordPress は対応する任意の DB エンジンで動作します。** `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` 等の `DB_*` 定数は不要です。
 
@@ -856,7 +859,7 @@ db.php ドロップインが作った `$wpdb` には、後から `$wpdb->setLogg
 
 #### PSR-14 Event Dispatcher
 
-APM 連携 (OpenTelemetry span, X-Ray subsegment, New Relic segment) 用に PSR-14 イベントを dispatch します（`psr/event-dispatcher` は別途インストールします）。dispatcher はコンストラクタでだけ渡せるので、db.php ドロップインが作る `$wpdb` では使えません。`DatabaseQueryFailedEvent` は、クエリと変換の失敗で発火し、`elapsedMs` と `rowCount` の代わりに `errorMessage` を持ちます。
+APM 連携 (OpenTelemetry span, X-Ray subsegment, New Relic segment) 用に PSR-14 イベントを dispatch します。dispatcher はコンストラクタでだけ渡せるので、db.php ドロップインが作る `$wpdb` では使えません。`DatabaseQueryFailedEvent` は、クエリと変換の失敗で発火し、`elapsedMs` と `rowCount` の代わりに `errorMessage` を持ちます。
 
 ```php
 use Psr\EventDispatcher\EventDispatcherInterface;
@@ -930,7 +933,7 @@ new PostgreSQLDriver(host: 'localhost', username: 'user', password: 'pass', data
 
 **Read-your-own-writes**: INSERT/UPDATE/DELETE/DDL/BEGIN/SAVEPOINT のいずれかが実行されたリクエストでは、以降の SELECT も writer 固定になります。replication lag 下で「書いた直後に読み出すと古いデータ」を防ぐため、request 終了までの sticky 状態を保持します。
 
-これは `$wpdb` を通ったクエリだけの話です。`DatabaseManager` の `executeStatement()` や `beginTransaction()` は writer に直接届き、sticky にはなりません。その直後に `$wpdb` で読むと、reader に届くことがあります。
+`DatabaseManager` の書き込みと `beginTransaction()` も対象です。`getConnection()` やドライバで直接実行したクエリは writer に届きますが、sticky にはなりません。その直後に `$wpdb` で読むと reader に届くことがあるため、`$wpdb->stickToWriter()` を呼んでください。
 
 長寿命 WP-CLI worker で unit of work を区切りたい場合は `$wpdb->resetReaderStickiness()` を明示呼び出しします。
 
@@ -995,6 +998,7 @@ throw された例外もキャッシュされるため、同じ parse failure �
 ### 必須
 - `wppack/dsn` — DSN パーサー
 - `psr/log` — ロガーのインターフェース
+- `psr/event-dispatcher` — イベントディスパッチャーのインターフェース
 - WordPress 7.2+
 
 ### 推奨

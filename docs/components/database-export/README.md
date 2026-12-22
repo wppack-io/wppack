@@ -192,16 +192,13 @@ If there is no table to export, a `WPPack\Component\DatabaseExport\Exception\Exp
 
 ### Reading from SQLite / PostgreSQL
 
-The SchemaReaders of SQLite and PostgreSQL run SQL of their own engine as it is. With the db.php drop-in, pass a `Connection` without a translator to `DatabaseManager`. With `new DatabaseManager()`, that SQL would be translated as if it were MySQL's, and the export fails.
+Pass the SchemaReader of the engine. The rest of the example above stays the same, with the db.php drop-in as well.
 
 ```php
 use WPPack\Component\Database\Bridge\Sqlite\SchemaReader\SqliteSchemaReader;
-use WPPack\Component\Database\Connection;
 use WPPack\Component\Database\DatabaseManager;
 
-global $wpdb; // WPPackWpdb
-
-$db = new DatabaseManager(new Connection($wpdb->getWriter()));
+$db = new DatabaseManager();
 $reader = new SqliteSchemaReader(); // PostgreSQLSchemaReader on PostgreSQL / Aurora DSQL
 ```
 

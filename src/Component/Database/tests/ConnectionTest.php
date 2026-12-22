@@ -182,7 +182,7 @@ final class ConnectionTest extends TestCase
     }
 
     #[Test]
-    public function translatorExpandingToMultipleStatementsRunsEachAndReturnsLastResult(): void
+    public function translatorExpandingToMultipleStatementsRunsEachAndReturnsFirstResult(): void
     {
         $translator = new class implements \WPPack\Component\Database\Translator\QueryTranslatorInterface {
             public function translate(string $sql): array
@@ -211,8 +211,8 @@ final class ConnectionTest extends TestCase
 
         $result = $connection->executeStatement('CREATE TABLE t (x INT AUTO_INCREMENT PRIMARY KEY)', [1]);
 
-        // Last statement's result is returned (2)
-        self::assertSame(2, $result);
+        // INSERT, then setval(): the rows are those of the INSERT
+        self::assertSame(1, $result);
         self::assertCount(2, $received);
         // First statement has no placeholder → params trimmed to []
         self::assertSame([], $received[0]['params']);

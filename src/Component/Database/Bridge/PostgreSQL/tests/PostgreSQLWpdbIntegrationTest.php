@@ -16,6 +16,8 @@ namespace WPPack\Component\Database\Bridge\PostgreSQL\Tests;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
+use WPPack\Component\Database\Bridge\PostgreSQL\SchemaReader\PostgreSQLSchemaReader;
+use WPPack\Component\Database\DatabaseManager;
 use WPPack\Component\Database\Tests\MySQLDialectTestTrait;
 use WPPack\Component\Database\Tests\WpdbIntegrationTestTrait;
 use WPPack\Component\Database\WPPackWpdb;
@@ -213,5 +215,25 @@ final class PostgreSQLWpdbIntegrationTest extends TestCase
         foreach (['wpt_term_relationships', 'wpt_postmeta', 'wpt_usermeta', 'wpt_posts', 'wpt_users', 'wpt_options'] as $table) {
             $this->driver->executeStatement("DROP TABLE IF EXISTS {$table}");
         }
+    }
+
+    /**
+     * The export reads the schema through the drop-in, which translates it.
+     */
+    #[Test]
+    public function schemaReaderWorksThroughTheDropIn(): void
+    {
+        $this->withTables(['export' => 'id bigint(20) unsigned NOT NULL AUTO_INCREMENT, name varchar(20) NOT NULL, PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_export (name) VALUES ('a')");
+            $db = new DatabaseManager();
+            $reader = new PostgreSQLSchemaReader();
+
+            self::assertContains('wpt_d_export', $reader->getTableNames($db));
+            $schema = $reader->readTableSchema($db, 'wpt_d_export');
+            self::assertSame(['id', 'name'], array_column($schema->columns, 'name'));
+            self::assertSame(['id'], $schema->primaryKey);
+            self::assertSame('auto_increment', $schema->columns[0]->extra);
+            self::assertSame('a', iterator_to_array($reader->readRows($db, 'wpt_d_export', 10))[0][0]['name']);
+        });
     }
 }
