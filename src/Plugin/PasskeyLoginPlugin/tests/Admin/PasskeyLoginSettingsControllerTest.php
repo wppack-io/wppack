@@ -231,4 +231,22 @@ final class PasskeyLoginSettingsControllerTest extends TestCase
 
         return new PasskeyLoginSettingsController(blogContext: $blogContext);
     }
+
+    #[Test]
+    public function aSavedValueIsShownOverAnEnvironmentVariableAsItIsInForce(): void
+    {
+        putenv('PASSKEY_RP_NAME=From env');
+
+        try {
+            $setting = $this->decode($this->controller->getSettings())['settings']['rpName'];
+            self::assertSame(['value' => 'From env', 'source' => 'env', 'readonly' => false], $setting);
+
+            update_site_option(PasskeyLoginConfiguration::OPTION_NAME, ['rpName' => 'Saved']);
+            $setting = $this->decode($this->controller->getSettings())['settings']['rpName'];
+            self::assertSame(['value' => 'Saved', 'source' => 'option', 'readonly' => false], $setting);
+            self::assertSame('Saved', PasskeyLoginConfiguration::fromEnvironmentOrOptions()->rpName);
+        } finally {
+            putenv('PASSKEY_RP_NAME');
+        }
+    }
 }

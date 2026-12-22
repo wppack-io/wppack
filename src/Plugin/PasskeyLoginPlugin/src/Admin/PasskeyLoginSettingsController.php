@@ -102,12 +102,12 @@ final class PasskeyLoginSettingsController extends AbstractRestController
             if (\defined($meta['const'])) {
                 $source = 'constant';
                 $value = \constant($meta['const']);
-            } elseif (getenv($meta['const']) !== false) {
-                $source = 'constant';
-                $value = getenv($meta['const']);
             } elseif (\array_key_exists($key, $saved)) {
                 $source = 'option';
                 $value = $saved[$key];
+            } elseif (getenv($meta['const']) !== false) {
+                $source = 'env';
+                $value = getenv($meta['const']);
             }
 
             // Cast booleans
