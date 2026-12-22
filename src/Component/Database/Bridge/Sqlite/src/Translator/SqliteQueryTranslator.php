@@ -1673,6 +1673,15 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
             return;
         }
 
+        // DATE_FORMAT(post_date, '%H.%i') >= 7.300000 (WP_Date_Query): the
+        // REAL makes SQLite compare the text as a number, as MySQL does.
+        if ($token->type === TokenType::Number && str_contains($token->token, '.')
+            && \in_array($rw->previous()?->token, ['=', '<', '>', '<=', '>=', '<>', '!='], true)) {
+            $rw->skip();
+            $rw->add(' CAST(' . $token->token . ' AS REAL)');
+
+            return;
+        }
 
         // String literals → pass through (with ISO 8601 date normalization for SQLite)
         if ($token->type === TokenType::String) {

@@ -37,7 +37,7 @@ final class LiteralMasker
 
         $masks = [];
         $masked = preg_replace_callback(
-            "~/\\*.*?\\*/|--(?:\\s|$)[^\\n]*|#[^\\n]*|'(?:[^'\\\\]|''|\\\\.)*'|\"(?:[^\"\\\\]|\"\"|\\\\.)*\"|`(?:[^`]|``)*`~s",
+            "~/\\*.*?\\*/|--(?:\\s|$)[^\\n]*|#[^\\n]*|'(?:[^'\\\\]++|''|\\\\.)*+'|\"(?:[^\"\\\\]++|\"\"|\\\\.)*+\"|`(?:[^`]++|``)*+`~s",
             static function (array $m) use (&$masks, $prefix): string {
                 $name = $prefix . \count($masks) . '__';
                 $text = $m[0];

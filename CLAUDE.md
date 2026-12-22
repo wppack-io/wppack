@@ -182,7 +182,7 @@ See [docs/architecture/maintainer-notes.md](docs/architecture/maintainer-notes.m
 for:
 - Monorepo development workflow + full CI matrix definition
 - Backward compatibility policy (pre-release flexibility)
-- Database component deep-dive (AST translation, PreparedBank,
+- Database component deep-dive (AST translation, LiteralBinder,
   gone-away handling, integration DSNs)
 - Cache component DSN conventions
 - Plugin settings pages patterns (`@wordpress/components`, REST

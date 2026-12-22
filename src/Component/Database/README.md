@@ -6,7 +6,7 @@ Type-safe WordPress `$wpdb` replacement with exception-based error handling, nat
 
 ## Highlights
 
-- **WPPackWpdb** — drop-in `$wpdb` replacement used through the `db.php` drop-in. Overrides `prepare()` to use per-request PreparedBank markers, so parameters are never spliced into SQL text.
+- **WPPackWpdb** — drop-in `$wpdb` replacement used through the `db.php` drop-in. `prepare()` is WordPress's own and returns the same SQL; `query()` takes the values out of it again and binds them, so it runs as a native prepared statement.
 - **Native prepared statements everywhere** — `mysqli::prepare()` on MySQL/MariaDB, `PDO::prepare()` on SQLite, `pg_prepare()` / `pg_query_params()` on PostgreSQL, RDS Data API parameter binding on Aurora Data API + DSQL.
 - **Multi-engine query translation** — AST-guided MySQL → SQLite / PostgreSQL / Aurora DSQL rewrite covering 50+ functions (date, string, JSON, network, …), INSERT IGNORE, REPLACE INTO, ON DUPLICATE KEY UPDATE, DELETE JOIN, UPDATE/DELETE LIMIT, CREATE TABLE DDL. Unsupported features (FULLTEXT, spatial) surface as explicit `UnsupportedFeatureException` rather than silent pass-through.
 - **Reader/Writer affinity** — `DATABASE_READER_DSN` routes SELECT-like queries to the reader driver; any write pins subsequent reads to the writer for read-your-own-writes semantics across replication lag.

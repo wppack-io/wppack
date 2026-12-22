@@ -18,7 +18,7 @@ use Psr\Log\LoggerInterface;
 use WPPack\Component\Database\Driver\DriverInterface;
 use WPPack\Component\Database\Event\DatabaseQueryCompletedEvent;
 use WPPack\Component\Database\Event\DatabaseQueryFailedEvent;
-use WPPack\Component\Database\Placeholder\PreparedBank;
+use WPPack\Component\Database\Sql\LiteralBinder;
 use WPPack\Component\Database\Sql\MySQLStringLiteral;
 use WPPack\Component\Database\Sql\PlaceholderScanner;
 use WPPack\Component\Database\Translator\QueryTranslatorInterface;
@@ -26,9 +26,10 @@ use WPPack\Component\Database\Translator\QueryTranslatorInterface;
 /**
  * WordPress wpdb replacement with true prepared statements and reader/writer support.
  *
- * Overrides prepare() to keep parameters separate from SQL, then query() passes
- * them to the Driver for native prepared statement execution. No MySQL connection
- * is ever created — all queries go through the WPPack Driver abstraction.
+ * prepare() is wpdb's own and returns the same SQL. query() takes the values out
+ * of the SQL again and binds them, so the Driver executes a native prepared
+ * statement; insert(), update(), replace() and delete() bind theirs directly.
+ * All queries go through the WPPack Driver abstraction.
  *
  * Used by the db.php drop-in. Supports all database engines via DriverInterface.
  */
@@ -39,9 +40,6 @@ final class WPPackWpdb extends \wpdb
      * `(SELECT ...) UNION (SELECT ...)`. PRAGMA is SQLite's.
      */
     private const READS = '~^(?:[\s(]|/\*(?!!).*?\*/|(?:\#|--\s)[^\n]*\n)*+(?:SELECT|SHOW|DESCRIBE|DESC|EXPLAIN|PRAGMA|WITH\b(?!.*\)\s*(?:INSERT|UPDATE|DELETE)\b))\b~is';
-
-    /** What wpdb::prepare() allows: the argument's number, the format and the type. */
-    private const PLACEHOLDER = "%((?:[1-9][0-9]*[$])?)([-+0-9]*(?: |0|'.)?[-+0-9]*(?:\\.[0-9]+)?)([sdfFi])";
 
     private readonly DriverInterface $writer;
     private readonly ?DriverInterface $reader;
@@ -69,8 +67,6 @@ final class WPPackWpdb extends \wpdb
      */
     private int $transactionDepth = 0;
 
-    private PreparedBank $preparedBank;
-
     /** @var list<mixed> params that were bound to the most recent query() call */
     public array $last_params = [];
 
@@ -95,7 +91,6 @@ final class WPPackWpdb extends \wpdb
         ?LoggerInterface $logger = null,
         string $charset = 'utf8mb4',
         string $collate = '',
-        ?PreparedBank $preparedBank = null,
         ?EventDispatcherInterface $eventDispatcher = null,
     ) {
         // Do NOT call parent::__construct() — it tries to connect to MySQL.
@@ -104,7 +99,6 @@ final class WPPackWpdb extends \wpdb
         $this->translator = $translator;
         $this->logger = $logger;
         $this->eventDispatcher = $eventDispatcher;
-        $this->preparedBank = $preparedBank ?? new PreparedBank();
 
         $GLOBALS['wpdb'] = $this;
 
@@ -135,239 +129,6 @@ final class WPPackWpdb extends \wpdb
     }
 
     /**
-     * Convert %s / %d / %f / %i placeholders to positional '?' markers plus a
-     * single trailing SQL comment that references a per-prepare PreparedBank
-     * entry holding the actual values.
-     *
-     * The returned SQL is safe to concatenate with other prepare() results
-     * (WP_Site_Query, WP_Query, ... all do this). query() recovers each
-     * fragment's params from the bank by scanning the SQL for "/*WPP:<id>*\/"
-     * markers in order, so values never travel through the SQL text itself.
-     *
-     * Special cases:
-     * - %i is expanded inline via quoteIdentifier() because identifiers cannot
-     *   be parameterized.
-     * - A placeholder that lands inside a quoted string literal (e.g.
-     *   `"LIKE '%%%s%%'"`) folds the entire '...' into a single bound '?' —
-     *   splicing the value would require engine-specific escape forms and
-     *   MySQL would treat a spliced '?' as a literal byte. %i inside a
-     *   literal is semantic nonsense but still consumes an arg (the quoted-
-     *   identifier form is folded into the composite string) so later
-     *   placeholders bind to the right values.
-     * - `null` bound via `%s` is coerced to the empty string `''`, matching
-     *   standard wpdb behaviour. To express a real SQL NULL (e.g. `WHERE
-     *   col IS NULL`), use the `WPPackWpdb::insert()/update()/delete()`
-     *   API — those paths treat PHP null specially and emit `IS NULL`
-     *   clauses. Plugin code composing raw SQL through prepare() that needs
-     *   NULL semantics must embed the literal `NULL` keyword itself.
-     *
-     * - The formats of sprintf() work as in wpdb: %1$s, %05d, %.2f, %-10s.
-     *   Outside quotes a formatted %s is escaped but not quoted or bound;
-     *   never use it there for a value.
-     *
-     * Accepts args passed as a single array for WordPress legacy compatibility
-     * (`prepare($sql, [$a, $b])` === `prepare($sql, $a, $b)`).
-     *
-     * @param string $query
-     * @param mixed  ...$args
-     *
-     * @return string
-     */
-    public function prepare($query, ...$args)
-    {
-        if (\count($args) === 1 && \is_array($args[0])) {
-            // By position, as vsprintf() reads them: array_unique() leaves gaps
-            $args = array_values($args[0]);
-        }
-
-        if ($args === []) {
-            return $query;
-        }
-
-        $boundParams = [];
-        $paramIndex = 0;
-        $length = \strlen($query);
-        $out = '';
-
-        // Inside a literal the bytes are buffered twice: as written, and as
-        // the value they stand for with any placeholder filled in. With a
-        // placeholder the whole '...' becomes a single '?' bound to the value
-        // (a '?' inside a literal would be a literal byte); without one it is
-        // emitted as written.
-        $quote = '';
-        $literal = '';
-        $literalContent = '';
-        $literalHasPlaceholder = false;
-
-        for ($i = 0; $i < $length; $i++) {
-            $c = $query[$i];
-
-            if ($quote !== '') {
-                $next = $query[$i + 1] ?? '';
-
-                if ($c === $quote) {
-                    // A doubled quote stands for the quote itself.
-                    if ($next === $quote) {
-                        $literal .= $c . $c;
-                        $literalContent .= $c;
-                        $i++;
-
-                        continue;
-                    }
-
-                    if ($literalHasPlaceholder) {
-                        $out .= '?';
-                        $boundParams[] = $this->remove_placeholder_escape($literalContent);
-                    } else {
-                        $out .= $quote . $literal . $quote;
-                    }
-
-                    $quote = $literal = $literalContent = '';
-                    $literalHasPlaceholder = false;
-
-                    continue;
-                }
-
-                // Backslash escape (MySQL default sql_mode). `\%` stays as it
-                // is, so that the percent sign is looked at below.
-                if ($c === '\\' && $next !== '' && $next !== '%') {
-                    $literal .= $c . $next;
-                    $literalContent .= MySQLStringLiteral::decode("'" . $c . $next . "'");
-                    $i++;
-
-                    continue;
-                }
-
-                if ($c === '%' && $next === '%') {
-                    $literal .= '%';
-                    $literalContent .= '%';
-                    $i++;
-
-                    continue;
-                }
-
-                // %i inside a literal is semantically nonsense but still
-                // consumes an arg so it doesn't shift later binds. A quote as
-                // the padding character closes the literal instead.
-                if ($c === '%'
-                    && ($placeholder = $this->placeholderAt($query, $i, $args, $paramIndex)) !== null
-                    && !str_contains($placeholder['text'], $quote)) {
-                    $paramIndex = $placeholder['next'];
-                    $literalContent .= $placeholder['type'] === 'i'
-                        ? $this->quoteName($placeholder['value'])
-                        : $placeholder['value'];
-                    $literalHasPlaceholder = true;
-                    $i += \strlen($placeholder['text']) - 1;
-
-                    continue;
-                }
-
-                $literal .= $c;
-                $literalContent .= $c;
-
-                continue;
-            }
-
-            if ($c === "'" || $c === '"') {
-                $quote = $c;
-
-                continue;
-            }
-
-            // Quotes in a comment open nothing. Nothing can be bound there
-            // either: a placeholder takes its argument and disappears.
-            // `/*! ... */` is not a comment for MySQL.
-            if (($c === '#' || $c === '-' || $c === '/')
-                && preg_match('~\G(?:/\*(?!!).*?\*/|(?:\#|--(?=\s|$))[^\n]*)~s', $query, $comment, 0, $i) === 1) {
-                // SQL that prepare() returned, inside this one (core's
-                // get_adjacent_post()): its values go between this one's.
-                $nested = $this->preparedBank->paramsOf($comment[0]);
-                if ($nested !== null) {
-                    array_push($boundParams, ...$nested);
-                    $i += \strlen($comment[0]) - 1;
-
-                    continue;
-                }
-
-                $out .= preg_replace_callback('/%%|' . self::PLACEHOLDER . '/', static function (array $m) use (&$paramIndex): string {
-                    if ($m[0] === '%%') {
-                        return '%';
-                    }
-                    if (($m[1] ?? '') === '') {
-                        $paramIndex++;
-                    }
-
-                    return '';
-                }, $comment[0]);
-                $i += \strlen($comment[0]) - 1;
-
-                continue;
-            }
-
-            // Outside any literal.
-
-            if ($c === '%' && ($query[$i + 1] ?? '') === '%') {
-                $out .= '%';
-                $i++;
-
-                continue;
-            }
-
-            if ($c === '%' && ($placeholder = $this->placeholderAt($query, $i, $args, $paramIndex)) !== null) {
-                ['text' => $text, 'format' => $format, 'type' => $type, 'value' => $value, 'next' => $paramIndex] = $placeholder;
-                $i += \strlen($text) - 1;
-
-                if ($type === 'i') {
-                    $out .= $this->quoteName($value);
-                } elseif ($type === 's' && $format !== '') {
-                    // wpdb adds no quotes to %1$s or %5s, so plugins use them
-                    // for names and for numbers.
-                    $out .= \sprintf('%' . $placeholder['flags'] . 's', $this->_real_escape($placeholder['raw']));
-                } elseif ($type !== 's' && (preg_match('/[\w$`]$/', $out) === 1 || preg_match('/\G[\w$`]/', $query, offset: $i + 1) === 1)) {
-                    // A number that is part of a name: wp_%d_posts.
-                    $out .= $value;
-                } else {
-                    $out .= '?';
-                    $boundParams[] = match ($type) {
-                        'd' => (int) $placeholder['raw'],
-                        'f' => (float) ($format === '' ? $placeholder['raw'] : $value),
-                        // The query filter takes it off SQL only (esc_sql())
-                        default => $this->remove_placeholder_escape($value),
-                    };
-                }
-
-                continue;
-            }
-
-            $out .= $c;
-        }
-
-        // Malformed template (unterminated literal). Soft-emitting the
-        // partial literal lets a driver-side syntax error surface eventually,
-        // but at the cost of hiding the root cause — by the time the error
-        // reaches the operator the stack trace is pointing at execute() not
-        // at the offending prepare() callsite. Fail fast with a clear
-        // message instead: unterminated SQL literals are always a bug in
-        // the caller's template string, never a legitimate runtime path.
-        if ($quote !== '') {
-            throw new \InvalidArgumentException(
-                'WPPackWpdb::prepare(): unterminated quoted literal in template. '
-                . 'Check that every opening quote has a matching close quote. '
-                . '[Query: ' . (mb_strlen($query) > 200 ? mb_substr($query, 0, 200) . '...' : $query) . ']',
-            );
-        }
-
-        if ($boundParams === []) {
-            return $out;
-        }
-
-        $id = $this->preparedBank->idFor($out, $boundParams);
-        $this->preparedBank->store($id, $boundParams);
-
-        return $out . $this->preparedBank->markerFor($id);
-    }
-
-    /**
      * Quotes a name as MySQL does on every engine: the SQL is MySQL's until it
      * is translated, and there "..." is a string.
      */
@@ -395,49 +156,6 @@ final class WPPackWpdb extends \wpdb
     }
 
     /**
-     * Reads the placeholder at a percent sign and fills it in as sprintf()
-     * does: sequential ones count on their own, beside the numbered ones.
-     *
-     * @param array<int|string, mixed> $args
-     *
-     * @return array{text: string, format: string, flags: string, type: string, raw: mixed, value: string, next: int}|null
-     */
-    private function placeholderAt(string $query, int $offset, array $args, int $paramIndex): ?array
-    {
-        if (preg_match('/\G' . self::PLACEHOLDER . '/', $query, $m, 0, $offset) !== 1) {
-            return null;
-        }
-
-        [$text, $number, $flags, $type] = $m;
-        $type = strtolower($type);
-        $raw = $args[$number === '' ? $paramIndex : (int) $number - 1] ?? null;
-
-        return [
-            'text' => $text,
-            'format' => $number . $flags,
-            'flags' => $flags,
-            'type' => $type,
-            'raw' => $type === 's' ? (string) $raw : $raw,
-            // `%F` does not depend on the locale.
-            'value' => $flags === '' ? match ($type) {
-                'd' => (string) (int) $raw,
-                'f' => (string) (float) $raw,
-                default => (string) $raw,
-            } : \sprintf('%' . $flags . (['d' => 'd', 'f' => 'F'][$type] ?? 's'), $raw),
-            'next' => $paramIndex + ($number === '' ? 1 : 0),
-        ];
-    }
-
-    /**
-     * Drop every prepared-bank entry. The bank keeps at most 10,000 entries
-     * by itself.
-     */
-    public function resetPreparedBank(): void
-    {
-        $this->preparedBank->reset();
-    }
-
-    /**
      * @param string $query
      *
      * @return int|bool
@@ -451,50 +169,22 @@ final class WPPackWpdb extends \wpdb
         $this->flush();
         $this->func_call = "\$db->query(\"$query\")";
 
-        // Recover any params stashed by prepare() via /*WPP:id*/ markers.
-        [$cleanQuery, $params] = $this->preparedBank->consume($query);
+        /** @var string|false $query */
+        $query = apply_filters('query', $query);
 
-        // Standard wpdb exposes a `query` filter allowing plugins to inspect
-        // or rewrite the SQL before execution. Pass the clean version (with
-        // '?' placeholders, no bank markers) so filter consumers see the SQL
-        // that will actually run.
-        //
-        // IMPORTANT: filter callbacks may append / modify static SQL fragments
-        // (e.g. add a multisite tenant predicate) but must NOT introduce
-        // additional '?' placeholders. Params are already extracted by bank
-        // consume at this point; any '?' added by the filter would lack a
-        // corresponding bound value and the driver would error at execute
-        // time. Plugin authors that need new bound values should use
-        // prepare() themselves to produce a new (marker, param) pair.
-        if (\function_exists('apply_filters')) {
-            /** @var string|false $filtered */
-            $filtered = apply_filters('query', $cleanQuery);
+        if ($query === '' || $query === false) {
+            $this->insert_id = 0;
 
-            if ($filtered === '' || $filtered === false) {
-                $this->insert_id = 0;
-
-                return false;
-            }
-
-            $cleanQuery = (string) $filtered;
+            return false;
         }
 
-        // last_query holds the MySQL-shaped SQL the caller handed us
-        // (with '?' placeholders substituted in where prepare() was used,
-        // bank markers already removed, plugin filter applied). This
-        // matches the shape wpdb-consuming plugins expect — e.g.
-        // Query Monitor parses it as MySQL. The engine-specific
-        // translation happens downstream inside executeWithDriver() and
-        // is only exposed via the logger 'sql' context + SAVEQUERIES
-        // entry; callers that want the translated form must subscribe
-        // to DatabaseQueryCompletedEvent instead.
-        $this->last_query = $cleanQuery;
-        $this->last_params = $params;
+        $this->last_query = $query;
+        $this->last_params = [];
 
-        $this->updateTransactionDepth($cleanQuery);
+        $this->updateTransactionDepth($query);
 
         // Intercept SELECT FOUND_ROWS() — return stored count from last SQL_CALC_FOUND_ROWS query
-        if (preg_match('/^\s*SELECT\s+FOUND_ROWS\s*\(\s*\)/i', $cleanQuery)) {
+        if (preg_match('/^\s*SELECT\s+FOUND_ROWS\s*\(\s*\)/i', $query)) {
             $count = $this->lastFoundRows ?? 0;
             $this->last_result = [(object) ['FOUND_ROWS()' => (string) $count]];
             $this->num_rows = 1;
@@ -503,7 +193,9 @@ final class WPPackWpdb extends \wpdb
             return 1;
         }
 
-        return $this->executeWithDriver($cleanQuery, $params);
+        [$sql, $this->last_params] = LiteralBinder::bind($query);
+
+        return $this->executeWithDriver($sql, $this->last_params);
     }
 
     /**
@@ -590,7 +282,7 @@ final class WPPackWpdb extends \wpdb
             implode(' AND ', $whereClauses),
         );
 
-        $result = $this->executeWithDriver($sql, $params);
+        $result = $this->executeDirect($sql, $params);
 
         return $result === false ? false : (int) $result;
     }
@@ -622,7 +314,7 @@ final class WPPackWpdb extends \wpdb
             implode(' AND ', $whereClauses),
         );
 
-        $result = $this->executeWithDriver($sql, $params);
+        $result = $this->executeDirect($sql, $params);
 
         return $result === false ? false : (int) $result;
     }
@@ -827,6 +519,19 @@ final class WPPackWpdb extends \wpdb
     }
 
     /**
+     * Runs a statement of insert(), update(), replace() or delete().
+     *
+     * @param list<mixed> $params
+     */
+    private function executeDirect(string $sql, array $params): int|bool
+    {
+        $this->last_query = $sql;
+        $this->last_params = $params;
+
+        return $this->executeWithDriver($sql, $params);
+    }
+
+    /**
      * @param list<mixed> $params
      *
      * @return int|bool
@@ -836,8 +541,6 @@ final class WPPackWpdb extends \wpdb
         $start = microtime(true);
         $this->time_start = $start;
         ++$this->num_queries;
-        $this->last_query = $sql;
-        $this->last_params = $params;
         $driver = $this->selectDriver($sql);
 
         try {
@@ -1551,7 +1254,7 @@ final class WPPackWpdb extends \wpdb
             implode(', ', $placeholders),
         );
 
-        $result = $this->executeWithDriver($sql, array_values($data));
+        $result = $this->executeDirect($sql, array_values($data));
 
         return $result === false ? false : (int) $result;
     }

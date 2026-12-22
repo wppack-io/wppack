@@ -985,27 +985,15 @@ final class SqliteDriver extends AbstractDriver
         try {
             $pdoStmt = $this->run($sql, $params);
 
-            $result = self::createResult($pdoStmt);
+            /** @var list<array<string, mixed>> */
+            $rows = $pdoStmt->fetchAll(\PDO::FETCH_ASSOC);
         } catch (\PDOException $e) {
             throw $this->failure($e);
         }
 
         $this->trackSqlTransaction($sql);
 
-        return $result;
-    }
-
-    private static function createResult(\PDOStatement $pdoStmt): Result
-    {
-        $names = [];
-        for ($i = 0, $count = $pdoStmt->columnCount(); $i < $count; ++$i) {
-            $names[] = (string) ($pdoStmt->getColumnMeta($i)['name'] ?? $i);
-        }
-
-        /** @var list<list<mixed>> */
-        $rows = $pdoStmt->fetchAll(\PDO::FETCH_NUM);
-
-        return Result::fromColumns($names, $rows);
+        return new Result($rows);
     }
 
     protected function doExecuteStatement(string $sql, array $params = []): int
@@ -1288,7 +1276,10 @@ final class SqliteDriver extends AbstractDriver
                 $this->bind($pdoStmt, $params);
                 $pdoStmt->execute();
 
-                return self::createResult($pdoStmt);
+                /** @var list<array<string, mixed>> */
+                $rows = $pdoStmt->fetchAll(\PDO::FETCH_ASSOC);
+
+                return new Result($rows);
             } catch (\PDOException $e) {
                 throw $this->failure($e);
             }

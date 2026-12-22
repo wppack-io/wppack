@@ -70,11 +70,11 @@ CLAUDE.md のセッション運用ルールと分離した、コンポーネン�
   パッチ点。SELECT vs 書き込み、トランザクション vs 平文の振り分けを
   変える場合はレプリケーション遅延影響を伴うので、二本接続に別データ
   を seed する spy-driver テストを必ず追加。
-- **PreparedBank.** マーカーは `/*WPP:<16-hex>*/`、per-instance
-  `random_bytes(8)` salt + `sha1(sql + params)` で計算。salt は
-  絶対に除去しない(forge 耐性)。マーカーフォーマットを変える場合は
-  `PreparedBank.php` の `MARKER_PATTERN` と `tests/` 配下のハードコード
-  regex すべてを更新。
+- **LiteralBinder.** `WPPackWpdb::prepare()` は本体のまま。`query()` が
+  値の文字列を SQL から取り出し、ネイティブの prepared statement として
+  実行する。値を貯める方式(PreparedBank)には戻さない: 入れ子の
+  `prepare()` で値の順番がずれ、`count_users()` の列がつぶれ、本体の
+  クエリキャッシュのキーがリクエストごとに変わった。
 - **Drivers' gone-away handling.** `MySQLDriver::throwQueryError()` と
   `PostgreSQLDriver::throwQueryError()` は特定エラーコードで
   `$this->connection = null` を落とし、`ensureConnected()` 次回呼出で

@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Database\Tests;
 
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -74,6 +73,18 @@ final class WPPackWpdbTest extends TestCase
     }
 
     #[Test]
+    public function preparedSqlIsWpdbsAndRunsWithBoundValues(): void
+    {
+        $sql = $this->wpdb->prepare('SELECT ID FROM wptests_posts WHERE post_title = %s AND ID > %d', "it's 100%", 0);
+        self::assertSame("SELECT ID FROM wptests_posts WHERE post_title = 'it\\'s 100%' AND ID > 0", $this->wpdb->remove_placeholder_escape($sql));
+
+        $this->wpdb->insert('wptests_posts', ['post_title' => "it's 100%", 'post_status' => 'publish']);
+        self::assertSame('1', $this->wpdb->get_var($sql));
+        self::assertSame(["it's 100%"], $this->wpdb->last_params);
+        self::assertSame($this->wpdb->remove_placeholder_escape($sql), $this->wpdb->last_query);
+    }
+
+    #[Test]
     public function aStatementThatChangesTheSchemaAnswersTrue(): void
     {
         self::assertTrue($this->wpdb->query('CREATE TABLE wptests_other (id INTEGER)'));
@@ -91,320 +102,7 @@ final class WPPackWpdbTest extends TestCase
         self::assertSame('a', $this->wpdb->get_var($sql));
     }
 
-    #[Test]
-    public function prepareEmitsPlaceholderAndMarker(): void
-    {
-        $sql = $this->wpdb->prepare('SELECT * FROM posts WHERE id = %d AND status = %s', 1, 'publish');
-
-        self::assertMatchesRegularExpression(
-            '#^SELECT \* FROM posts WHERE id = \? AND status = \?/\*WPP:[a-f0-9]{16}\*/$#',
-            $sql,
-        );
-    }
-
-    #[Test]
-    public function preparePreservesLiteralPercent(): void
-    {
-        $sql = $this->wpdb->prepare("SELECT * FROM posts WHERE title LIKE '%%test%%' AND id = %d", 1);
-
-        self::assertMatchesRegularExpression(
-            "#^SELECT \* FROM posts WHERE title LIKE '%test%' AND id = \?/\*WPP:[a-f0-9]{16}\*/$#",
-            $sql,
-        );
-    }
-
-    #[Test]
-    public function prepareHandlesFloatPlaceholder(): void
-    {
-        $sql = $this->wpdb->prepare('SELECT * FROM posts WHERE score > %f', 3.14);
-
-        self::assertMatchesRegularExpression(
-            '#^SELECT \* FROM posts WHERE score > \?/\*WPP:[a-f0-9]{16}\*/$#',
-            $sql,
-        );
-    }
-
     // ── prepare(): literal-wrap for '%s' inside '...' ──
-
-    #[Test]
-    public function prepareWrapsLikePatternWithPlaceholderAsSingleParam(): void
-    {
-        // `'%%%s%%'` → '%foo%'. The whole literal is replaced with a single
-        // '?' so the bound value carries the LIKE wildcards. This is the only
-        // engine-neutral way: splicing the value into '%?%' would be
-        // interpreted by MySQL as a literal '?' byte, not a bind position.
-        $sql = $this->wpdb->prepare("SELECT * FROM posts WHERE title LIKE '%%%s%%'", 'foo');
-
-        self::assertMatchesRegularExpression(
-            '#^SELECT \* FROM posts WHERE title LIKE \?/\*WPP:[a-f0-9]{16}\*/$#',
-            $sql,
-        );
-
-        $this->wpdb->query($sql);
-        self::assertSame(['%foo%'], $this->wpdb->last_params);
-    }
-
-    #[Test]
-    public function prepareWrapsLiteralWithMixedContentAndPlaceholder(): void
-    {
-        // The literal has chars BEFORE and AFTER the placeholder.
-        // Expect a single '?' bound to the full composite.
-        $sql = $this->wpdb->prepare("SELECT * FROM users WHERE login = 'admin_%s'", 'bob');
-
-        self::assertMatchesRegularExpression(
-            '#^SELECT \* FROM users WHERE login = \?/\*WPP:[a-f0-9]{16}\*/$#',
-            $sql,
-        );
-
-        $this->wpdb->query($sql);
-        self::assertSame(['admin_bob'], $this->wpdb->last_params);
-    }
-
-    #[Test]
-    public function prepareLeavesLiteralWithoutPlaceholderVerbatim(): void
-    {
-        // O''Brien uses a doubled-quote escape inside a literal. No
-        // placeholder is present, so the literal is re-emitted as SQL
-        // (doubled-quote form).
-        $sql = $this->wpdb->prepare("SELECT * FROM users WHERE name = 'O''Brien' AND id = %d", 5);
-
-        self::assertMatchesRegularExpression(
-            "#^SELECT \* FROM users WHERE name = 'O''Brien' AND id = \?/\*WPP:[a-f0-9]{16}\*/$#",
-            $sql,
-        );
-    }
-
-    #[Test]
-    public function prepareMixesOutsideAndInsideLiteralPlaceholders(): void
-    {
-        // Outside and inside the literal each become their own '?'.
-        $sql = $this->wpdb->prepare(
-            "SELECT * FROM t WHERE x = 'a%s' AND y = %s",
-            'p',
-            'q',
-        );
-
-        self::assertMatchesRegularExpression(
-            '#^SELECT \* FROM t WHERE x = \? AND y = \?/\*WPP:[a-f0-9]{16}\*/$#',
-            $sql,
-        );
-
-        $this->wpdb->query($sql);
-        self::assertSame(['ap', 'q'], $this->wpdb->last_params);
-    }
-
-    #[Test]
-    public function prepareWithEmptyLiteral(): void
-    {
-        // An empty '' literal has no placeholder, so it is re-emitted as '';
-        // the only bound '?' comes from the outside %s.
-        $sql = $this->wpdb->prepare("SELECT '' AS note, %s AS tag", 'foo');
-
-        self::assertMatchesRegularExpression(
-            "#^SELECT '' AS note, \? AS tag/\*WPP:[a-f0-9]{16}\*/$#",
-            $sql,
-        );
-
-        $this->wpdb->query($sql);
-        self::assertSame(['foo'], $this->wpdb->last_params);
-    }
-
-    #[Test]
-    public function prepareWithBackslashEscapedQuoteAndPlaceholder(): void
-    {
-        // Backslash-escaped single quote inside the literal is unescaped into
-        // the composite value; the %s inside the same literal triggers
-        // literal-wrap. Expect one '?' bound to "a'b".
-        $sql = $this->wpdb->prepare("SELECT * FROM t WHERE x = 'a\\'%s'", 'b');
-
-        self::assertMatchesRegularExpression(
-            '#^SELECT \* FROM t WHERE x = \?/\*WPP:[a-f0-9]{16}\*/$#',
-            $sql,
-        );
-
-        $this->wpdb->query($sql);
-        self::assertSame(["a'b"], $this->wpdb->last_params);
-    }
-
-    #[Test]
-    public function prepareWithMultiplePlaceholdersInSingleLiteral(): void
-    {
-        // Three placeholders inside the same '...' collapse into one '?'
-        // bound to the full composite string.
-        $sql = $this->wpdb->prepare(
-            "SELECT * FROM t WHERE label = '%s-%s-%s'",
-            'x',
-            'y',
-            'z',
-        );
-
-        self::assertMatchesRegularExpression(
-            '#^SELECT \* FROM t WHERE label = \?/\*WPP:[a-f0-9]{16}\*/$#',
-            $sql,
-        );
-
-        $this->wpdb->query($sql);
-        self::assertSame(['x-y-z'], $this->wpdb->last_params);
-    }
-
-    #[Test]
-    public function prepareWithIntPlaceholderInsideLiteral(): void
-    {
-        // %d inside a literal is cast via (int) and folded into the composite
-        // string — the whole literal still becomes one '?'.
-        $sql = $this->wpdb->prepare("SELECT * FROM t WHERE tag = 'id=%d'", 5);
-
-        self::assertMatchesRegularExpression(
-            '#^SELECT \* FROM t WHERE tag = \?/\*WPP:[a-f0-9]{16}\*/$#',
-            $sql,
-        );
-
-        $this->wpdb->query($sql);
-        self::assertSame(['id=5'], $this->wpdb->last_params);
-    }
-
-    #[Test]
-    public function prepareWithDoubledPercentAtLiteralStart(): void
-    {
-        // `'%%%s'` → `%%` (literal %) + `%s` (placeholder). Inside the
-        // literal the doubled percent must collapse to one % without
-        // consuming an arg or setting the literal-has-placeholder flag.
-        // The %s then folds the whole literal into one '?' bound to `%foo`.
-        $sql = $this->wpdb->prepare("SELECT * FROM t WHERE x = '%%%s'", 'foo');
-
-        self::assertMatchesRegularExpression(
-            '#^SELECT \* FROM t WHERE x = \?/\*WPP:[a-f0-9]{16}\*/$#',
-            $sql,
-        );
-
-        $this->wpdb->query($sql);
-        self::assertSame(['%foo'], $this->wpdb->last_params);
-    }
-
-    #[Test]
-    public function prepareWithUnknownSpecInsideLiteralPassesThrough(): void
-    {
-        // `%x` is not one of %s/%d/%f/%i. The current contract is to pass
-        // both bytes through literally without consuming an arg. We
-        // explicitly verify that property so a future change that starts
-        // interpreting `%x` doesn't silently shift the argument indices of
-        // later placeholders.
-        $sql = $this->wpdb->prepare("SELECT * FROM t WHERE x = '%x is hex' AND id = %d", 5);
-
-        self::assertMatchesRegularExpression(
-            "#^SELECT \* FROM t WHERE x = '%x is hex' AND id = \?/\*WPP:[a-f0-9]{16}\*/$#",
-            $sql,
-        );
-
-        $this->wpdb->query($sql);
-        self::assertSame([5], $this->wpdb->last_params);
-    }
-
-    #[Test]
-    public function prepareWithLegacyArrayArgsRoutesIntoLiteral(): void
-    {
-        // The legacy wpdb contract accepts args as a single array:
-        // prepare($sql, [$a, $b]) === prepare($sql, $a, $b). We pin that the
-        // array form still flows into the literal-wrap path for placeholders
-        // inside string literals.
-        $sql = $this->wpdb->prepare(
-            "SELECT * FROM t WHERE login = 'admin_%s' AND id = %d",
-            ['bob', 7],
-        );
-
-        self::assertMatchesRegularExpression(
-            '#^SELECT \* FROM t WHERE login = \? AND id = \?/\*WPP:[a-f0-9]{16}\*/$#',
-            $sql,
-        );
-
-        $this->wpdb->query($sql);
-        self::assertSame(['admin_bob', 7], $this->wpdb->last_params);
-    }
-
-    #[Test]
-    public function prepareWithFewerArgsThanPlaceholdersBindsNullForMissing(): void
-    {
-        // Permissive behaviour matching standard wpdb: arguments that are
-        // short of the number of placeholders bind `null` for the missing
-        // positions (cast to '' for %s, 0 for %d). A plugin that accidentally
-        // drops an arg gets a deterministic value rather than a fatal — we
-        // document and pin that behaviour.
-        $sql = $this->wpdb->prepare(
-            'SELECT * FROM t WHERE a = %s AND b = %s AND c = %d',
-            'one',
-        );
-
-        self::assertMatchesRegularExpression(
-            '#^SELECT \* FROM t WHERE a = \? AND b = \? AND c = \?/\*WPP:[a-f0-9]{16}\*/$#',
-            $sql,
-        );
-
-        $this->wpdb->query($sql);
-        self::assertSame(['one', '', 0], $this->wpdb->last_params);
-    }
-
-    #[Test]
-    public function prepareWithMoreArgsThanPlaceholdersIgnoresExtras(): void
-    {
-        // Extra args are silently discarded rather than bound to phantom
-        // positions. Matches wpdb's permissive shape.
-        $sql = $this->wpdb->prepare(
-            'SELECT * FROM t WHERE id = %d',
-            42,
-            'ignored',
-            999,
-        );
-
-        self::assertMatchesRegularExpression(
-            '#^SELECT \* FROM t WHERE id = \?/\*WPP:[a-f0-9]{16}\*/$#',
-            $sql,
-        );
-
-        $this->wpdb->query($sql);
-        self::assertSame([42], $this->wpdb->last_params);
-    }
-
-    #[Test]
-    public function prepareKeepsWhatItDoesNotFillIn(): void
-    {
-        $this->assertPrepared(<<<'SQL'
-            SELECT 'c:\\dir\\', 'a\n', "it's", 100 - 5 /* it's  */ FROM t WHERE a = ? -- don't
-            AND b = ? AND c LIKE 'x%' # isn't
-            SQL, ['A', 2], $this->wpdb->prepare(<<<'SQL'
-            SELECT 'c:\\dir\\', 'a\n', "it's", 100 - 5 /* it's %d */ FROM t WHERE a = %s -- don't
-            AND b = %d AND c LIKE 'x%%' # isn't
-            SQL, 1, 'A', 2));
-        $this->assertPrepared('SELECT ?, ?', ["a\nb's A", '\\%A\\_%'], $this->wpdb->prepare("SELECT 'a\\nb\\'s %s', \"\\%%%s\\_%%\"", 'A', 'A'));
-    }
-
-    /**
-     * @param list<mixed> $args
-     * @param list<mixed> $params
-     */
-    #[Test]
-    #[DataProvider('formattedPlaceholders')]
-    public function prepareTakesTheFormatsOfSprintf(string $template, array $args, string $sql, array $params): void
-    {
-        $this->assertPrepared($sql, $params, $this->wpdb->prepare($template, ...$args));
-    }
-
-    /**
-     * @return iterable<string, array{string, list<mixed>, string, list<mixed>}>
-     */
-    public static function formattedPlaceholders(): iterable
-    {
-        yield 'numbered, in quotes' => ["a = '%1\$s' OR b = \"%2\$s and %1\$s\"", ['x', "y's"], 'a = ? OR b = ?', ['x', "y's and x"]];
-        yield 'numbered name, then value' => ['SELECT * FROM `%1$s` WHERE id = %2$d AND p = %2$d', ['t', '7'], 'SELECT * FROM `t` WHERE id = ? AND p = ?', [7, 7]];
-        yield 'sequential ones do not count the numbered' => ['a = %2$d AND b = %s AND c = %d', [1, 2], 'a = ? AND b = ? AND c = ?', [2, '1', 2]];
-        yield 'unquoted %1$s is escaped only' => ['a = %1$s', ["1'"], "a = 1''", []];
-        yield 'precision' => ['price > %.2f AND x = %1$.1F', [3.14159], 'price > ? AND x = ?', [3.14, 3.1]];
-        yield 'padding' => ["a = '%05d' AND b = '%-5s|' AND c = \"%'#5s\"", [42, 'ab', 'cd'], 'a = ? AND b = ? AND c = ?', ['00042', 'ab   |', '###cd']];
-        yield 'quote after a percent sign closes the string' => ["a LIKE 'x%' AND b = %s", ['s'], "a LIKE 'x%' AND b = ?", ['s']];
-        yield 'number in a name' => ['SELECT * FROM wp_%d_posts JOIN `t_%1$d` ON x = %1$d', [3], 'SELECT * FROM wp_3_posts JOIN `t_3` ON x = ?', [3]];
-        yield 'identifier' => ['%2$i = %1$s0', [1, 'c'], '`c` = 10', []];
-        yield 'percent signs' => ["a LIKE '%%%1\$s%%' AND b = %d%%", ['m', 5], 'a LIKE ? AND b = ?%', ['%m%', 0]];
-        yield 'comment' => ['a = %s /* %1$s %d */ AND b = %d', [1, 2, 3], 'a = ? /*   */ AND b = ?', ['1', 3]];
-    }
 
     #[Test]
     public function valuesComeBackAsStringsLikeWpdb(): void
@@ -435,12 +133,6 @@ final class WPPackWpdbTest extends TestCase
         }
     }
 
-    #[Test]
-    public function prepareRestoresPercentSignsOfEscapedValues(): void
-    {
-        $this->assertPrepared('a LIKE ?', ['50%x%'], $this->wpdb->prepare("a LIKE '" . $this->wpdb->_real_escape('50%') . "%s%%'", 'x'));
-    }
-
     /**
      * @param list<mixed> $params
      */
@@ -450,47 +142,6 @@ final class WPPackWpdbTest extends TestCase
         $this->wpdb->suppress_errors();
         $this->wpdb->query($prepared);
         self::assertSame($params, $this->wpdb->last_params);
-    }
-
-    #[Test]
-    public function prepareRejectsUnterminatedLiteral(): void
-    {
-        // Missing close quote: prepare() must fail fast so the broken
-        // template string is attributed to the caller, not to the driver's
-        // eventual syntax error at execute() time.
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessageMatches('/unterminated quoted literal/i');
-
-        $this->wpdb->prepare("SELECT * FROM t WHERE x = 'abc AND y = %d", 1);
-    }
-
-    #[Test]
-    public function prepareWithIdentifierInsideLiteralConsumesArg(): void
-    {
-        // %i inside a literal is semantic nonsense but must still consume its
-        // argument — otherwise later placeholders silently shift to the wrong
-        // binds. The identifier is folded into the composite value.
-        $sql = $this->wpdb->prepare(
-            "SELECT FROM '%i' WHERE y = %s",
-            'tbl',
-            'val',
-        );
-
-        self::assertMatchesRegularExpression(
-            '#^SELECT FROM \? WHERE y = \?/\*WPP:[a-f0-9]{16}\*/$#',
-            $sql,
-        );
-
-        $this->wpdb->query($sql);
-        $params = $this->wpdb->last_params;
-
-        self::assertCount(2, $params);
-        self::assertSame('val', $params[1]);
-        // The identifier was quoted by Platform::quoteIdentifier() before
-        // being folded into the literal composite. We only assert it contains
-        // the raw name, because the quoting style is platform-dependent
-        // (backticks on MySQL, double quotes on PostgreSQL/SQLite).
-        self::assertStringContainsString('tbl', $params[0]);
     }
 
     // ── prepare() + query() prepared statement ──
@@ -755,21 +406,6 @@ final class WPPackWpdbTest extends TestCase
     // ── %i identifier placeholder ──
 
     #[Test]
-    public function prepareExpandsIdentifierPlaceholder(): void
-    {
-        $sql = $this->wpdb->prepare('SELECT * FROM %i WHERE id = %d', 'wptests_posts', 1);
-
-        // Backticks on every engine: what prepare() returns is MySQL's SQL.
-        self::assertStringContainsString('`wptests_posts`', $sql);
-        // %d becomes a '?' placeholder with a trailing bank marker
-        self::assertStringContainsString('= ?', $sql);
-        self::assertMatchesRegularExpression('#/\*WPP:[a-f0-9]{16}\*/$#', $sql);
-        // No raw placeholders should remain
-        self::assertStringNotContainsString('%i', $sql);
-        self::assertStringNotContainsString('%d', $sql);
-    }
-
-    #[Test]
     public function prepareWithIdentifierAndValueParams(): void
     {
         $this->wpdb->query("INSERT INTO wptests_posts (post_title, post_status) VALUES ('Test', 'publish')");
@@ -781,30 +417,6 @@ final class WPPackWpdbTest extends TestCase
     }
 
     // ── Edge cases ──
-
-    #[Test]
-    public function prepareWithEmptyStringParam(): void
-    {
-        $sql = $this->wpdb->prepare('SELECT * FROM wptests_posts WHERE post_title = %s', '');
-
-        self::assertStringContainsString('= ?', $sql);
-
-        // Execute with empty string param
-        $this->wpdb->query($sql);
-        self::assertSame(0, $this->wpdb->num_rows);
-        self::assertSame([''], $this->wpdb->last_params);
-    }
-
-    #[Test]
-    public function prepareWithNullParam(): void
-    {
-        $sql = $this->wpdb->prepare('SELECT * FROM wptests_posts WHERE post_title = %s', null);
-
-        self::assertStringContainsString('= ?', $sql);
-        // null coerces to empty string at execute time
-        $this->wpdb->query($sql);
-        self::assertSame([''], $this->wpdb->last_params);
-    }
 
     #[Test]
     public function insertWithEmptyDataReturnsFalse(): void
@@ -829,21 +441,6 @@ final class WPPackWpdbTest extends TestCase
         $wpdb->ready = false;
 
         self::assertFalse($wpdb->query('SELECT 1'));
-    }
-
-    #[Test]
-    public function prepareWithLegacyArrayArgs(): void
-    {
-        // WordPress legacy: prepare($query, array_of_args)
-        $sql = $this->wpdb->prepare('SELECT * FROM wptests_posts WHERE id = %d AND status = %s', [1, 'publish']);
-
-        self::assertMatchesRegularExpression(
-            '#^SELECT \* FROM wptests_posts WHERE id = \? AND status = \?/\*WPP:[a-f0-9]{16}\*/$#',
-            $sql,
-        );
-
-        $this->wpdb->query($sql);
-        self::assertSame([1, 'publish'], $this->wpdb->last_params);
     }
 
     // ── SQL_CALC_FOUND_ROWS tail normalisation ──
@@ -1075,9 +672,9 @@ final class WPPackWpdbTest extends TestCase
     // ── Legacy wpdb API compat ──
 
     #[Test]
-    public function realEscapeDoublesEmbeddedQuotesOnSqlite(): void
+    public function realEscapeIsMysqlsOnEveryEngine(): void
     {
-        // The SQL is MySQL's, which the translator reads: a quote is doubled
+        // The SQL is MySQL's, which the translator reads
         $driver = new SqliteDriver(':memory:');
         $driver->connect();
 
@@ -1087,9 +684,11 @@ final class WPPackWpdbTest extends TestCase
             dbname: 'test',
         );
 
-        self::assertSame("O''Brien", $wpdb->_real_escape("O'Brien"));
+        self::assertSame("O\\'Brien", $wpdb->_real_escape("O'Brien"));
+        // A plugin may write it between double quotes as well
+        self::assertSame('5\\" disk', $wpdb->_real_escape('5" disk'));
         // A backslash too: MySQL would read \' as a quote and end the string
-        self::assertSame("a\\\\'' OR 1=1", $wpdb->_real_escape("a\\' OR 1=1"));
+        self::assertSame("a\\\\\\' OR 1=1", $wpdb->_real_escape("a\\' OR 1=1"));
     }
 
     #[Test]

@@ -434,12 +434,11 @@ class MySQLDriver extends AbstractDriver
                     return new Result([], (int) $stmt->affected_rows);
                 }
 
-                $names = array_column($result->fetch_fields(), 'name');
-                /** @var list<list<mixed>> */
-                $rows = $result->fetch_all(\MYSQLI_NUM);
+                /** @var list<array<string, mixed>> */
+                $rows = $result->fetch_all(\MYSQLI_ASSOC);
                 $result->free();
 
-                return Result::fromColumns($names, $rows);
+                return new Result($rows);
             }
 
             return new Result([], (int) $stmt->affected_rows);

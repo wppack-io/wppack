@@ -40,10 +40,11 @@ final class MySQLStringLiteral
     }
 
     /**
-     * Escapes a value for use between single quotes.
+     * Escapes a value for use between quotes of either kind, as
+     * mysqli_real_escape_string() does.
      */
     public static function escape(string $value): string
     {
-        return strtr($value, ['\\' => '\\\\', "'" => "''"]);
+        return strtr($value, ['\\' => '\\\\', "'" => "\\'", '"' => '\\"', "\0" => '\\0', "\n" => '\\n', "\r" => '\\r', "\x1a" => '\\Z']);
     }
 }

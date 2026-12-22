@@ -30,20 +30,19 @@ final class Result
 
     /**
      * From rows by position. Of table columns with one name only the last is
-     * kept, as mysqli does. Expressions are all kept (core's count_users()):
-     * MySQL names them after their text, so they share a name here only
-     * because a bound value is not in the text (`meta_value LIKE ?`), or
-     * because the engine names every COUNT() "count".
+     * kept, as mysqli does. Expressions are all kept: MySQL names each after
+     * its text, where PostgreSQL names every COUNT() "count" (core's
+     * count_users()).
      *
      * @param list<string>      $names
      * @param list<list<mixed>> $rows
-     * @param array<int, true>  $expressions Columns known to be expressions
+     * @param array<int, true>  $expressions Columns that are expressions
      */
     public static function fromColumns(array $names, array $rows, int $affectedRows = 0, array $expressions = []): self
     {
         $last = array_flip($names);
         foreach ($names as $i => $name) {
-            if ($last[$name] !== $i && (isset($expressions[$i]) || str_contains($name, '?'))) {
+            if ($last[$name] !== $i && isset($expressions[$i])) {
                 $names[$i] = $name . ' #' . $i;
             }
         }

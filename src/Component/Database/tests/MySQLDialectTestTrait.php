@@ -121,7 +121,10 @@ trait MySQLDialectTestTrait
             $failures = [];
             foreach (array_diff_key($fixture, array_flip($this->unsupportedTopics())) as $topic => $cases) {
                 foreach ($cases as [$sql, $arguments, $expected]) {
+                    // A plugin uses %1$s twice, which WordPress reports as a wrong number of arguments
+                    add_filter('doing_it_wrong_trigger_error', '__return_false');
                     $query = $arguments === [] ? str_replace('%%', '%', $sql) : $wpdb->prepare($sql, ...$arguments);
+                    remove_filter('doing_it_wrong_trigger_error', '__return_false');
                     $actual = $expected === null ? $wpdb->query($query) : $wpdb->get_results($query, ARRAY_A);
                     if ($wpdb->last_error !== '') {
                         $failures[] = [$topic, $sql, $wpdb->last_error];

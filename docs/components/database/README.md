@@ -126,28 +126,23 @@ $wpdb->prepare('SELECT * FROM %i WHERE id = %d', 'my_table', 1);
 
 #### db.php ドロップイン経由の prepared statement（WPPackWpdb）
 
-`WPPackWpdb` は WordPress の `wpdb` を完全に置き換え、`prepare()` メソッド自体をオーバーライドします。WordPress 標準の `prepare()` はパラメータを SQL に文字列結合しますが、`WPPackWpdb::prepare()` はパラメータを SQL に埋め込まず、`?` プレースホルダ SQL と `/*WPP:<id>*/` SQL コメントマーカーを返しつつ、パラメータを instance の **PreparedBank** に保持します。`WP_Site_Query` などが prepare 断片を concat して最終 SQL を作るパターンに対応するため、マーカーは prepare 呼び出し単位で1個だけ付加されます。
+`WPPackWpdb` は WordPress の `wpdb` を置き換えます。`prepare()` は WordPress 本体のものをそのまま使い、同じ文字列を返します（WordPress の API では文字列しか返せないため）。その SQL を `query()` が実行するとき、値を SQL から取り出して `?` に戻し、データベースのプリペアドステートメントとして実行します。
 
 ```
-WordPress コア/プラグインの呼び出し:
-$wpdb->query($wpdb->prepare("SELECT ... WHERE id = %d", 1))
+$wpdb->query($wpdb->prepare("UPDATE t SET name = %s WHERE id = %d", "O'Brien", 1))
 
-WPPackWpdb の内部動作:
-prepare() → "SELECT ... WHERE id = ?/*WPP:abc123def456*/"
-             + PreparedBank[abc123def456] = [1]
-query()   → marker を SQL から除去、bank から params を取り出す（エントリは残す）
-           → driver->executeQuery("SELECT ... WHERE id = ?", [1])
+prepare() → UPDATE t SET name = 'O\'Brien' WHERE id = 1      … 本体と同じ文字列
+query()   → LiteralBinder::bind()
+           → UPDATE t SET name = ? WHERE id = 1  +  ["O'Brien"]
            → ネイティブ prepared statement で実行
 ```
 
-- **マーカー id** は `substr(sha1($salt . "\x01" . $outputSql . "\x01" . serialize($params)), 0, 16)` で決定的に生成します。64bit 分の空間により現実的な運用内で衝突しません。`$salt` はインスタンス起動時に `random_bytes(8)` で生成されるため、ユーザ入力に `/*WPP:<16hex>*/` が混入しても他の PreparedBank エントリには絶対に到達できません (marker forge 対策)。同じインスタンス内で同じ (SQL, params) は常に同じ id → 同じマーカー → `WP_Site_Query::get_site_ids()` 等のキャッシュキーが安定します。
-- **PreparedBank** はインスタンス配列で、`query()` が使ったあともエントリを残します。WordPress の wpdb と同じく、`prepare()` が返した SQL を何度でも実行できるようにするためです。エントリは最大 10,000 件で、超えると最も長く使われていないものから捨てます（常駐する WP-CLI ワーカーでもメモリが増え続けません）。`WPPackWpdb::resetPreparedBank()` で全件を消すこともできます。
-- **`$wpdb->last_query`** には `?` 版のクリーン SQL が入り、値は露出しません。`$wpdb->last_params` 新プロパティに実行時の値配列が入ります（debug 用）。SAVEQUERIES ログのマスキング効果あり。
-- `%i`（識別子）は prepared statement にできないので、どのエンジンでもバッククォートで囲んで展開（`prepare()` が返すのは変換前の MySQL の SQL）。
-- **書式付きのプレースホルダ**: WordPress 本体と同じく `%1$s`、`%05d`、`%.2f`、`%-10s` などを受け付けます。番号付きのものは、番号のないものの順番に影響しません。引用符の外の `%1$s` と `%5s` は、本体と同じくエスケープだけして引用符なしで展開するため、値には使わないでください（テーブル名などに使うプラグインがあるための互換動作です）。
-- **文字列リテラル内プレースホルダ**: `$wpdb->prepare("LIKE '%%%s%%'", 'foo')` のように `%s`（/`%d`/`%f`/`%i`）が `'...'` リテラル内に入るケースは、**リテラル全体** を 1 つの `?` に置き換えて bind します (`LIKE ?` + bound `'%foo%'`)。MySQL 側が `'%?%'` を placeholder として認識しない制約と、PostgreSQL の `pg_escape_literal` が `E'...'` 形式を返す挙動 (splice 時に整合しない) の両方を engine-neutral に回避するための唯一の方法です。`%i` を literal 内に書くのは意味論的に誤用ですが、引数を「消費」して識別子形式に folding することで後続 placeholder の index ズレを起こさないよう実装しています。
-- **不正テンプレートの即時検出**: 未閉リテラル (`'abc`) を渡した場合、`prepare()` は driver 実行時に構文エラーを待つのではなく `InvalidArgumentException` を即座に投げます。デバッグ時に呼び出し元が即時特定できる設計です。
-- **SQL_CALC_FOUND_ROWS + パラメタ化 LIMIT**: `WP_Query` / `WP_User_Query` は `LIMIT %d, %d` で LIMIT 値を prepared statement パラメタとして渡します。`FOUND_ROWS()` 用の COUNT(\*) サブクエリは元 SQL から末尾 LIMIT を除去するため、除去された placeholder 分だけパラメタ配列も切り詰めてから driver に渡します。この切り詰めを忘れるとパラメタ数の不整合で COUNT(\*) が失敗し、ページネーションが 0 件になる回帰があったので、末尾 LIMIT（コメント／セミコロン混在を含む）の除去と placeholder 数の再計算を連動させています。
+- **`?` にする値**: 比較（`=`・`LIKE` など）の右側、`IN (...)`、`VALUES (...)`、`SET` の文字列。`prepare()` を通さずに書いた SQL の値も同じです。
+- **SQL に残す値**: 数値、空文字、関数の引数、SELECT の列、`GROUP BY` より後ろ、式の一部（`'2020-01-01' - INTERVAL 1 DAY` など）。変換器が値を見て書き換える場所や、列の名前になる場所だからです。本体の `prepare()` がエスケープしているか、数値にしています。
+- `?` が SQL に直接書かれているクエリと、ユーザー変数（`@n`）を使うクエリは、値を取り出さずに実行します。
+- 値はどこにも貯めません。`prepare()` の結果をほかの SQL につなぐ、別の `prepare()` に入れる、何度も実行する、キャッシュのキーにする、といった使い方が本体と同じように動きます。
+- **`$wpdb->last_query`** には、本体と同じく値の入った SQL が入ります。`$wpdb->last_params` には実際にバインドした値が入ります。`SAVEQUERIES`・ロガー・イベントには `?` にした SQL を渡します（SQL に残した値はそのまま見えます）。
+- **SQL_CALC_FOUND_ROWS**: MySQL では `SELECT FOUND_ROWS()` をサーバーに聞きます。ほかのエンジンでは、末尾の LIMIT を除いた SQL を COUNT(\*) で数えます。
 
 `insert()` / `update()` / `delete()` / `replace()` は `prepare()` + `query()` を経由せず、直接 Driver にパラメータ分離で投げます。
 
