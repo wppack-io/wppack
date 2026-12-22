@@ -23,6 +23,8 @@ use AsyncAws\Scheduler\SchedulerClient;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Exception\EventBridgeException;
 use WPPack\Component\Scheduler\Message\ScheduledMessage;
 use WPPack\Component\Scheduler\Scheduler\SchedulerInterface;
+use WPPack\Component\Scheduler\Trigger\IntervalTrigger;
+use WPPack\Component\Scheduler\Trigger\JitterTrigger;
 
 final class EventBridgeScheduler implements SchedulerInterface
 {
@@ -39,12 +41,16 @@ final class EventBridgeScheduler implements SchedulerInterface
     {
         $expression = $this->scheduleFactory->createExpression($message->getTrigger());
         $payload = $this->payloadFactory->create($message->getMessage());
+        $trigger = $message->getTrigger();
+        $trigger = $trigger instanceof JitterTrigger ? $trigger->getInnerTrigger() : $trigger;
+        $from = $trigger instanceof IntervalTrigger ? $trigger->getFrom() : null;
 
         $this->createScheduleRaw(
             $scheduleId,
             $expression['expression'],
             $payload,
             $expression['type'] === 'at',
+            $from !== null ? $this->scheduleFactory->startDate($from->getTimestamp(), $trigger->getIntervalInSeconds()) : null,
         );
     }
 

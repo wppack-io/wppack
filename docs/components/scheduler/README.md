@@ -174,7 +174,7 @@ $trigger = new IntervalTrigger(
 );
 ```
 
-With `from`, the first run happens at or after that time. Without it, the trigger is due immediately. `EventBridgeScheduler` does not use `from`.
+With `from`, the first run happens at or after that time. Without it, the trigger is due immediately. `getFrom()` returns the value. `EventBridgeScheduler` passes it to EventBridge as the start date.
 
 #### WpCronScheduleTrigger
 
@@ -516,11 +516,11 @@ interface SchedulerInterface
 |---------|-----------------|--------------------------|----------------------|
 | `CronExpressionTrigger` | — | Yes | Yes |
 | `IntervalTrigger` | Yes | Yes | Yes (rounded up to minutes) |
-| `WpCronScheduleTrigger` | — | — | Yes |
+| `WpCronScheduleTrigger` | Yes | Yes | Yes |
 | `DateTimeTrigger` | Yes | Yes | Yes |
 | `JitterTrigger` | Registers the inner trigger | Registers the inner trigger | Registers the inner trigger |
 
-`WpCronScheduler` and `ActionSchedulerScheduler` throw a `LogicException` for a trigger they do not support. `RecurringMessage::schedule()` uses `WpCronScheduleTrigger`, so with these two backends use `RecurringMessage::every()` instead.
+`WpCronScheduler` and `ActionSchedulerScheduler` throw a `LogicException` for a trigger they do not support.
 
 ### WpCronScheduler
 
@@ -541,7 +541,7 @@ if (!$scheduler->has('cleanup-old-posts')) {
 }
 ```
 
-The interval is added to `cron_schedules` under the name `wppack_every_{seconds}s`. If registration fails, a `SchedulerException` is thrown.
+The interval of an `IntervalTrigger` is added to `cron_schedules` under the name `wppack_every_{seconds}s`. A `WpCronScheduleTrigger` uses the named schedule itself. If registration fails, a `SchedulerException` is thrown.
 
 ### ActionSchedulerScheduler
 
@@ -560,8 +560,7 @@ if (!$scheduler->has('nightly-cleanup')) {
 
 Call it after Action Scheduler is initialized (on the `action_scheduler_init` action or later). If Action Scheduler is not loaded, a `SchedulerException` is thrown.
 
-> [!WARNING]
-> `unschedule()` cancels only actions without arguments, so the actions registered by `schedule()`, which carry the payload as an argument, remain. Calling `schedule()` again also leaves the old action in place. To cancel one, call `as_unschedule_all_actions('nightly-cleanup', null, 'wppack')`.
+`unschedule()` cancels all pending actions whose hook name is the schedule ID, in any group.
 
 ### EventBridgeScheduler
 

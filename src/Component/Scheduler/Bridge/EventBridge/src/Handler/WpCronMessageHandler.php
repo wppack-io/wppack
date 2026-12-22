@@ -63,8 +63,9 @@ final class WpCronMessageHandler
             return;
         }
 
-        // Remove old entry
-        CronArrayHelper::removeEntry($message->timestamp, $message->hook, $message->args);
+        // The message is the same on every run, with the time of the first one,
+        // so it does not tell which entry is the old one
+        CronArrayHelper::removeRecurring($message->hook, $message->args);
 
         // Calculate next run time (skip past if behind)
         $nextTimestamp = $message->timestamp + $interval;

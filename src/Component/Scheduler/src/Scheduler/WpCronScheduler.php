@@ -20,6 +20,7 @@ use WPPack\Component\Scheduler\Trigger\CronExpressionTrigger;
 use WPPack\Component\Scheduler\Trigger\DateTimeTrigger;
 use WPPack\Component\Scheduler\Trigger\IntervalTrigger;
 use WPPack\Component\Scheduler\Trigger\JitterTrigger;
+use WPPack\Component\Scheduler\Trigger\WpCronScheduleTrigger;
 
 /**
  * Scheduler backend that persists schedules via WordPress' built-in WP-Cron.
@@ -64,7 +65,8 @@ final class WpCronScheduler implements SchedulerInterface
 
         match (true) {
             $trigger instanceof DateTimeTrigger => $this->scheduleSingle($trigger, $scheduleId, $args),
-            $trigger instanceof IntervalTrigger => $this->scheduleInterval($trigger, $scheduleId, $args),
+            $trigger instanceof IntervalTrigger => $this->scheduleInterval($trigger, $this->ensureRecurrenceRegistered($trigger->getIntervalInSeconds()), $scheduleId, $args),
+            $trigger instanceof WpCronScheduleTrigger => $this->scheduleInterval($trigger, $trigger->getScheduleName(), $scheduleId, $args),
             $trigger instanceof CronExpressionTrigger => throw new LogicException(
                 'WpCronScheduler cannot schedule CronExpressionTrigger. WP-Cron has no cron-expression support; use ActionSchedulerScheduler or EventBridgeScheduler for cron triggers.',
             ),
@@ -178,14 +180,8 @@ final class WpCronScheduler implements SchedulerInterface
     /**
      * @param list<string> $args
      */
-    private function scheduleInterval(IntervalTrigger $trigger, string $hook, array $args): void
+    private function scheduleInterval(IntervalTrigger|WpCronScheduleTrigger $trigger, string $recurrence, string $hook, array $args): void
     {
-        $seconds = $trigger->getIntervalInSeconds();
-        if ($seconds <= 0) {
-            throw new LogicException('IntervalTrigger::getIntervalInSeconds() returned non-positive.');
-        }
-
-        $recurrence = $this->ensureRecurrenceRegistered($seconds);
         $start = $trigger->getNextRunDate(new \DateTimeImmutable())->getTimestamp();
 
         wp_schedule_event($start, $recurrence, $hook, $args);

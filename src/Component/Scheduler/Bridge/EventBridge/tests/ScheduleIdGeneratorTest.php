@@ -176,4 +176,14 @@ final class ScheduleIdGeneratorTest extends TestCase
 
         self::assertNotSame($id1, $id2);
     }
+
+    #[Test]
+    public function hookWithCharactersEventBridgeRefuses(): void
+    {
+        $generator = new ScheduleIdGenerator();
+        $id = $generator->forWpCronEvent('my-plugin/sync', [], 'daily', 0);
+
+        self::assertMatchesRegularExpression('/^[0-9a-zA-Z_.-]{1,64}$/', $id);
+        self::assertNotSame($id, $generator->forWpCronEvent('my-plugin_sync', [], 'daily', 0));
+    }
 }

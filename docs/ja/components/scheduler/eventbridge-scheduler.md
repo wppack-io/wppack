@@ -108,7 +108,7 @@ $scheduler = new EventBridgeScheduler(
 
 `ScheduledMessage` の Trigger を EventBridge 式に変換し、SQS ターゲットへのスケジュールを作成します。同じ ID のスケジュールがあれば更新します。一度だけ実行する `at()` のスケジュールは、実行後に EventBridge が削除します。
 
-`IntervalTrigger` の `from` は渡されず、`rate()` のスケジュールは作成時から始まります。開始日時を指定するには `createScheduleRaw()` の `startDate` を使ってください。
+`IntervalTrigger` の `from` は `StartDate` として渡されます（過ぎている場合は次の予定時刻）。`from` がない場合、`rate()` のスケジュールは作成時から始まります。
 
 ```php
 use WPPack\Component\Scheduler\Message\RecurringMessage;
@@ -214,8 +214,7 @@ $handlerLocator = new HandlerLocator([
 ]);
 ```
 
-> [!NOTE]
-> 繰り返しの予定のペイロードは、作成時の `timestamp` のまま毎回送られます。2 回目以降の実行では前回の予定のエントリーが見つからず削除されないため、`wp_options.cron` に過去の時刻のエントリーが残ります。
+繰り返しの予定のエントリーは `wp_options.cron` に常に 1 つだけです。実行のたびに、次回の予定のエントリーに置き換わります。
 
 ### WpCronMessage
 
@@ -240,7 +239,7 @@ WP-Cron の `(hook, args, schedule, timestamp)` から EventBridge スケジュ�
 |------|------------|-----|
 | 繰り返し | `wpcron_{hook}_{md5(json(args))[0:8]}` | `wpcron_my_hook_a1b2c3d4` |
 | 単発 | `wpcron_{hook}_{md5(json(args))[0:8]}_{timestamp}` | `wpcron_my_hook_a1b2c3d4_1700000000` |
-| 64 文字超過 | `wpcron_{md5(full_id)[0:32]}` | `wpcron_abcdef1234567890...` |
+| 64 文字超過、または `0-9a-zA-Z_.-` 以外の文字（フック名の `/` など）を含む | `wpcron_{md5(full_id)[0:32]}` | `wpcron_abcdef1234567890...` |
 | Action Scheduler | `as_{md5(hook+json(args))[0:16]}_{actionId}` | `as_abcdef1234567890_42` |
 
 ### WpCronCollector
@@ -532,7 +531,7 @@ EventBridge が指定時刻に発火
   ↓ SQS に ActionSchedulerMessage ペイロード送信
   ↓ Lambda SqsEventHandler → MessageBus → ActionSchedulerMessageHandler
   ↓ do_action_ref_array($hook, $args)
-  ↓ AS ストアのステータスを complete に更新
+  ↓ AS ストアのステータスを complete に更新（繰り返しのアクションは pending のまま）
 ```
 
 ### ActionSchedulerInterceptor
@@ -581,12 +580,12 @@ Lambda 上で Action Scheduler メッセージを処理するハンドラー。`
 ```php
 // HandlerLocator に登録すると MessageBus 経由で呼び出される
 // 1. do_action_ref_array($hook, $args) — 既存のコールバックが動作
-// 2. AS ストアのステータスを complete に更新
-//    (EventBridge の rate()/cron() が繰り返しを担当、AS は自動リスケジュールしない)
+// 2. 単発: AS ストアのステータスを complete に更新
+//    繰り返し: pending のまま残す（EventBridge の rate()/cron() が繰り返しを担当、AS は自動リスケジュールしない）
 ```
 
 > [!NOTE]
-> 繰り返しのアクションも、1 回目の実行で complete になります。以後は `as_has_scheduled_action()` が `false` を返し、`as_unschedule_action()` でも取り消せませんが、EventBridge のスケジュールは動き続けます。`as_has_scheduled_action()` で確認して再登録するプラグインでは、スケジュールが重複します。
+> 繰り返しのアクションは実行後も pending のまま残るため、`as_has_scheduled_action()` で確認でき、`as_unschedule_action()` で EventBridge のスケジュールごと取り消せます。Action Scheduler に保存されている予定日時は初回のままなので、管理画面に期限切れ（past-due）のアクションとして表示されることがあります。
 
 ### ActionSchedulerCollector
 

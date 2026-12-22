@@ -20,6 +20,7 @@ use WPPack\Component\Scheduler\Trigger\CronExpressionTrigger;
 use WPPack\Component\Scheduler\Trigger\DateTimeTrigger;
 use WPPack\Component\Scheduler\Trigger\IntervalTrigger;
 use WPPack\Component\Scheduler\Trigger\JitterTrigger;
+use WPPack\Component\Scheduler\Trigger\WpCronScheduleTrigger;
 
 /**
  * Scheduler backend that persists schedules via Action Scheduler.
@@ -80,6 +81,13 @@ final class ActionSchedulerScheduler implements SchedulerInterface
                 $args,
                 $this->group,
             ),
+            $trigger instanceof WpCronScheduleTrigger => as_schedule_recurring_action(
+                time(),
+                $trigger->getIntervalInSeconds(),
+                $scheduleId,
+                $args,
+                $this->group,
+            ),
             $trigger instanceof DateTimeTrigger => as_schedule_single_action(
                 $trigger->getDateTime()->getTimestamp(),
                 $scheduleId,
@@ -99,8 +107,9 @@ final class ActionSchedulerScheduler implements SchedulerInterface
 
         // as_unschedule_all_actions returns void and is idempotent — it
         // removes every pending action matching the hook (we use one hook
-        // per scheduleId, so this removes just our schedule).
-        as_unschedule_all_actions($scheduleId, [], $this->group);
+        // per scheduleId, so this removes just our schedule). With a group it
+        // would match only the actions without args, and ours have a payload.
+        as_unschedule_all_actions($scheduleId);
     }
 
     public function has(string $scheduleId): bool

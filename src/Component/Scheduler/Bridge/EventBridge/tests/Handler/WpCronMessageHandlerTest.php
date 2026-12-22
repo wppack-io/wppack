@@ -229,4 +229,30 @@ final class WpCronMessageHandlerTest extends TestCase
 
         self::assertTrue($found, 'Overdue recurring event should be rescheduled to now + interval');
     }
+
+    #[Test]
+    public function recurringEventHasOneEntryHoweverOftenItRuns(): void
+    {
+        // The payload in EventBridge is the same on every run
+        $message = new WpCronMessage(hook: 'repeated_hook', args: ['a'], schedule: 'hourly', timestamp: time() - 7200);
+
+        for ($i = 0; $i < 3; $i++) {
+            ($this->handler)($message);
+            // As if an hour had passed
+            $crons = _get_cron_array();
+            foreach ($crons as $timestamp => $hooks) {
+                if (isset($hooks['repeated_hook'])) {
+                    unset($crons[$timestamp]['repeated_hook']);
+                    $crons[$timestamp - 3600 - $i]['repeated_hook'] = $hooks['repeated_hook'];
+                }
+            }
+            ksort($crons);
+            _set_cron_array(array_filter($crons));
+        }
+
+        ($this->handler)($message);
+
+        self::assertCount(1, array_filter(_get_cron_array(), static fn(mixed $hooks): bool => \is_array($hooks) && isset($hooks['repeated_hook'])));
+        wp_unschedule_hook('repeated_hook');
+    }
 }

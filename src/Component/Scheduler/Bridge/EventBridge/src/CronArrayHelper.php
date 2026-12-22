@@ -72,6 +72,23 @@ final class CronArrayHelper
     }
 
     /**
+     * Remove a recurring event from the cron array, whatever its next run.
+     *
+     * @param array<mixed> $args
+     */
+    public static function removeRecurring(string $hook, array $args): void
+    {
+        $crons = _get_cron_array();
+        $key = md5(serialize($args));
+
+        foreach ($crons as $timestamp => $hooks) {
+            if (($hooks[$hook][$key]['schedule'] ?? false) !== false) {
+                self::removeEntry((int) $timestamp, $hook, $args);
+            }
+        }
+    }
+
+    /**
      * Look up the schedule name for a specific event in the cron array.
      *
      * @param array<mixed> $args

@@ -38,6 +38,13 @@ final class ActionSchedulerMessageHandler
         if ($message->actionId > 0 && class_exists(\ActionScheduler::class)) {
             // @codeCoverageIgnoreStart
             try {
+                // Its EventBridge schedule goes on. Once complete, the action
+                // could not be cancelled, and as_has_scheduled_action() would
+                // have plugins schedule it again.
+                if (\ActionScheduler::store()->fetch_action($message->actionId)->get_schedule()->is_recurring()) {
+                    return;
+                }
+
                 \ActionScheduler::store()->mark_complete($message->actionId);
             } catch (\Exception $e) {
                 $this->logger?->warning('Failed to mark Action Scheduler action {actionId} as complete: {error}', [

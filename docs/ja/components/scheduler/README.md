@@ -174,7 +174,7 @@ $trigger = new IntervalTrigger(
 );
 ```
 
-`from` を指定すると、その日時以降に初回実行されます。省略時は即座に実行可能になります。`EventBridgeScheduler` は `from` を参照しません。
+`from` を指定すると、その日時以降に初回実行されます。省略時は即座に実行可能になります。`getFrom()` でこの値を取得できます。`EventBridgeScheduler` はこの値を開始日時として EventBridge に渡します。
 
 #### WpCronScheduleTrigger
 
@@ -516,11 +516,11 @@ interface SchedulerInterface
 |---------|-----------------|--------------------------|----------------------|
 | `CronExpressionTrigger` | — | ○ | ○ |
 | `IntervalTrigger` | ○ | ○ | ○（分単位に切り上げ） |
-| `WpCronScheduleTrigger` | — | — | ○ |
+| `WpCronScheduleTrigger` | ○ | ○ | ○ |
 | `DateTimeTrigger` | ○ | ○ | ○ |
 | `JitterTrigger` | 内部の Trigger を登録 | 内部の Trigger を登録 | 内部の Trigger を登録 |
 
-`WpCronScheduler` と `ActionSchedulerScheduler` は、対応していない Trigger を渡すと `LogicException` をスローします。`RecurringMessage::schedule()` は `WpCronScheduleTrigger` を使うため、この 2 つでは代わりに `RecurringMessage::every()` を使ってください。
+`WpCronScheduler` と `ActionSchedulerScheduler` は、対応していない Trigger を渡すと `LogicException` をスローします。
 
 ### WpCronScheduler
 
@@ -541,7 +541,7 @@ if (!$scheduler->has('cleanup-old-posts')) {
 }
 ```
 
-インターバルは `wppack_every_{秒数}s` という名前で `cron_schedules` に追加されます。登録に失敗すると `SchedulerException` をスローします。
+`IntervalTrigger` のインターバルは `wppack_every_{秒数}s` という名前で `cron_schedules` に追加されます。`WpCronScheduleTrigger` では、指定した名前のスケジュールをそのまま使います。登録に失敗すると `SchedulerException` をスローします。
 
 ### ActionSchedulerScheduler
 
@@ -560,8 +560,7 @@ if (!$scheduler->has('nightly-cleanup')) {
 
 Action Scheduler の初期化後（`action_scheduler_init` アクション以降）に呼び出してください。Action Scheduler が読み込まれていなければ、`SchedulerException` をスローします。
 
-> [!WARNING]
-> `unschedule()` は引数のないアクションだけを取り消すため、`schedule()` で登録したアクション（ペイロードを引数に持つ）は残ります。`schedule()` を再び呼んだときも古いアクションは残ります。取り消すには `as_unschedule_all_actions('nightly-cleanup', null, 'wppack')` を呼んでください。
+`unschedule()` は、フック名がスケジュール ID と同じ保留中のアクションを、グループに関係なくすべて取り消します。
 
 ### EventBridgeScheduler
 

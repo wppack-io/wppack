@@ -108,7 +108,7 @@ Schedules are evaluated in UTC (`ScheduleExpressionTimezone: UTC`). Write cron e
 
 Converts the trigger of the `ScheduledMessage` to an EventBridge expression and creates a schedule that targets SQS. If a schedule with the same ID exists, it is updated. EventBridge deletes one-time `at()` schedules after they run.
 
-The `from` of `IntervalTrigger` is not passed on; a `rate()` schedule begins when it is created. To set a start date, use the `startDate` of `createScheduleRaw()`.
+The `from` of `IntervalTrigger` is passed on as the `StartDate` (or the next planned time if it has passed). Without it, a `rate()` schedule begins when it is created.
 
 ```php
 use WPPack\Component\Scheduler\Message\RecurringMessage;
@@ -214,8 +214,7 @@ $handlerLocator = new HandlerLocator([
 ]);
 ```
 
-> [!NOTE]
-> The payload of a recurring event is sent every time with the `timestamp` it was created with. From the second run on, the entry of the previous run is not found and not deleted, so entries with past times remain in `wp_options.cron`.
+A recurring event has exactly one entry in `wp_options.cron`: each run replaces it with the entry of the next run.
 
 ### WpCronMessage
 
@@ -240,7 +239,7 @@ Generates an EventBridge schedule name (64 characters at most) deterministically
 |------|------------|-----|
 | Recurring | `wpcron_{hook}_{md5(json(args))[0:8]}` | `wpcron_my_hook_a1b2c3d4` |
 | Single | `wpcron_{hook}_{md5(json(args))[0:8]}_{timestamp}` | `wpcron_my_hook_a1b2c3d4_1700000000` |
-| Over 64 characters | `wpcron_{md5(full_id)[0:32]}` | `wpcron_abcdef1234567890...` |
+| Over 64 characters, or with characters other than `0-9a-zA-Z_.-` (such as `/` in the hook name) | `wpcron_{md5(full_id)[0:32]}` | `wpcron_abcdef1234567890...` |
 | Action Scheduler | `as_{md5(hook+json(args))[0:16]}_{actionId}` | `as_abcdef1234567890_42` |
 
 ### WpCronCollector
@@ -532,7 +531,7 @@ EventBridge fires at the scheduled time
   ↓ Sends an ActionSchedulerMessage payload to SQS
   ↓ Lambda SqsEventHandler → MessageBus → ActionSchedulerMessageHandler
   ↓ do_action_ref_array($hook, $args)
-  ↓ Updates the status in the AS store to complete
+  ↓ Updates the status in the AS store to complete (a recurring action stays pending)
 ```
 
 ### ActionSchedulerInterceptor
@@ -581,12 +580,12 @@ The handler that processes Action Scheduler messages on Lambda. It has the `#[As
 ```php
 // Called through the MessageBus once registered in the HandlerLocator
 // 1. do_action_ref_array($hook, $args): existing callbacks run
-// 2. Updates the status in the AS store to complete
-//    (rate()/cron() of EventBridge repeats the action; AS does not reschedule it)
+// 2. Single: updates the status in the AS store to complete
+//    Recurring: leaves it pending (rate()/cron() of EventBridge repeats the action; AS does not reschedule it)
 ```
 
 > [!NOTE]
-> A recurring action also becomes complete at its first run. After that, `as_has_scheduled_action()` returns `false` and `as_unschedule_action()` cannot cancel the action, but the EventBridge schedule keeps running. Plugins that check `as_has_scheduled_action()` and register the action again end up with duplicate schedules.
+> A recurring action stays pending after each run, so `as_has_scheduled_action()` finds it and `as_unschedule_action()` cancels it together with its EventBridge schedule. The scheduled date stored in Action Scheduler stays that of the first run, so Action Scheduler can report the action as past-due in the admin.
 
 ### ActionSchedulerCollector
 

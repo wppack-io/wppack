@@ -24,7 +24,7 @@ final class ScheduleIdGenerator
      *
      * - Recurring: wpcron_{hook}_{md5(json(args))[0:8]}
      * - Single: wpcron_{hook}_{md5(json(args))[0:8]}_{timestamp}
-     * - Overflow (>64 chars): wpcron_{md5(full_id)[0:32]}
+     * - Over 64 chars, or characters EventBridge does not allow: wpcron_{md5(full_id)[0:32]}
      *
      * @param array<mixed> $args
      */
@@ -38,7 +38,8 @@ final class ScheduleIdGenerator
             $id = self::WPCRON_PREFIX . $hook . '_' . $argsHash . '_' . $timestamp;
         }
 
-        if (\strlen($id) > self::MAX_LENGTH) {
+        // EventBridge allows only these characters; hooks also have "/"
+        if (\strlen($id) > self::MAX_LENGTH || preg_match('/[^0-9a-zA-Z_.-]/', $id) === 1) {
             $id = self::WPCRON_PREFIX . substr(md5($id), 0, 32);
         }
 

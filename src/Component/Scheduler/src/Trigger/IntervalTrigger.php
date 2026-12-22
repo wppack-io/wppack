@@ -39,6 +39,11 @@ final class IntervalTrigger implements TriggerInterface
         return $from > $now ? $from : $now;
     }
 
+    public function getFrom(): ?\DateTimeImmutable
+    {
+        return $this->from;
+    }
+
     public function getIntervalInSeconds(): int
     {
         return $this->intervalInSeconds;
