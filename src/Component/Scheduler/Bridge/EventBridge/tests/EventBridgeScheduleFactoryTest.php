@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Component\Scheduler\Bridge\EventBridge\Tests;
 
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
 use WPPack\Component\Scheduler\Exception\InvalidArgumentException;
@@ -160,9 +161,29 @@ final class EventBridgeScheduleFactoryTest extends TestCase
         $trigger = new CronExpressionTrigger('0 9 * * 1');
         $result = $this->factory->createExpression($trigger);
 
-        // dom=*, dow=1 → dom becomes ?
-        self::assertSame('cron(0 9 ? * 1 *)', $result['expression']);
+        // dom=*, dow=1 (Monday) → dom becomes ?, Monday is EventBridge's 2
+        self::assertSame('cron(0 9 ? * 2 *)', $result['expression']);
         self::assertSame('cron', $result['type']);
+    }
+
+    #[Test]
+    #[TestWith(['0', '1'])]
+    #[TestWith(['7', '1'])]
+    #[TestWith(['6', '7'])]
+    #[TestWith(['1-5', '2,3,4,5,6'])]
+    #[TestWith(['5-7', '6,7,1'])]
+    #[TestWith(['0,3', '1,4'])]
+    #[TestWith(['*/2', '1,3,5,7'])]
+    #[TestWith(['1-5/2', '2,4,6'])]
+    #[TestWith(['1#2', '2#2'])]
+    #[TestWith(['5L', '6L'])]
+    #[TestWith(['MON-FRI', 'MON-FRI'])]
+    #[TestWith(['MON,3', 'MON,4'])]
+    public function cronDayOfWeekIsCountedFromSunday(string $cron, string $expected): void
+    {
+        $result = $this->factory->createExpression(new CronExpressionTrigger('0 9 * * ' . $cron));
+
+        self::assertSame("cron(0 9 ? * {$expected} *)", $result['expression']);
     }
 
     #[Test]
@@ -227,7 +248,7 @@ final class EventBridgeScheduleFactoryTest extends TestCase
         // dom=? already, dow=1 — no adjustment needed
         $result = $this->factory->fromCronExpression('0 9 ? * 1');
 
-        self::assertSame('cron(0 9 ? * 1 *)', $result['expression']);
+        self::assertSame('cron(0 9 ? * 2 *)', $result['expression']);
         self::assertSame('cron', $result['type']);
     }
 

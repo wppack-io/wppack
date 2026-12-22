@@ -114,7 +114,8 @@ final class EventBridgeScheduleFactory
      * Standard:     min hour dom month dow
      * EventBridge:  cron(min hour dom month dow year)
      *
-     * EventBridge requires either dom or dow to be '?'.
+     * EventBridge requires either dom or dow to be '?', and counts the days of
+     * the week from 1 (Sunday) instead of 0.
      *
      * @return array{expression: string, type: 'cron'}
      */
@@ -143,10 +144,40 @@ final class EventBridgeScheduleFactory
             }
         }
 
+        $dow = $this->convertDayOfWeek($dow);
+
         return [
             'expression' => sprintf('cron(%s %s %s %s %s *)', $minute, $hour, $dom, $month, $dow),
             'type' => 'cron',
         ];
+    }
+
+    /**
+     * Cron's 0-7 (0 and 7 are Sunday) to EventBridge's 1-7. Names (MON), "*"
+     * and "?" are the same in both.
+     */
+    private function convertDayOfWeek(string $dow): string
+    {
+        $parts = [];
+
+        foreach (explode(',', $dow) as $part) {
+            if (str_starts_with($part, '*/')) {
+                $part = '0-6' . substr($part, 1);
+            }
+
+            if (preg_match('/^([0-7])(L|#[1-5])?$/i', $part, $m) === 1) {
+                $parts[] = ((int) $m[1] % 7 + 1) . ($m[2] ?? '');
+            } elseif (preg_match('/^([0-7])-([0-7])(?:\/(\d+))?$/', $part, $m) === 1) {
+                // Listed day by day: 5-7 (Friday to Sunday) is no range from 1
+                for ($day = (int) $m[1], $step = max(1, (int) ($m[3] ?? 1)); $day <= (int) $m[2]; $day += $step) {
+                    $parts[] = $day % 7 + 1;
+                }
+            } else {
+                $parts[] = $part;
+            }
+        }
+
+        return implode(',', array_unique($parts));
     }
 
     /**
