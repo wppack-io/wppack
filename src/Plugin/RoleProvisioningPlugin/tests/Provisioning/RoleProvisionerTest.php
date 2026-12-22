@@ -16,6 +16,7 @@ namespace WPPack\Plugin\RoleProvisioningPlugin\Tests\Provisioning;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use WPPack\Component\Role\RoleProvider;
@@ -440,5 +441,54 @@ final class RoleProvisionerTest extends TestCase
         // SSO meta key → re-evaluated
         $provisioner->onMetaUpdated(1, $user->ID, '_wppack_saml_attributes', 'v');
         self::assertContains('author', (new \WP_User($user->ID))->roles);
+    }
+
+    #[Test]
+    #[TestWith(['contains', 'staff', true])]
+    #[TestWith(['contains', 'admin', false])]
+    #[TestWith(['equals', 'wp-admins', true])]
+    #[TestWith(['not_equals', 'staff', false])]
+    #[TestWith(['not_equals', 'guests', true])]
+    #[TestWith(['starts_with', 'wp-', true])]
+    #[TestWith(['matches', '/^x/', false])]
+    #[TestWith(['exists', '', true])]
+    public function aConditionLooksAtEveryValueOfAList(string $operator, string $value, bool $matches): void
+    {
+        $user = $this->user();
+        update_user_meta($user->ID, '_wppack_saml_attributes', wp_slash('{"groups":["staff","wp-admins"]}'));
+
+        $provisioner = $this->provisioner(new RoleProvisioningConfiguration(rules: [
+            $this->rule([['field' => 'meta._wppack_saml_attributes.groups', 'operator' => $operator, 'value' => $value]]),
+        ]));
+
+        self::assertSame($matches, $provisioner->evaluateRules($user->ID) !== null);
+    }
+
+    #[Test]
+    public function syncAppliesARuleToItsSitesButNotOverAManualChange(): void
+    {
+        if (!is_multisite()) {
+            self::markTestSkipped('Only a network has other sites.');
+        }
+
+        $user = $this->user(['user_email' => 'alice' . uniqid() . '@wppack.dev']);
+        $synced = (int) wpmu_create_blog('example.com', '/rp-a-' . uniqid() . '/', 'A', 1);
+        $manual = (int) wpmu_create_blog('example.com', '/rp-b-' . uniqid() . '/', 'B', 1);
+        add_user_to_blog($synced, $user->ID, 'editor');
+        add_user_to_blog($manual, $user->ID, 'contributor');
+        update_user_meta($user->ID, '_wppack_provisioned_role', 'editor');
+
+        try {
+            $this->provisioner(new RoleProvisioningConfiguration(rules: [
+                $this->rule([['field' => 'user.email', 'operator' => 'ends_with', 'value' => '@wppack.dev']], 'author', [$synced, $manual]),
+            ]))->provision($user->ID, isSync: true);
+
+            self::assertSame(['author'], array_values((new \WP_User($user->ID, '', $synced))->roles));
+            self::assertSame(['contributor'], array_values((new \WP_User($user->ID, '', $manual))->roles));
+            self::assertSame(['subscriber'], array_values((new \WP_User($user->ID))->roles));
+        } finally {
+            wp_delete_site($synced);
+            wp_delete_site($manual);
+        }
     }
 }

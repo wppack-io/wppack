@@ -32,7 +32,7 @@ Configure the plugin in the WordPress admin under **Settings > Role Provisioning
 When "Sync on Login" is enabled, the following protections apply:
 
 1. **Protected roles**: Users with a protected role are excluded from re-evaluation
-2. **Manual changes**: When provisioning sets a role, it is recorded in the `_wppack_provisioned_role` meta. If an administrator has changed the role by hand (current role ≠ recorded value), re-evaluation is skipped at the next login. Users without a record (those who existed before the plugin was installed, or who matched no rule) are skipped too
+2. **Manual changes**: When provisioning sets a role, it is recorded in the `_wppack_provisioned_role` meta. If an administrator has changed the role by hand (current role ≠ recorded value), re-evaluation is skipped at the next login. With `blogIds`, this is checked on each target site, and only the sites where the role was changed by hand (or is protected) are skipped. Users without a record (those who existed before the plugin was installed, or who matched no rule) are skipped too
 3. **Initial registration**: On `user_register`, only the protected roles are checked. Detection of manual changes does not apply to the initial registration
 
 ### Rule syntax
@@ -58,7 +58,7 @@ Rules are evaluated from top to bottom and the first match is applied. All `cond
 | `user.login` | WP_User->user_login | `john.doe` |
 | `user.display_name` / `user.nicename` / `user.url` | The WP_User value of the same name | `John Doe` |
 | `meta.<key>` | User meta value | `meta._wppack_sso_source` → `saml` |
-| `meta.<key>.<path>` | JSON dot-notation path into the meta value | `meta._wppack_saml_attributes.groups.0` |
+| `meta.<key>.<path>` | JSON dot-notation path into the meta value | `meta._wppack_saml_attributes.groups` (all values), `meta._wppack_saml_attributes.groups.0` (the first) |
 
 Paths are split at `.`, so attributes with a `.` in their name (such as SAML attribute names in URL form) cannot be addressed.
 
@@ -68,11 +68,13 @@ Paths are split at `.`, so attributes with a `.` in their name (such as SAML att
 |--------|------|
 | `equals` | Exact match |
 | `not_equals` | Does not match |
-| `contains` | Contained in the string (arrays are not supported; see the example under [SAML](#saml)) |
+| `contains` | Contained in the string. For a list, one of its values is exactly this |
 | `starts_with` | Prefix match |
 | `ends_with` | Suffix match |
 | `matches` | Regular expression match. Write the pattern with its delimiters (e.g. `/@example\.com$/`) |
 | `exists` | The value exists (no value needed) |
+
+For a list, such as the values of a SAML attribute, the other operators hold if one of its values satisfies them; `not_equals` holds if none equals the value.
 
 ### Dynamic role templates
 
@@ -114,10 +116,10 @@ The following meta is saved automatically at a SAML login. `_wppack_sso_source` 
 
 Example rule condition:
 ```json
-{"field": "meta._wppack_saml_attributes", "operator": "contains", "value": "\"admin\""}
+{"field": "meta._wppack_saml_attributes.groups", "operator": "contains", "value": "admin"}
 ```
 
-For an attribute with several values, such as groups, search the whole JSON with `contains` and put the value in `"` quotes. It also matches if another attribute has the same value. If the position is fixed, use `meta._wppack_saml_attributes.groups.0` with `equals`.
+This holds if one of the values of `groups` is `admin`.
 
 ### OAuth
 

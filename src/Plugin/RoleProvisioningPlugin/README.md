@@ -45,7 +45,7 @@ Each rule consists of:
 | `user.email` | WP_User->user_email | `user@example.com` |
 | `user.login` | WP_User->user_login | `john.doe` |
 | `meta.<key>` | User meta value | `meta._wppack_sso_source` |
-| `meta.<key>.<path>` | JSON dot-path in meta | `meta._wppack_saml_attributes.groups.0` |
+| `meta.<key>.<path>` | JSON dot-path in meta | `meta._wppack_saml_attributes.groups` |
 
 ### Operators
 
@@ -53,7 +53,7 @@ Each rule consists of:
 |----------|-------------|
 | `equals` | Exact match |
 | `not_equals` | Not equal |
-| `contains` | String contains (arrays are not supported) |
+| `contains` | String contains; for a list, one of its values is exactly this |
 | `starts_with` | Prefix match |
 | `ends_with` | Suffix match |
 | `matches` | Regex match, with delimiters (e.g. `/@example\.com$/`) |

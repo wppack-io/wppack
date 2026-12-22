@@ -103,23 +103,15 @@ final class RoleProvisioner
             return;
         }
 
-        // On sync (not initial registration): protect manually changed roles
+        // On sync (not initial registration): the role set last time, to tell
+        // the roles changed by hand
+        $provisionedRole = null;
         if ($isSync) {
-            $provisionedRole = $this->userRepository->getMeta($userId, '_wppack_provisioned_role', true);
+            $provisionedRole = (string) $this->userRepository->getMeta($userId, '_wppack_provisioned_role', true);
 
-            if ($provisionedRole === '' || $provisionedRole === false) {
+            if ($provisionedRole === '') {
                 $this->logger->debug('No provisioned role recorded, skipping sync', [
                     'userId' => $userId,
-                ]);
-
-                return;
-            }
-
-            if ($currentRole !== $provisionedRole) {
-                $this->logger->debug('Role was manually changed, skipping sync', [
-                    'userId' => $userId,
-                    'currentRole' => $currentRole,
-                    'provisionedRole' => $provisionedRole,
                 ]);
 
                 return;
@@ -154,6 +146,8 @@ final class RoleProvisioner
             'blogIds' => $blogIds,
         ]);
 
+        $changed = false;
+
         if ($blogIds !== null && $this->blogContext->isMultisite()) {
             foreach ($blogIds as $blogId) {
                 if (!function_exists('get_blog_details') || get_blog_details($blogId) === false) {
@@ -165,7 +159,12 @@ final class RoleProvisioner
                     continue;
                 }
 
+                if (!$this->mayChangeRole($userId, $blogId, $provisionedRole)) {
+                    continue;
+                }
+
                 add_user_to_blog($blogId, $userId, $role);
+                $changed = true;
 
                 $this->logger->info('Added user to blog', [
                     'userId' => $userId,
@@ -173,16 +172,56 @@ final class RoleProvisioner
                     'role' => $role,
                 ]);
             }
-        } else {
+        } elseif ($provisionedRole === null || $currentRole === $provisionedRole) {
             $user->set_role($role);
+            $changed = true;
 
             if ($this->configuration->addUserToBlog && $this->blogContext->isMultisite()) {
-                add_user_to_blog($this->blogContext->getMainSiteId(), $userId, $role);
+                $mainSiteId = $this->blogContext->getMainSiteId();
+
+                if ($mainSiteId !== $this->blogContext->getCurrentBlogId() && $this->mayChangeRole($userId, $mainSiteId, $provisionedRole)) {
+                    add_user_to_blog($mainSiteId, $userId, $role);
+                }
             }
+        } else {
+            $this->logger->debug('Role was manually changed, skipping sync', [
+                'userId' => $userId,
+                'currentRole' => $currentRole,
+                'provisionedRole' => $provisionedRole,
+            ]);
+        }
+
+        if (!$changed) {
+            return;
         }
 
         // Record the provisioned role for manual-change detection
         $this->userRepository->updateMeta($userId, '_wppack_provisioned_role', $role);
+    }
+
+    /**
+     * Whether a site's role is neither protected nor, on a sync, changed by
+     * hand. A user who is not a member of the site has none.
+     */
+    private function mayChangeRole(int $userId, int $blogId, ?string $provisionedRole): bool
+    {
+        if (!is_user_member_of_blog($userId, $blogId)) {
+            return true;
+        }
+
+        $role = array_values((new \WP_User($userId, '', $blogId))->roles)[0] ?? '';
+
+        if (!\in_array($role, $this->configuration->protectedRoles, true) && ($provisionedRole === null || $role === $provisionedRole)) {
+            return true;
+        }
+
+        $this->logger->debug('Role on the blog is protected or was manually changed, skipping it', [
+            'userId' => $userId,
+            'blogId' => $blogId,
+            'role' => $role,
+        ]);
+
+        return false;
     }
 
     /**
@@ -272,6 +311,22 @@ final class RoleProvisioner
             return false;
         }
 
+        // A list, such as the values of a SAML attribute: one of them must
+        // satisfy the condition, and "contains" asks for a whole value
+        if (\is_array($fieldValue)) {
+            return match ($operator) {
+                'exists' => $fieldValue !== [],
+                'contains' => \in_array($expected, $fieldValue, true),
+                'not_equals' => !\in_array($expected, $fieldValue, true),
+                default => array_filter($fieldValue, fn(string $value): bool => $this->compare($operator, $value, $expected)) !== [],
+            };
+        }
+
+        return $this->compare($operator, $fieldValue, $expected);
+    }
+
+    private function compare(string $operator, string $fieldValue, string $expected): bool
+    {
         return match ($operator) {
             'equals' => $fieldValue === $expected,
             'not_equals' => $fieldValue !== $expected,
@@ -280,6 +335,7 @@ final class RoleProvisioner
             'ends_with' => str_ends_with($fieldValue, $expected),
             'matches' => $this->matchesRegex($expected, $fieldValue),
             'exists' => $fieldValue !== '',
+            default => false,
         };
     }
 
@@ -309,8 +365,10 @@ final class RoleProvisioner
      * - user.email, user.login, user.display_name, etc. -> WP_User fields
      * - meta.<key> -> user meta value
      * - meta.<key>.<path> -> JSON dot-path into user meta value
+     *
+     * @return string|list<string>
      */
-    private function resolveField(string $field, \WP_User $user, int $userId): string
+    private function resolveField(string $field, \WP_User $user, int $userId): string|array
     {
         if (str_starts_with($field, 'user.')) {
             return $this->resolveUserField(substr($field, 5), $user);
@@ -346,8 +404,11 @@ final class RoleProvisioner
      * Examples:
      * - meta.department -> get_user_meta($userId, 'department', true)
      * - meta.saml_attributes.groups.0 -> JSON dot-path into saml_attributes
+     * - meta.saml_attributes.groups -> all its values
+     *
+     * @return string|list<string>
      */
-    private function resolveMetaField(string $path, int $userId): string
+    private function resolveMetaField(string $path, int $userId): string|array
     {
         $dotPos = strpos($path, '.');
         $metaKey = $dotPos !== false ? substr($path, 0, $dotPos) : $path;
@@ -387,8 +448,10 @@ final class RoleProvisioner
      *
      * @param array<string|int, mixed> $data
      * @param list<string> $segments
+     *
+     * @return string|list<string>
      */
-    private function traverseDotPath(array $data, array $segments): string
+    private function traverseDotPath(array $data, array $segments): string|array
     {
         $current = $data;
 
@@ -414,6 +477,10 @@ final class RoleProvisioner
             return $current ? '1' : '0';
         }
 
+        if (\is_array($current) && array_is_list($current)) {
+            return array_map('strval', array_values(array_filter($current, '\is_scalar')));
+        }
+
         return '';
     }
 
@@ -433,7 +500,9 @@ final class RoleProvisioner
                 return '';
             }
 
-            return $this->resolveField($matches[1], $user, $userId);
+            $value = $this->resolveField($matches[1], $user, $userId);
+
+            return \is_array($value) ? $value[0] ?? '' : $value;
         }, $role);
     }
 }

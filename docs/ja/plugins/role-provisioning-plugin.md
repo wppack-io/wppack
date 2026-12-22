@@ -32,7 +32,7 @@ WordPress 管理画面の **設定 > ロールプロビジョニング** から�
 「ログイン時に同期」を有効にした場合、以下の保護が適用されます:
 
 1. **保護対象ロール**: 保護対象ロールを持つユーザーは、ルール再評価の対象外
-2. **手動変更の保護**: プロビジョニングでロールが設定されると `_wppack_provisioned_role` メタに記録。管理者が手動でロールを変更した場合（現在のロール ≠ 記録値）、次回ログイン時の再評価はスキップ。記録のないユーザー（プラグインを入れる前からいたユーザーや、どのルールにもマッチしなかったユーザー）もスキップ
+2. **手動変更の保護**: プロビジョニングでロールが設定されると `_wppack_provisioned_role` メタに記録。管理者が手動でロールを変更した場合（現在のロール ≠ 記録値）、次回ログイン時の再評価はスキップ。`blogIds` があるルールでは対象サイトごとに確かめ、手動で変更された（または保護対象の）サイトだけをスキップ。記録のないユーザー（プラグインを入れる前からいたユーザーや、どのルールにもマッチしなかったユーザー）もスキップ
 3. **初回登録**: `user_register` 時は保護対象ロールのチェックのみ。手動変更の検出は初回登録には適用されない
 
 ### ルール構文
@@ -58,7 +58,7 @@ WordPress 管理画面の **設定 > ロールプロビジョニング** から�
 | `user.login` | WP_User->user_login | `john.doe` |
 | `user.display_name` / `user.nicename` / `user.url` | WP_User の同名の値 | `John Doe` |
 | `meta.<key>` | ユーザーメタ値 | `meta._wppack_sso_source` → `saml` |
-| `meta.<key>.<path>` | メタ値の JSON ドット記法パス | `meta._wppack_saml_attributes.groups.0` |
+| `meta.<key>.<path>` | メタ値の JSON ドット記法パス | `meta._wppack_saml_attributes.groups`（すべての値）、`meta._wppack_saml_attributes.groups.0`（最初の値） |
 
 パスは `.` で区切るので、名前に `.` を含む属性（URL 形式の SAML 属性名など）は指定できません。
 
@@ -68,11 +68,13 @@ WordPress 管理画面の **設定 > ロールプロビジョニング** から�
 |--------|------|
 | `equals` | 完全一致 |
 | `not_equals` | 不一致 |
-| `contains` | 文字列に含まれる（配列は対象外。[SAML](#saml) の例を参照） |
+| `contains` | 文字列に含まれる。リストでは、値のどれかと完全に一致する |
 | `starts_with` | 前方一致 |
 | `ends_with` | 後方一致 |
 | `matches` | 正規表現マッチ。区切り文字を含めて書く（例: `/@example\.com$/`） |
 | `exists` | 値が存在する（value 不要） |
+
+SAML 属性の値のようなリストでは、ほかの演算子は、値のどれかが条件を満たせばマッチします。`not_equals` は、どの値とも一致しないときにマッチします。
 
 ### 動的ロールテンプレート
 
@@ -114,10 +116,10 @@ SAML ログイン時、以下のメタが自動保存されます。`_wppack_sso
 
 ルール例:
 ```json
-{"field": "meta._wppack_saml_attributes", "operator": "contains", "value": "\"admin\""}
+{"field": "meta._wppack_saml_attributes.groups", "operator": "contains", "value": "admin"}
 ```
 
-グループのように複数の値を持つ属性は、JSON 全体を `contains` で調べ、値を `"` で囲んで指定します。ほかの属性に同じ値があってもマッチします。位置が決まっているなら `meta._wppack_saml_attributes.groups.0` と `equals` を使います。
+`groups` の値のどれかが `admin` ならマッチします。
 
 ### OAuth
 
