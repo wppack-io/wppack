@@ -31,7 +31,7 @@ final class RedisAdapter extends AbstractNativeAdapter
         $persistent = (bool) ($this->connectionParams['persistent'] ?? false);
         $persistentId = $this->connectionParams['persistent_id'] ?? '';
         $retryInterval = (int) ($this->connectionParams['retry_interval'] ?? 0);
-        $password = $this->resolvePassword();
+        $auth = $this->resolveAuth();
         $dbindex = (int) ($this->connectionParams['dbindex'] ?? 0);
         $tls = (bool) ($this->connectionParams['tls'] ?? false);
         $tcpKeepalive = (float) ($this->connectionParams['tcp_keepalive'] ?? 0);
@@ -45,7 +45,7 @@ final class RedisAdapter extends AbstractNativeAdapter
             return $this->connectViaSentinel(
                 $sentinelHosts,
                 $sentinelService,
-                $password,
+                $auth,
                 $dbindex,
                 $timeout,
                 $readTimeout,
@@ -73,8 +73,8 @@ final class RedisAdapter extends AbstractNativeAdapter
             $redis->setOption(\Redis::OPT_TCP_KEEPALIVE, $tcpKeepalive);
         }
 
-        if ($password !== null && $password !== '') {
-            $redis->auth($password);
+        if ($auth !== null) {
+            $redis->auth($auth);
         }
 
         if ($dbindex > 0) {
@@ -99,11 +99,12 @@ final class RedisAdapter extends AbstractNativeAdapter
 
     /**
      * @param list<array{host: string, port: int}> $sentinelHosts
+     * @param string|array{string, string}|null $auth
      */
     private function connectViaSentinel(
         array $sentinelHosts,
         string $service,
-        ?string $password,
+        string|array|null $auth,
         int $dbindex,
         float $timeout,
         float $readTimeout,
@@ -147,8 +148,8 @@ final class RedisAdapter extends AbstractNativeAdapter
             $redis->setOption(\Redis::OPT_READ_TIMEOUT, $readTimeout);
         }
 
-        if ($password !== null && $password !== '') {
-            $redis->auth($password);
+        if ($auth !== null) {
+            $redis->auth($auth);
         }
 
         if ($dbindex > 0) {

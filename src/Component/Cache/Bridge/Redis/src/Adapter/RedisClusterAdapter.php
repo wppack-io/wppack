@@ -27,7 +27,7 @@ final class RedisClusterAdapter extends AbstractNativeClusterAdapter
         $timeout = (float) ($this->connectionParams['timeout'] ?? 30);
         $readTimeout = (float) ($this->connectionParams['read_timeout'] ?? 0);
         $persistent = (bool) ($this->connectionParams['persistent'] ?? false);
-        $password = $this->resolvePassword();
+        $auth = $this->resolveAuth();
         $tls = (bool) ($this->connectionParams['tls'] ?? false);
 
         $seeds = [];
@@ -52,7 +52,7 @@ final class RedisClusterAdapter extends AbstractNativeClusterAdapter
             timeout: $timeout,
             read_timeout: $readTimeout,
             persistent: $persistent,
-            auth: $password,
+            auth: $auth,
         );
 
         $redis->setOption(\RedisCluster::OPT_SLAVE_FAILOVER, $failover);

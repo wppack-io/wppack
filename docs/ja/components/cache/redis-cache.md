@@ -72,11 +72,11 @@ define('CACHE_DSN', 'redis:?host[sentinel1:26379]&host[sentinel2:26379]&redis_se
 ### DSN 書式
 
 ```
-redis[s]://[password@][host[:port]][/db-index][?options]
-valkey[s]://[password@][host[:port]][/db-index][?options]
+redis[s]://[[user]:password@][host[:port]][/db-index][?options]
+valkey[s]://[[user]:password@][host[:port]][/db-index][?options]
 ```
 
-- **パスワード**: URL のユーザー部（`redis://secret@host`）または `auth` クエリパラメータで指定
+- **パスワード**: URL（`redis://:secret@host`、または `redis://secret@host`）か `auth` クエリパラメータで指定。`redis://user:secret@host` と書くと、ACL ユーザーで認証する
 - **DB index**: URL パス（`redis://host/2`）または `dbindex` クエリパラメータで指定
 - **ソケット**: `redis:///var/run/redis.sock`（ホスト省略、パスでソケットファイル指定）
 - **マルチホスト**: `redis:?host[node1:6379]&host[node2:6379]`（Cluster / Sentinel 用）
@@ -85,7 +85,7 @@ valkey[s]://[password@][host[:port]][/db-index][?options]
 
 | オプション | 型 | デフォルト | 説明 |
 |-----------|-----|-----------|------|
-| `auth` | string | — | パスワード（URL のユーザー部でも指定可） |
+| `auth` | string | — | パスワード（URL でも指定可） |
 | `dbindex` | int | `0` | DB 番号（URL パス `/N` でも指定可） |
 | `timeout` | int | `30` | 接続タイムアウト(秒) |
 | `read_timeout` | int | `0` | 読み取りタイムアウト(秒) |

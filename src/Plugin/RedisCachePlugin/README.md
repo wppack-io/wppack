@@ -45,7 +45,7 @@ define('WPPACK_CACHE_OPTIONS', ['timeout' => 5]);   // Connection options (const
 define('WPPACK_CACHE_ENABLED', false);              // Disable drop-in (kill switch, constant only)
 ```
 
-A password goes in the user name position of the DSN: `redis://your-password@127.0.0.1:6379`.
+A password goes in the DSN: `redis://:your-password@127.0.0.1:6379`, or `redis://user:your-password@127.0.0.1:6379` for an ACL user.
 
 ### ElastiCache IAM Authentication
 

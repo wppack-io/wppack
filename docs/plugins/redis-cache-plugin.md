@@ -145,9 +145,6 @@ The page is at **Settings > Cache** in the admin. You can save the connection (R
 | POST | `/wppack/v1/cache/settings` | Saves the settings |
 | POST | `/wppack/v1/cache/test` | Checks writing to and reading from the cache |
 
-> [!WARNING]
-> In the current implementation, a password entered in the Password field is not used for the connection. For a Redis server that needs a password, choose "DSN (Direct Input)" as the Provider or use `CACHE_DSN`, and give it in the format below.
-
 ### DSN format
 
 | Scheme | Description |
@@ -158,8 +155,11 @@ The page is at **Settings > Cache** in the admin. You can save the connection (R
 | `valkeys://` | Valkey (TLS) |
 
 ```php
-// Password (in the user name position, without a colon; URL-encode symbols)
-define('CACHE_DSN', 'redis://your-password@127.0.0.1:6379');
+// Password (URL-encode symbols; redis://your-password@... works too)
+define('CACHE_DSN', 'redis://:your-password@127.0.0.1:6379');
+
+// ACL user (Redis 6 or higher)
+define('CACHE_DSN', 'redis://user:your-password@127.0.0.1:6379');
 
 // Database number
 define('CACHE_DSN', 'redis://127.0.0.1:6379/2');
@@ -171,7 +171,7 @@ define('CACHE_DSN', 'redis:?host[node1:6379]&host[node2:6379]&redis_cluster=1');
 define('CACHE_DSN', 'redis:?host[sentinel1:26379]&host[sentinel2:26379]&redis_sentinel=mymaster');
 ```
 
-With `redis://user:password@host`, `user` is used as the password. For the other options, see [Redis Cache Bridge](../ja/components/cache/redis-cache.md#dsn-オプション) (Japanese).
+For the other options, see [Redis Cache Bridge](../ja/components/cache/redis-cache.md#dsn-オプション) (Japanese).
 
 ### ElastiCache IAM authentication
 
@@ -186,7 +186,7 @@ How IAM authentication works:
 1. `RedisAdapterFactory` detects `iam_auth=1`
 2. It creates an `ElastiCacheIamTokenGenerator`
 3. `createProvider($host)` creates the credential_provider closure
-4. `resolvePassword()` of the adapter gets a token when connecting
+4. `resolveAuth()` of the adapter gets a token when connecting
 
 - TLS is required (`rediss://` / `valkeys://`)
 - `iam_user_id` is required

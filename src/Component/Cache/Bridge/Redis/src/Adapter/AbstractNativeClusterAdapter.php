@@ -316,7 +316,10 @@ abstract class AbstractNativeClusterAdapter extends AbstractHashableAdapter
         $connection->setOption(\constant($optConst), \constant($compressorConst));
     }
 
-    protected function resolvePassword(): ?string
+    /**
+     * @return string|array{string, string}|null a password, or an ACL user and their password
+     */
+    protected function resolveAuth(): string|array|null
     {
         /** @var (\Closure(): string)|null $provider */
         $provider = $this->connectionParams['credential_provider'] ?? null;
@@ -325,7 +328,7 @@ abstract class AbstractNativeClusterAdapter extends AbstractHashableAdapter
             return $provider();
         }
 
-        /** @var string|null $auth */
+        /** @var string|array{string, string}|null $auth */
         $auth = $this->connectionParams['auth'] ?? null;
 
         return ($auth !== null && $auth !== '') ? $auth : null;

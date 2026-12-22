@@ -323,10 +323,10 @@ final class PredisAdapter extends AbstractHashableAdapter
     private function connect(): Client
     {
         $params = $this->connectionParams;
-        $password = $this->resolvePassword();
+        $auth = $this->resolveAuth();
 
-        if ($password !== null) {
-            $params['auth'] = $password;
+        if ($auth !== null) {
+            $params['auth'] = $auth;
         } else {
             unset($params['auth']);
         }
@@ -367,9 +367,7 @@ final class PredisAdapter extends AbstractHashableAdapter
                     'host' => $parts[0],
                     'port' => isset($parts[1]) ? (int) $parts[1] : 6379,
                 ];
-                if (isset($params['auth']) && $params['auth'] !== '') {
-                    $node['password'] = $params['auth'];
-                }
+                $node += self::authParams($params['auth'] ?? null);
                 $timeout = $params['timeout'] ?? null;
                 if ($timeout !== null) {
                     $node['timeout'] = (float) $timeout;
@@ -412,9 +410,7 @@ final class PredisAdapter extends AbstractHashableAdapter
             ];
         }
 
-        if (isset($params['auth']) && $params['auth'] !== '') {
-            $connection['password'] = $params['auth'];
-        }
+        $connection += self::authParams($params['auth'] ?? null);
 
         $dbindex = (int) ($params['dbindex'] ?? 0);
         if ($dbindex > 0) {
@@ -438,7 +434,24 @@ final class PredisAdapter extends AbstractHashableAdapter
         return $connection;
     }
 
-    private function resolvePassword(): ?string
+    /**
+     * @param string|array{string, string}|null $auth
+     *
+     * @return array{username?: string, password?: string}
+     */
+    private static function authParams(string|array|null $auth): array
+    {
+        if (\is_array($auth)) {
+            return ['username' => $auth[0], 'password' => $auth[1]];
+        }
+
+        return $auth !== null && $auth !== '' ? ['password' => $auth] : [];
+    }
+
+    /**
+     * @return string|array{string, string}|null a password, or an ACL user and their password
+     */
+    private function resolveAuth(): string|array|null
     {
         /** @var (\Closure(): string)|null $provider */
         $provider = $this->connectionParams['credential_provider'] ?? null;
@@ -447,7 +460,7 @@ final class PredisAdapter extends AbstractHashableAdapter
             return $provider();
         }
 
-        /** @var string|null $auth */
+        /** @var string|array{string, string}|null $auth */
         $auth = $this->connectionParams['auth'] ?? null;
 
         return ($auth !== null && $auth !== '') ? $auth : null;

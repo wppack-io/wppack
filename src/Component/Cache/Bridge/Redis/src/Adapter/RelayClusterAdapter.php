@@ -27,7 +27,7 @@ final class RelayClusterAdapter extends AbstractNativeClusterAdapter
         $timeout = (float) ($this->connectionParams['timeout'] ?? 30);
         $readTimeout = (float) ($this->connectionParams['read_timeout'] ?? 0);
         $persistent = (bool) ($this->connectionParams['persistent'] ?? false);
-        $password = $this->resolvePassword();
+        $auth = $this->resolveAuth();
         $tls = (bool) ($this->connectionParams['tls'] ?? false);
 
         $seeds = [];
@@ -58,7 +58,7 @@ final class RelayClusterAdapter extends AbstractNativeClusterAdapter
                 connect_timeout: $timeout,
                 command_timeout: $readTimeout,
                 persistent: $persistent,
-                auth: $password,
+                auth: $auth,
             ),
         );
 

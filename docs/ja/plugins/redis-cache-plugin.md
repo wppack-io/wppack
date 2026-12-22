@@ -145,9 +145,6 @@ define('WPPACK_CACHE_ENABLED', false);              // ドロップイン無効�
 | POST | `/wppack/v1/cache/settings` | 設定を保存 |
 | POST | `/wppack/v1/cache/test` | キャッシュの書き込みと読み出しを確認 |
 
-> [!WARNING]
-> Password 欄に入力したパスワードは、現在の実装では接続に使われません。パスワードが必要な Redis では、Provider に「DSN (Direct Input)」を選ぶか `CACHE_DSN` を使い、次の形式で指定してください。
-
 ### DSN フォーマット
 
 | スキーム | 説明 |
@@ -158,8 +155,11 @@ define('WPPACK_CACHE_ENABLED', false);              // ドロップイン無効�
 | `valkeys://` | Valkey（TLS） |
 
 ```php
-// パスワード（コロンを付けず、ユーザー名の位置に書く。記号は URL エンコードする）
-define('CACHE_DSN', 'redis://your-password@127.0.0.1:6379');
+// パスワード（記号は URL エンコードする。redis://your-password@... とも書ける）
+define('CACHE_DSN', 'redis://:your-password@127.0.0.1:6379');
+
+// ACL ユーザー（Redis 6 以上）
+define('CACHE_DSN', 'redis://user:your-password@127.0.0.1:6379');
 
 // DB 番号
 define('CACHE_DSN', 'redis://127.0.0.1:6379/2');
@@ -171,7 +171,7 @@ define('CACHE_DSN', 'redis:?host[node1:6379]&host[node2:6379]&redis_cluster=1');
 define('CACHE_DSN', 'redis:?host[sentinel1:26379]&host[sentinel2:26379]&redis_sentinel=mymaster');
 ```
 
-`redis://user:password@host` と書くと、`user` がパスワードとして使われます。ほかのオプションは [Redis Cache Bridge](../components/cache/redis-cache.md#dsn-オプション) を参照してください。
+ほかのオプションは [Redis Cache Bridge](../components/cache/redis-cache.md#dsn-オプション) を参照してください。
 
 ### ElastiCache IAM 認証
 
@@ -186,7 +186,7 @@ IAM 認証の仕組み:
 1. `RedisAdapterFactory` が `iam_auth=1` を検出
 2. `ElastiCacheIamTokenGenerator` を生成
 3. `createProvider($host)` で credential_provider クロージャを作成
-4. アダプタの `resolvePassword()` が接続時にトークンを取得
+4. アダプタの `resolveAuth()` が接続時にトークンを取得
 
 - TLS 必須（`rediss://` / `valkeys://`）
 - `iam_user_id` は必須

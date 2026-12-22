@@ -203,10 +203,14 @@ final class RedisAdapterFactory implements AdapterFactoryInterface
             }
         }
 
-        // Auth from URL user or query param
-        $auth = $dsn->getUser();
-        if ($auth !== null && $auth !== '') {
-            $params['auth'] = $auth;
+        // Auth from the URL ("password@", ":password@" or, for an ACL user,
+        // "user:password@") or query param
+        $user = $dsn->getUser() ?? '';
+        $password = $dsn->getPassword() ?? '';
+        if ($user !== '' && $password !== '') {
+            $params['auth'] = [$user, $password];
+        } elseif ($user !== '' || $password !== '') {
+            $params['auth'] = $user . $password;
         }
         $authOption = $dsn->getOption('auth');
         if ($authOption !== null && $authOption !== '') {

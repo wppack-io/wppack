@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Component\Cache\Bridge\Redis\Tests\Adapter;
 
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Cache\Bridge\Redis\Adapter\PredisAdapter;
 use WPPack\Component\Cache\Bridge\Redis\Adapter\RedisAdapter;
@@ -771,6 +772,20 @@ final class RedisAdapterFactoryTest extends TestCase
 
         // Auth from query param should override user auth
         self::assertSame('query_auth', $params['auth']);
+    }
+
+    /**
+     * @param string|array{string, string} $expected
+     */
+    #[Test]
+    #[TestWith(['redis://:s3c%2Bret@localhost', 's3c+ret'])]
+    #[TestWith(['redis://app:secret@localhost', ['app', 'secret']])]
+    #[TestWith(['redis://:secret@?host[node1:6379]&host[node2:6379]&redis_cluster=1', 'secret'])]
+    public function buildConnectionParamsReadsThePasswordOfTheDsn(string $dsn, string|array $expected): void
+    {
+        $method = new \ReflectionMethod(RedisAdapterFactory::class, 'buildConnectionParams');
+
+        self::assertSame($expected, $method->invoke($this->factory, Dsn::fromString($dsn), [])['auth']);
     }
 
     #[Test]
