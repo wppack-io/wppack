@@ -34,9 +34,25 @@ class SamlAuthFactory
     public function createCredential(): X509Credential
     {
         $cert = new X509Certificate();
-        $cert->setData($this->configuration->getIdpX509Cert());
+        $cert->setData(self::certificateBody($this->configuration->getIdpX509Cert()));
 
         return new X509Credential($cert);
+    }
+
+    /**
+     * LightSAML takes the Base64 body alone. A certificate also comes as PEM,
+     * whose line breaks may be a literal "\n" (environment variables) or lost
+     * (a one-line form field). Of a chain the first one, the IdP's own, is read.
+     */
+    private static function certificateBody(string $certificate): string
+    {
+        $certificate = str_replace('\\n', "\n", $certificate);
+
+        if (preg_match('/-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----/s', $certificate, $matches) === 1) {
+            return $matches[1];
+        }
+
+        return $certificate;
     }
 
     public function getConfiguration(): SamlConfiguration

@@ -21,7 +21,7 @@ $idpSettings = new IdpSettings(
     entityId: 'https://idp.example.com/metadata',
     ssoUrl: 'https://idp.example.com/sso',
     sloUrl: 'https://idp.example.com/slo',
-    x509Cert: 'MIIC...', // Base64 body only, without the PEM BEGIN/END lines
+    x509Cert: 'MIIC...', // PEM, or its Base64 body
 );
 
 $spSettings = new SpSettings(

@@ -41,7 +41,7 @@ $idpSettings = new IdpSettings(
 | `entityId` | `string` | IdP のエンティティ ID |
 | `ssoUrl` | `string` | SSO エンドポイント URL |
 | `sloUrl` | `?string` | SLO エンドポイント URL |
-| `x509Cert` | `string` | IdP の X.509 証明書。PEM の `BEGIN` / `END` 行を除いた Base64 本文だけを渡します（いまの実装は PEM のままだと読み込めません） |
+| `x509Cert` | `string` | IdP の X.509 証明書。PEM でも、その Base64 本体だけでも渡せます |
 
 ### SP 設定 (SpSettings)
 

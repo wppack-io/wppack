@@ -166,7 +166,7 @@ define('SAML_IDP_X509_CERT_FILE', '/etc/saml/idp-cert.pem');
 define('SAML_IDP_X509_CERT', 'MIID...');
 ```
 
-どちらの場合も、`-----BEGIN CERTIFICATE-----` と `-----END CERTIFICATE-----` の行を除いた Base64 の本体だけを指定します。これらの行が含まれていると証明書を読み込めず、ログインできません。改行はあってもかまいません。
+どちらの場合も、PEM（`-----BEGIN CERTIFICATE-----` と `-----END CERTIFICATE-----` の行を含む形式）でも、Base64 の本体だけでも指定できます。環境変数では、改行を `\n` と書けます。複数の証明書が入ったファイルでは、最初の1つを使います。
 
 `SAML_IDP_X509_CERT`（定数・管理画面・環境変数のどれか）が設定されている場合は、`SAML_IDP_X509_CERT_FILE` より優先されます。
 

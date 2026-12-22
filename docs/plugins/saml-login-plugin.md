@@ -168,7 +168,7 @@ define('SAML_IDP_X509_CERT_FILE', '/etc/saml/idp-cert.pem');
 define('SAML_IDP_X509_CERT', 'MIID...');
 ```
 
-In both cases, give only the Base64 body, without the `-----BEGIN CERTIFICATE-----` and `-----END CERTIFICATE-----` lines. With these lines the certificate cannot be read and nobody can log in. Line breaks are allowed.
+In both cases, give the certificate as PEM (with the `-----BEGIN CERTIFICATE-----` and `-----END CERTIFICATE-----` lines) or as the Base64 body alone. In an environment variable, line breaks can be written as `\n`. Of a file with several certificates, the first one is used.
 
 If `SAML_IDP_X509_CERT` is set (as a constant, in the admin or as an environment variable), it takes precedence over `SAML_IDP_X509_CERT_FILE`.
 

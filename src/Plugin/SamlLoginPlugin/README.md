@@ -46,7 +46,7 @@ define('SAML_AUTO_PROVISION', true);
 |----------|-------------|
 | `SAML_IDP_ENTITY_ID` | IdP Entity ID |
 | `SAML_IDP_SSO_URL` | IdP SSO endpoint URL |
-| `SAML_IDP_X509_CERT` or `SAML_IDP_X509_CERT_FILE` | IdP certificate (value or file path): the Base64 body only, without the `BEGIN`/`END CERTIFICATE` lines. The value takes precedence over the file |
+| `SAML_IDP_X509_CERT` or `SAML_IDP_X509_CERT_FILE` | IdP certificate (value or file path), as PEM or as its Base64 body. The value takes precedence over the file |
 
 ### Optional Variables
 
