@@ -135,7 +135,7 @@ Constructor arguments change the behavior of `UserController`:
 | `timezone` | `_wppack_scim_timezone` (meta) | |
 | `title` | `_wppack_scim_title` (meta) | |
 
-PUT and PATCH save only attributes that have a value. Attributes omitted from a PUT, or removed with `remove` in a PATCH, keep the value saved in WordPress. To clear an optional attribute such as `title`, send an empty string.
+Attributes omitted from a PUT keep the value saved in WordPress. To clear an optional attribute such as `title`, send an empty string in a PUT, or use `remove` in a PATCH. When `displayName` or `nickName` is cleared, WordPress saves the login name instead. `emails` and `active` cannot be cleared: they keep their value.
 
 All user input is processed with the WordPress sanitization functions (`sanitize_user`, `sanitize_email`, `sanitize_text_field`, `esc_url_raw`).
 
@@ -251,7 +251,7 @@ A SCIM Group corresponds to a WordPress role:
 | Partial update | PATCH | `/scim/v2/Groups/{id}` | Adds and removes members |
 | Delete | DELETE | `/scim/v2/Groups/{id}` | Deletes the role |
 
-A created role has no capabilities. With `allowGroupManagement` of `GroupController` (default `true`) set to `false`, create, replace, update and delete are refused with 403, and only list and get are allowed. To empty the members of a group, send an empty array for `members` with PUT or with a PATCH `replace` (a `remove` of `members` as a whole has no effect).
+A created role has no capabilities. With `allowGroupManagement` of `GroupController` (default `true`) set to `false`, create, replace, update and delete are refused with 403, and only list and get are allowed. To empty the members of a group, use a PATCH `remove` of `members`, or send an empty array for `members` with PUT or with a PATCH `replace`.
 
 ## Filters
 
@@ -285,7 +285,7 @@ name.familyName eq "Smith" or name.familyName eq "Jones"
 
 Users are searched with a single `WP_User_Query`, so combinations are limited:
 
-- `or` works when both sides are attributes in user meta (`name.givenName`, `name.familyName`, `externalId`, `active`). An `or` between `userName`, `displayName` and `emails.value` results in `invalidFilter` (400)
+- `or` works when both sides are attributes in user meta (`name.givenName`, `name.familyName`, `externalId`, `active`). An `or` with `userName`, `displayName` or `emails.value` on either side results in `invalidFilter` (400)
 - With `and`, you can use at most one of these: `co` / `sw` / `ew` on `userName`, and `eq` / `co` / `sw` / `ew` on `displayName` or `emails.value`
 
 The user search covers the whole network. On a multisite, users who do not belong to the site that received the request are found as well.
@@ -316,7 +316,7 @@ Three kinds of PATCH operations are supported, following RFC 7644 §3.5.2:
 
 Operation names are case-insensitive. `path` is optional for `add` and `replace`; without it, the object in `value` is merged into the resource. In `path`, write a nested attribute with `.`, and an attribute of a schema extension with `:` after the schema name, as in `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department`. With the name of a core schema, `urn:ietf:params:scim:schemas:core:2.0:User:displayName` is the same as `displayName`.
 
-A `remove` on a single-valued attribute of a user does not clear the saved value (see "Attribute mapping").
+A `remove` on an attribute of a user clears the saved value, except for `emails` and `active` (see "Attribute mapping"). A `remove` of the `displayName` of a group results in `invalidValue` (400).
 
 ### Value filters
 

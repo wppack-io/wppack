@@ -133,7 +133,7 @@ $authenticator = new ScimBearerAuthenticator(
 | `timezone` | `_wppack_scim_timezone` (meta) | |
 | `title` | `_wppack_scim_title` (meta) | |
 
-PUT と PATCH は、値のある属性だけを保存します。PUT で省略した属性や、PATCH の `remove` で消した属性は、WordPress に保存されている値のまま残ります。`title` のような任意の属性の値を消すには、空文字列を送ってください。
+PUT で省略した属性は、WordPress に保存されている値のまま残ります。`title` のような任意の属性の値を消すには、PUT で空文字列を送るか、PATCH の `remove` を使ってください。`displayName` と `nickName` を消すと、WordPress は代わりにログイン名を保存します。`emails` と `active` は消せず、値がそのまま残ります。
 
 すべてのユーザー入力は WordPress のサニタイズ関数（`sanitize_user`, `sanitize_email`, `sanitize_text_field`, `esc_url_raw`）で処理されます。
 
@@ -249,7 +249,7 @@ SCIM Group は WordPress のロールに対応します:
 | 部分更新 | PATCH | `/scim/v2/Groups/{id}` | メンバー追加・削除 |
 | 削除 | DELETE | `/scim/v2/Groups/{id}` | ロール削除 |
 
-作成したロールは権限を持ちません。`GroupController` の `allowGroupManagement`（デフォルト `true`）を `false` にすると、作成・置換・更新・削除を 403 で断り、一覧と取得だけを許可します。グループのメンバーを空にするには、PUT か PATCH の `replace` で `members` に空の配列を送ってください（`members` 全体の `remove` は反映されません）。
+作成したロールは権限を持ちません。`GroupController` の `allowGroupManagement`（デフォルト `true`）を `false` にすると、作成・置換・更新・削除を 403 で断り、一覧と取得だけを許可します。グループのメンバーを空にするには、PATCH で `members` を `remove` するか、PUT か PATCH の `replace` で `members` に空の配列を送ってください。
 
 ## フィルター
 
@@ -283,7 +283,7 @@ name.familyName eq "Smith" or name.familyName eq "Jones"
 
 ユーザーの検索は 1 つの `WP_User_Query` で行うため、組み合わせには制限があります:
 
-- `or` は、両辺がユーザーメタの属性（`name.givenName`、`name.familyName`、`externalId`、`active`）のときに使えます。`userName`、`displayName`、`emails.value` どうしの `or` は `invalidFilter`（400）になります
+- `or` は、両辺がユーザーメタの属性（`name.givenName`、`name.familyName`、`externalId`、`active`）のときに使えます。どちらかの辺に `userName`、`displayName`、`emails.value` がある `or` は `invalidFilter`（400）になります
 - `and` では、`userName` の `co` / `sw` / `ew` と、`displayName`、`emails.value` の `eq` / `co` / `sw` / `ew` のうち、使えるのは 1 つまでです
 
 ユーザーの検索はネットワーク全体が対象です。マルチサイトで、リクエストを受けたサイトに所属しないユーザーも見つかります。
@@ -314,7 +314,7 @@ RFC 7644 §3.5.2 に準拠した 3 種類の PATCH 操作をサポートしま�
 
 操作名は大文字小文字を区別しません。`add` と `replace` は `path` を省略でき、そのときは `value` のオブジェクトをリソースにマージします。`path` の入れ子の属性は `.` で、スキーマ拡張の属性は `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department` のように、スキーマ名の後に `:` を付けて書きます。コアスキーマの名前を付けた `urn:ietf:params:scim:schemas:core:2.0:User:displayName` は `displayName` と同じです。
 
-ユーザーの単一値の属性に対する `remove` は、保存されている値を消しません（「属性マッピング」参照）。
+ユーザーの属性に対する `remove` は、`emails` と `active` を除いて、保存されている値を消します（「属性マッピング」参照）。グループの `displayName` の `remove` は `invalidValue`（400）になります。
 
 ### 値の選択フィルター
 

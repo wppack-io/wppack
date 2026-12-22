@@ -184,7 +184,26 @@ final class PatchProcessor
             }
         }
 
-        return PathParser::removeValueAtPath($resource, $segments);
+        $empty = self::emptied(PathParser::getValueAtPath($resource, $segments));
+
+        return $empty !== null
+            ? PathParser::setValueAtPath($resource, $segments, $empty)
+            : PathParser::removeValueAtPath($resource, $segments);
+    }
+
+    /**
+     * What a removed value is stored as. An attribute that is only missing
+     * from the resource is left as it is, as in a PUT that does not name it.
+     *
+     * @return string|array<mixed>|null
+     */
+    private static function emptied(mixed $value): string|array|null
+    {
+        if (\is_array($value)) {
+            return array_is_list($value) ? [] : array_filter(array_map(self::emptied(...), $value), static fn(mixed $v): bool => $v !== null);
+        }
+
+        return \is_string($value) ? '' : null;
     }
 
     /**

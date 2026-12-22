@@ -179,7 +179,8 @@ final class PatchProcessorTest extends TestCase
             self::request([['op' => 'remove', 'path' => 'nickName']]),
         );
 
-        self::assertSame(['title' => 't'], $result);
+        // Empty, not missing: what is missing is left as it is stored
+        self::assertSame(['nickName' => '', 'title' => 't'], $result);
     }
 
     #[Test]
@@ -360,7 +361,7 @@ final class PatchProcessorTest extends TestCase
             ]),
         );
 
-        self::assertSame(['nickName' => 'alice'], $result);
+        self::assertSame(['title' => '', 'nickName' => 'alice'], $result);
     }
 
     /**
@@ -441,5 +442,16 @@ final class PatchProcessorTest extends TestCase
 
         self::assertSame(['value' => 'alice@work.example', 'type' => 'work'], $patched['emails'][0]);
         self::assertCount(2, $patched['emails']);
+    }
+
+    #[Test]
+    public function removeEmptiesListsAndComplexAttributes(): void
+    {
+        $result = $this->processor->apply(
+            ['members' => [['value' => '1']], 'name' => ['givenName' => 'A', 'familyName' => 'B'], 'active' => true],
+            self::request([['op' => 'remove', 'path' => 'members'], ['op' => 'remove', 'path' => 'name'], ['op' => 'remove', 'path' => 'active']]),
+        );
+
+        self::assertSame(['members' => [], 'name' => ['givenName' => '', 'familyName' => '']], $result);
     }
 }

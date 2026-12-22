@@ -168,8 +168,8 @@ final readonly class WpUserQueryAdapter
         unset($left['meta_query'], $right['meta_query']);
 
         // OR on non-meta fields (search/search_columns/login) is not supported by WP_User_Query
-        if ($relation === 'OR' && $left !== [] && $right !== []) {
-            throw new InvalidFilterException('OR filter combining non-meta attributes is not supported.');
+        if ($relation === 'OR' && ($left !== [] || $right !== [])) {
+            throw new InvalidFilterException('OR filter with a non-meta attribute is not supported.');
         }
 
         // AND with conflicting search params would silently discard one side via array_merge
