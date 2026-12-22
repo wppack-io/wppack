@@ -194,4 +194,16 @@ final class SesDiscoveryTest extends TestCase
             self::assertSame('AWS/SES', $metric->namespace, "Metric {$metric->id} should use AWS/SES namespace");
         }
     }
+
+    #[Test]
+    public function readsTheRegionOptionOfTheDsn(): void
+    {
+        if (\defined('MAILER_DSN')) {
+            $this->markTestSkipped('MAILER_DSN constant already defined.');
+        }
+
+        $_ENV['MAILER_DSN'] = 'ses+api://AKIA:secret@default?region=ap-northeast-1';
+
+        self::assertSame('ap-northeast-1', (new SesDiscovery())->getProviders()[0]->settings->region);
+    }
 }

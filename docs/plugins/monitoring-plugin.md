@@ -67,7 +67,7 @@ src/Plugin/MonitoringPlugin/
 | Package | Purpose |
 |-----------|------|
 | `wppack/monitoring` | Metric collection, cache, REST API |
-| `wppack/cloudwatch-monitoring` | AWS CloudWatch metrics and auto-discovery (required; `composer.json` only suggests it, so install it separately) |
+| `wppack/cloudwatch-monitoring` | AWS CloudWatch metrics and auto-discovery (install it separately) |
 | `wppack/cloudflare-monitoring` | Cloudflare analytics (install it separately if you use Cloudflare) |
 | `wppack/kernel` | Plugin bootstrap |
 | `wppack/dependency-injection` | DI container |
@@ -80,7 +80,7 @@ The bridges are not in `require` of `composer.json`, so install them together wi
 composer require wppack/monitoring-plugin wppack/cloudwatch-monitoring wppack/cloudflare-monitoring
 ```
 
-Without `wppack/cloudwatch-monitoring`, the plugin fails with an error when it starts.
+Without `wppack/cloudwatch-monitoring`, there are no CloudWatch metrics and no auto-discovery.
 
 ## Auto-Discovery
 
@@ -97,10 +97,10 @@ The classes of `wppack/cloudwatch-monitoring` (`WPPack\Component\Monitoring\Brid
 
 `DB_HOST` and `DATABASE_DSN` are read from constants, and `CACHE_DSN` and `MAILER_DSN` from constants or `$_ENV`. A DSN saved on the settings page of the cache or mail plugin is not used for detection.
 
-Determining the region has the limitations below. If you get no metrics, add a provider with the correct region from a template:
+The region is determined as follows. If you get no metrics, add a provider with the correct region from a template:
 
-- SES: The `region` option of the DSN is ignored. The region is taken from the host only when it is `email.{region}.amazonaws.com`; otherwise it is `$_ENV['AWS_DEFAULT_REGION']`, or `us-east-1` without it
-- ElastiCache: The part of the host name just before `.cache.amazonaws.com` is used as the region as it is. A host name with a short form such as `apne1` does not give the correct region
+- SES: The `region` option of the DSN, or the host when it is `email.{region}.amazonaws.com`; otherwise `$_ENV['AWS_DEFAULT_REGION']`, or `us-east-1` without it
+- ElastiCache: The part of the host name just before `.cache.amazonaws.com` (`apne1` is `ap-northeast-1`)
 
 ## Metric templates
 

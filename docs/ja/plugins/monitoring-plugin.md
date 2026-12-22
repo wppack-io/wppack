@@ -67,7 +67,7 @@ src/Plugin/MonitoringPlugin/
 | パッケージ | 用途 |
 |-----------|------|
 | `wppack/monitoring` | メトリクス収集・キャッシュ・REST API |
-| `wppack/cloudwatch-monitoring` | AWS CloudWatch メトリクス取得と自動検出（必須。`composer.json` では suggest なので、別に入れる） |
+| `wppack/cloudwatch-monitoring` | AWS CloudWatch メトリクス取得と自動検出（別に入れる） |
 | `wppack/cloudflare-monitoring` | Cloudflare アナリティクス取得（Cloudflare を使う場合に別に入れる） |
 | `wppack/kernel` | プラグインブートストラップ |
 | `wppack/dependency-injection` | DI コンテナ |
@@ -80,7 +80,7 @@ src/Plugin/MonitoringPlugin/
 composer require wppack/monitoring-plugin wppack/cloudwatch-monitoring wppack/cloudflare-monitoring
 ```
 
-`wppack/cloudwatch-monitoring` がないと、プラグインの起動時にエラーになります。
+`wppack/cloudwatch-monitoring` がないと、CloudWatch のメトリクスと自動検出は使えません。
 
 ## Auto-Discovery
 
@@ -97,10 +97,10 @@ composer require wppack/monitoring-plugin wppack/cloudwatch-monitoring wppack/cl
 
 `DB_HOST` と `DATABASE_DSN` は定数、`CACHE_DSN` と `MAILER_DSN` は定数または `$_ENV` から読みます。キャッシュとメールの設定画面で保存した DSN は検出に使いません。
 
-リージョンの判定には次の制限があります。メトリクスが取れないときは、テンプレートから正しいリージョンのプロバイダを追加してください:
+リージョンは次のように決まります。メトリクスが取れないときは、テンプレートから正しいリージョンのプロバイダを追加してください:
 
-- SES: DSN の `region` オプションは見ません。ホストが `email.{region}.amazonaws.com` のときだけそのリージョンを使い、それ以外は `$_ENV['AWS_DEFAULT_REGION']`、なければ `us-east-1` になります
-- ElastiCache: ホスト名の `.cache.amazonaws.com` の直前の部分をそのままリージョンとして使います。`apne1` のような短縮形のホスト名では、正しいリージョンになりません
+- SES: DSN の `region` オプション、またはホストが `email.{region}.amazonaws.com` のときはそのリージョン。どちらもなければ `$_ENV['AWS_DEFAULT_REGION']`、それもなければ `us-east-1`
+- ElastiCache: ホスト名の `.cache.amazonaws.com` の直前の部分（`apne1` は `ap-northeast-1`）
 
 ## メトリクステンプレート
 

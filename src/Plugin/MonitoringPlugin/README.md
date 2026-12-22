@@ -19,7 +19,7 @@ MonitoringPlugin is a thin bootstrap layer on top of provider-agnostic monitorin
 composer require wppack/monitoring-plugin wppack/cloudwatch-monitoring
 ```
 
-`wppack/cloudwatch-monitoring` is required for the plugin to start. Add `wppack/cloudflare-monitoring` for Cloudflare.
+`wppack/cloudwatch-monitoring` provides the AWS metrics. Add `wppack/cloudflare-monitoring` for Cloudflare.
 
 ## Requirements
 

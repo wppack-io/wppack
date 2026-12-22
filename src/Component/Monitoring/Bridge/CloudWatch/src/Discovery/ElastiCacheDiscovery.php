@@ -141,7 +141,24 @@ final class ElastiCacheDiscovery implements MonitoringProviderInterface
 
         return [
             'clusterId' => $clusterId,
-            'region' => $parts[$regionPos],
+            'region' => self::regionName($parts[$regionPos]),
         ];
+    }
+
+    /**
+     * The region an endpoint names in short: "apne1" is "ap-northeast-1".
+     */
+    private static function regionName(string $code): string
+    {
+        $directions = [
+            'n' => 'north', 's' => 'south', 'e' => 'east', 'w' => 'west', 'c' => 'central',
+            'ne' => 'northeast', 'nw' => 'northwest', 'se' => 'southeast', 'sw' => 'southwest',
+        ];
+
+        if (preg_match('/^([a-z]{2})(g?)([nsewc][ew]?)(\d)$/', $code, $matches) !== 1 || !isset($directions[$matches[3]])) {
+            return $code;
+        }
+
+        return $matches[1] . ($matches[2] !== '' ? '-gov' : '') . '-' . $directions[$matches[3]] . '-' . $matches[4];
     }
 }

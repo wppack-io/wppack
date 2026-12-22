@@ -117,12 +117,19 @@ final class SesDiscovery implements MonitoringProviderInterface
     }
 
     /**
-     * Extract region from SES DSN host (email.{region}.amazonaws.com).
+     * The region option of the DSN, or that of its host
+     * (email.{region}.amazonaws.com).
      *
      * Falls back to AWS_DEFAULT_REGION or us-east-1.
      */
     private function extractRegionFromDsn(Dsn $dsn): string
     {
+        $region = $dsn->getOption('region');
+
+        if ($region !== null && $region !== '') {
+            return $region;
+        }
+
         $host = $dsn->getHost();
 
         if ($host !== null && preg_match('/^email\.([a-z0-9-]+)\.amazonaws\.com$/', $host, $matches) === 1) {

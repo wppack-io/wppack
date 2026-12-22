@@ -48,6 +48,10 @@ final class MonitoringPluginServiceProvider implements ServiceProviderInterface
     public function register(ContainerBuilder $builder): void
     {
         (new MonitoringServiceProvider())->register($builder);
-        (new CloudWatchServiceProvider())->register($builder);
+
+        // Its package is a suggested one
+        if (class_exists(CloudWatchServiceProvider::class)) {
+            (new CloudWatchServiceProvider())->register($builder);
+        }
     }
 }
