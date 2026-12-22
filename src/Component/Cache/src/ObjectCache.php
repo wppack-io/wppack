@@ -19,6 +19,12 @@ use WPPack\Component\Cache\Strategy\HashStrategyInterface;
 
 final class ObjectCache
 {
+    /** The header igbinary writes itself */
+    private const IGBINARY_MARK = "\x00\x00\x00";
+
+    /** A byte that begins neither a msgpack nor a PHP value */
+    private const MSGPACK_MARK = "\xc1";
+
     /** @var array<string, array<string, mixed>> group => [key => value] */
     private array $runtime = [];
 
@@ -80,7 +86,7 @@ final class ObjectCache
                 $value = $this->adapter->get($fullKey);
 
                 if ($value !== null) {
-                    $data = $this->shouldSerialize() ? \unserialize($value) : $value;
+                    $data = $this->decode($value);
 
                     $this->runtime[$group][$runtimeKey] = $data;
                     $found = true;
@@ -132,7 +138,7 @@ final class ObjectCache
                 $value = $fetched[$fullKey] ?? null;
 
                 if ($value !== null) {
-                    $data = $this->shouldSerialize() ? \unserialize($value) : $value;
+                    $data = $this->decode($value);
 
                     $runtimeKey = $this->runtimeKey($key, $group);
                     $this->runtime[$group][$runtimeKey] = $data;
@@ -191,7 +197,7 @@ final class ObjectCache
                 return true;
             }
 
-            return $this->adapter->set($fullKey, $this->shouldSerialize() ? \serialize($data) : $data, $this->clampTtl($expiration));
+            return $this->adapter->set($fullKey, $this->encode($data), $this->clampTtl($expiration));
         }
 
         return true;
@@ -214,10 +220,9 @@ final class ObjectCache
         if ($this->adapter !== null && !$this->isNonPersistent($group)) {
             $serialized = [];
             $keyMap = [];
-            $shouldSerialize = $this->shouldSerialize();
             foreach ($data as $key => $value) {
                 $fullKey = $this->buildKey($key, $group);
-                $serialized[$fullKey] = $shouldSerialize ? \serialize($value) : $value;
+                $serialized[$fullKey] = $this->encode($value);
                 $keyMap[$fullKey] = $key;
             }
 
@@ -246,7 +251,7 @@ final class ObjectCache
 
         if ($this->adapter !== null && !$this->isNonPersistent($group)) {
             $fullKey = $this->buildKey($key, $group);
-            $result = $this->adapter->add($fullKey, $this->shouldSerialize() ? \serialize($data) : $data, $this->clampTtl($expiration));
+            $result = $this->adapter->add($fullKey, $this->encode($data), $this->clampTtl($expiration));
 
             if (!$result) {
                 return false;
@@ -365,7 +370,7 @@ final class ObjectCache
                 $value = $this->adapter->get($fullKey);
 
                 if ($value !== null) {
-                    $this->runtime[$group][$runtimeKey] = $this->shouldSerialize() ? \unserialize($value) : $value;
+                    $this->runtime[$group][$runtimeKey] = $this->decode($value);
                 }
             }
         }
@@ -380,7 +385,7 @@ final class ObjectCache
 
         if ($this->adapter !== null && !$this->isNonPersistent($group)) {
             $fullKey = $this->buildKey($key, $group);
-            $this->adapter->set($fullKey, $this->shouldSerialize() ? \serialize($newValue) : (string) $newValue);
+            $this->adapter->set($fullKey, $this->encode($newValue));
         }
 
         return $newValue;
@@ -538,9 +543,26 @@ final class ObjectCache
         return null;
     }
 
-    private function shouldSerialize(): bool
+    /**
+     * An adapter stores strings. The value names its format, so that values
+     * written before the setting changed stay readable.
+     */
+    private function encode(mixed $data): string
     {
-        return $this->config->serializer === 'none';
+        return match (true) {
+            $this->config->serializer === 'igbinary' && \function_exists('igbinary_serialize') => (string) \igbinary_serialize($data),
+            $this->config->serializer === 'msgpack' && \function_exists('msgpack_pack') => self::MSGPACK_MARK . \msgpack_pack($data),
+            default => \serialize($data),
+        };
+    }
+
+    private function decode(string $value): mixed
+    {
+        return match (true) {
+            str_starts_with($value, self::IGBINARY_MARK) => \function_exists('igbinary_unserialize') ? \igbinary_unserialize($value) : false,
+            str_starts_with($value, self::MSGPACK_MARK) => \function_exists('msgpack_unpack') ? \msgpack_unpack(substr($value, 1)) : false,
+            default => \unserialize($value),
+        };
     }
 
     private function clampTtl(int $ttl): int

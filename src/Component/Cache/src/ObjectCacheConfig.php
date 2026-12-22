@@ -19,7 +19,7 @@ final readonly class ObjectCacheConfig
 {
     /**
      * @param list<HashStrategyInterface> $hashStrategies
-     * @param string $serializer Redis-side serializer: 'none', 'php', 'igbinary', 'msgpack'
+     * @param string $serializer 'igbinary' or 'msgpack' if their extension is loaded; PHP's serialize() otherwise
      */
     public function __construct(
         public string $prefix = 'wp:',

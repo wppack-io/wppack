@@ -277,7 +277,7 @@ define('WPPACK_CACHE_MAX_TTL', 86400); // 24 時間
 
 ### 圧縮
 
-`ObjectCache` は PHP 標準の `serialize()` / `unserialize()` でデータをシリアライズします。圧縮は phpredis / Relay の `OPT_COMPRESSOR` でアダプタレベルで処理されます。
+`ObjectCache` は PHP 標準の `serialize()`、または `WPPACK_CACHE_REDIS_SERIALIZER` で選んだ igbinary / msgpack でデータをシリアライズします。圧縮は phpredis / Relay の `OPT_COMPRESSOR` でアダプタレベルで処理されます。
 
 ```php
 // wp-config.php

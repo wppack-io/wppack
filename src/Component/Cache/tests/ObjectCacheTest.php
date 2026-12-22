@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Component\Cache\Tests;
 
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Cache\ObjectCache;
 use WPPack\Component\Cache\ObjectCacheConfig;
@@ -587,5 +588,31 @@ final class ObjectCacheTest extends TestCase
         // replace should find the key in adapter and succeed
         self::assertTrue($this->cache->replace('key', 'new-value'));
         self::assertSame('new-value', $this->cache->get('key'));
+    }
+
+    #[Test]
+    #[TestWith(['none'])]
+    #[TestWith(['php'])]
+    #[TestWith(['igbinary'])]
+    #[TestWith(['msgpack'])]
+    public function valuesSurviveEverySerializerAndAChangeOfIt(string $serializer): void
+    {
+        $data = ['list' => [1, 2.5, null, true], 'object' => (object) ['a' => 'b'], 'text' => 'x'];
+        $cache = new ObjectCache($this->adapter, new ObjectCacheConfig(prefix: 'wp:', serializer: $serializer));
+
+        $cache->set('data', $data);
+        $cache->setMultiple(['m' => $data]);
+        $cache->add('added', $data);
+        $cache->set('count', 1);
+        $cache->increment('count');
+
+        foreach (['none', 'igbinary', 'msgpack'] as $other) {
+            $reader = new ObjectCache($this->adapter, new ObjectCacheConfig(prefix: 'wp:', serializer: $other));
+
+            self::assertEquals($data, $reader->get('data'));
+            self::assertEquals(['m' => $data], $reader->getMultiple(['m']));
+            self::assertEquals($data, $reader->get('added'));
+            self::assertSame(2, $reader->get('count'));
+        }
     }
 }

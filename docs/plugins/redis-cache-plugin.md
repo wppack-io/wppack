@@ -115,7 +115,7 @@ define('WPPACK_CACHE_OPTIONS', ['timeout' => 5]);   // Connection options (take 
 define('WPPACK_CACHE_ENABLED', false);              // Disable the drop-in (kill switch)
 ```
 
-Leave `WPPACK_CACHE_REDIS_SERIALIZER` (Serializer on the settings page) at its default, `none`. With `none`, values are stored with PHP `serialize()`. With `php` / `igbinary` / `msgpack`, the current implementation fails with an error when it stores an array or an object.
+`WPPACK_CACHE_REDIS_SERIALIZER` (Serializer on the settings page) can be `igbinary` or `msgpack` if the PHP extension of that name is loaded; otherwise values are stored with PHP `serialize()`. Each value records its format, so the cache does not have to be flushed when you change this.
 
 ### Where settings are read from
 

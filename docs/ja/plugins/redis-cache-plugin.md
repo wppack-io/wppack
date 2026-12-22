@@ -115,7 +115,7 @@ define('WPPACK_CACHE_OPTIONS', ['timeout' => 5]);   // 接続オプション（D
 define('WPPACK_CACHE_ENABLED', false);              // ドロップイン無効化（キルスイッチ）
 ```
 
-`WPPACK_CACHE_REDIS_SERIALIZER`（設定画面の Serializer）はデフォルトの `none` のままにしてください。`none` では値を PHP の `serialize()` で保存します。`php` / `igbinary` / `msgpack` を指定すると、現在の実装では配列やオブジェクトの保存時にエラーになります。
+`WPPACK_CACHE_REDIS_SERIALIZER`（設定画面の Serializer）には、同じ名前の PHP 拡張があれば `igbinary` か `msgpack` を指定できます。それ以外では PHP の `serialize()` で保存します。値ごとに形式を記録しているので、変更してもキャッシュを消す必要はありません。
 
 ### 設定を読む順番
 
