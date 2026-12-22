@@ -27,9 +27,6 @@ Configure the plugin in the WordPress admin under **Settings > Role Provisioning
 | Sync on Login | Re-evaluates the rules when the attributes the IdP sends at an SSO login differ from the previous ones |
 | Protected Roles | Roles that provisioning does not change (default: administrator) |
 
-> [!WARNING]
-> At present, changes to "Protected Roles" on the settings page are not saved: only `administrator` is protected.
-
 ### Protection when syncing on login
 
 When "Sync on Login" is enabled, the following protections apply:

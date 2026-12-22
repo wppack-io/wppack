@@ -108,6 +108,20 @@ final class RoleProvisioningSettingsControllerTest extends TestCase
     }
 
     #[Test]
+    public function saveSettingsPersistsProtectedRoles(): void
+    {
+        $this->controller->saveSettings($this->request(['protectedRoles' => ['administrator', 'editor', 1]]));
+
+        self::assertSame(['administrator', 'editor'], RoleProvisioningConfiguration::fromOption()->protectedRoles);
+
+        $this->controller->saveSettings($this->request(['enabled' => true]));
+        self::assertSame(['administrator', 'editor'], RoleProvisioningConfiguration::fromOption()->protectedRoles);
+
+        $this->controller->saveSettings($this->request(['protectedRoles' => []]));
+        self::assertSame([], RoleProvisioningConfiguration::fromOption()->protectedRoles);
+    }
+
+    #[Test]
     public function saveSettingsValidatesRuleConditions(): void
     {
         $this->controller->saveSettings($this->request([

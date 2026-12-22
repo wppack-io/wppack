@@ -143,6 +143,11 @@ final class RoleProvisioningSettingsController extends AbstractRestController
             }
         }
 
+        // An empty list protects no role
+        if (\array_key_exists('protectedRoles', $input) && \is_array($input['protectedRoles'])) {
+            $saved['protectedRoles'] = array_values(array_filter($input['protectedRoles'], '\is_string'));
+        }
+
         // Rules
         if (\array_key_exists('rules', $input) && \is_array($input['rules'])) {
             $saved['rules'] = $this->validateRules($input['rules']);

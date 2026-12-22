@@ -25,7 +25,7 @@ Settings are available in the WordPress admin under **Settings > Role Provisioni
 
 When "Sync on Login" is enabled, the following safeguards apply:
 
-- **Protected roles**: Users with protected roles (`administrator`) are never changed. At present, changes to this setting on the settings page are not saved
+- **Protected roles**: Users with protected roles (default: `administrator`) are never changed
 - **Manual change detection**: When a role is set by provisioning, it's recorded in `_wppack_provisioned_role` meta. If an admin manually changes the role, the mismatch prevents re-evaluation on next login
 - **First registration**: Only protected-role check applies; manual-change detection starts after the first provisioning
 
