@@ -364,7 +364,7 @@ final class S3StoragePluginServiceProviderTest extends TestCase
         self::assertTrue($definition->hasTag('messenger.message_handler'));
 
         $arguments = $definition->getArguments();
-        self::assertCount(2, $arguments);
+        self::assertCount(3, $arguments);
         self::assertInstanceOf(Reference::class, $arguments[0]);
         self::assertSame(AttachmentRegistrar::class, (string) $arguments[0]);
         self::assertInstanceOf(Reference::class, $arguments[1]);

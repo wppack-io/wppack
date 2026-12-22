@@ -211,8 +211,6 @@ WordPress core / plugins
 | wppack/dependency-injection, wppack/dsn, wppack/http-foundation, wppack/mime, wppack/post-type | Common foundation |
 | async-aws/s3 | S3 API |
 
-To choose Azure Blob Storage or Google Cloud Storage on the settings page, you need `wppack/azure-storage` or `wppack/gcs-storage` respectively.
-
 ## Namespace
 
 ```
@@ -593,8 +591,8 @@ URL-encode the access key and the secret key if they contain characters such as 
 
 You can configure the plugin from Settings → Storage (`/wp-admin/options-general.php?page=wppack-storage`).
 
-- **Storages**: S3, Azure Blob Storage, Google Cloud Storage, Local Filesystem (Azure and Google Cloud are shown only when their package is installed)
-- **Primary storage**: The storage used for WordPress media uploads. S3 is the only storage this plugin can upload to, so always choose an S3 storage
+- **Storages**: The S3 storages, each with a CDN URL
+- **Primary storage**: The storage used for WordPress media uploads
 - **Uploads path**: Key prefix of the files (default: `wp-content/uploads`)
 - **CDN URL**: CDN base URL used in the public URLs of files (per storage; the uploads path follows this URL)
 - **Malware scan**: Whether publication depends on the GuardDuty scan result, what to do with infected files, and the quarantine prefix

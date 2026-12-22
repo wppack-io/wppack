@@ -416,18 +416,14 @@ final class S3StorageSettingsControllerTest extends TestCase
     }
 
     #[Test]
-    public function getSettingsReturnsMultipleProviderDefinitions(): void
+    public function getSettingsOffersOnlyTheStorageThePluginUses(): void
     {
         $response = $this->controller->getSettings();
 
         /** @var array<string, mixed> $data */
         $data = json_decode($response->content, true);
 
-        // S3, Azure, GCS, and Local should all be present
-        self::assertArrayHasKey('s3', $data['definitions']);
-        self::assertArrayHasKey('azure', $data['definitions']);
-        self::assertArrayHasKey('gcs', $data['definitions']);
-        self::assertArrayHasKey('local', $data['definitions']);
+        self::assertSame(['s3'], array_keys($data['definitions']));
     }
 
     #[Test]

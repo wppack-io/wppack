@@ -23,12 +23,9 @@ use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
 use WPPack\Component\Site\BlogContext;
 use WPPack\Component\Site\BlogContextInterface;
-use WPPack\Component\Storage\Adapter\LocalStorageAdapterFactory;
 use WPPack\Component\Storage\Adapter\StorageAdapterDefinition;
 use WPPack\Component\Storage\Adapter\StorageAdapterFactoryInterface;
 use WPPack\Component\Storage\Adapter\StorageAdapterField;
-use WPPack\Component\Storage\Bridge\Azure\AzureStorageAdapterFactory;
-use WPPack\Component\Storage\Bridge\Gcs\GcsStorageAdapterFactory;
 use WPPack\Component\Storage\Bridge\S3\S3StorageAdapterFactory;
 use WPPack\Plugin\S3StoragePlugin\Configuration\S3StorageConfiguration;
 use WPPack\Plugin\S3StoragePlugin\MalwareScan\InfectedObjectAction;
@@ -39,12 +36,13 @@ use WPPack\Plugin\S3StoragePlugin\MalwareScan\MalwareScanConfiguration;
 #[Permission(callback: 'mayChangeNetworkSettings')]
 final class S3StorageSettingsController extends AbstractRestController
 {
-    /** @var list<class-string<StorageAdapterFactoryInterface>> */
+    /**
+     * The storages this plugin can keep the uploads in.
+     *
+     * @var list<class-string<StorageAdapterFactoryInterface>>
+     */
     private const FACTORIES = [
         S3StorageAdapterFactory::class,
-        AzureStorageAdapterFactory::class,
-        GcsStorageAdapterFactory::class,
-        LocalStorageAdapterFactory::class,
     ];
 
     public function __construct(

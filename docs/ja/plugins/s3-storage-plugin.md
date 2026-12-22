@@ -211,8 +211,6 @@ WordPress コア / プラグイン
 | wppack/dependency-injection, wppack/dsn, wppack/http-foundation, wppack/mime, wppack/post-type | 共通基盤 |
 | async-aws/s3 | S3 API |
 
-設定画面で Azure Blob Storage / Google Cloud Storage を選ぶには、それぞれ `wppack/azure-storage` / `wppack/gcs-storage` が必要です。
-
 ## 名前空間
 
 ```
@@ -593,8 +591,8 @@ s3://accessKey:secretKey@bucket?region=ap-northeast-1
 
 Settings → Storage（`/wp-admin/options-general.php?page=wppack-storage`）から GUI で設定できます。
 
-- **ストレージの登録**: S3, Azure Blob Storage, Google Cloud Storage, Local Filesystem（Azure と Google Cloud は対応パッケージがある場合だけ表示）
-- **プライマリストレージ**: WordPress メディアアップロードに使用するストレージを選択。このプラグインがアップロード先として使えるのは S3 だけなので、必ず S3 のストレージを選ぶ
+- **ストレージの登録**: S3 のストレージを、CDN URL とともに登録
+- **プライマリストレージ**: WordPress メディアアップロードに使用するストレージを選択
 - **アップロードパス**: ファイルのキープレフィックス（デフォルト: `wp-content/uploads`）
 - **CDN URL**: ファイルの公開 URL に使用する CDN ベース URL（ストレージごと。アップロードパスはこの URL の後ろに付く）
 - **マルウェアスキャン**: GuardDuty のスキャン結果を公開の条件にするか、感染ファイルの扱い、隔離先プレフィックス

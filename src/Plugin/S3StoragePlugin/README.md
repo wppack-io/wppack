@@ -102,7 +102,7 @@ Multisite environments are automatically detected. `AttachmentRegistrar` parses 
 
 ### Settings UI
 
-Configure via Settings → Storage in WordPress admin. Storages have a CDN URL each, and one is the primary. The page also lists Azure, GCS and Local storages, but uploads work only with an S3 storage as the primary.
+Configure via Settings → Storage in WordPress admin. Storages have a CDN URL each, and one is the primary.
 
 ### Environment Variable / Constant
 

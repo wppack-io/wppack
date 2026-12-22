@@ -300,11 +300,13 @@ final class S3StoragePluginServiceProvider implements ServiceProviderInterface
         $builder->register(S3ObjectRemovedHandler::class)
             ->addArgument(new Reference(AttachmentRegistrar::class))
             ->addArgument(new Reference(S3StorageConfiguration::class))
+            ->addArgument(new Reference(LoggerInterface::class))
             ->addTag('messenger.message_handler');
 
         $builder->register(GenerateThumbnailsHandler::class)
             ->addArgument(new Reference(BlogSwitcherInterface::class))
             ->addArgument(new Reference(AttachmentManagerInterface::class))
+            ->addArgument(new Reference(LoggerInterface::class))
             ->addTag('messenger.message_handler');
     }
 
