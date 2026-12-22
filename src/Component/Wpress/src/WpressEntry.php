@@ -69,7 +69,8 @@ final class WpressEntry
             $readSize = min($chunkSize, $remaining);
             $chunk = fread($this->handle, $readSize);
 
-            if ($chunk === false) {
+            // '' at the end of a truncated archive
+            if ($chunk === false || $chunk === '') {
                 throw new ArchiveException('Failed to read entry content.');
             }
 

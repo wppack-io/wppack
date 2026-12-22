@@ -1312,4 +1312,57 @@ final class WpressArchiveTest extends TestCase
 
         rmdir($dir);
     }
+
+    #[Test]
+    public function extractToRefusesAnEntryOutsideTheDestination(): void
+    {
+        $path = $this->tempDir . '/evil.wpress';
+        $archive = new WpressArchive($path, WpressArchive::CREATE);
+        $archive->addFromString('uploads/../../evil.txt', 'evil');
+        $archive->close();
+
+        $archive = new WpressArchive($path);
+
+        try {
+            $archive->extractTo($this->tempDir . '/out');
+            self::fail('Extracted outside the destination.');
+        } catch (ArchiveException) {
+            self::assertFileDoesNotExist($this->tempDir . '/evil.txt');
+        } finally {
+            $archive->close();
+        }
+    }
+
+    #[Test]
+    public function truncatedArchiveIsAnError(): void
+    {
+        $path = $this->tempDir . '/cut.wpress';
+        $archive = new WpressArchive($path, WpressArchive::CREATE);
+        $archive->addFromString('database.sql', str_repeat('x', 10000));
+        $archive->close();
+        file_put_contents($path, substr((string) file_get_contents($path), 0, 8000));
+
+        $archive = new WpressArchive($path);
+        $this->expectException(ArchiveException::class);
+        $archive->getEntry('database.sql')->getContents();
+    }
+
+    #[Test]
+    public function compressedArchiveIsReadWithoutPassword(): void
+    {
+        $path = $this->tempDir . '/gz.wpress';
+        $archive = new WpressArchive($path, WpressArchive::CREATE);
+        $archive->addFromString('package.json', '{"Compression":{"Enabled":true,"Type":"gzip"}}');
+        $archive->close();
+
+        $archive = new WpressArchive($path);
+        $archive->addFromString('database.sql', 'SELECT 1;');
+        $archive->close();
+
+        $archive = new WpressArchive($path);
+        self::assertSame('SELECT 1;', $archive->getEntry('database.sql')->getContents());
+        $archive->close();
+
+        self::assertStringNotContainsString('SELECT 1;', (string) file_get_contents($path));
+    }
 }

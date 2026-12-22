@@ -227,8 +227,7 @@ What happens during extraction:
 - The original modification time (mtime) is restored
 - Encrypted/compressed entries are decrypted and decompressed automatically
 
-> [!WARNING]
-> `extractTo()` does not check entry paths for `..`. Before you extract an archive that you do not trust, check the paths with `getEntries()`.
+An entry whose path contains `..` would be written outside the destination, so `extractTo()` throws an `ArchiveException` when it reaches one. The entries before it have already been extracted.
 
 ### Adding entries
 
@@ -320,14 +319,14 @@ $archive2 = new WpressArchive('encrypted-backup.wpress');
 $meta = $archive2->getEntry('package.json')->getContents(); // OK
 ```
 
-Without a password, the settings in `package.json` are not read. `getContents()` on an encrypted entry does not throw; it returns the data still encrypted.
+`getContents()` on an encrypted entry without a password does not throw; it returns the data still encrypted.
 
 ### Reading an archive that is only compressed
 
-A compressed archive without encryption is not decompressed either while `password` is `null`. Pass an empty string, and entries are decompressed according to the settings in `package.json`:
+A compressed archive without encryption needs no password. Entries are decompressed according to the settings in `package.json`:
 
 ```php
-$archive = new WpressArchive('compressed-backup.wpress', password: '');
+$archive = new WpressArchive('compressed-backup.wpress');
 $sql = $archive->getEntry('database.sql')->getContents(); // decompressed SQL
 ```
 
@@ -367,7 +366,7 @@ $archive->close();
 
 ### The four combinations of encryption and compression
 
-When you open an archive with `password`, the ContentProcessor is chosen from the `Encrypted` and `Compression` fields of `package.json`:
+When you open an archive, the ContentProcessor is chosen from the `Encrypted` and `Compression` fields of `package.json`. Encrypted archives need `password`:
 
 | `Encrypted` | `Compression.Enabled` | Processing | Chunk format |
 |-------------|----------------------|------|------------------|
@@ -830,7 +829,7 @@ try {
 
 | Exception | Cause |
 |------|---------|
-| `ArchiveException` | The archive or a source file is missing or cannot be opened, compressed data is invalid, decompression fails, or the compression type is not supported |
+| `ArchiveException` | The archive or a source file is missing or cannot be opened, the archive is truncated, an entry to extract has `..` in its path, compressed data is invalid, decompression fails, or the compression type is not supported |
 | `EntryNotFoundException` | `getEntry()` does not find the path |
 | `EncryptionException` | Decryption fails (wrong password) or encryption fails |
 | `InvalidArgumentException` | The file name (255 bytes) or directory path (4088 bytes) of an added entry is too long. Thrown by `close()`. Not checked by `addFile()` on an encrypted/compressed archive |

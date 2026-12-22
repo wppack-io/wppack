@@ -227,8 +227,7 @@ $archive->extractTo('/path/to/wp-content', filter: 'themes/');
 - 元の更新日時（mtime）を復元
 - 暗号化/圧縮されたエントリは自動的に復号・伸張
 
-> [!WARNING]
-> `extractTo()` はエントリのパスに含まれる `..` を検査しません。信頼できないアーカイブは、展開する前に `getEntries()` でパスを確認してください。
+パスに `..` を含むエントリは展開先の外に書き込まれてしまうため、`extractTo()` はそのエントリで `ArchiveException` を投げます。それより前のエントリは展開済みです。
 
 ### エントリの追加
 
@@ -320,14 +319,14 @@ $archive2 = new WpressArchive('encrypted-backup.wpress');
 $meta = $archive2->getEntry('package.json')->getContents(); // OK
 ```
 
-パスワードを指定しないと `package.json` の設定は読まれません。暗号化されたエントリの `getContents()` は例外を投げず、暗号化されたままのデータを返します。
+パスワードを指定しない場合、暗号化されたエントリの `getContents()` は例外を投げず、暗号化されたままのデータを返します。
 
 ### 圧縮だけのアーカイブの読み取り
 
-暗号化されていない圧縮アーカイブも、`password` が `null` のままだと伸張されません。空文字列を渡すと `package.json` の設定に従って伸張されます:
+暗号化されていない圧縮アーカイブには、パスワードは要りません。`package.json` の設定に従って伸張されます:
 
 ```php
-$archive = new WpressArchive('compressed-backup.wpress', password: '');
+$archive = new WpressArchive('compressed-backup.wpress');
 $sql = $archive->getEntry('database.sql')->getContents(); // 伸張済みの SQL
 ```
 
@@ -367,7 +366,7 @@ $archive->close();
 
 ### 暗号化/圧縮の4パターン
 
-`password` を指定して開くと、`package.json` の `Encrypted` と `Compression` フィールドに基づいて ContentProcessor が選択されます：
+アーカイブを開くと、`package.json` の `Encrypted` と `Compression` フィールドに基づいて ContentProcessor が選択されます。暗号化されたアーカイブには `password` が必要です：
 
 | `Encrypted` | `Compression.Enabled` | 処理 | チャンクフォーマット |
 |-------------|----------------------|------|------------------|
@@ -830,7 +829,7 @@ try {
 
 | 例外 | 発生条件 |
 |------|---------|
-| `ArchiveException` | アーカイブや追加元のファイルが見つからない・開けない、圧縮データの不正、伸張の失敗、未対応の圧縮形式 |
+| `ArchiveException` | アーカイブや追加元のファイルが見つからない・開けない、アーカイブが途中で切れている、展開するエントリのパスに `..` がある、圧縮データの不正、伸張の失敗、未対応の圧縮形式 |
 | `EntryNotFoundException` | `getEntry()` で指定パスが見つからない |
 | `EncryptionException` | 復号失敗（パスワード不正）、暗号化失敗 |
 | `InvalidArgumentException` | 追加するエントリのファイル名（255 bytes）やディレクトリパス（4088 bytes）が長すぎる。`close()` のときに投げられる。暗号化/圧縮するアーカイブへの `addFile()` では検査されない |

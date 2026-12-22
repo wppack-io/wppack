@@ -227,6 +227,11 @@ final class WpressArchive implements \Countable
                 continue;
             }
 
+            // "../" in an entry would write outside the destination
+            if (\in_array('..', preg_split('#[/\\\\]#', $path) ?: [], true)) {
+                throw new ArchiveException(\sprintf('Entry "%s" is outside the destination.', $path));
+            }
+
             $targetPath = $destination . '/' . $path;
             $targetDir = \dirname($targetPath);
 
@@ -271,12 +276,17 @@ final class WpressArchive implements \Countable
 
     private function buildContentProcessor(): ContentProcessorInterface
     {
-        if ($this->password === null) {
-            return $this->plainProcessor;
-        }
-
         // Read package.json to determine encryption/compression settings
         $packageData = $this->readPackageJsonRaw();
+
+        if ($this->password === null) {
+            $config = $packageData !== null ? json_decode($packageData, true) : null;
+
+            // An archive can be compressed without being encrypted
+            return \is_array($config) && ($config['Compression']['Enabled'] ?? false) && !($config['Encrypted'] ?? false)
+                ? new CompressedContentProcessor($config['Compression']['Type'] ?? 'gzip')
+                : $this->plainProcessor;
+        }
 
         if ($packageData === null) {
             // New archive with password — default to encryption only
@@ -458,7 +468,8 @@ final class WpressArchive implements \Countable
                     $readSize = min(self::CHUNK_READ_SIZE, $remaining);
                     $chunk = fread($this->handle, $readSize);
 
-                    if ($chunk === false) {
+                    // '' at the end of a truncated archive
+                    if ($chunk === false || $chunk === '') {
                         break;
                     }
 
