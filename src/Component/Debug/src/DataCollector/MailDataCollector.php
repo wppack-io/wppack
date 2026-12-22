@@ -39,20 +39,23 @@ final class MailDataCollector extends AbstractDataCollector
     /**
      * Capture a mail attempt via the wp_mail filter.
      *
-     * @param array{to: string|list<string>, subject: string, message: string, headers: string|list<string>, attachments: list<string>} $args
-     * @return array{to: string|list<string>, subject: string, message: string, headers: string|list<string>, attachments: list<string>}
+     * @param array{to: string|list<string>, subject: string, message: string, headers: string|list<string>, attachments: string|array<string>} $args
+     * @return array{to: string|list<string>, subject: string, message: string, headers: string|list<string>, attachments: string|array<string>}
      */
     public function captureMailAttempt(array $args): array
     {
         $parsedHeaders = $this->parseHeaders($args['headers']);
-        $attachmentDetails = $this->getAttachmentDetails($args['attachments']);
+        $attachments = $args['attachments'];
+        // As wp_mail() reads a string
+        $attachments = \is_array($attachments) ? $attachments : array_filter(explode("\n", str_replace("\r\n", "\n", $attachments)), static fn(string $path): bool => $path !== '');
+        $attachmentDetails = $this->getAttachmentDetails(array_values($attachments));
 
         $this->emails[] = [
             'to' => $args['to'],
             'subject' => $args['subject'],
             'headers' => $args['headers'],
             'message' => $args['message'],
-            'attachments' => $args['attachments'],
+            'attachments' => array_values($attachments),
             'status' => 'pending',
             'error' => '',
             'from' => $parsedHeaders['from'],

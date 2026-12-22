@@ -771,15 +771,14 @@ When WordPress core or third-party plugins call `error_log()` directly, the outp
 
 1. `register()` — creates a temporary file at the start of the request, and redirects the output of PHP with `ini_set('error_log', $tempFile)`
 2. During the request — every `error_log()` call writes to the temporary file
-3. `collect()` — reads the temporary file, parses the entries and notifies the listeners
+3. `collect()` — reads the temporary file, appends its content to the original log (`debug.log`, or the error log of the server), parses the entries and notifies the listeners
 4. `restore()` — restores the original `error_log` setting and deletes the temporary file
 
 `register()` also registers a shutdown function that calls `collect()` and `restore()` at the end of the request.
 
 Each request uses its own temporary file, so logs of concurrent requests do not mix.
 
-> [!WARNING]
-> While it captures, the output of `error_log()` is written only to the temporary file, which is deleted at the end of the request. Nothing remains in `debug.log` or the error log of the server. `ErrorLogHandler` also uses `error_log()`, so its output does not remain either. To keep logs in a file, add a handler that does not use `error_log()`, such as [MonologHandler](./monolog-logger.md) with `StreamHandler`.
+The captured output, including that of `ErrorLogHandler`, reaches the original log when `collect()` runs, not at the moment `error_log()` is called.
 
 ### Singleton pattern
 
@@ -826,7 +825,7 @@ define('WP_DEBUG_LOG', false);    // ErrorLogInterceptor manages error_log
 define('WP_DEBUG_DISPLAY', false);
 ```
 
-With either setting, nothing is written to `debug.log` after the interceptor is registered again.
+The captured output also goes to the original log: `debug.log` with `WP_DEBUG_LOG = true`, and the `error_log` of `php.ini` or the error log of the server with `false`.
 
 ### Working with the drop-in
 

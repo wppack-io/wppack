@@ -107,7 +107,7 @@ $interceptor->addListener(function (string $level, string $message): void {
     // Process captured entries
 });
 
-$interceptor->collect(); // read temp file and notify listeners
+$interceptor->collect(); // read temp file, append it to the original log, and notify listeners
 ```
 
 When used with the Debug component, entries are displayed in the debug toolbar's Logger panel. See [docs/components/logger/](../../../docs/components/logger/) for details.

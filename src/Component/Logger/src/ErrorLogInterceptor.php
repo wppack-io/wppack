@@ -70,8 +70,10 @@ final class ErrorLogInterceptor
     {
         if ($this->registered) {
             // Re-register: update error_log redirect (e.g., after wp_debug_mode overwrites it)
-            $this->originalErrorLog = ini_get('error_log') ?: '';
-            ini_set('error_log', $this->tempFile ?? '');
+            if (ini_get('error_log') !== $this->tempFile) {
+                $this->originalErrorLog = ini_get('error_log') ?: '';
+                ini_set('error_log', $this->tempFile ?? '');
+            }
 
             return;
         }
@@ -145,6 +147,8 @@ final class ErrorLogInterceptor
         // Truncate to avoid re-reading on next collect()
         @file_put_contents($this->tempFile, '');
 
+        $this->forward($content);
+
         $this->collecting = true;
 
         try {
@@ -157,7 +161,32 @@ final class ErrorLogInterceptor
             }
         } finally {
             $this->collecting = false;
+            // What a listener logged again (ErrorLogHandler) is in the log already
+            if ($this->tempFile !== null) {
+                @file_put_contents($this->tempFile, '');
+            }
         }
+    }
+
+    /**
+     * Write what was captured to where it would have gone: debug.log, or the
+     * log of the web server.
+     */
+    private function forward(string $content): void
+    {
+        if ($this->originalErrorLog !== null && $this->originalErrorLog !== '' && $this->originalErrorLog !== 'syslog') {
+            @file_put_contents($this->originalErrorLog, $content, \FILE_APPEND);
+
+            return;
+        }
+
+        ini_set('error_log', $this->originalErrorLog ?? '');
+
+        foreach (explode("\n", rtrim($content)) as $line) {
+            error_log((string) preg_replace('/^\[[^\]]+\] /', '', $line));
+        }
+
+        ini_set('error_log', $this->tempFile ?? '');
     }
 
     public function getTempFile(): ?string

@@ -253,7 +253,7 @@ $collector->takeSnapshot('after_heavy_operation');
 // wp_loaded, template_redirect, wp_footer, shutdown
 ```
 
-The `wp_footer` and `shutdown` snapshots are taken after the toolbar is rendered (`wp_footer`, priority 9999), so the toolbar at the bottom of the page does not show them.
+The `wp_footer` snapshot is taken at priority 9998, just before the toolbar is rendered (priority 9999). The `shutdown` snapshot is taken after that, so the toolbar at the bottom of the page does not show it.
 
 - Indicator color: green (<70% of limit), yellow (<90%), red (>=90%)
 
@@ -397,8 +397,6 @@ The `fatal-error-handler.php` drop-in registers the following early, before the 
 2. **WpErrorDataCollector** — registered on the `wp_error_added` action. It also records `WP_Error` objects created before the DI container starts
 3. **ErrorLogInterceptor** — captures the output of `error_log()` when `wppack/logger` is available
 4. **FatalErrorHandler** — returned in place of `WP_Fatal_Error_Handler`
-
-The drop-in also creates a `RedirectHandler`, but it is not registered because the `DebugConfig` of the drop-in has `showToolbar: false`. The intermediate redirect page works after `DebugPlugin::boot()`.
 
 The drop-in runs only when `WP_DEBUG` is `true`, and `define('WPPACK_DEBUG_ENABLED', false)` turns it off. At this stage only the IP (`127.0.0.1` / `::1`) is checked, not the role.
 
@@ -619,7 +617,7 @@ anything else                           → channel "php"
 
 ### Capturing error_log()
 
-The `ErrorLogInterceptor` of Logger gathers the output of `error_log()` in a temporary file and shows it in the toolbar under the `error_log` channel. While it captures, nothing is written to the original log file (see the [Logger documentation](../logger/)).
+The `ErrorLogInterceptor` of Logger gathers the output of `error_log()` in a temporary file and shows it in the toolbar under the `error_log` channel. The captured output is also written to the original log (see the [Logger documentation](../logger/)).
 
 ### Data flow
 

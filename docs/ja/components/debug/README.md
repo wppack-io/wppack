@@ -253,7 +253,7 @@ $collector->takeSnapshot('after_heavy_operation');
 // wp_loaded, template_redirect, wp_footer, shutdown
 ```
 
-`wp_footer` と `shutdown` のスナップショットはツールバーの描画（`wp_footer` の priority 9999）より後に撮られるため、ページ下部のツールバーには出ません。
+`wp_footer` のスナップショットは priority 9998 で、ツールバーの描画（priority 9999）の直前に撮られます。`shutdown` のスナップショットは描画より後に撮られるため、ページ下部のツールバーには出ません。
 
 - Indicator 色: green（<70% of limit）、yellow（<90%）、red（>=90%）
 
@@ -397,8 +397,6 @@ WordPress の `WP_Fatal_Error_Handler` の代わりに使われる、`handle()` 
 2. **WpErrorDataCollector** — `wp_error_added` アクションで登録。DI コンテナの起動前に作られた `WP_Error` も記録する
 3. **ErrorLogInterceptor** — `wppack/logger` があるとき、`error_log()` の出力をキャプチャする
 4. **FatalErrorHandler** — `WP_Fatal_Error_Handler` の代わりとして return
-
-ドロップインは `RedirectHandler` も生成しますが、ドロップインの `DebugConfig` は `showToolbar: false` のため登録されません。リダイレクトの中間ページは `DebugPlugin::boot()` の後から働きます。
 
 ドロップインは `WP_DEBUG` が `true` のときだけ動き、`define('WPPACK_DEBUG_ENABLED', false)` で止められます。この段階では IP（`127.0.0.1` / `::1`）だけを確認し、ロールは確認しません。
 
@@ -619,7 +617,7 @@ ABSPATH/wp-includes/... or wp-admin/... → チャンネル "wordpress"
 
 ### error_log() のキャプチャ
 
-Logger の `ErrorLogInterceptor` が `error_log()` の出力を仮ファイルに集め、`error_log` チャンネルとしてツールバーに表示します。キャプチャ中の出力は元のログファイルに書かれません（詳細は [Logger ドキュメント](../logger/) を参照）。
+Logger の `ErrorLogInterceptor` が `error_log()` の出力を仮ファイルに集め、`error_log` チャンネルとしてツールバーに表示します。キャプチャした出力は元のログにも書かれます（詳細は [Logger ドキュメント](../logger/) を参照）。
 
 ### データフロー
 

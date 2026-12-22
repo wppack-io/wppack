@@ -136,7 +136,7 @@ final class MemoryDataCollector extends AbstractDataCollector
     {
         add_action('wp_loaded', [$this, 'onWpLoaded'], PHP_INT_MAX);
         add_action('template_redirect', [$this, 'onTemplateRedirect'], PHP_INT_MAX);
-        add_action('wp_footer', [$this, 'onWpFooter'], PHP_INT_MAX);
+        add_action('wp_footer', [$this, 'onWpFooter'], 9998); // The toolbar is rendered at 9999
         add_action('shutdown', [$this, 'onShutdown'], PHP_INT_MAX);
     }
 

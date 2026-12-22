@@ -28,6 +28,7 @@ if (!empty($constants)):
         null => '<span class="wpd-text-dim">undefined</span>',
         true => '<span class="wpd-text-green">true</span>',
         false => '<span class="wpd-text-red">false</span>',
+        default => $view->e((string) $value), // WP_DEBUG_LOG can be a path
     };
     ?>
 <tr><td class="wpd-kv-key"><?= $view->e($constant) ?></td><td class="wpd-kv-val"><?= $view->raw($display) ?></td></tr>

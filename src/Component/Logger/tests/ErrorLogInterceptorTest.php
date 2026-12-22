@@ -294,4 +294,27 @@ final class ErrorLogInterceptorTest extends TestCase
 
         return $this->interceptor;
     }
+
+    #[Test]
+    public function capturedMessagesStillReachTheOriginalLog(): void
+    {
+        $log = (string) tempnam(sys_get_temp_dir(), 'wppack_debug_log_');
+        ini_set('error_log', $log);
+
+        try {
+            $interceptor = $this->createInterceptor();
+            $interceptor->register();
+            $interceptor->register(); // the drop-in does
+            $interceptor->addListener(static fn(string $level, string $message) => error_log('again: ' . $message)); // as ErrorLogHandler
+            error_log('kept');
+            $interceptor->collect();
+            $interceptor->collect();
+            $interceptor->restore();
+
+            self::assertSame(1, substr_count((string) file_get_contents($log), 'kept'));
+            self::assertSame($log, ini_get('error_log'));
+        } finally {
+            unlink($log);
+        }
+    }
 }

@@ -139,7 +139,7 @@ $collector->takeSnapshot('after_heavy_operation');
 // wp_loaded, template_redirect, wp_footer, shutdown
 ```
 
-`wp_footer` と `shutdown` のスナップショットはツールバーの描画（`wp_footer` の priority 9999）より後に撮られるため、ページ下部のツールバーには出ません。
+`wp_footer` のスナップショットは priority 9998 で、ツールバーの描画（priority 9999）の直前に撮られます。`shutdown` のスナップショットは描画より後に撮られるため、ページ下部のツールバーには出ません。
 
 - Indicator 色: green（<70% of limit）、yellow（<90%）、red（>=90%）
 
@@ -219,6 +219,7 @@ WordPress 環境情報を収集。
 - テーマ名、バージョン、テンプレートファイル、テンプレートパーツ、body クラス
 - 親テーマ（子テーマの場合）
 - ブロックテーマかクラシックテーマかの判定
+- セットアップ時間（`setup_theme` から `after_setup_theme` まで）とレンダリング時間（`template_redirect` から `wp_footer` まで）
 
 #### AdminDataCollector（priority: 115）
 

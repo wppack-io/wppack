@@ -261,7 +261,7 @@ final class ThemeDataCollector extends AbstractDataCollector
         add_action('setup_theme', [$this, 'captureSetupStart'], \PHP_INT_MIN, 0);
         add_action('after_setup_theme', [$this, 'captureSetupEnd'], \PHP_INT_MAX, 0);
         add_action('template_redirect', [$this, 'captureRenderStart'], \PHP_INT_MIN, 0);
-        add_action('wp_footer', [$this, 'captureRenderEnd'], \PHP_INT_MAX, 0);
+        add_action('wp_footer', [$this, 'captureRenderEnd'], 9998, 0); // The toolbar is rendered at 9999
         add_action('get_template_part', [$this, 'captureTemplatePart'], 10, 1);
         add_filter('template_include', [$this, 'captureTemplateInclude'], \PHP_INT_MAX, 1);
         add_filter('body_class', [$this, 'captureBodyClass'], \PHP_INT_MAX, 1);

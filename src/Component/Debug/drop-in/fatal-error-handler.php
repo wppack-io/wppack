@@ -45,7 +45,6 @@ use WPPack\Component\Debug\DebugConfig;
 use WPPack\Component\Debug\ErrorHandler\ErrorRenderer;
 use WPPack\Component\Debug\ErrorHandler\ExceptionHandler;
 use WPPack\Component\Debug\ErrorHandler\FatalErrorHandler;
-use WPPack\Component\Debug\ErrorHandler\RedirectHandler;
 use WPPack\Component\Logger\ErrorLogInterceptor;
 
 // Kill switch: define('WPPACK_DEBUG_ENABLED', false) to disable
@@ -101,10 +100,6 @@ $exceptionHandler->register();
 // Register WP_Error data collector early so that all wp_error_added events
 // during the request are captured, including those before the DI container boots.
 // Also provides origin capture (WeakMap) for WpDieHandler.
-$redirectHandler = new RedirectHandler($renderer, $config);
-$redirectHandler->register();
-$GLOBALS['_wppack_redirect_handler'] = $redirectHandler;
-
 $wpErrorCollector = new WpErrorDataCollector();
 $wpErrorCollector->register();
 $GLOBALS['_wppack_wp_error_collector'] = $wpErrorCollector;

@@ -139,7 +139,7 @@ $collector->takeSnapshot('after_heavy_operation');
 // wp_loaded, template_redirect, wp_footer, shutdown
 ```
 
-The `wp_footer` and `shutdown` snapshots are taken after the toolbar is rendered (`wp_footer`, priority 9999), so the toolbar at the bottom of the page does not show them.
+The `wp_footer` snapshot is taken at priority 9998, just before the toolbar is rendered (priority 9999). The `shutdown` snapshot is taken after that, so the toolbar at the bottom of the page does not show it.
 
 - Indicator color: green (<70% of limit), yellow (<90%), red (>=90%)
 
@@ -219,6 +219,7 @@ Collects information about the active theme.
 - Theme name, version, template file, template parts, body classes
 - Parent theme (for child themes)
 - Whether it is a block theme or a classic theme
+- Setup time (`setup_theme` to `after_setup_theme`) and render time (`template_redirect` to `wp_footer`)
 
 #### AdminDataCollector (priority: 115)
 

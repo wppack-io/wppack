@@ -51,6 +51,16 @@ final class MailDataCollectorTest extends TestCase
     }
 
     #[Test]
+    public function attachmentsMayBeAString(): void
+    {
+        $args = ['to' => 'a@example.com', 'subject' => '', 'message' => '', 'headers' => '', 'attachments' => "/tmp/a.txt\r\n/tmp/b.txt"];
+
+        self::assertSame($args, $this->collector->captureMailAttempt($args));
+        $this->collector->collect();
+        self::assertSame(['/tmp/a.txt', '/tmp/b.txt'], $this->collector->getData()['emails'][0]['attachments']);
+    }
+
+    #[Test]
     public function captureMailAttemptStoresEmail(): void
     {
         $args = [

@@ -771,15 +771,14 @@ WordPress コアやサードパーティプラグインが `error_log()` を直�
 
 1. `register()` — リクエスト開始時に仮ファイルを作成し、`ini_set('error_log', $tempFile)` で PHP の出力先を差し替え
 2. リクエスト処理中 — すべての `error_log()` 呼び出しが仮ファイルに書き込まれる
-3. `collect()` — 仮ファイルを読み取り、エントリをパースしてリスナーに通知
+3. `collect()` — 仮ファイルを読み取り、内容を元のログ（`debug.log` かサーバーのエラーログ）に追記し、エントリをパースしてリスナーに通知
 4. `restore()` — 元の `error_log` 設定に復元し、仮ファイルを削除
 
 `register()` は、リクエスト終了時に `collect()` と `restore()` を呼ぶシャットダウン関数も登録します。
 
 リクエストごとに独立した仮ファイルを使用するため、同時リクエスト間でのログ混在が発生しません。
 
-> [!WARNING]
-> キャプチャ中の `error_log()` の出力は仮ファイルにだけ書かれ、リクエストの終わりに削除されます。`debug.log` やサーバーのエラーログには残りません。`ErrorLogHandler` も `error_log()` を使うため、同じく残りません。ログをファイルに残すには、`error_log()` を使わないハンドラー（[MonologHandler](./monolog-logger.md) と `StreamHandler` など）を追加してください。
+キャプチャした出力（`ErrorLogHandler` の出力も含む）が元のログに書かれるのは、`error_log()` を呼んだ時点ではなく `collect()` の実行時です。
 
 ### シングルトンパターン
 
@@ -826,7 +825,7 @@ define('WP_DEBUG_LOG', false);    // ErrorLogInterceptor が error_log を管理
 define('WP_DEBUG_DISPLAY', false);
 ```
 
-どちらの設定でも、再登録の後は `debug.log` には出力されません。
+キャプチャした出力は元のログにも書かれます。`WP_DEBUG_LOG = true` なら `debug.log`、`false` なら `php.ini` の `error_log` かサーバーのエラーログです。
 
 ### drop-in との連携
 
