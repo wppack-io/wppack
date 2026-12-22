@@ -41,7 +41,7 @@ ScheduledMessage → EventBridge Scheduler → SQS → Lambda (wppack/messenger)
 
 ### Multisite Support
 
-The bridge resolves schedule groups per site using `ScheduleGroupResolverInterface`, keeping schedules isolated across a multisite network.
+The bridge resolves schedule groups per site using `ScheduleGroupResolverInterface`, keeping schedules isolated across a multisite network. The payload names the site (`MultisiteStamp`), and the consumer runs the event there; the plugin that handles it must be active for the network or on the main site.
 
 ## Requirements
 

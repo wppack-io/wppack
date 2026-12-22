@@ -267,6 +267,8 @@ $factory->fromTimestamp(1700000000);   // → ['expression' => 'at(...)', 'type'
 
 マルチサイト環境では、ブログごとにスケジュールグループを分離します。`ScheduleGroupResolverInterface` を実装し、`EventBridgeScheduler` に注入することで、`switch_to_blog()` 時にも正しいグループに操作が向きます。
 
+メッセージには `SqsPayloadFactory` が `MultisiteStamp` でサイトを記録し、コンシューマーがそのサイトに切り替えて実行します。
+
 ```php
 use WPPack\Component\Scheduler\Bridge\EventBridge\MultisiteScheduleGroupResolver;
 

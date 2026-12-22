@@ -20,6 +20,7 @@ use WPPack\Component\Messenger\Stamp\MultisiteStamp;
 use WPPack\Component\Scheduler\Bridge\EventBridge\SqsPayloadFactory;
 use WPPack\Component\Scheduler\Message\ActionSchedulerMessage;
 use WPPack\Component\Scheduler\Message\WpCronMessage;
+use WPPack\Component\Site\BlogContextInterface;
 
 final class SqsPayloadFactoryTest extends TestCase
 {
@@ -142,8 +143,12 @@ final class SqsPayloadFactoryTest extends TestCase
     }
 
     #[Test]
-    public function createWithEmptyStampsProducesEmptyStampsArray(): void
+    public function onASingleSiteThePayloadHasNoStamps(): void
     {
+        if (is_multisite()) {
+            self::markTestSkipped('On a network the payload names its site.');
+        }
+
         $message = new WpCronMessage(hook: 'hook');
         $payload = $this->factory->create($message, []);
 
@@ -194,5 +199,23 @@ final class SqsPayloadFactoryTest extends TestCase
         $multisiteStamp = $envelope->last(MultisiteStamp::class);
         self::assertNotNull($multisiteStamp);
         self::assertSame(7, $multisiteStamp->blogId);
+    }
+
+    #[Test]
+    public function onANetworkThePayloadNamesItsSite(): void
+    {
+        $context = $this->createStub(BlogContextInterface::class);
+        $context->method('isMultisite')->willReturn(true);
+        $context->method('getCurrentBlogId')->willReturn(4);
+        $factory = new SqsPayloadFactory(blogContext: $context);
+
+        $sites = static fn(string $payload): array => array_column(
+            json_decode($payload, true, flags: \JSON_THROW_ON_ERROR)['headers']['stamps'][MultisiteStamp::class],
+            'blogId',
+        );
+
+        self::assertSame([4], $sites($factory->createForWpCronEvent('hook', [], false, 1)));
+        self::assertSame([4], $sites($factory->createForActionSchedulerAction('hook', [], '', 1)));
+        self::assertSame([7], $sites($factory->create(new \stdClass(), [new MultisiteStamp(7)])));
     }
 }

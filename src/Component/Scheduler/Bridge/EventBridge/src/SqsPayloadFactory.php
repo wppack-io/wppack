@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Scheduler\Bridge\EventBridge;
 
+use WPPack\Component\Messenger\Stamp\MultisiteStamp;
 use WPPack\Component\Messenger\Stamp\StampInterface;
 use WPPack\Component\Scheduler\Message\ActionSchedulerMessage;
 use WPPack\Component\Scheduler\Message\WpCronMessage;
@@ -22,6 +23,8 @@ use WPPack\Component\Serializer\Normalizer\DateTimeNormalizer;
 use WPPack\Component\Serializer\Normalizer\ObjectNormalizer;
 use WPPack\Component\Serializer\Serializer;
 use WPPack\Component\Serializer\SerializerInterface;
+use WPPack\Component\Site\BlogContext;
+use WPPack\Component\Site\BlogContextInterface;
 
 /**
  * Builds SQS message payloads compatible with SqsEventHandler + JsonSerializer::decode().
@@ -37,6 +40,7 @@ final class SqsPayloadFactory
 
     public function __construct(
         ?SerializerInterface $serializer = null,
+        private readonly BlogContextInterface $blogContext = new BlogContext(),
     ) {
         $this->jsonEncoder = new JsonEncoder();
         $this->serializer = $serializer ?? new Serializer(
@@ -46,12 +50,17 @@ final class SqsPayloadFactory
     }
 
     /**
-     * Create an SQS payload from a message object and optional stamps.
+     * Create an SQS payload from a message object and optional stamps. On a
+     * network it names the current site, for the consumer to run it there.
      *
      * @param list<StampInterface> $stamps
      */
     public function create(object $message, array $stamps = []): string
     {
+        if ($this->blogContext->isMultisite() && array_filter($stamps, static fn(StampInterface $stamp): bool => $stamp instanceof MultisiteStamp) === []) {
+            $stamps[] = new MultisiteStamp($this->blogContext->getCurrentBlogId());
+        }
+
         $normalizedStamps = [];
         foreach ($stamps as $stamp) {
             $normalizedStamps[$stamp::class][] = $this->serializer->normalize($stamp);

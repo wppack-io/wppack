@@ -159,7 +159,7 @@ final class CleanupMessageHandler
 - **Time zone**: Schedules are created in UTC. Write cron expressions in UTC
 - **Minimum interval**: 1 minute. An interval shorter than 1 minute becomes 1 minute, and a fraction of a minute is rounded up
 - **Start of recurring events**: WP-Cron events and Action Scheduler actions with a fixed interval run counting from the time the schedule was created in EventBridge. The first run time (`$timestamp` of `wp_schedule_event()`) is not used. To run at a fixed time, schedule a message with a cron expression
-- **Multisite**: Schedule groups are separate per site, but the WP-Cron and Action Scheduler messages carry no site information. Events of a subsite also run on the main site in the consumer, so this cannot be used for the subsites of a multisite
+- **Multisite**: An event runs on the site that scheduled it (the consumer switches to it with `switch_to_blog()`). WordPress loads the plugins of the main site in the consumer, so a plugin whose events are to run must be active for the network or on the main site too
 
 ## Related documentation
 
