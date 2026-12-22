@@ -1,5 +1,7 @@
 # Translation コンポーネント
 
+[English](../../../components/translation/README.md) | 日本語
+
 **パッケージ:** `wppack/translation`
 **名前空間:** `WPPack\Component\Translation\`
 **Category:** Presentation
@@ -66,25 +68,35 @@ class MyPluginTranslator extends Translator
 
 ## テキストドメインアトリビュート
 
-テキストドメインの宣言には Kernel コンポーネントの `#[TextDomain]` アトリビュートを使用します。プラグインクラスに付与すると、Kernel が `boot()` の前に自動で `load_plugin_textdomain()` を呼び出します。
+テキストドメインの宣言には Kernel コンポーネント（`wppack/kernel`）の `#[TextDomain]` アトリビュートを使用します。効果は付与するクラスによって異なります。
+
+- `Translator` のサブクラス: コンストラクタに渡さなくても、`domain` の値がテキストドメインとして使われます。翻訳ファイルは読み込みません
+- プラグインクラス（`PluginInterface` の実装）: Kernel がプラグインの `boot()` の前に `load_plugin_textdomain()` を呼び出します。`Translator` のドメインには影響しません
 
 ```php
+use WPPack\Component\Kernel\AbstractPlugin;
 use WPPack\Component\Kernel\Attribute\TextDomain;
+use WPPack\Component\Translation\Translator;
 
 #[TextDomain(domain: 'my-plugin')]
 class PluginTranslator extends Translator {}
+
+#[TextDomain(domain: 'my-plugin', path: 'languages')]
+class MyPlugin extends AbstractPlugin { /* ... */ }
 ```
 
 - `domain`: テキストドメイン名
-- `path`: 言語ファイルのパス。デフォルトは `languages`
+- `path`: 言語ファイルのパス（プラグインのディレクトリからの相対パス）。デフォルトは `languages`。`Translator` では使われません
 
 ## Translator クラス
 
-`Translator` は非 abstract クラスで、直接インスタンス化もサブクラス化も可能です。
+`Translator` は非 abstract クラスで、直接インスタンス化もサブクラス化も可能です。ドメインはコンストラクタ引数、`#[TextDomain]` の順に決まり、`$translator->domain` で参照できます。どちらもない場合は `\LogicException` がスローされます。
 
 ### 直接使用
 
 ```php
+use WPPack\Component\Translation\Translator;
+
 $translator = new Translator('my-plugin');
 $text = $translator->translate('Hello');
 ```
@@ -167,7 +179,7 @@ final class ShopTranslator extends Translator
     public function productCount(int $count): string
     {
         return sprintf(
-            $this->plural('%d product', '%d products', $count),
+            $this->plural('%s product', '%s products', $count),
             number_format_i18n($count)
         );
     }
@@ -219,8 +231,10 @@ $t = $container->get(ShopTranslator::class);
 ### Named Hook アトリビュートとの併用
 
 ```php
-use WPPack\Component\Hook\Attribute\InitAction;
+use WPPack\Component\Hook\Attribute\Action\InitAction;
+use WPPack\Component\Hook\Attribute\AsHookSubscriber;
 
+#[AsHookSubscriber]
 class ShopAdmin
 {
     public function __construct(
@@ -251,7 +265,7 @@ class ShopAdmin
 ## このコンポーネントの使用場面
 
 **最適な用途：**
-- テキストドメインの自動読み込み
+- テキストドメインの指定を 1 か所にまとめたい場合
 - 翻訳呼び出しのクラスへの集約
 - DI コンテナとの統合
 
@@ -261,8 +275,9 @@ class ShopAdmin
 ## 依存関係
 
 ### 必須
-- なし（PHP 8.2 のみ）
+- なし（PHP 8.2 以上と WordPress 7.2 以上のみ）
 
 ### オプション
+- **Kernel コンポーネント** — `#[TextDomain]` アトリビュート使用時に必要
 - **Hook コンポーネント** — Named Hook アトリビュート使用時のみ必要
 - **DependencyInjection コンポーネント** — Translator のインジェクション用

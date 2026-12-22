@@ -1,5 +1,7 @@
 # Media Storage 連携
 
+[English](../../../components/media/storage.md) | 日本語
+
 **パッケージ:** `wppack/media`
 **名前空間:** `WPPack\Component\Media\Storage\`
 
@@ -29,12 +31,11 @@ WordPress コアのアップロード処理
     └─ wp_generate_attachment_metadata()
           → StorageImageEditor
           → ローカル temp にダウンロード → Imagick 処理
-          → stream wrapper 経由で書き戻し
 ```
 
 ## Subscriber 群
 
-Media Storage 連携は、WordPress フックを介して動作する 3 つの Subscriber で構成されます。すべて `#[AsHookSubscriber]` アトリビュートを持ち、Hook コンポーネントにより自動登録されます。
+Media Storage 連携は、WordPress フックを介して動作する 6 つの Subscriber で構成されます。各メソッドは EventDispatcher コンポーネントの `#[AsEventListener]` アトリビュートを持ちます。DI コンテナにサービスとして登録し、[EventDispatcher コンポーネント](../event-dispatcher/README.md)の `RegisterEventListenersPass` を追加すると、`EventDispatcher` の生成時に WordPress フックへ登録されます。S3StoragePlugin はこの設定を行います。
 
 ### UploadDirSubscriber
 
@@ -68,8 +69,8 @@ use WPPack\Component\Media\Storage\Subscriber\AttachmentSubscriber;
 | `wp_get_attachment_url` | `filterAttachmentUrl()` | URL を CDN URL またはストレージ公開 URL に変換 |
 | `get_attached_file` | `filterGetAttachedFile()` | ローカルパスを stream wrapper パスに変換 |
 | `delete_attachment` | `onDeleteAttachment()` | 元ファイルとサムネイルをストレージから削除 |
-| `wp_generate_attachment_metadata` | `setFilesizeInMeta()` | リモートファイルの filesize をメタデータに設定 |
-| `wp_read_image_metadata` | `filterReadImageMetadata()` | stream wrapper パスの EXIF 読み取りをスキップ |
+| `wp_generate_attachment_metadata` | `setFilesizeInMeta()` | メタデータに filesize がない場合、ストレージ上のファイルサイズを設定 |
+| `wp_read_image_metadata` | `filterReadImageMetadata()` | stream wrapper パスの画像では、EXIF などの読み取り結果を `false` に置き換え |
 | `wp_resource_hints` | `filterResourceHints()` | CDN ドメインを dns-prefetch に追加 |
 | `pre_wp_unique_filename_file_list` | `filterUniqueFilenameFileList()` | ストレージ上のファイル一覧でユニークファイル名を生成 |
 
@@ -83,7 +84,51 @@ use WPPack\Component\Media\Storage\Subscriber\ImageEditorSubscriber;
 
 **フック:** `wp_image_editors`（priority: 9）
 
-WordPress が画像をリサイズする際に `StorageImageEditor` が選択され、stream wrapper パスの画像を処理できるようになります。
+WordPress が画像をリサイズする際に `StorageImageEditor` が選択され、stream wrapper パスの画像を処理できるようになります。コンストラクタには、差し込むエディタのクラス名を渡します。
+
+```php
+use WPPack\Component\Media\Storage\ImageEditor\StorageImageEditor;
+
+new ImageEditorSubscriber(StorageImageEditor::class);
+```
+
+### SideloadSubscriber
+
+サイドロードされたファイル（URL からの取り込みなど）を、WordPress が `rename()` で移動する前にストレージへアップロードします。PHP はローカルパスから stream wrapper パスへの `rename()` に対応していないためです。
+
+```php
+use WPPack\Component\Media\Storage\Subscriber\SideloadSubscriber;
+```
+
+**フック:** `wp_handle_sideload_prefilter`
+
+システムの一時ディレクトリにあるファイルを `tmp/` で始まるキーに保存し、`tmp_name` を stream wrapper パスに書き換えます。
+
+### PrivateAttachmentSubscriber
+
+非公開に設定されたアタッチメントの URL を、署名付き URL に置き換えます。
+
+```php
+use WPPack\Component\Media\Storage\Subscriber\PrivateAttachmentSubscriber;
+```
+
+| フック | メソッド | 動作 |
+|--------|---------|------|
+| `wp_get_attachment_url`（priority: 20） | `filterAttachmentUrl()` | アタッチメントの URL を署名付き URL に変換 |
+| `wp_get_attachment_image_src` | `filterAttachmentImageSrc()` | 画像の URL を署名付き URL に変換 |
+| `wp_calculate_image_srcset` | `filterImageSrcset()` | srcset の各 URL を署名付き URL に変換 |
+
+詳細は[非公開アタッチメント](#非公開アタッチメント)を参照してください。
+
+### PrivacyExportSubscriber
+
+個人データのエクスポートファイルをストレージに保存します。`ZipArchive` は stream wrapper パスに書き込めないため、エクスポート中だけ `wp_privacy_exports_dir` をローカルの一時ディレクトリに切り替え、作成後にアップロードします。
+
+```php
+use WPPack\Component\Media\Storage\Subscriber\PrivacyExportSubscriber;
+```
+
+**フック:** `wp_privacy_personal_data_export_file`（priority: 5 と 20）、`wp_privacy_personal_data_export_file_created`（priority: 20）
 
 ## StorageImageEditor
 
@@ -105,6 +150,7 @@ use WPPack\Component\Media\Storage\ImageEditor\StorageImageEditor;
    └─ Imagick が一時ファイル上で処理（親クラスの処理をそのまま利用）
 
 3. _save()
+   保存先に stream wrapper パスを指定した場合:
    ├─ Imagick が一時ファイルに保存
    ├─ 一時ファイルの内容を読み取り
    └─ file_put_contents() で stream wrapper 経由でストレージに書き戻し
@@ -115,6 +161,9 @@ use WPPack\Component\Media\Storage\ImageEditor\StorageImageEditor;
 
 > [!NOTE]
 > Imagick は stream wrapper パスを直接開けないため、一時ファイルを経由する必要があります。
+
+> [!WARNING]
+> ストレージに書き戻すのは、`save()` に stream wrapper パスを渡したときだけです。保存先を指定しない `save()`・`make_subsize()`・`multi_resize()` と、`generate_filename()` で決めた保存先は、ダウンロードした一時ファイルと同じローカルの一時ディレクトリになります。これらで作られた画像はストレージに書き戻されません。
 
 ## StorageConfiguration
 
@@ -137,6 +186,8 @@ $config = new StorageConfiguration(
 stream wrapper のパスは、バケット名をルート名として先頭に置きます。そのため、プロトコルは次のようにバケット名をルート名にして登録します。
 
 ```php
+use WPPack\Component\Storage\StreamWrapper\StorageStreamWrapper;
+
 StorageStreamWrapper::register('s3', $adapter, 'my-bucket');
 
 // s3://my-bucket/2024/01/photo.jpg → アダプタのキー 2024/01/photo.jpg
@@ -165,7 +216,9 @@ $storageConfig = $s3Config->toStorageConfiguration();
 `fromEnvironmentOrOptions()` は以下の優先順位で設定を読み込みます:
 
 1. `STORAGE_DSN` 定数または環境変数
-2. `wp_options`（`wppack_storage`）のプライマリストレージ DSN
+2. サイトオプション `wppack_storage`（マルチサイトではネットワーク共通）のプライマリストレージの DSN
+
+どちらもない場合は `RuntimeException` を投げます。
 
 ## UrlResolver
 
@@ -188,6 +241,22 @@ $resolver->resolve('2024/01/photo.jpg');
 // => $adapter->publicUrl('2024/01/photo.jpg')
 ```
 
+## 非公開アタッチメント
+
+`PrivateAttachmentChecker` は、アタッチメントが非公開かどうかを post meta `_wppack_private_attachment` で管理します。
+
+```php
+use WPPack\Component\Media\Storage\PrivateAttachmentChecker;
+
+$checker = new PrivateAttachmentChecker();
+$checker->setPrivate($attachmentId, true);
+$checker->isPrivate($attachmentId); // => true
+```
+
+非公開のアタッチメントでは、`PrivateAttachmentSubscriber` がアダプタの `temporaryUrl()` で署名付き URL を生成します。有効期限は 6 時間です。生成した URL は `SignedUrlCache` が transient に 5 時間キャッシュします。URL を生成できない場合は、元の URL をそのまま使います（ロガーを渡していれば警告を記録します）。
+
+`PrivateAttachmentChecker` は印を付けるだけで、ストレージ上のオブジェクトの公開範囲は変更しません。S3StoragePlugin の `PrivateAttachmentAclSubscriber` は、アタッチメントのメタデータの生成時に、印の付いたアタッチメントの元ファイルとサムネイルの ACL を `private` にします。
+
 ## マルチサイト対応
 
 マルチサイト環境では、ブログ ID に基づいてサブディレクトリを自動的に付与します。`UploadDirSubscriber` のパスと URL のほか、アタッチメントの URL・削除・署名付き URL・移行コマンドのキーも同じです。
@@ -198,11 +267,32 @@ $resolver->resolve('2024/01/photo.jpg');
 | 2 | `s3://my-bucket/sites/2/2024/01/photo.jpg` | `sites/2/2024/01/photo.jpg` |
 | 3 | `s3://my-bucket/sites/3/2024/01/photo.jpg` | `sites/3/2024/01/photo.jpg` |
 
-WordPress のマルチサイトデフォルトのパス構造（`/sites/{blog_id}/`）をそのまま踏襲します。メインサイト（blog_id = 1）にはサブディレクトリは付与されません。
+WordPress のマルチサイトデフォルトのパス構造（`/sites/{blog_id}/`）をそのまま踏襲します。メインサイト（通常は blog_id = 1）にはサブディレクトリは付与されません。
 
 ## MigrateCommand
 
-ローカルファイルシステムからオブジェクトストレージへメディアファイルを移行する WP-CLI コマンドです。
+ローカルファイルシステムからオブジェクトストレージへメディアファイルを移行する WP-CLI コマンドです。`wppack/console` が必要です。
+
+> [!IMPORTANT]
+> このコマンドを登録するプラグインはありません（S3StoragePlugin も登録しません）。使うには、次のように自分で登録します。
+
+```php
+use WPPack\Component\Console\CommandRegistry;
+use WPPack\Component\Media\Storage\Command\MigrateCommand;
+use WPPack\Component\Media\Storage\StorageConfiguration;
+use WPPack\Component\Storage\Adapter\Storage;
+
+$registry = new CommandRegistry();
+$registry->add(new MigrateCommand(
+    Storage::fromDsn('s3://my-bucket.s3.ap-northeast-1.amazonaws.com/wp-content/uploads'),
+    new StorageConfiguration(protocol: 's3', bucket: 'my-bucket'),
+));
+$registry->register();
+```
+
+コマンドは `wp_upload_dir()` の `basedir` からファイルを読みます。`UploadDirSubscriber` が有効な環境では `basedir` がストレージを指すため、ローカルのファイルは移行されません。`UploadDirSubscriber` を有効にする前に実行してください。
+
+登録後は、次のように実行します。
 
 ```bash
 # 全メディアを移行
@@ -221,6 +311,8 @@ wp media:migrate-storage --batch-size=100
 2. 各 attachment の元ファイルとサムネイルを収集
 3. ローカルに存在し、ストレージに未存在のファイルのみ転送
 4. `writeStream()` でストリーム転送（メモリ効率的）
+
+転送に失敗したファイルがある場合、コマンドは失敗のステータスで終了します。再実行すると、未転送のファイルだけを転送します。`-scaled` 画像の元画像（メタデータの `original_image`）は移行の対象外です。また、転送時に Content-Type は指定しません。
 
 ### オプション
 

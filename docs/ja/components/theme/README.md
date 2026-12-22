@@ -1,7 +1,9 @@
 # Theme コンポーネント
 
+[English](../../../components/theme/README.md) | 日本語
+
 **パッケージ:** `wppack/theme`
-**名前空間:** `WPPack\Component\Theme\`
+**名前空間:** `WPPack\Component\Hook\Attribute\Theme\`（アトリビュートは Hook コンポーネントにあります）
 **Category:** Presentation
 
 テーマ関連の WordPress フックを Named Hook アトリビュートとして提供するコンポーネントです。
@@ -10,12 +12,15 @@
 > テーマのブートストラップ、`add_theme_support()` / `register_nav_menus()` / `register_sidebar()` などのセットアップは [Kernel コンポーネント](../kernel/README.md) の `ThemeInterface` が提供します。
 
 > [!NOTE]
-> `after_setup_theme` フックは Hook コンポーネントの `AfterSetupThemeAction` を使用してください。Theme コンポーネントはアセット管理・テンプレート出力・カスタマイザーに特化した Named Hook を提供します。
+> `after_setup_theme` フックは Hook コンポーネントの `AfterSetupThemeAction` を使用してください。Theme のアトリビュートはアセット管理・テンプレート出力・カスタマイザーに特化しています。
+
+> [!NOTE]
+> `wppack/theme` パッケージ自体には PHP クラスが含まれていません。アトリビュートのクラスは `wppack/hook` が提供し、`wppack/theme` からは自動でインストールされないため、両方を指定します。
 
 ## インストール
 
 ```bash
-composer require wppack/theme
+composer require wppack/theme wppack/hook
 ```
 
 ## 基本コンセプト
@@ -28,6 +33,9 @@ use WPPack\Component\Kernel\Kernel;
 use WPPack\Component\Kernel\AbstractTheme;
 use WPPack\Component\DependencyInjection\Container;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\DependencyInjection\ServiceDiscovery;
+use WPPack\Component\Hook\DependencyInjection\HookServiceProvider;
+use WPPack\Component\Hook\DependencyInjection\RegisterHookSubscribersPass;
 
 class MyTheme extends AbstractTheme
 {
@@ -36,17 +44,17 @@ class MyTheme extends AbstractTheme
         parent::__construct($themeFile);
     }
 
-    public function register(ContainerBuilder $container): void
+    public function register(ContainerBuilder $builder): void
     {
-        $container->discover(
-            namespace: 'MyTheme\\',
-            directory: __DIR__ . '/src',
-        );
+        $builder->addServiceProvider(new HookServiceProvider());
+
+        $discovery = new ServiceDiscovery($builder);
+        $discovery->discover(__DIR__ . '/src', 'MyTheme\\');
     }
 
     public function getCompilerPasses(): array
     {
-        return [];
+        return [new RegisterHookSubscribersPass()];
     }
 
     public function boot(Container $container): void
@@ -71,9 +79,11 @@ Kernel::registerTheme(new MyTheme(__FILE__));
 Theme コンポーネントの Named Hook Attributes を使って、テーマ関連フックを宣言的に扱います：
 
 ```php
+use WPPack\Component\Hook\Attribute\AsHookSubscriber;
 use WPPack\Component\Hook\Attribute\Theme\Action\WpEnqueueScriptsAction;
 use WPPack\Component\Hook\Attribute\Theme\Filter\BodyClassFilter;
 
+#[AsHookSubscriber]
 class ThemeAssets
 {
     #[WpEnqueueScriptsAction]
@@ -107,6 +117,9 @@ class ThemeAssets
 
 ## 依存関係
 
+### 必須
+- **Hook コンポーネント** - アトリビュートのクラス（`wppack/hook`、別途インストール）
+
 ### 推奨
 - **DependencyInjection コンポーネント** - サービスコンテナ
-- **Filesystem コンポーネント** - テンプレート操作
+- **Kernel コンポーネント** - テーマのブートストラップ

@@ -1,5 +1,7 @@
 # Azure Storage
 
+[English](../../../components/storage/azure-storage.md) | 日本語
+
 **パッケージ:** `wppack/azure-storage`
 **名前空間:** `WPPack\Component\Storage\Bridge\Azure\`
 **Category:** Data
@@ -14,25 +16,24 @@ composer require wppack/azure-storage
 
 ## DSN 形式
 
-Azure Blob Storage の URL 形式をそのまま DSN として使えます:
+Azure Blob Storage の URL 形式に接続文字列を加えたものが DSN です:
 
 ```
-azure://{account}.blob.core.windows.net/{container}/{prefix}
+azure://{account}.blob.core.windows.net/{container}/{prefix}?connection_string={connection_string}
 ```
 
 ```php
-// デフォルト認証
-'azure://myaccount.blob.core.windows.net/mycontainer/uploads'
-
-// 明示的な認証情報（アカウント名 + アクセスキー）
-'azure://myaccount:ACCOUNT_KEY@myaccount.blob.core.windows.net/mycontainer'
+// 接続文字列（URL エンコードする）
+'azure://myaccount.blob.core.windows.net/mycontainer/uploads?connection_string=DefaultEndpointsProtocol%3Dhttps%3BAccountName%3Dmyaccount%3BAccountKey%3D...%3BEndpointSuffix%3Dcore.windows.net'
 
 // 公開 URL 付き
-'azure://myaccount.blob.core.windows.net/mycontainer/uploads?public_url=https://cdn.example.com'
-
-// 接続文字列
-'azure://myaccount.blob.core.windows.net/mycontainer?connection_string=DefaultEndpointsProtocol%3Dhttps%3B...'
+'azure://myaccount.blob.core.windows.net/mycontainer/uploads?public_url=https://cdn.example.com&connection_string=DefaultEndpointsProtocol%3Dhttps%3BAccountName%3Dmyaccount%3BAccountKey%3D...%3BEndpointSuffix%3Dcore.windows.net'
 ```
+
+接続文字列には、`EndpointSuffix`（または `BlobEndpoint`）と、`AccountKey` または `SharedAccessSignature` が必要です。
+
+> [!WARNING]
+> 認証情報は `connection_string` で渡してください。接続文字列のない DSN（`azure://myaccount.blob.core.windows.net/mycontainer`）と、アカウント名とキーを書いた DSN（`azure://myaccount:ACCOUNT_KEY@...`）では、アダプタを作成できません。Azure SDK の `InvalidConnectionStringException` が投げられます。
 
 ### ホスト形式
 
@@ -56,7 +57,20 @@ azure://{account}.blob.core.windows.net/{container}/{prefix}
 | オプション | 説明 | 例 |
 |-----------|------|------|
 | `public_url` | 公開ベース URL（`publicUrl()` で使用） | `https://cdn.example.com` |
-| `connection_string` | Azure 接続文字列 | `DefaultEndpointsProtocol=https;...` |
+| `connection_string` | Azure 接続文字列（URL エンコードする） | `DefaultEndpointsProtocol%3Dhttps%3B...` |
+
+### `$options`
+
+`Storage::fromDsn()` の第 2 引数では、次のキーを使えます。`connection_string`、`public_url`、`container`、`prefix` は DSN に値がないときに使われます。
+
+| キー | 説明 |
+|------|------|
+| `client` | 使用する `AzureBlobClientInterface` のインスタンス |
+| `service_client` | 使用する `BlobServiceClient` のインスタンス |
+| `connection_string` | Azure 接続文字列（URL エンコードしない） |
+| `public_url` | 公開ベース URL |
+| `account` | アカウント名（DSN にホストがないとき） |
+| `container` / `prefix` | コンテナ名とパスプレフィックス（DSN にパスがないとき） |
 
 ## 使い方
 
@@ -65,7 +79,9 @@ azure://{account}.blob.core.windows.net/{container}/{prefix}
 ```php
 use WPPack\Component\Storage\Adapter\Storage;
 
-$adapter = Storage::fromDsn('azure://myaccount.blob.core.windows.net/mycontainer/uploads');
+$adapter = Storage::fromDsn('azure://myaccount.blob.core.windows.net/mycontainer/uploads', [
+    'connection_string' => 'DefaultEndpointsProtocol=https;AccountName=myaccount;AccountKey=...;EndpointSuffix=core.windows.net',
+]);
 
 $adapter->write('images/photo.jpg', $contents, ['Content-Type' => 'image/jpeg']);
 $url = $adapter->publicUrl('images/photo.jpg');
@@ -79,7 +95,7 @@ use WPPack\Component\Storage\Bridge\Azure\AzureBlobClient;
 use WPPack\Component\Storage\Bridge\Azure\AzureStorageAdapter;
 
 $serviceClient = BlobServiceClient::fromConnectionString(
-    'DefaultEndpointsProtocol=https;AccountName=myaccount;AccountKey=...',
+    'DefaultEndpointsProtocol=https;AccountName=myaccount;AccountKey=...;EndpointSuffix=core.windows.net',
 );
 $blobClient = new AzureBlobClient($serviceClient, 'mycontainer');
 
@@ -97,6 +113,10 @@ $adapter = new AzureStorageAdapter(
 | `$client` | `AzureBlobClientInterface` | Azure Blob クライアント |
 | `$prefix` | `string` | パスプレフィックス（デフォルト: `''`） |
 | `$publicUrl` | `?string` | 公開ベース URL（デフォルト: `null`） |
+
+## 書き込み時のメタデータ
+
+`write()` / `writeStream()` の `$metadata` では、`Content-Type`、`Cache-Control`、`Content-Disposition`、`Content-Encoding`、`Content-Language` を使えます。ほかのキーは無視されます。
 
 ## URL 生成
 
@@ -116,11 +136,11 @@ $adapter->publicUrl('images/photo.jpg');
 
 ### SAS トークン付き一時 URL
 
-SAS（Shared Access Signature）トークン付きの一時 URL を生成します。プライベート Blob への一時的なアクセスに使用します。
+SAS（Shared Access Signature）トークン付きの一時 URL を生成します。プライベート Blob への一時的なアクセスに使用します。SAS の生成には、`AccountKey` を含む接続文字列が必要です。
 
 ```php
 $url = $adapter->temporaryUrl('private/document.pdf', new \DateTimeImmutable('+1 hour'));
-// => 'https://myaccount.blob.core.windows.net/mycontainer/uploads/private/document.pdf?sv=...&sig=...'
+// => 'https://myaccount.blob.core.windows.net/mycontainer/uploads/private/document.pdf?...&sig=...&sp=r'
 ```
 
 ### SAS トークン付き一時アップロード URL
@@ -132,10 +152,14 @@ $url = $adapter->temporaryUploadUrl('uploads/photo.jpg', new \DateTimeImmutable(
     'Content-Type' => 'image/jpeg',
     'Content-Length' => 1024000,
 ]);
-// => 'https://myaccount.blob.core.windows.net/mycontainer/uploads/uploads/photo.jpg?sv=...&sp=cw&sig=...'
+// => 'https://myaccount.blob.core.windows.net/mycontainer/uploads/uploads/photo.jpg?...&sig=...&sp=cw'
 ```
 
-`$options` に `Content-Type` や `Content-Length` を指定すると、アップロード時にその値が強制されます。
+`$options` は使われません。`Content-Type` や `Content-Length` を指定しても、アップロード時に検証されません。
+
+## 公開範囲
+
+`setVisibility()` には対応していません。呼び出すと `UnsupportedOperationException` を投げます。
 
 ## Azure Blob API マッピング
 
@@ -149,8 +173,8 @@ $url = $adapter->temporaryUploadUrl('uploads/photo.jpg', new \DateTimeImmutable(
 | `directoryExists()` | `getBlobsByHierarchy()` で prefix 存在判定 |
 | `createDirectory()` | 空マーカー Blob をアップロード |
 | `deleteDirectory()` | `getBlobsByHierarchy()` + ループ削除 |
-| `copy()` | `copyFromUrl()` |
-| `move()` | `copyFromUrl()` + `delete()` |
+| `copy()` | `syncCopyFromUri()` |
+| `move()` | `syncCopyFromUri()` + `delete()` |
 | `metadata()` | `getProperties()` |
 | `publicUrl()` | URL 構築（API 呼び出しなし） |
 | `temporaryUrl()` | SAS トークン生成（読み取り） |
@@ -166,7 +190,7 @@ $url = $adapter->temporaryUploadUrl('uploads/photo.jpg', new \DateTimeImmutable(
 
 ## 例外処理
 
-Azure 固有のエラーは `AbstractStorageAdapter` の `execute()` ラッパーにより `StorageException` に変換されます。ただし、404 系のエラーは `ObjectNotFoundException` として伝播します。
+Azure 固有のエラーは `AbstractStorageAdapter` の `execute()` ラッパーにより `StorageException` に変換されます。`read()` / `readStream()` / `metadata()` で Blob が存在しない場合は、`ObjectNotFoundException` になります。存在しない Blob の `delete()` は `StorageException` になります。
 
 ```php
 use WPPack\Component\Storage\Exception\ObjectNotFoundException;
@@ -184,4 +208,5 @@ try {
 ## 依存関係
 
 - `wppack/storage` — Storage コアパッケージ
+- `wppack/dsn` — DSN のパース
 - `azure-oss/storage` — Azure Blob Storage SDK

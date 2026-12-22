@@ -1,5 +1,7 @@
 # Mailer セキュリティガイド
 
+[English](../../../components/mailer/security.md) | 日本語
+
 Mailer コンポーネントのセキュリティ設計と推奨設定について説明します。
 
 ## ヘッダーインジェクション防止
@@ -9,6 +11,8 @@ Mailer コンポーネントのセキュリティ設計と推奨設定につい�
 メールアドレスと名前に `\r`, `\n`, `\0` を含む値を拒否します。
 
 ```php
+use WPPack\Component\Mailer\Address;
+
 // 安全: InvalidArgumentException がスローされる
 new Address("user@example.com\r\nBcc: evil@example.com");
 new Address('user@example.com', "Name\nEvil-Header: value");
@@ -16,9 +20,11 @@ new Address('user@example.com', "Name\nEvil-Header: value");
 
 ### Headers クラス
 
-ヘッダー名・値に CRLF インジェクションを防止します。
+ヘッダー名・値の CRLF インジェクションを防止します。
 
 ```php
+use WPPack\Component\Mailer\Header\Headers;
+
 $headers = new Headers();
 // 安全: InvalidArgumentException がスローされる
 $headers->add("X-Bad\r\n", 'value');
@@ -38,7 +44,7 @@ new Address('not-an-email');
 
 ### DSN のベストプラクティス
 
-DSN のパスワードは `getPassword()` getter 経由でのみアクセスされるため、DSN オブジェクトを誤ってログに出力してもクレデンシャルが露出しにくい設計になっています。クレデンシャルは環境変数で管理し、コードに埋め込まないことを推奨します。
+DSN を解析できないときの例外メッセージに、DSN 文字列は含まれません。一方、`Dsn` オブジェクトを `var_dump()` や `print_r()` で出力するとパスワードが表示されます。`new Mailer()` や `Transport::fromDsn()` に渡した DSN 文字列は、PHP の設定（`zend.exception_ignore_args=Off`）によってはスタックトレースにも出ます。どちらもログに出力しないでください。クレデンシャルは環境変数で管理し、コードに埋め込まないことを推奨します。
 
 ### 環境変数の使用（推奨）
 
@@ -46,6 +52,8 @@ DSN のパスワードは `getPassword()` getter 経由でのみアクセスさ�
 // wp-config.php
 define('MAILER_DSN', getenv('MAILER_DSN'));
 ```
+
+`wppack/mailer` 自体は `MAILER_DSN` を読み取りません。`new Mailer(MAILER_DSN)` のように渡します。
 
 ### IAM ロールの使用（最も安全）
 
@@ -68,12 +76,15 @@ async-aws が自動的に Instance Profile や ECS タスクロールから認�
 | トランスポート | プロトコル | ポート | 暗号化 |
 |--------------|----------|-------|--------|
 | `smtp://` | STARTTLS | 587 | TLS |
+| `smtps://` | SSL/TLS | 465 | SSL |
 | `ses+smtp://` | STARTTLS | 587 | TLS |
 | `ses+smtps://` | SSL/TLS | 465 | SSL |
+| `sendgrid+smtp://` | STARTTLS | 587 | TLS |
+| `sendgrid+smtps://` | SSL/TLS | 465 | SSL |
 
 ### TLS の強制
 
-SmtpTransport はデフォルトで TLS（ポート 587）を使用します。平文 SMTP（ポート 25）は明示的な設定が必要です。
+SmtpTransport はデフォルトで TLS（ポート 587）を使用します。`smtp://` で暗号化を外すには、`encryption` オプションを空にする明示的な設定が必要です。
 
 ```php
 // TLS（デフォルト、推奨）
@@ -90,6 +101,8 @@ define('MAILER_DSN', 'smtp://user:pass@smtp.example.com:465?encryption=ssl');
 パスの存在確認と `is_readable()` チェックを行います。
 
 ```php
+use WPPack\Component\Mailer\Attachment;
+
 // 安全: InvalidArgumentException がスローされる
 new Attachment('/nonexistent/file.pdf');
 new Attachment('/etc/shadow'); // 読み取り権限がない場合
@@ -97,16 +110,18 @@ new Attachment('/etc/shadow'); // 読み取り権限がない場合
 
 ### DSN パース
 
-不正な DSN は `InvalidArgumentException` で拒否します。
+不正な DSN は `InvalidDsnException`（`\InvalidArgumentException` の派生クラス）で拒否します。
 
 ```php
-// 安全: InvalidArgumentException がスローされる
+use WPPack\Component\Dsn\Dsn;
+
+// 安全: InvalidDsnException がスローされる
 Dsn::fromString('not-a-valid-dsn');
 ```
 
 ### Configuration Set 名
 
-SES の Configuration Set 名はファクトリ経由で安全に処理されます。
+SES の Configuration Set 名は検証されず、DSN の値がそのまま SES API に渡されます。信頼できない入力を DSN に含めないでください。
 
 ## AWS SES 固有のセキュリティ
 
@@ -130,7 +145,7 @@ SES の Configuration Set 名はファクトリ経由で安全に処理されま
 
 ### Configuration Set
 
-SES Configuration Set を使用してイベント通知（配信、バウンス、苦情）を管理できます。
+SES Configuration Set を使用してイベント通知（配信、バウンス、苦情）を管理できます。`configuration_set` は SMTP の DSN（`ses+smtp://` / `ses+smtps://`）では無視されます。
 
 ```php
 define('MAILER_DSN', 'ses://default?region=ap-northeast-1&configuration_set=my-config');
@@ -140,7 +155,7 @@ define('MAILER_DSN', 'ses://default?region=ap-northeast-1&configuration_set=my-c
 
 ### wp_mail_failed アクション
 
-送信失敗時に発火するアクション。クレデンシャルを含まない安全なエラーデータが渡されます。
+送信失敗時に発火するアクション。`WP_Error` のメッセージには送信先の応答が、データには宛先・件名・本文が入ります。ログに出力する項目を選び、閲覧権限を絞ってください。
 
 ```php
 add_action('wp_mail_failed', function (\WP_Error $error) use ($logger) {
@@ -153,6 +168,8 @@ add_action('wp_mail_failed', function (\WP_Error $error) use ($logger) {
 内部例外をチェーンします。メッセージには送信先の応答が含まれるため、ユーザーにはそのまま表示せず、ログにだけ残してください。
 
 ```php
+use WPPack\Component\Mailer\Exception\TransportException;
+
 try {
     $mailer->send($email);
 } catch (TransportException $e) {
@@ -162,11 +179,14 @@ try {
 
 ## PHPMailer セキュリティ設定
 
-PhpMailer は常に例外モード（`true`）で初期化されます。
+`Mailer` は `PhpMailer` を例外モード（`true`）で初期化します。独自の `PhpMailer` を渡すときも、必ず例外モードにしてください。`Mailer` は `send()` の戻り値を確認しないため、例外モードでないと送信前の失敗を検知できません。
 
 ```php
-// PhpMailer は常に例外モードで動作
-$phpMailer = new PhpMailer(true);
+use WPPack\Component\Mailer\Mailer;
+use WPPack\Component\Mailer\PhpMailer;
+
+$phpMailer = new PhpMailer(true); // 例外モード
+$mailer = new Mailer(MAILER_DSN, $phpMailer);
 ```
 
 ## 推奨設定チェックリスト

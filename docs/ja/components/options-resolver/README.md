@@ -1,5 +1,7 @@
 # OptionsResolver コンポーネント
 
+[English](../../../components/options-resolver/README.md) | 日本語
+
 **パッケージ:** `wppack/options-resolver`
 **名前空間:** `WPPack\Component\OptionsResolver\`
 **Category:** Utility
@@ -122,13 +124,14 @@ $resolved = $resolver->resolve([
 
 #### 自動キャストが行われない場合
 
-- 配列で複数型を指定した場合: `setAllowedTypes('count', ['int', 'string'])`
+- 配列で型を指定した場合: `setAllowedTypes('count', ['int', 'string'])`
+- `'int'`、`'float'`、`'bool'` 以外の文字列を指定した場合: `'integer'`、`'boolean'` などの別名や `'int|string'` も対象外
 - `'string'` を指定した場合: `setAllowedTypes('title', 'string')`
 - 値が既にターゲット型の場合: `int` 値が渡されたらそのまま
 
 ### ユーザー定義 normalizer との共存
 
-自動キャスト normalizer はユーザー定義の normalizer より先に実行されます。
+normalizer は登録した順に実行されます。`setAllowedTypes()` を `addNormalizer()` より先に呼ぶと、自動キャストがユーザー定義の normalizer より先に実行されます。`setNormalizer()` は登録済みの normalizer を置き換えるため、`setAllowedTypes()` のあとに呼ぶと自動キャストも失われます。
 
 ```php
 $resolver = new OptionsResolver();
@@ -173,7 +176,7 @@ class RecentPostsShortcode extends AbstractShortcode
 }
 ```
 
-詳細は [Shortcode ドキュメント](../shortcode/) を参照してください。
+詳細は [Shortcode ドキュメント](../shortcode/README.md) を参照してください。
 
 ## 内部動作
 
@@ -193,4 +196,4 @@ Symfony OptionsResolver の実行順序は「型バリデーション → normal
 ## 依存関係
 
 ### 必須
-- **symfony/options-resolver** `^7.0 \|\| ^8.0` - Symfony OptionsResolver
+- **symfony/options-resolver** `^7.0 || ^8.0` - Symfony OptionsResolver

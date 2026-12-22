@@ -1,5 +1,7 @@
 # ツールバー・パネルレンダラー
 
+[English](../../../components/debug/toolbar.md) | 日本語
+
 ## 概要
 
 Debug コンポーネントのツールバーは、以下のパイプラインで HTML を生成します:
@@ -23,12 +25,12 @@ DataCollector → Profile → PanelRenderer → ToolbarRenderer → HTML
 
 ```
 plugin → theme → performance → request → router → rest → ajax → http_client →
-stopwatch → memory → database → cache → event → security → logger → container →
+wp_error → stopwatch → memory → database → cache → event → security → logger → container →
 asset → widget → shortcode → admin → mail → scheduler → translation → feed → dump
 ```
 
 - 左端に WordPress アイコン（WordPress パネルへのリンク）
-- 右端に Environment インジケーター（環境タイプ表示）
+- 右端に Environment インジケーター（PHP バージョンとサーバー表示）
 - 上記以外のカスタムコレクターは末尾に自動追加
 
 ### サイドバー
@@ -39,7 +41,7 @@ asset → widget → shortcode → admin → mail → scheduler → translation 
 |---------|--------|
 | WordPress | `wordpress`, `plugin`, `theme` |
 | Performance | `performance` |
-| Request & Routing | `request`, `router`, `rest`, `ajax`, `http_client` |
+| Request & Routing | `request`, `router`, `rest`, `ajax`, `http_client`, `wp_error` |
 | Performance Metrics | `stopwatch`, `memory`, `database`, `cache` |
 | Events & Security | `event`, `security`, `logger`, `container` |
 | Content | `asset`, `widget`, `shortcode`, `admin` |
@@ -47,11 +49,11 @@ asset → widget → shortcode → admin → mail → scheduler → translation 
 | Environment | `environment` |
 | Debug | `dump` |
 
-グループ間はディバイダーで区切られます。カスタムパネルはグループ外として末尾に追加されます。
+グループ間はディバイダーで区切られます。カスタムコレクターのパネルはグループ外として末尾に追加されます。
 
 ### デフォルトパネル
 
-サイドバーを開いた際に最初に表示されるパネルは `wordpress`（利用可能な場合）、なければ `performance`。
+最初に選択されているパネルは `wordpress`（利用可能な場合）、なければ `performance`。
 
 ### GenericPanelRenderer
 
@@ -65,6 +67,7 @@ asset → widget → shortcode → admin → mail → scheduler → translation 
 interface RendererInterface
 {
     public function getName(): string;
+    public function isEnabled(): bool;
     public function renderPanel(): string;
     public function renderIndicator(): string;
 }
@@ -73,18 +76,23 @@ interface RendererInterface
 | メソッド | 説明 |
 |---------|------|
 | `getName()` | パネルの識別名（対応するコレクターの `getName()` と一致させる） |
+| `isEnabled()` | パネルを表示するかどうか（`AbstractPanelRenderer` のデフォルトは `true`） |
 | `renderPanel()` | サイドバーに表示するパネル HTML を返す |
 | `renderIndicator()` | インジケーターバーに表示するボタン HTML を返す |
 
 ## AbstractPanelRenderer
 
-パネルレンダラーの基底クラス。豊富な UI ヘルパーメソッドを提供します。
+パネルレンダラーの抽象基底クラス。`getName()` と `renderPanel()` 以外の `RendererInterface` のメソッドを実装しています。基底クラス自体は `RendererInterface` を実装しないため、`ToolbarRenderer` に渡すクラスでは `extends AbstractPanelRenderer implements RendererInterface` と書きます。
 
 ### インジケーターレンダリング
 
-`renderIndicator()` のデフォルト実装は、対応するコレクターの `getLabel()`、`getIndicatorValue()`、`getIndicatorColor()` を使用してインジケーターボタンを自動生成します。
+`renderIndicator()` のデフォルト実装は、対応するコレクターの `getLabel()`、`getIndicatorValue()`、`getIndicatorColor()` を使用してインジケーターボタンを自動生成します。コレクターがなければ空文字列を返します。
 
-#### INDICATOR_COLORS 定数
+`ToolbarRenderer` がパネルレンダラーの `renderIndicator()` を呼ぶのは、上記のインジケーターバーの順序に載っている名前と `wordpress`・`environment` だけです。それ以外のカスタムコレクターのインジケーターは、コレクターのラベル・値・色から標準の形で描画されます。
+
+#### インジケーターの色
+
+色の定義は `AbstractPanelRenderer::getIndicatorColors()` で取得できます。
 
 | 色キー | 用途 |
 |-------|------|
@@ -93,30 +101,41 @@ interface RendererInterface
 | `red` | エラー/異常 |
 | `default` | 中立（色なし） |
 
-各色は CSS カスタムプロパティ（`--bg`, `--fg`）にマッピングされます。
-
-### UI ヘルパーメソッド
-
-| メソッド | 説明 |
-|---------|------|
-| `badge(string $label, string $color)` | カラーバッジ HTML を生成 |
-| `renderTableRow(string $key, string $value, string $valueClass)` | テーブル行 HTML を生成 |
-| `renderKeyValueSection(string $title, array $items)` | タイトル付きキー/値セクションを生成 |
-| `renderPerfCard(string $label, string $value, string $unit, string $sub)` | パフォーマンスカード（大きな数値表示）を生成 |
-| `renderTimelineRow(array $entry, string $color, float $totalTime)` | タイムラインバー行を生成 |
-| `renderAssetTables(array $styleHandles, array $scriptHandles, array $allStyles, array $allScripts)` | スクリプト/スタイル一覧テーブルを生成 |
+各色は `bg`（背景）と `fg`（文字）の組で、`var(--wpd-green)` のような CSS カスタムプロパティを指します。
 
 ### フォーマッターメソッド
 
+`getFormatters()` は `TemplateFormatters` を返します。`value()` 以外はプレーンテキストを返すので、HTML に埋め込むときはエスケープしてください。
+
 | メソッド | 説明 |
 |---------|------|
-| `formatMs(float $ms)` | ミリ秒を文字列にフォーマット（例: `"123.4 ms"`, `"1.23 s"`） |
-| `formatBytes(int $bytes)` | バイト数を文字列にフォーマット（例: `"1.23 MB"`） |
-| `formatMsCard(float $ms)` | `[value, unit]` 配列を返す（パフォーマンスカード用） |
-| `formatBytesCard(int $bytes)` | `[value, unit]` 配列を返す（パフォーマンスカード用） |
-| `formatValue(mixed $value)` | 任意の値を HTML 表示用にフォーマット |
-| `formatRelativeTime(float $absoluteTimestamp)` | リクエスト開始からの相対時間を表示 |
-| `esc(string $value)` | HTML エスケープ |
+| `ms(float $ms)` | ミリ秒を文字列にフォーマット（例: `"123.4 ms"`, `"1.23 s"`） |
+| `bytes(int $bytes)` | バイト数を文字列にフォーマット（例: `"12.5 MB"`） |
+| `msCard(float $ms)` | `[value, unit]` 配列を返す（パフォーマンスカード用） |
+| `bytesCard(int $bytes)` | `[value, unit]` 配列を返す（パフォーマンスカード用） |
+| `relativeTime(float $absoluteTimestamp, float $requestTimeFloat)` | リクエスト開始からの相対時間（例: `"+123 ms"`）。`$this->requestTimeFloat` を渡す |
+| `percentage(float $value)` | パーセント表記（例: `"82.3%"`） |
+| `methodColor(string $method)` | HTTP メソッドに対応するバッジの色キー |
+| `statusColor(int $statusCode)` | HTTP ステータスに対応する文字色の CSS クラス |
+| `paramType(mixed $value)` | 値の型の短い表記（例: `"string(7)"`） |
+| `paramValue(mixed $value, int $maxLength = 80)` | 値の短い表記。長い値は省略する |
+| `value(mixed $value)` | 任意の値を HTML にフォーマット（エスケープ済み） |
+
+### 部分テンプレート
+
+`getPhpRenderer()` は Debug コンポーネントの `templates/` を参照する `PhpRenderer`（Templating コンポーネント）を返します。次の部分テンプレートを `render()` で描画できます:
+
+| テンプレート | 変数 | 説明 |
+|------------|------|------|
+| `toolbar/partials/badge` | `label`, `color` | カラーバッジ（`green` / `yellow` / `red` / `primary` / `purple` / `gray` / `rust`） |
+| `toolbar/partials/table-row` | `key`, `value`, `valueClass`（省略可） | キー/値テーブルの行。`value` は HTML としてそのまま出力 |
+| `toolbar/partials/key-value-section` | `title`, `items`, `fmt` | タイトル付きキー/値セクション |
+| `toolbar/partials/perf-card` | `label`, `value`, `unit`, `sub` | パフォーマンスカード（大きな数値表示）。`value` と `sub` は HTML としてそのまま出力 |
+| `toolbar/partials/progress-bar` | `percentage`, `barColor`, `textClass`, `label` | インラインの進捗バー |
+| `toolbar/partials/timeline-row` | `entry`, `color`, `totalTime`, `fmt`, `unmeasuredMs`, `unmeasuredPct` | タイムラインバー行 |
+| `toolbar/partials/asset-tables` | `styleHandles`, `scriptHandles`, `allStyles`, `allScripts`, `fmt` | スクリプト/スタイル一覧テーブル |
+
+`fmt` には `getFormatters()` の戻り値を渡します。
 
 ### データアクセス
 
@@ -151,8 +170,8 @@ final class AsPanelRenderer
 | パネルレンダラー | 名前 | 対応コレクター | 説明 |
 |----------------|------|--------------|------|
 | `RequestPanelRenderer` | request | RequestDataCollector | リクエスト/レスポンス詳細 |
-| `DatabasePanelRenderer` | database | DatabaseDataCollector | クエリ一覧・重複/スロー分析 |
-| `StopwatchPanelRenderer` | stopwatch | StopwatchDataCollector | タイムライン・イベント一覧 |
+| `DatabasePanelRenderer` | database | DatabaseDataCollector | クエリ一覧・呼び出し元別の集計・重複/スロー分析 |
+| `StopwatchPanelRenderer` | stopwatch | StopwatchDataCollector | 合計時間・イベント一覧 |
 | `MemoryPanelRenderer` | memory | MemoryDataCollector | メモリスナップショット |
 | `CachePanelRenderer` | cache | CacheDataCollector | ヒット率・トランジェント |
 | `RouterPanelRenderer` | router | RouterDataCollector | ルーティング・テンプレート |
@@ -160,9 +179,10 @@ final class AsPanelRenderer
 | `EventPanelRenderer` | event | EventDataCollector | フック発火・リスナー |
 | `SecurityPanelRenderer` | security | SecurityDataCollector | ユーザー・ロール・権限 |
 | `LoggerPanelRenderer` | logger | LoggerDataCollector | ログメッセージ |
+| `WpErrorPanelRenderer` | wp_error | WpErrorDataCollector | `WP_Error` の内容と発生箇所 |
 | `MailPanelRenderer` | mail | MailDataCollector | メール送信 |
 | `TranslationPanelRenderer` | translation | TranslationDataCollector | 翻訳・未翻訳 |
-| `DumpPanelRenderer` | dump | DumpDataCollector | dump() 出力 |
+| `DumpPanelRenderer` | dump | DumpDataCollector | 変数のダンプ |
 | `WordPressPanelRenderer` | wordpress | WordPressDataCollector | WP + Plugin + Theme 集約 |
 | `PluginPanelRenderer` | plugin | PluginDataCollector | プラグイン一覧 |
 | `ThemePanelRenderer` | theme | ThemeDataCollector | テーマ情報 |
@@ -176,18 +196,21 @@ final class AsPanelRenderer
 | `SchedulerPanelRenderer` | scheduler | SchedulerDataCollector | スケジュールタスク |
 | `FeedPanelRenderer` | feed | FeedDataCollector | フィード |
 | `EnvironmentPanelRenderer` | environment | EnvironmentDataCollector | 環境情報（ツールバー右端） |
-| `PerformancePanelRenderer` | performance | *(複数)* | Stopwatch + Memory + Database を集約 |
+| `DebugBarPanelRenderer` | debug_bar_panel | DebugBarPanelAdapter | Debug Bar パネル拡張（パネルがあるときだけ表示） |
+| `PerformancePanelRenderer` | performance | *(複数)* | 時間・メモリ・クエリ・キャッシュ・HTTP・フック等を集約 |
 | `GenericPanelRenderer` | generic | *(任意)* | 専用レンダラーなしのフォールバック |
 
 ## 特殊パネル
 
 ### PerformancePanelRenderer
 
-対応するコレクターを持たない集約パネル。`StopwatchDataCollector`、`MemoryDataCollector`、`DatabaseDataCollector` のデータをまとめてパフォーマンスサマリーを表示します。
+対応するコレクターを持たない集約パネル。Stopwatch、Memory、Database、Cache、HTTP Client、Event、Mail などのコレクターのデータをまとめて、概要カード・時間の内訳・タイムラインを表示します。
+
+インジケーターには合計時間を表示します。色は、合計時間が 1000ms 以上、メモリ使用率が 90% 以上、スロークエリありのいずれかで red、200ms 以上で yellow、それ以外は default です。
 
 ### EnvironmentPanelRenderer
 
-ツールバー右端に環境タイプ（`local` / `development` / `staging`）を表示する特殊なインジケーター。
+ツールバー右端に PHP のバージョンと、実行環境（Lambda / ECS / K8s）または Web サーバー名を表示する特殊なインジケーター。ツールチップには WordPress のバージョン、環境タイプ（`local` / `development` / `staging`）、メモリリミットも表示します。
 
 ### WordPressPanelRenderer
 
@@ -198,6 +221,8 @@ final class AsPanelRenderer
 ### ステップ 1: DataCollector を作成
 
 ```php
+namespace App\Debug;
+
 use WPPack\Component\Debug\Attribute\AsDataCollector;
 use WPPack\Component\Debug\DataCollector\AbstractDataCollector;
 
@@ -247,11 +272,14 @@ final class ApiCallsDataCollector extends AbstractDataCollector
 ### ステップ 2: PanelRenderer を作成
 
 ```php
+namespace App\Debug;
+
 use WPPack\Component\Debug\Attribute\AsPanelRenderer;
 use WPPack\Component\Debug\Toolbar\Panel\AbstractPanelRenderer;
+use WPPack\Component\Debug\Toolbar\Panel\RendererInterface;
 
 #[AsPanelRenderer(name: 'api_calls')]
-final class ApiCallsPanelRenderer extends AbstractPanelRenderer
+final class ApiCallsPanelRenderer extends AbstractPanelRenderer implements RendererInterface
 {
     public function getName(): string
     {
@@ -262,48 +290,59 @@ final class ApiCallsPanelRenderer extends AbstractPanelRenderer
     {
         $data = $this->getCollectorData();
         $calls = $data['calls'] ?? [];
-        $totalTime = $data['total_time'] ?? 0;
-
-        $html = '<div class="wpd-panel-content">';
+        $view = $this->getPhpRenderer();
+        $fmt = $this->getFormatters();
 
         // パフォーマンスカード
-        [$timeVal, $timeUnit] = $this->formatMsCard($totalTime);
-        $html .= '<div class="wpd-perf-grid">';
-        $html .= $this->renderPerfCard('Total', (string) count($calls), 'calls', '');
-        $html .= $this->renderPerfCard('Time', $timeVal, $timeUnit, '');
-        $html .= '</div>';
+        [$timeVal, $timeUnit] = $fmt->msCard((float) ($data['total_time'] ?? 0.0));
+        $html = '<div class="wpd-section"><div class="wpd-perf-cards">';
+        $html .= $view->render('toolbar/partials/perf-card', [
+            'label' => 'Total', 'value' => (string) count($calls), 'unit' => 'calls', 'sub' => '',
+        ]);
+        $html .= $view->render('toolbar/partials/perf-card', [
+            'label' => 'Time', 'value' => $timeVal, 'unit' => $timeUnit, 'sub' => '',
+        ]);
+        $html .= '</div></div>';
 
         // 呼び出し一覧テーブル
-        $html .= '<table class="wpd-table"><thead><tr>';
+        $html .= '<div class="wpd-section"><table class="wpd-table wpd-table-full"><thead><tr>';
         $html .= '<th>URL</th><th>Status</th><th>Time</th>';
         $html .= '</tr></thead><tbody>';
 
         foreach ($calls as $call) {
-            $color = $call['status'] >= 400 ? 'red' : 'green';
             $html .= '<tr>';
-            $html .= '<td>' . $this->esc($call['url']) . '</td>';
-            $html .= '<td>' . $this->badge((string) $call['status'], $color) . '</td>';
-            $html .= '<td>' . $this->formatMs($call['time']) . '</td>';
+            $html .= '<td>' . esc_html($call['url']) . '</td>';
+            $html .= '<td>' . $view->render('toolbar/partials/badge', [
+                'label' => (string) $call['status'],
+                'color' => $call['status'] >= 400 ? 'red' : 'green',
+            ]) . '</td>';
+            $html .= '<td>' . esc_html($fmt->ms($call['time'])) . '</td>';
             $html .= '</tr>';
         }
 
-        $html .= '</tbody></table></div>';
-
-        return $html;
+        return $html . '</tbody></table></div>';
     }
 }
 ```
 
+`renderPanel()` の戻り値は `ToolbarRenderer` が `.wpd-panel-content` の要素で包みます。このクラスは表示切り替えに使われるので、パネルの中では使わないでください。
+
 ### ステップ 3: DI に登録
 
 ```php
+use App\Debug\ApiCallsDataCollector;
+use App\Debug\ApiCallsPanelRenderer;
+use WPPack\Component\Debug\DependencyInjection\DebugServiceProvider;
+use WPPack\Component\Debug\DependencyInjection\RegisterDataCollectorsPass;
+use WPPack\Component\Debug\DependencyInjection\RegisterPanelRenderersPass;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
 
 $builder = new ContainerBuilder();
+$builder->addServiceProvider(new DebugServiceProvider());
 
-// コレクターとレンダラーを登録
+// コレクターとレンダラーを登録（レンダラーは Profile を受け取るため autowire が必要）
 $builder->register(ApiCallsDataCollector::class);
-$builder->register(ApiCallsPanelRenderer::class);
+$builder->register(ApiCallsPanelRenderer::class)->autowire();
 
 // コンパイラーパスが #[AsDataCollector] / #[AsPanelRenderer] を自動検出
 $builder->addCompilerPass(new RegisterDataCollectorsPass());

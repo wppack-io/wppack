@@ -183,7 +183,7 @@ $scheduler->schedule(
 > [!NOTE]
 > Nothing collects schedule providers marked with `#[AsSchedule]` automatically yet. `wppack/eventbridge-scheduler-plugin`, which is meant to do so, is currently only a package definition.
 
-For configuration and API details, see the [EventBridgeScheduler component](../ja/components/scheduler/eventbridge-scheduler.md) (Japanese).
+For configuration and API details, see the [EventBridgeScheduler component](../components/scheduler/eventbridge-scheduler.md).
 
 ### Why the WordPress DB Is the Primary Data Source
 

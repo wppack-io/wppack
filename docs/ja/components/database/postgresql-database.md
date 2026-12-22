@@ -1,5 +1,7 @@
 # PostgreSQL Database Bridge
 
+[English](../../../components/database/postgresql-database.md) | 日本語
+
 **パッケージ:** `wppack/postgresql-database`
 **名前空間:** `WPPack\Component\Database\Bridge\PostgreSQL\`
 **Category:** Data
@@ -46,13 +48,13 @@ pgsql|postgres|postgresql://[user[:password]@]host[:port]/database[?search_path=
 | `search_path` | string | server default (`"$user", public`) | カンマ区切りの schema リスト |
 | `schema` | string | — | 単一 schema の短縮形 |
 
-schema 名は SQL identifier として quote されるので、大文字・予約語・非 ASCII も安全に扱えます。gone-away 自動再接続後も search_path は再適用されます。NUL / 改行を含む schema 名は `ConnectionException` で拒否 (libpq が C-string を silently truncate する問題を避ける)。
+schema 名は SQL identifier として quote されるので、大文字・予約語・非 ASCII も安全に扱えます。切断後の自動再接続でも search_path は再適用されます。NUL / 改行を含む schema 名は `ConnectionException` で拒否 (libpq が C-string を silently truncate する問題を避ける)。
 
 ## 接続挙動
 
-- **Persistent connection**: `persistent: true` で `pg_pconnect` 使用 (php-fpm / WP-CLI worker 向け)。デフォルトは wpdb 互換で per-request 接続
-- **TLS**: libpq 経由で `sslmode=require` などを指定可能
-- **Gone-away 検出**: `PGSQL_CONNECTION_OK` ステータス監視で透過再接続
+- **Persistent connection**: `PostgreSQLDriver` のコンストラクタの `persistent: true` で `pg_pconnect` 使用 (php-fpm / WP-CLI worker 向け)。DSN では指定できない。デフォルトは wpdb 互換で per-request 接続
+- **TLS**: DSN のオプションはない。libpq の環境変数（`PGSSLMODE=require` など）で指定する
+- **Gone-away 検出**: 失敗したクエリのエラーと接続の状態から切断を検出し、次のクエリで接続し直す。失敗したクエリは再実行しない
 
 ## クエリ翻訳
 
@@ -66,7 +68,7 @@ MySQL → PostgreSQL の主な変換:
 | `DATETIME` | `TIMESTAMP(0)` |
 | `INT UNSIGNED` / `BOOLEAN` | `BIGINT` / `SMALLINT` |
 | `ON DUPLICATE KEY UPDATE` / `REPLACE` | `ON CONFLICT (ユニークキー) DO UPDATE` |
-| `UPDATE` / `DELETE` の `JOIN`、`LIMIT` | 主キーで行を選ぶサブクエリ |
+| `UPDATE` / `DELETE` の `JOIN`、`LIMIT` | 主キー（分からなければ `ctid`）で行を選ぶサブクエリ |
 | `BLOB` | `BYTEA` |
 | `JSON` | `JSONB` |
 | `DATE_FORMAT(d, fmt)` | `TO_CHAR(d, fmt)` |

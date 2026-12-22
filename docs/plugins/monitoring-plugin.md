@@ -198,6 +198,6 @@ When `wp_get_environment_type()` is `local`, sample providers with mock data are
 
 ## Related documentation
 
-- [Monitoring component](../ja/components/monitoring/README.md) (Japanese)
-- [CloudWatch Monitoring bridge](../ja/components/monitoring/cloudwatch-monitoring.md) (Japanese)
-- [Cloudflare Monitoring bridge](../ja/components/monitoring/cloudflare-monitoring.md) (Japanese)
+- [Monitoring component](../components/monitoring/README.md)
+- [CloudWatch Monitoring bridge](../components/monitoring/cloudwatch-monitoring.md)
+- [Cloudflare Monitoring bridge](../components/monitoring/cloudflare-monitoring.md)

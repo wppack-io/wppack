@@ -1,5 +1,7 @@
 # Ajax コンポーネント
 
+[English](../../../components/ajax/README.md) | 日本語
+
 **パッケージ:** `wppack/ajax`
 **名前空間:** `WPPack\Component\Ajax\`
 **Category:** HTTP
@@ -20,8 +22,8 @@ composer require wppack/ajax
 - **アトリビュートベースの AJAX ハンドラー定義** — `#[Ajax]` で宣言的にハンドラーを定義
 - **3種類のアクセス制御** — `Access` enum でログイン/未ログイン/全ユーザーを切り替え
 - **自動セキュリティ機能** — 組み込みの nonce 検証と権限チェック
-- **型安全なレスポンス** — `JsonResponse` による `wp_send_json_*` ラッパー
-- **Named Hook アトリビュート** — 低レベルの WordPress AJAX フック用
+- **型安全なレスポンス** — 返した `JsonResponse` を `wp_send_json_*` で送信
+- **Named Hook アトリビュート** — 低レベルの WordPress AJAX フック用（Hook コンポーネントが提供）
 
 ## 基本コンセプト
 
@@ -43,7 +45,7 @@ function handle_search_ajax() {
     $data = [];
     foreach ($results as $post) {
         $data[] = [
-      'id' => $post->ID,QQ
+            'id' => $post->ID,
             'title' => $post->post_title,
         ];
     }
@@ -64,7 +66,7 @@ class ProductController
     #[Ajax(action: 'my_search', checkReferer: 'my_nonce')]
     public function search(Request $request): JsonResponse
     {
-        $query = sanitize_text_field($request->request->get('query', ''));
+        $query = sanitize_text_field($request->post->getString('query'));
         $results = get_posts(['s' => $query, 'post_type' => 'product']);
 
         return new JsonResponse(array_map(fn ($post) => [
@@ -129,8 +131,10 @@ public function search(): JsonResponse { /* ... */ }
 | `checkReferer` | `?string` | `null` | nonce アクション名。設定時に `check_ajax_referer()` で検証 |
 | `priority` | `int` | `10` | フック優先度 |
 
+1 つのメソッドに複数の `#[Ajax]` を付けられます。
+
 > [!NOTE]
-> capability チェックには `#[IsGranted('capability')]` アトリビュートを `#[Ajax]` と併用します。詳細は [Security コンポーネント](../security/) を参照。
+> capability チェックには `#[IsGranted('capability')]` アトリビュートを `#[Ajax]` と併用します。`#[IsGranted]` は [Role コンポーネント](../role/) が提供します。クラスにもメソッドにも付けられます。
 
 #### 基本的な使用例
 
@@ -169,7 +173,7 @@ public function updateProduct(): JsonResponse
 #### nonce + capability 付きハンドラー
 
 ```php
-use WPPack\Component\Security\Attribute\IsGranted;
+use WPPack\Component\Role\Attribute\IsGranted;
 
 #[Ajax(
     action: 'delete_product',
@@ -217,6 +221,19 @@ $response = new JsonResponse(['error' => 'Not found'], 404);            // → w
 | < 400 | `wp_send_json_success()` | 成功 |
 | >= 400 | `wp_send_json_error()` | エラー |
 
+`JsonResponse` の `headers` は送信されません。
+
+### HttpException によるエラーレスポンス
+
+ハンドラーから HttpFoundation の `HttpException` を throw すると、`wp_send_json_error()` に変換されます。`data` には例外のメッセージが入ります。ステータスコードが 500 以上の場合、メッセージは `An internal error occurred.` に置き換えられます。`HttpException` 以外の例外は変換されません。
+
+```php
+use WPPack\Component\HttpFoundation\Exception\NotFoundException;
+
+throw new NotFoundException('Product not found.');
+// → 404 {"success": false, "data": "Product not found."}
+```
+
 ### AbstractAjaxController
 
 `AbstractAjaxController` を継承すると、Security メソッドと `json()` レスポンスヘルパーが使えます。Routing の `AbstractController`、Rest の `AbstractRestController` と同じパターンです。
@@ -225,6 +242,7 @@ $response = new JsonResponse(['error' => 'Not found'], 404);            // → w
 use WPPack\Component\Ajax\AbstractAjaxController;
 use WPPack\Component\Ajax\Attribute\Ajax;
 use WPPack\Component\Ajax\Access;
+use WPPack\Component\HttpFoundation\Exception\ForbiddenException;
 use WPPack\Component\HttpFoundation\JsonResponse;
 
 class ProductController extends AbstractAjaxController
@@ -232,7 +250,9 @@ class ProductController extends AbstractAjaxController
     #[Ajax(action: 'delete_product', access: Access::Authenticated)]
     public function delete(): JsonResponse
     {
-        $this->denyAccessUnlessGranted('delete_posts');
+        if (!$this->isGranted('delete_posts')) {
+            throw new ForbiddenException();
+        }
 
         wp_delete_post((int) $_POST['product_id']);
 
@@ -257,16 +277,20 @@ class ProductController extends AbstractAjaxController
 | メソッド | 説明 |
 |---------|------|
 | `getUser(): ?\WP_User` | 現在の認証済みユーザーを取得 |
+| `getUserId(): int` | 現在のユーザーの ID を取得（未ログインなら `0`） |
 | `isGranted(string, mixed): bool` | 認可チェック |
 | `denyAccessUnlessGranted(string, mixed, string): void` | 認可されていない場合 `AccessDeniedException` をスロー |
 | `json(mixed, int, array): JsonResponse` | JSON レスポンスを生成 |
 
 > [!WARNING]
-> `getUser()`、`isGranted()`、`denyAccessUnlessGranted()` を使うには `wppack/security` パッケージが必要です。Security が未設定の場合、`LogicException` がスローされます。
+> `AbstractAjaxController` を継承するには、`json()` だけを使う場合でも `wppack/security` パッケージが必要です。`getUser()`、`isGranted()`、`denyAccessUnlessGranted()` は、Security が未設定の場合に `LogicException` をスローします。
+
+> [!NOTE]
+> `denyAccessUnlessGranted()` がスローする `AccessDeniedException` は `HttpException` ではないため、JSON のエラーレスポンスには変換されません。403 を返すには、`#[IsGranted]` を使うか、上の例のように `ForbiddenException` を throw してください。
 
 #### `#[IsGranted]` と `AbstractAjaxController` の使い分け
 
-`#[IsGranted('capability')]` は宣言的な権限チェックで、ハンドラー実行前に自動検証されます。`AbstractAjaxController` の `isGranted()` / `denyAccessUnlessGranted()` は Security コンポーネントのカスタム Voter による高度な認可チェックに使用します。シンプルな capability チェックには `#[IsGranted]` が適しています。
+`#[IsGranted('capability')]` は宣言的な権限チェックで、ハンドラー実行前に自動検証されます。`AbstractAjaxController` の `isGranted()` / `denyAccessUnlessGranted()` は Security コンポーネントのカスタム Voter による高度な認可チェックに使用します。シンプルな capability チェックには `#[IsGranted]` が適しています。`AjaxHandlerRegistry` に `Security` を渡した場合は、`#[IsGranted]` の判定にも Voter が使われます。
 
 ### AjaxHandlerRegistry
 
@@ -284,7 +308,7 @@ class ProductController extends AbstractAjaxController
    - `checkReferer` 設定あり → `check_ajax_referer()` 検証
    - `#[IsGranted]` 設定あり → `IsGrantedChecker::check()` 検証（失敗時は 403 エラー）
    - メソッド呼び出し
-   - 戻り値が `JsonResponse` なら `->send()`
+   - 戻り値が `JsonResponse` なら `wp_send_json_success()` / `wp_send_json_error()` で送信
 
 ```php
 use WPPack\Component\Ajax\AjaxHandlerRegistry;
@@ -298,9 +322,21 @@ $registry->register(new UserController());
 
 ```php
 use WPPack\Component\Ajax\AjaxHandlerRegistry;
+use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\DependencyInjection\Reference;
+use WPPack\Component\DependencyInjection\ServiceProviderInterface;
+use WPPack\Component\HttpFoundation\Request;
 
 // サービスプロバイダで登録
-$container->singleton(AjaxHandlerRegistry::class);
+final class AjaxServiceProvider implements ServiceProviderInterface
+{
+    public function register(ContainerBuilder $builder): void
+    {
+        $builder->register(AjaxHandlerRegistry::class)
+            ->addArgument(new Reference(Request::class));
+        $builder->register(ProductController::class);
+    }
+}
 
 // init フックでハンドラーを登録
 add_action('init', function () use ($container) {
@@ -346,7 +382,7 @@ class ProductController
     #[Ajax(action: 'search_products')]
     public function search(Request $request): JsonResponse
     {
-        $query = $request->request->get('query', '');
+        $query = $request->post->getString('query');
         $results = get_posts(['s' => $query, 'post_type' => 'product']);
 
         return new JsonResponse($results);
@@ -381,7 +417,7 @@ class ProfileController
     {
         wp_update_user([
             'ID' => $user->ID,
-            'display_name' => $request->request->get('name'),
+            'display_name' => $request->post->getString('name'),
         ]);
 
         return new JsonResponse(['success' => true]);
@@ -429,6 +465,7 @@ nonce + 権限チェックの組み合わせ:
     checkReferer: 'publish_post_nonce',
 )]
 #[IsGranted('publish_posts')]
+public function publish(): JsonResponse { /* ... */ }
 ```
 
 ### 推奨パターン
@@ -479,7 +516,6 @@ const result = await response.json();
 | `AbstractAjaxController` | Security メソッド + `json()` ヘルパーを提供する基底クラス |
 | `Access` | 3種類のアクセスレベル enum（Public / Authenticated / Guest） |
 | `Attribute\Ajax` | メソッドレベル AJAX ハンドラーアトリビュート |
-| `Response\JsonResponse` | `wp_send_json_success/error` ラッパー |
 | `AjaxHandlerRegistry` | アトリビュートスキャン + フック登録サービス |
 
 ## このコンポーネントを使用すべき場面
@@ -513,7 +549,11 @@ src/
 
 ## 依存関係
 
+### 必須
+- **HttpFoundation コンポーネント** — `Request` / `JsonResponse` / HTTP 例外
+- **Role コンポーネント** — `#[IsGranted]`
+
 ### 推奨
-- **Security コンポーネント** — nonce と権限管理用
+- **Security コンポーネント** — `AbstractAjaxController` と `#[CurrentUser]`
 - **Cache コンポーネント** — レスポンスキャッシュ用
 - **Logger コンポーネント** — リクエストログ用

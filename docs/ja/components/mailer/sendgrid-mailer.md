@@ -1,5 +1,7 @@
 # SendGridMailer コンポーネント
 
+[English](../../../components/mailer/sendgrid-mailer.md) | 日本語
+
 **パッケージ:** `wppack/sendgrid-mailer`
 **名前空間:** `WPPack\Component\Mailer\Bridge\SendGrid\`
 **Category:** Substrate (Async & Delivery)
@@ -30,6 +32,8 @@ define('MAILER_DSN', 'sendgrid+smtp://apikey:API_KEY@default');
 define('MAILER_DSN', 'sendgrid+smtps://apikey:API_KEY@default');
 ```
 
+`wppack/mailer` 自体は `MAILER_DSN` を読み取りません。[クイックスタート](#クイックスタート)のように自分で渡します。
+
 ### DSN 一覧
 
 | DSN | トランスポート | 送信方式 |
@@ -52,7 +56,9 @@ sendgrid+smtps://apikey:API_KEY@default
 ```
 
 - API の場合: `user` = API キー
-- SMTP の場合: `user` = `apikey`（固定）、`password` = API キー（SendGrid の仕様）
+- SMTP の場合: `user` = `apikey`（固定）、`password` = API キー（SendGrid の仕様）。DSN に別のユーザー名を書いても `apikey` で接続する
+
+API キーがない DSN は `InvalidArgumentException` になります。
 
 ## 認証方法
 
@@ -72,7 +78,7 @@ define('MAILER_DSN', 'sendgrid+smtp://apikey:SG.xxxxxxxxxxxxx@default');
 
 ### SendGridApiTransport
 
-`AbstractApiTransport` を継承。SendGrid v3 Mail Send API（`POST https://api.sendgrid.com/v3/mail/send`）を `HttpClient` 経由で送信。添付ファイル対応。複数の reply-to アドレスに対応（`reply_to_list` フィールドを使用）。
+`AbstractApiTransport` を継承。SendGrid v3 Mail Send API（`POST https://api.sendgrid.com/v3/mail/send`）を `HttpClient` 経由で送信。添付ファイル対応。複数の reply-to アドレスに対応（`reply_to_list` フィールドを使用）。カスタムヘッダーと優先度は送信されません。
 
 ```php
 final class SendGridApiTransport extends AbstractApiTransport
@@ -80,9 +86,10 @@ final class SendGridApiTransport extends AbstractApiTransport
     public function __construct(
         private readonly string $apiKey,
         private readonly ?HttpClient $httpClient = null,
+        private readonly JsonEncoder $jsonEncoder = new JsonEncoder(),
     ) {}
 
-    protected function getMailerName(): string { return 'sendgridapi'; }
+    public function getName(): string { return 'sendgrid+api'; }
 
     protected function doSendApi(PhpMailer $phpMailer): string
     {
@@ -129,6 +136,8 @@ $transport = Transport::fromDsn('sendgrid://SG.xxxxx@default');
 use WPPack\Component\Mailer\Mailer;
 use WPPack\Component\Mailer\Transport\Transport;
 
+// PHPMailer を先に読み込む（README の「PHPMailer の読み込み」を参照）
+
 // SendGrid トランスポートの初期化（wppack/sendgrid-mailer インストール済みで自動検出）
 $transport = Transport::fromDsn(MAILER_DSN);
 $mailer = new Mailer($transport);
@@ -138,12 +147,14 @@ $mailer->boot();
 wp_mail('user@example.com', 'Hello', 'World');
 ```
 
+[PHPMailer の読み込み](README.md#phpmailer-の読み込み)も参照してください。
+
 ## クラス一覧
 
 | クラス | 説明 |
 |-------|------|
 | `Transport\SendGridApiTransport` | v3 API トランスポート（`sendgrid://`, `sendgrid+api://`） |
-| `Transport\SendGridSmtpTransport` | SMTP トランスポート（`sendgrid+smtp://`） |
+| `Transport\SendGridSmtpTransport` | SMTP トランスポート（`sendgrid+smtp://`, `sendgrid+smtps://`） |
 | `Transport\SendGridTransportFactory` | DSN ファクトリ |
 
 ## 依存関係
@@ -151,3 +162,5 @@ wp_mail('user@example.com', 'Hello', 'World');
 ### 必須
 - **wppack/mailer** -- トランスポート基盤（`TransportInterface`, `AbstractApiTransport`, `SmtpTransport`）
 - **wppack/http-client** -- HTTP クライアント
+- **wppack/dsn** -- DSN パーサー
+- **wppack/serializer** -- JSON エンコード

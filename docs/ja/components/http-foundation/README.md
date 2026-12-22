@@ -1,5 +1,7 @@
 # HttpFoundation Component
 
+[English](../../../components/http-foundation/README.md) | 日本語
+
 **パッケージ:** `wppack/http-foundation`
 **名前空間:** `WPPack\Component\HttpFoundation\`
 **Category:** HTTP
@@ -65,7 +67,7 @@ class FormController
 
         if ($file = $request->files->get('upload')) {
             if ($file->isValid()) {
-                $upload = $file->wpHandleUpload();
+                $upload = $file->wpHandleUpload(['test_form' => false]);
             }
         }
 
@@ -85,6 +87,15 @@ use WPPack\Component\HttpFoundation\Request;
 $request = Request::createFromGlobals();
 ```
 
+WordPress は `$_GET`、`$_POST`、`$_COOKIE`、`$_SERVER` の値をスラッシュでエスケープします（`wp_magic_quotes()`）。`createFromGlobals()` は、エスケープ済みかどうかを自動で判定して `wp_unslash()` を適用するため、`Request` の値は常にエスケープ前の値です。`wp_unslash()` を自分で呼ぶ必要はありません。自動判定が合わない場合は、`Request::enableMagicQuotesHandling()` / `Request::disableMagicQuotesHandling()` で明示できます。
+
+テストなどで任意のリクエストを組み立てるには `Request::create()` を使います：
+
+```php
+$request = Request::create('/search?q=foo', 'GET');
+$request = Request::create('/contact', 'POST', ['name' => 'John']);
+```
+
 ### 型安全なパラメータアクセス
 
 `ParameterBag` を使って型安全にリクエストパラメータへアクセスできます：
@@ -100,9 +111,15 @@ $name = $request->post->getString('name');
 $email = $request->post->getString('email');
 $count = $request->post->getInt('count', 0);
 
-// いずれかのソースから取得
+// 英字のみ / 英数字のみに絞り込む
+$type = $request->query->getAlpha('type');
+$code = $request->query->getAlnum('code');
+
+// attributes → query → post の順に探す
 $value = $request->get('param');
 ```
+
+`ParameterBag` には `all()`、`keys()`、`has()`、`set()`、`remove()`、`count()` もあります。`$request->attributes` には、Routing や Rest コンポーネントがルートパラメータを格納します。
 
 ### HTTP ヘッダーアクセス
 
@@ -119,7 +136,20 @@ $method = $request->getMethod();       // HTTP メソッド
 $isAjax = $request->isAjax();         // AJAX リクエストかどうか
 $isSecure = $request->isSecure();     // HTTPS かどうか
 $clientIp = $request->getClientIp();  // クライアント IP
+
+$uri = $request->getUri();             // REQUEST_URI（例: '/search?q=foo'）
+$path = $request->getPathInfo();       // クエリ文字列を除いたパス
+$query = $request->getQueryString();   // クエリ文字列（なければ null）
+$scheme = $request->getScheme();       // 'http' または 'https'
+$host = $request->getHost();           // ポートを除いたホスト名
+$port = $request->getPort();           // ポート番号
+$isPost = $request->isMethod('POST');  // メソッドの比較
+$type = $request->getContentType();    // Content-Type ヘッダー
+$body = $request->getContent();        // リクエストボディ
 ```
+
+> [!WARNING]
+> `getClientIp()` は、`X-Forwarded-For` ヘッダーがあればその先頭の値を返します。このヘッダーはクライアントが自由に設定できるため、信頼できるプロキシが上書きする環境でない限り、アクセス制限などの判定には使わないでください。
 
 ### JSON ペイロード
 
@@ -127,7 +157,12 @@ $clientIp = $request->getClientIp();  // クライアント IP
 if ($request->isJson()) {
     $data = $request->toArray();
 }
+
+// POST パラメータがあればそれを、なければ JSON ボディを ParameterBag で取得
+$name = $request->getPayload()->getString('name');
 ```
+
+ボディが不正な JSON の場合、`toArray()` と `getPayload()` は `\JsonException` をスローします。ボディが空の場合は空の配列になります。
 
 ## File クラス
 
@@ -143,7 +178,7 @@ $path = $file->getPathname();  // '/path/to/document.pdf'
 $size = $file->getSize();       // ファイルサイズ
 $name = $file->getBasename();   // 'document.pdf'
 
-// MIME タイプ検出（ディスクから検出）
+// MIME タイプ検出（Mime コンポーネントを使用）
 $mimeType = $file->getMimeType();     // 'application/pdf'
 $extension = $file->guessExtension(); // 'pdf'
 
@@ -192,7 +227,15 @@ $extension = $file->guessExtension();
 
 // wp_handle_upload() を使ったアップロード
 $result = $file->wpHandleUpload(['test_form' => false]);
+
+if (isset($result['error'])) {
+    return new JsonResponse(['error' => $result['error']], 400);
+}
 ```
+
+`wpHandleUpload()` の引数は `wp_handle_upload()` の `$overrides` です。`['test_form' => false]` を渡さないと、WordPress は `$_POST['action']` が `wp_handle_upload` であることを確認し、それ以外のリクエストをエラーにします。
+
+同じ名前で複数のファイルを受け取るフィールド（`<input type="file" name="photos[]" multiple>`）では、`$request->files->get('photos')` は `UploadedFile` の配列を返します。
 
 ### ファイルバリデーション
 
@@ -244,9 +287,12 @@ $response = new JsonResponse(
 $response->send();
 ```
 
+デフォルトでは `JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE` でエンコードします。変更するには第 4 引数 `$encodingOptions` を指定します。
+
 ## WordPress AJAX ハンドラーでの使用例
 
 ```php
+use WPPack\Component\Hook\Attribute\Action;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\HttpFoundation\JsonResponse;
 
@@ -259,6 +305,11 @@ final class UserApiHandler
     #[Action('wp_ajax_get_users', priority: 10)]
     public function onWpAjaxGetUsers(): void
     {
+        if (!current_user_can('list_users')) {
+            (new JsonResponse(['error' => 'Forbidden'], 403))->send();
+            exit;
+        }
+
         $page = $this->request->query->getInt('page', 1);
         $perPage = $this->request->query->getInt('per_page', 20);
         $search = $this->request->query->getString('search', '');
@@ -279,7 +330,7 @@ final class UserApiHandler
         ]);
 
         $response->send();
-        wp_die();
+        exit;
     }
 
     #[Action('wp_ajax_update_user', priority: 10)]
@@ -287,16 +338,23 @@ final class UserApiHandler
     {
         if ($this->request->getMethod() !== 'POST') {
             (new JsonResponse(['error' => 'Method not allowed'], 405))->send();
-            wp_die();
+            exit;
         }
 
         $userId = $this->request->post->getInt('user_id');
         $name = $this->request->post->getString('name');
         $email = $this->request->post->getString('email');
 
+        check_ajax_referer('update_user');
+
+        if (!current_user_can('edit_user', $userId)) {
+            (new JsonResponse(['error' => 'Forbidden'], 403))->send();
+            exit;
+        }
+
         if (empty($name) || empty($email)) {
             (new JsonResponse(['error' => 'Name and email are required'], 400))->send();
-            wp_die();
+            exit;
         }
 
         wp_update_user([
@@ -306,19 +364,32 @@ final class UserApiHandler
         ]);
 
         (new JsonResponse(['success' => true]))->send();
-        wp_die();
+        exit;
     }
 }
 ```
 
+`send()` のあとは `wp_die()` ではなく `exit` で終了します。AJAX リクエストでの `wp_die()` は、ステータスコードを 200 に設定し直すためです。
+
 ## ファイルアップロードハンドラーの例
 
 ```php
+use WPPack\Component\Hook\Attribute\Action;
+use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\HttpFoundation\JsonResponse;
+
 final class FileUploadHandler
 {
     #[Action('wp_ajax_upload_file', priority: 10)]
     public function onWpAjaxUploadFile(): void
     {
+        check_ajax_referer('upload_file');
+
+        if (!current_user_can('upload_files')) {
+            (new JsonResponse(['success' => false, 'error' => 'Forbidden'], 403))->send();
+            exit;
+        }
+
         $request = Request::createFromGlobals();
 
         $file = $request->files->get('file');
@@ -327,7 +398,7 @@ final class FileUploadHandler
                 'success' => false,
                 'error' => $file?->getErrorMessage() ?? 'No file uploaded',
             ], 400))->send();
-            wp_die();
+            exit;
         }
 
         $allowedTypes = ['image/jpeg', 'image/png', 'application/pdf'];
@@ -336,10 +407,15 @@ final class FileUploadHandler
                 'success' => false,
                 'error' => 'File type not allowed',
             ], 400))->send();
-            wp_die();
+            exit;
         }
 
         $result = $file->wpHandleUpload(['test_form' => false]);
+
+        if (isset($result['error'])) {
+            (new JsonResponse(['success' => false, 'error' => $result['error']], 400))->send();
+            exit;
+        }
 
         (new JsonResponse([
             'success' => true,
@@ -348,7 +424,7 @@ final class FileUploadHandler
                 'type' => $result['type'],
             ],
         ]))->send();
-        wp_die();
+        exit;
     }
 }
 ```
@@ -361,7 +437,7 @@ final class FileUploadHandler
 $request = Request::createFromGlobals();
 
 // パラメータアクセス
-$request->get('param')               // いずれかのソースから取得
+$request->get('param')               // attributes → query → post の順に取得
 $request->query->get('param')        // GET パラメータ
 $request->post->get('param')         // POST パラメータ
 $request->headers->get('header')     // HTTP ヘッダー
@@ -380,12 +456,13 @@ $request->isSecure()                 // HTTPS か
 $request->isJson()                   // JSON リクエストか
 $request->getClientIp()              // クライアント IP
 $request->toArray()                  // JSON ボディを配列に変換
+$request->getPayload()               // POST パラメータまたは JSON ボディ
 ```
 
 ### JsonResponse
 
 ```php
-new JsonResponse($data, $status, $headers)
+new JsonResponse($data, $statusCode, $headers, $encodingOptions)
 $response->send()
 ```
 
@@ -409,6 +486,8 @@ $response = new RedirectResponse('/new-url', 302, safe: true);
 // Location ヘッダーが自動設定される
 ```
 
+`safe` は Routing コンポーネントが参照します。`true`（デフォルト）の場合、許可されていない外部ホストへのリダイレクトをブロックします。`send()` で直接送信した場合、リダイレクト先は検証されません。
+
 ### BinaryFileResponse
 
 ```php
@@ -416,6 +495,8 @@ use WPPack\Component\HttpFoundation\BinaryFileResponse;
 
 $response = new BinaryFileResponse('/path/to/file.pdf', 'report.pdf', 'attachment');
 ```
+
+`Content-Type`、`Content-Disposition`、`Content-Length` ヘッダーは、Routing コンポーネントがこのレスポンスを送信するときに付けます。`send()` で直接送信する場合は、コンストラクタの `$headers` で自分で指定してください。
 
 ## HTTP 例外
 
@@ -441,11 +522,21 @@ throw new BadRequestException('Invalid input.');      // 400
 | `ConflictException` | 409 | `http_conflict` |
 | `UnprocessableEntityException` | 422 | `http_unprocessable_entity` |
 
+コンストラクタの引数は、すべて `(string $message, string $errorCode, ?\Throwable $previous)` です。いずれも `HttpException` を継承しており、`getStatusCode()` と `getErrorCode()` を持ちます。表にないステータスコードには `HttpException` を直接使います：
+
+```php
+use WPPack\Component\HttpFoundation\Exception\HttpException;
+
+throw new HttpException('Too many requests.', 429, 'too_many_requests');
+```
+
 ## Kernel 統合
 
 `Kernel::boot()` 時に `Request::createFromGlobals()` が自動的に呼ばれ、DI コンテナに synthetic service として登録されます。コントローラやサービスでコンストラクタインジェクション可能です：
 
 ```php
+use WPPack\Component\HttpFoundation\Request;
+
 final class MyService
 {
     public function __construct(
@@ -476,6 +567,8 @@ final class MyService
 | `File\UploadedFile` | アップロードファイルラッパー（`File` 拡張） |
 | `File\Exception\FileException` | ファイル操作例外 |
 | `File\Exception\FileNotFoundException` | ファイル不在例外 |
+| `Exception\HttpException` | HTTP 例外の基底クラス |
+| `Exception\ExceptionInterface` | このコンポーネントの例外の共通インターフェース |
 | `ValueResolverInterface` | パラメータ値解決のインターフェース |
 | `ArgumentResolver` | リゾルバチェーンによるメソッドパラメータ解決 |
 | `RequestValueResolver` | `Request` 型ヒントパラメータの解決 |
@@ -489,7 +582,7 @@ final class MyService
 各パラメータの解決ロジックを定義するインターフェースです。
 
 ```php
-use WPPack\Component\HttpFoundation\ValueResolverInterface;
+namespace WPPack\Component\HttpFoundation;
 
 interface ValueResolverInterface
 {
@@ -516,7 +609,7 @@ $argumentResolver = new ArgumentResolver([
 $resolver = $argumentResolver->createResolver($target, '__invoke');
 ```
 
-`createResolver()` は、対象メソッドに解決可能なパラメータがある場合は `\Closure` を、ない場合は `null` を返します。
+`createResolver()` は、対象メソッドに解決可能なパラメータがある場合は `\Closure` を、ない場合は `null` を返します。`\Closure` を呼ぶと、パラメータの位置をキーとする値の配列が返ります。どのリゾルバも対応しないパラメータは含まれません。
 
 ### RequestValueResolver
 
@@ -527,6 +620,13 @@ use WPPack\Component\HttpFoundation\RequestValueResolver;
 
 $resolver = new RequestValueResolver($request);
 ```
+
+ほかのコンポーネントが提供するリゾルバ：
+
+| リゾルバ | パッケージ | 解決するパラメータ |
+|---------|-----------|------------------|
+| `CurrentUserValueResolver` | `wppack/security` | `#[CurrentUser]` を付けたパラメータ |
+| `ContainerValueResolver` | `wppack/dependency-injection` | DI コンテナに登録されたクラスを型とするパラメータ |
 
 ### カスタムリゾルバの実装
 
@@ -564,14 +664,13 @@ $argumentResolver = new ArgumentResolver([
 ]);
 ```
 
-Routing コンポーネントの `Router` クラスは `ArgumentResolver` をコンストラクタで受け取り、ルートハンドラのパラメータ注入を自動的に設定します。
+Routing コンポーネントの `RouteRegistry` クラスは `ArgumentResolver` をコンストラクタで受け取り、ルートハンドラのパラメータ注入を自動的に設定します。
 
 ## 依存関係
 
 ### 必須
-- なし（単独で動作可能）
+- **Mime Component** - MIME タイプ検出と拡張子推測
 
 ### 推奨
 - **Kernel Component** - DI コンテナへの自動登録
 - **Hook Component** - WordPress リクエストライフサイクルとの統合
-- **Validator Component** - リクエストデータのバリデーション

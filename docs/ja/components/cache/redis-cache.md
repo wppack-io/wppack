@@ -1,5 +1,7 @@
 # Redis Cache Bridge
 
+[English](../../../components/cache/redis-cache.md) | 日本語
+
 **パッケージ:** `wppack/redis-cache`
 **名前空間:** `WPPack\Component\Cache\Bridge\Redis\`
 **Category:** Data
@@ -39,6 +41,9 @@ define('CACHE_DSN', 'redis://127.0.0.1:6379/2');
 // パスワード認証
 define('CACHE_DSN', 'redis://secret@127.0.0.1:6379');
 
+// ACL ユーザーで認証
+define('CACHE_DSN', 'redis://user:secret@127.0.0.1:6379');
+
 // TLS 接続
 define('CACHE_DSN', 'rediss://127.0.0.1:6380');
 
@@ -49,7 +54,7 @@ define('CACHE_DSN', 'valkey://127.0.0.1:6379');
 define('CACHE_DSN', 'redis:///var/run/redis.sock');
 
 // ソケット + パスワード + DB index
-define('CACHE_DSN', 'redis://secret@/var/run/redis.sock/2');
+define('CACHE_DSN', 'redis://secret@/var/run/redis.sock?dbindex=2');
 
 // Cluster
 define('CACHE_DSN', 'redis:?host[node1:6379]&host[node2:6379]&host[node3:6379]&redis_cluster=1');
@@ -59,6 +64,8 @@ define('CACHE_DSN', 'redis:?host[sentinel1:26379]&host[sentinel2:26379]&redis_se
 ```
 
 ### DSN スキーム一覧
+
+ext-redis を使う場合のアダプタです。Relay では `RelayAdapter` / `RelayClusterAdapter`、Predis では常に `PredisAdapter` になります。
 
 | DSN | アダプタ | 接続方式 |
 |-----|---------|---------|
@@ -76,19 +83,19 @@ redis[s]://[[user]:password@][host[:port]][/db-index][?options]
 valkey[s]://[[user]:password@][host[:port]][/db-index][?options]
 ```
 
-- **パスワード**: URL（`redis://:secret@host`、または `redis://secret@host`）か `auth` クエリパラメータで指定。`redis://user:secret@host` と書くと、ACL ユーザーで認証する
-- **DB index**: URL パス（`redis://host/2`）または `dbindex` クエリパラメータで指定
+- **パスワード**: URL（`redis://:secret@host`、または `redis://secret@host`）か `auth` クエリパラメータで指定。`redis://user:secret@host` と書くと、ACL ユーザーで認証する。記号は URL エンコードする。`auth` は URL の指定より優先される
+- **DB index**: URL パス（`redis://host/2`）または `dbindex` クエリパラメータで指定。ソケットでは `dbindex` だけが使える
 - **ソケット**: `redis:///var/run/redis.sock`（ホスト省略、パスでソケットファイル指定）
-- **マルチホスト**: `redis:?host[node1:6379]&host[node2:6379]`（Cluster / Sentinel 用）
+- **マルチホスト**: `redis:?host[node1:6379]&host[node2:6379]`（Cluster / Sentinel 用）。Cluster はノードが 1 つでも `host[...]` で指定する
 
 ### DSN オプション
 
 | オプション | 型 | デフォルト | 説明 |
 |-----------|-----|-----------|------|
-| `auth` | string | — | パスワード（URL でも指定可） |
+| `auth` | string | — | パスワード（URL でも指定可）。オプション配列では `['user', 'password']` で ACL ユーザーも指定できる |
 | `dbindex` | int | `0` | DB 番号（URL パス `/N` でも指定可） |
-| `timeout` | int | `30` | 接続タイムアウト(秒) |
-| `read_timeout` | int | `0` | 読み取りタイムアウト(秒) |
+| `timeout` | float | `30` | 接続タイムアウト(秒) |
+| `read_timeout` | float | `0` | 読み取りタイムアウト(秒) |
 | `persistent` | int | `0` | 持続的接続（`0` or `1`） |
 | `persistent_id` | string | — | 持続的接続 ID |
 | `retry_interval` | int | `0` | 再接続間隔(ミリ秒) |
@@ -96,7 +103,19 @@ valkey[s]://[[user]:password@][host[:port]][/db-index][?options]
 | `redis_cluster` | bool | `false` | Cluster モード |
 | `redis_sentinel` | string | — | Sentinel サービス名 |
 | `failover` | string | `none` | フェイルオーバー戦略 |
-| `host[]` | string[] | — | 複数ホスト（Cluster / Sentinel 用） |
+| `host[]` | string[] | — | 複数ホスト（Cluster / Sentinel 用）。`host[node:port]` の形式 |
+| `class` | string | 自動検出 | クライアントのクラス名（[`class` オプション](#class-オプションによるクライアント指定)） |
+| `serializer` | string | `none` | クライアント側のシリアライザ（`none`, `php`, `igbinary`, `msgpack`）。ext-redis / Relay のみ。`ObjectCache` がシリアライズするため、通常は不要 |
+| `iam_auth`, `iam_region`, `iam_user_id`, `iam_access_key`, `iam_secret_key` | — | — | ElastiCache の [IAM 認証](#iam-認証) |
+
+オプションによっては、使えない接続モードやクライアントがあります:
+
+- **Cluster**（ext-redis / Relay）: `dbindex`, `persistent_id`, `retry_interval`, `tcp_keepalive` は無視される
+- **Sentinel**（ext-redis / Relay）: `persistent_id`, `tcp_keepalive` は無視される
+- **Predis**: `persistent_id`, `retry_interval`, `tcp_keepalive`, `failover`, `serializer` は無視される。`timeout` と `read_timeout` を省略すると Predis のデフォルト値になる
+
+> [!NOTE]
+> ドロップインはリクエストの終わりに接続を閉じます。ext-redis では `persistent` を指定した接続もこのときに閉じられるため、次のリクエストでは再利用されません。
 
 ### オプション配列での上書き
 
@@ -114,6 +133,14 @@ define('WPPACK_CACHE_OPTIONS', [
 ```
 
 `WPPACK_CACHE_OPTIONS` の値は DSN のクエリパラメータよりも優先されます。
+
+次のオプションは、DSN のクエリパラメータでは指定できません:
+
+| オプション | 型 | 説明 |
+|-----------|-----|------|
+| `compression` | string | 圧縮アルゴリズム（`none`, `zstd`, `lz4`, `lzf`）。ドロップインでは `WPPACK_CACHE_COMPRESSION` で指定する |
+| `async_flush` | bool | `DEL` の代わりに `UNLINK` を使う。ドロップインでは `WPPACK_CACHE_ASYNC_FLUSH` で指定する |
+| `credential_provider` | Closure | 接続時に呼ばれ、パスワード、または `[ユーザー, パスワード]` を返す |
 
 ## 接続モード
 
@@ -176,6 +203,11 @@ define('CACHE_DSN', 'redis:?host[sentinel1:26379]&host[sentinel2:26379]&redis_se
 define('CACHE_DSN', 'redis://master-pass@?host[sentinel1:26379]&host[sentinel2:26379]&redis_sentinel=mymaster');
 ```
 
+Sentinel 自体への認証には対応していません。Sentinel とマスターへの接続は、`rediss://` を指定しても TLS になりません。
+
+> [!WARNING]
+> Predis では、マスターのパスワードと `dbindex` は使われません。これらが必要な場合は ext-redis か Relay を使ってください。
+
 ## クライアントライブラリ
 
 ### 対応クライアント一覧
@@ -208,6 +240,8 @@ define('WPPACK_CACHE_OPTIONS', ['class' => \Relay\Relay::class]);
 define('CACHE_DSN', 'redis://127.0.0.1:6379?class=Predis%5CClient');
 ```
 
+ドロップインでは `WPPACK_CACHE_REDIS_CLIENT` 定数または環境変数でも指定でき、`WPPACK_CACHE_OPTIONS` の `class` より優先されます。
+
 指定可能なクラス名:
 
 | `class` 値 | 使用されるアダプタ |
@@ -218,6 +252,8 @@ define('CACHE_DSN', 'redis://127.0.0.1:6379?class=Predis%5CClient');
 | `Relay\Cluster` | `RelayClusterAdapter` |
 | `Predis\Client` | `PredisAdapter` |
 | `Predis\ClientInterface` | `PredisAdapter` |
+
+指定したクラスがそのまま使われ、`redis_cluster=1` でも切り替わりません。Cluster では `RedisCluster`、`Relay\Cluster`、`Predis\Client` のいずれかを指定してください。ほかの値を指定すると `AdapterException` がスローされます。
 
 ### クライアントライブラリ比較
 
@@ -233,6 +269,9 @@ define('CACHE_DSN', 'redis://127.0.0.1:6379?class=Predis%5CClient');
 | **Sentinel 対応** | 手動実装 | 手動実装 | `['replication' => 'sentinel']` |
 | **共有ホスティング** | 拡張不可の場合あり | 拡張不可の場合あり | 常に利用可能 |
 | **ライセンス** | PHP License | Proprietary（無料利用可） | MIT |
+
+> [!WARNING]
+> Predis の Cluster では、異なるスロットのキーをまとめて取得できません。`getMultiple()`（`wp_cache_get_multiple()`）が `AdapterException` をスローするため、Cluster では ext-redis か Relay を使ってください。
 
 ### 選び方の指針
 
@@ -287,14 +326,14 @@ ElastiCache Serverless は **TLS が常に有効**（`rediss://` または `valk
 // wp-config.php
 
 // Serverless Valkey（TLS 必須、クラスタモード）
-define('CACHE_DSN', 'valkeys://my-cache-xxxxx.serverless.apne1.cache.amazonaws.com:6379?redis_cluster=1');
+define('CACHE_DSN', 'valkeys:?host[my-cache-xxxxx.serverless.apne1.cache.amazonaws.com:6379]&redis_cluster=1');
 
 // 認証トークンを使用する場合
-define('CACHE_DSN', 'valkeys://my-auth-token@my-cache-xxxxx.serverless.apne1.cache.amazonaws.com:6379?redis_cluster=1');
+define('CACHE_DSN', 'valkeys:?host[my-cache-xxxxx.serverless.apne1.cache.amazonaws.com:6379]&redis_cluster=1&auth=my-auth-token');
 ```
 
 > [!IMPORTANT]
-> Serverless は cluster mode enabled のみのため、`redis_cluster=1` が必須です。クライアントは Redis Cluster プロトコルをサポートする必要があります（ext-redis の `\RedisCluster`、ext-relay の `\Relay\Cluster`、Predis の cluster オプション）。
+> Serverless は cluster mode enabled のみのため、`redis_cluster=1` が必須です。エンドポイントは `host[...]` で指定してください。`valkeys://host:port?redis_cluster=1` の形式では、ホストが Cluster の接続先として使われません。クライアントは Redis Cluster プロトコルをサポートする必要があります（ext-redis の `\RedisCluster`、ext-relay の `\Relay\Cluster`）。
 
 #### ノードベース — Standalone（cluster mode disabled）
 
@@ -355,7 +394,6 @@ define('WPPACK_CACHE_OPTIONS', [
 define('WPPACK_CACHE_OPTIONS', [
     'timeout' => 5,         // 接続タイムアウト（VPC 内なので短めに）
     'read_timeout' => 3,    // 読み取りタイムアウト
-    'persistent' => 1,      // 持続的接続（PHP-FPM 環境で推奨）
     'tcp_keepalive' => 60,  // TCP keepalive（NAT/ELB タイムアウト対策）
 ]);
 ```
@@ -377,15 +415,12 @@ AWS は ElastiCache で **Valkey** と **Redis OSS** の両方をサポートし
 
 ### RedisAdapter
 
-`AbstractAdapter` を継承。ext-redis の `\Redis` クラスを使用し、Standalone / Unix ソケット / Sentinel 接続をカバーします。遅延接続（初回アクセス時に接続）、パイプラインによるバッチ最適化（`mGet`, `pipeline`）、SCAN ベースのプレフィックス削除をサポートします。
+`AbstractNativeAdapter` を継承。ext-redis の `\Redis` クラスを使用し、Standalone / Unix ソケット / Sentinel 接続をカバーします。遅延接続（初回アクセス時に接続）、パイプラインによるバッチ最適化（`mGet`, `pipeline`）、SCAN ベースのプレフィックス削除をサポートします。
 
 ```php
-final class RedisAdapter extends AbstractAdapter
+final class RedisAdapter extends AbstractNativeAdapter
 {
-    /** @param array<string, mixed> $connectionParams */
-    public function __construct(
-        private readonly array $connectionParams,
-    ) {}
+    // __construct(array $connectionParams) は基底クラスで定義
 
     public function getName(): string { return 'redis'; }
 }
@@ -393,15 +428,12 @@ final class RedisAdapter extends AbstractAdapter
 
 ### RedisClusterAdapter
 
-`AbstractAdapter` を継承。ext-redis の `\RedisCluster` クラスを使用し、Redis Cluster 接続をカバーします。クラスタノードを跨いだ SCAN によるプレフィックス削除、ノード単位の flush をサポートします。
+`AbstractNativeClusterAdapter` を継承。ext-redis の `\RedisCluster` クラスを使用し、Redis Cluster 接続をカバーします。クラスタノードを跨いだ SCAN によるプレフィックス削除、ノード単位の flush をサポートします。
 
 ```php
-final class RedisClusterAdapter extends AbstractAdapter
+final class RedisClusterAdapter extends AbstractNativeClusterAdapter
 {
-    /** @param array<string, mixed> $connectionParams */
-    public function __construct(
-        private readonly array $connectionParams,
-    ) {}
+    // __construct(array $connectionParams) は基底クラスで定義
 
     public function getName(): string { return 'redis-cluster'; }
 }
@@ -409,15 +441,12 @@ final class RedisClusterAdapter extends AbstractAdapter
 
 ### RelayAdapter
 
-`AbstractAdapter` を継承。ext-relay の `\Relay\Relay` クラスを使用します。`RedisAdapter` と同構造で、API 互換のドロップインリプレースメントです。
+`AbstractNativeAdapter` を継承。ext-relay の `\Relay\Relay` クラスを使用します。`RedisAdapter` と同構造で、API 互換のドロップインリプレースメントです。
 
 ```php
-final class RelayAdapter extends AbstractAdapter
+final class RelayAdapter extends AbstractNativeAdapter
 {
-    /** @param array<string, mixed> $connectionParams */
-    public function __construct(
-        private readonly array $connectionParams,
-    ) {}
+    // __construct(array $connectionParams) は基底クラスで定義
 
     public function getName(): string { return 'relay'; }
 }
@@ -425,15 +454,12 @@ final class RelayAdapter extends AbstractAdapter
 
 ### RelayClusterAdapter
 
-`AbstractAdapter` を継承。ext-relay の `\Relay\Cluster` クラスを使用します。`RedisClusterAdapter` と同構造です。
+`AbstractNativeClusterAdapter` を継承。ext-relay の `\Relay\Cluster` クラスを使用します。`RedisClusterAdapter` と同構造です。
 
 ```php
-final class RelayClusterAdapter extends AbstractAdapter
+final class RelayClusterAdapter extends AbstractNativeClusterAdapter
 {
-    /** @param array<string, mixed> $connectionParams */
-    public function __construct(
-        private readonly array $connectionParams,
-    ) {}
+    // __construct(array $connectionParams) は基底クラスで定義
 
     public function getName(): string { return 'relay-cluster'; }
 }
@@ -441,15 +467,15 @@ final class RelayClusterAdapter extends AbstractAdapter
 
 ### PredisAdapter
 
-`AbstractAdapter` を継承。`predis/predis` パッケージの `\Predis\Client` を使用します。Predis 固有の API 差異（`null` → `false` 変換、パイプラインのコールバック構文、SCAN の引数形式）を内部で吸収します。クラスタ / Sentinel は `\Predis\Client` のオプションで自動処理されるため、専用クラスタアダプタは不要です。
+`AbstractHashableAdapter` を継承。`predis/predis` パッケージの `\Predis\Client` を使用します。Predis 固有の API 差異（ステータス応答の判定、パイプラインのコールバック構文、SCAN の引数形式）を内部で吸収します。クラスタ / Sentinel は `\Predis\Client` のオプションで自動処理されるため、専用クラスタアダプタは不要です。
 
 ```php
-final class PredisAdapter extends AbstractAdapter
+final class PredisAdapter extends AbstractHashableAdapter
 {
     /** @param array<string, mixed> $connectionParams */
     public function __construct(
         private readonly array $connectionParams,
-    ) {}
+    ) { /* ... */ }
 
     public function getName(): string { return 'predis'; }
 }
@@ -460,6 +486,8 @@ final class PredisAdapter extends AbstractAdapter
 DSN から適切な Redis アダプタを生成するファクトリ。利用可能なクライアントライブラリを自動検出し、`class` オプションでクライアントを明示的に指定することも可能です。`redis_cluster` パラメータの有無でクラスタアダプタに分岐し、`redis_sentinel` が指定された場合は Sentinel 設定を渡します。
 
 ```php
+use WPPack\Component\Cache\Adapter\Adapter;
+
 // 自動検出（ext-redis → Relay → Predis）
 $adapter = Adapter::fromDsn('redis://127.0.0.1:6379');
 
@@ -493,9 +521,10 @@ $data = $cache->get('key', 'my_app');
 ```php
 use WPPack\Component\Cache\Adapter\Adapter;
 use WPPack\Component\Cache\ObjectCache;
+use WPPack\Component\Cache\ObjectCacheConfig;
 
 $adapter = Adapter::fromDsn('redis://127.0.0.1:6379');
-$cache = new ObjectCache($adapter, 'wp:');
+$cache = new ObjectCache($adapter, new ObjectCacheConfig(prefix: 'wp:'));
 
 $cache->set('key', 'value', 'my_group', 3600);
 $data = $cache->get('key', 'my_group');
@@ -506,20 +535,22 @@ $data = $cache->get('key', 'my_group');
 `docker-compose.yml` に Valkey（Redis 互換）サービスが含まれています。Apple container では `bin/test-services up` で起動します。
 
 ```bash
-# Valkey 起動
-docker compose up -d valkey --wait
+# Valkey 起動（Standalone / Cluster / Sentinel）
+docker compose up -d valkey valkey-cluster valkey-sentinel --wait
 
 # テスト実行
 vendor/bin/phpunit src/Component/Cache/Bridge/Redis/tests/
 
 # Valkey 停止
-docker compose down valkey
+docker compose down valkey valkey-cluster valkey-sentinel
 ```
 
 ## クラス一覧
 
 | クラス | 説明 |
 |-------|------|
+| `Adapter\AbstractNativeAdapter` | ext-redis / Relay Standalone の共通基底クラス |
+| `Adapter\AbstractNativeClusterAdapter` | ext-redis / Relay Cluster の共通基底クラス |
 | `Adapter\RedisAdapter` | ext-redis Standalone / Sentinel アダプタ |
 | `Adapter\RedisClusterAdapter` | ext-redis Cluster アダプタ |
 | `Adapter\RelayAdapter` | Relay Standalone / Sentinel アダプタ |
@@ -530,9 +561,13 @@ docker compose down valkey
 ## 依存関係
 
 ### 必須
-- **wppack/cache** -- アダプタ基盤（`AdapterInterface`, `AbstractAdapter`, `Dsn`）
+- **wppack/cache** -- アダプタ基盤（`AdapterInterface`, `AbstractHashableAdapter`）
+- **wppack/dsn** -- DSN パーサー（`Dsn`）
 
 ### いずれか1つが必要
 - **ext-redis** -- Redis PHP 拡張（推奨）
 - **ext-relay** -- Relay PHP 拡張（最高性能）
 - **predis/predis** -- Pure PHP Redis クライアント（拡張不要）
+
+### オプション
+- **wppack/elasticache-auth** -- Amazon ElastiCache の IAM 認証

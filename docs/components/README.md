@@ -4,8 +4,6 @@ English | [日本語](../ja/components/README.md)
 
 All WPPack component packages. Each one installs independently with `composer require`.
 
-The package links below lead to the English README of each package. The detailed reference for each component is currently available [in Japanese](../ja/components/README.md) only.
-
 ## Installation
 
 ```bash
@@ -37,39 +35,39 @@ The base of the WordPress runtime: bootstrapping (Kernel / DI / Hook / Events), 
 
 | Component | Package | Description |
 |-----------|---------|-------------|
-| [Handler](../../src/Component/Handler/README.md) | `wppack/handler` | Modern PHP request handler for WordPress with intelligent routing and multi-platform support |
-| [Hook](../../src/Component/Hook/README.md) | `wppack/hook` | Attribute-based WordPress hook management |
-| [DependencyInjection](../../src/Component/DependencyInjection/README.md) | `wppack/dependency-injection` | Dependency Injection component for WordPress |
-| [EventDispatcher](../../src/Component/EventDispatcher/README.md) | `wppack/event-dispatcher` | PSR-14 event dispatcher backed by WordPress hooks |
-| [Kernel](../../src/Component/Kernel/README.md) | `wppack/kernel` | Application bootstrap kernel for WordPress |
-| [Plugin](../../src/Component/Plugin/README.md) | `wppack/plugin` | Plugin development framework for WordPress |
-| [Console](../../src/Component/Console/README.md) | `wppack/console` | WP-CLI command framework with type-safe input/output |
-| [Filesystem](../../src/Component/Filesystem/README.md) | `wppack/filesystem` | File operations for WordPress |
+| [Handler](./handler/) | `wppack/handler` | Modern PHP request handler for WordPress with intelligent routing and multi-platform support |
+| [Hook](./hook/) | `wppack/hook` | Attribute-based WordPress hook management |
+| [DependencyInjection](./dependency-injection/) | `wppack/dependency-injection` | Dependency Injection component for WordPress |
+| [EventDispatcher](./event-dispatcher/) | `wppack/event-dispatcher` | PSR-14 event dispatcher backed by WordPress hooks |
+| [Kernel](./kernel/) | `wppack/kernel` | Application bootstrap kernel for WordPress |
+| [Plugin](./plugin/) | `wppack/plugin` | Plugin development framework for WordPress |
+| [Console](./console/) | `wppack/console` | WP-CLI command framework with type-safe input/output |
+| [Filesystem](./filesystem/) | `wppack/filesystem` | File operations for WordPress |
 
 ### 1b. Observability
 
 | Component | Package | Description |
 |-----------|---------|-------------|
-| [Logger](../../src/Component/Logger/README.md) | `wppack/logger` | PSR-3 logging for WordPress |
-| [MonologLogger](../../src/Component/Logger/Bridge/Monolog/README.md) | `wppack/monolog-logger` | Monolog bridge for WPPack Logger |
-| [Debug](../../src/Component/Debug/README.md) | `wppack/debug` | Web debug toolbar and error handler for WordPress |
-| [Stopwatch](../../src/Component/Stopwatch/README.md) | `wppack/stopwatch` | Stopwatch component for measuring code execution time |
-| [Monitoring](../../src/Component/Monitoring/README.md) | `wppack/monitoring` | Infrastructure monitoring abstraction for WordPress |
-| [CloudWatchMonitoring](../../src/Component/Monitoring/Bridge/CloudWatch/README.md) | `wppack/cloudwatch-monitoring` | AWS CloudWatch bridge for WPPack Monitoring |
-| [CloudflareMonitoring](../../src/Component/Monitoring/Bridge/Cloudflare/README.md) | `wppack/cloudflare-monitoring` | Cloudflare Analytics bridge for WPPack Monitoring |
+| [Logger](./logger/) | `wppack/logger` | PSR-3 logging for WordPress |
+| [MonologLogger](./logger/monolog-logger.md) | `wppack/monolog-logger` | Monolog bridge for WPPack Logger |
+| [Debug](./debug/) | `wppack/debug` | Web debug toolbar and error handler for WordPress |
+| [Stopwatch](./stopwatch/) | `wppack/stopwatch` | Stopwatch component for measuring code execution time |
+| [Monitoring](./monitoring/) | `wppack/monitoring` | Infrastructure monitoring abstraction for WordPress |
+| [CloudWatchMonitoring](./monitoring/cloudwatch-monitoring.md) | `wppack/cloudwatch-monitoring` | AWS CloudWatch bridge for WPPack Monitoring |
+| [CloudflareMonitoring](./monitoring/cloudflare-monitoring.md) | `wppack/cloudflare-monitoring` | Cloudflare Analytics bridge for WPPack Monitoring |
 
 ### 1c. Async & Delivery (replaces WP-Cron and wp_mail)
 
 | Component | Package | Description |
 |-----------|---------|-------------|
-| [Messenger](../../src/Component/Messenger/README.md) | `wppack/messenger` | Transport-agnostic messaging bus for WordPress |
-| [SqsMessenger](../../src/Component/Messenger/Bridge/Sqs/README.md) | `wppack/sqs-messenger` | Amazon SQS transport for WPPack Messenger |
-| [Scheduler](../../src/Component/Scheduler/README.md) | `wppack/scheduler` | Task scheduler with recurring and one-time message support for WordPress |
-| [EventBridgeScheduler](../../src/Component/Scheduler/Bridge/EventBridge/README.md) | `wppack/eventbridge-scheduler` | Amazon EventBridge Scheduler backend for WPPack Scheduler |
-| [Mailer](../../src/Component/Mailer/README.md) | `wppack/mailer` | Email abstraction with TransportInterface for WordPress |
-| [AmazonMailer](../../src/Component/Mailer/Bridge/Amazon/README.md) | `wppack/amazon-mailer` | Amazon SES transport for WPPack Mailer |
-| [AzureMailer](../../src/Component/Mailer/Bridge/Azure/README.md) | `wppack/azure-mailer` | Azure Communication Services Email transport for WPPack Mailer |
-| [SendGridMailer](../../src/Component/Mailer/Bridge/SendGrid/README.md) | `wppack/sendgrid-mailer` | SendGrid transport for WPPack Mailer |
+| [Messenger](./messenger/) | `wppack/messenger` | Transport-agnostic messaging bus for WordPress |
+| [SqsMessenger](./messenger/sqs-messenger.md) | `wppack/sqs-messenger` | Amazon SQS transport for WPPack Messenger |
+| [Scheduler](./scheduler/) | `wppack/scheduler` | Task scheduler with recurring and one-time message support for WordPress |
+| [EventBridgeScheduler](./scheduler/eventbridge-scheduler.md) | `wppack/eventbridge-scheduler` | Amazon EventBridge Scheduler backend for WPPack Scheduler |
+| [Mailer](./mailer/) | `wppack/mailer` | Email abstraction with TransportInterface for WordPress |
+| [AmazonMailer](./mailer/amazon-mailer.md) | `wppack/amazon-mailer` | Amazon SES transport for WPPack Mailer |
+| [AzureMailer](./mailer/azure-mailer.md) | `wppack/azure-mailer` | Azure Communication Services Email transport for WPPack Mailer |
+| [SendGridMailer](./mailer/sendgrid-mailer.md) | `wppack/sendgrid-mailer` | SendGrid transport for WPPack Mailer |
 
 ## 2. Data
 
@@ -77,27 +75,27 @@ Type-safe wrappers for the data stores WordPress uses: `$wpdb`, `wp_options`, th
 
 | Component | Package | Description |
 |-----------|---------|-------------|
-| [Database](../../src/Component/Database/README.md) | `wppack/database` | Database abstraction for WordPress |
-| [SqliteDatabase](../../src/Component/Database/Bridge/Sqlite/README.md) | `wppack/sqlite-database` | SQLite database driver for WPPack |
-| [PostgreSQLDatabase](../../src/Component/Database/Bridge/PostgreSQL/README.md) | `wppack/postgresql-database` | PostgreSQL database driver for WPPack |
-| [MySQLDataApiDatabase](../../src/Component/Database/Bridge/MySQLDataApi/README.md) | `wppack/mysql-data-api-database` | Aurora MySQL Data API database driver for WPPack |
-| [PostgreSQLDataApiDatabase](../../src/Component/Database/Bridge/PostgreSQLDataApi/README.md) | `wppack/postgresql-data-api-database` | Aurora PostgreSQL Data API database driver for WPPack |
-| [AuroraDSQLDatabase](../../src/Component/Database/Bridge/AuroraDSQL/README.md) | `wppack/aurora-dsql-database` | Aurora DSQL database driver for WPPack |
-| [Dsn](../../src/Component/Dsn/README.md) | `wppack/dsn` | Data Source Name (DSN) parser |
-| [DatabaseExport](../../src/Component/DatabaseExport/README.md) | `wppack/database-export` | Database export for WordPress |
-| [Query](../../src/Component/Query/README.md) | `wppack/query` | Query builder for WordPress |
-| [Option](../../src/Component/Option/README.md) | `wppack/option` | WordPress options wrapper |
-| [Transient](../../src/Component/Transient/README.md) | `wppack/transient` | WordPress transients wrapper |
-| [Cache](../../src/Component/Cache/README.md) | `wppack/cache` | WordPress Object Cache API wrapper |
-| [RedisCache](../../src/Component/Cache/Bridge/Redis/README.md) | `wppack/redis-cache` | Redis adapter for WPPack Cache Object Cache drop-in |
-| [ElastiCacheAuth](../../src/Component/Cache/Bridge/ElastiCacheAuth/README.md) | `wppack/elasticache-auth` | AWS ElastiCache IAM authentication for WPPack Cache |
-| [DynamoDbCache](../../src/Component/Cache/Bridge/DynamoDb/README.md) | `wppack/dynamodb-cache` | AWS DynamoDB cache adapter for WPPack Cache |
-| [MemcachedCache](../../src/Component/Cache/Bridge/Memcached/README.md) | `wppack/memcached-cache` | Memcached cache adapter for WPPack Cache |
-| [ApcuCache](../../src/Component/Cache/Bridge/Apcu/README.md) | `wppack/apcu-cache` | APCu cache adapter for WPPack Cache |
-| [Storage](../../src/Component/Storage/README.md) | `wppack/storage` | Object storage abstraction for WordPress |
-| [S3Storage](../../src/Component/Storage/Bridge/S3/README.md) | `wppack/s3-storage` | Amazon S3 adapter for WPPack Storage |
-| [AzureStorage](../../src/Component/Storage/Bridge/Azure/README.md) | `wppack/azure-storage` | Azure Blob Storage adapter for WPPack Storage |
-| [GcsStorage](../../src/Component/Storage/Bridge/Gcs/README.md) | `wppack/gcs-storage` | Google Cloud Storage adapter for WPPack Storage |
+| [Database](./database/) | `wppack/database` | Database abstraction for WordPress |
+| [SqliteDatabase](./database/sqlite-database.md) | `wppack/sqlite-database` | SQLite database driver for WPPack |
+| [PostgreSQLDatabase](./database/postgresql-database.md) | `wppack/postgresql-database` | PostgreSQL database driver for WPPack |
+| [MySQLDataApiDatabase](./database/mysql-data-api-database.md) | `wppack/mysql-data-api-database` | Aurora MySQL Data API database driver for WPPack |
+| [PostgreSQLDataApiDatabase](./database/postgresql-data-api-database.md) | `wppack/postgresql-data-api-database` | Aurora PostgreSQL Data API database driver for WPPack |
+| [AuroraDSQLDatabase](./database/aurora-dsql-database.md) | `wppack/aurora-dsql-database` | Aurora DSQL database driver for WPPack |
+| [Dsn](./dsn.md) | `wppack/dsn` | Data Source Name (DSN) parser |
+| [DatabaseExport](./database-export/) | `wppack/database-export` | Database export for WordPress |
+| [Query](./query/) | `wppack/query` | Query builder for WordPress |
+| [Option](./option/) | `wppack/option` | WordPress options wrapper |
+| [Transient](./transient/) | `wppack/transient` | WordPress transients wrapper |
+| [Cache](./cache/) | `wppack/cache` | WordPress Object Cache API wrapper |
+| [RedisCache](./cache/redis-cache.md) | `wppack/redis-cache` | Redis adapter for WPPack Cache Object Cache drop-in |
+| [ElastiCacheAuth](./cache/elasticache-auth.md) | `wppack/elasticache-auth` | AWS ElastiCache IAM authentication for WPPack Cache |
+| [DynamoDbCache](./cache/dynamodb-cache.md) | `wppack/dynamodb-cache` | AWS DynamoDB cache adapter for WPPack Cache |
+| [MemcachedCache](./cache/memcached-cache.md) | `wppack/memcached-cache` | Memcached cache adapter for WPPack Cache |
+| [ApcuCache](./cache/apcu-cache.md) | `wppack/apcu-cache` | APCu cache adapter for WPPack Cache |
+| [Storage](./storage/) | `wppack/storage` | Object storage abstraction for WordPress |
+| [S3Storage](./storage/s3-storage.md) | `wppack/s3-storage` | Amazon S3 adapter for WPPack Storage |
+| [AzureStorage](./storage/azure-storage.md) | `wppack/azure-storage` | Azure Blob Storage adapter for WPPack Storage |
+| [GcsStorage](./storage/gcs-storage.md) | `wppack/gcs-storage` | Google Cloud Storage adapter for WPPack Storage |
 
 ## 3. Content
 
@@ -105,14 +103,14 @@ WordPress content types: posts, taxonomies, comments, media, menus, blocks, and 
 
 | Component | Package | Description |
 |-----------|---------|-------------|
-| [PostType](../../src/Component/PostType/README.md) | `wppack/post-type` | Custom post type management for WordPress |
-| [Taxonomy](../../src/Component/Taxonomy/README.md) | `wppack/taxonomy` | Taxonomy management for WordPress |
-| [Comment](../../src/Component/Comment/README.md) | `wppack/comment` | Comment system for WordPress |
-| [Media](../../src/Component/Media/README.md) | `wppack/media` | Media library and attachment management for WordPress |
-| [NavigationMenu](../../src/Component/NavigationMenu/README.md) | `wppack/navigation-menu` | Menu management for WordPress |
-| [Block](../../src/Component/Block/README.md) | `wppack/block` | Gutenberg block framework for WordPress |
-| [Feed](../../src/Component/Feed/README.md) | `wppack/feed` | RSS/Atom feed for WordPress |
-| [OEmbed](../../src/Component/OEmbed/README.md) | `wppack/oembed` | oEmbed for WordPress |
+| [PostType](./post-type/) | `wppack/post-type` | Custom post type management for WordPress |
+| [Taxonomy](./taxonomy/) | `wppack/taxonomy` | Taxonomy management for WordPress |
+| [Comment](./comment.md) | `wppack/comment` | Comment system for WordPress |
+| [Media](./media/) | `wppack/media` | Media library and attachment management for WordPress |
+| [NavigationMenu](./navigation-menu/) | `wppack/navigation-menu` | Menu management for WordPress |
+| [Block](./block.md) | `wppack/block` | Gutenberg block framework for WordPress |
+| [Feed](./feed/) | `wppack/feed` | RSS/Atom feed for WordPress |
+| [OEmbed](./oembed/) | `wppack/oembed` | oEmbed for WordPress |
 
 ## 4. Identity & Security
 
@@ -120,15 +118,15 @@ Who can touch what, and where: users, capabilities, authentication providers, CS
 
 | Component | Package | Description |
 |-----------|---------|-------------|
-| [User](../../src/Component/User/README.md) | `wppack/user` | User management for WordPress |
-| [Role](../../src/Component/Role/README.md) | `wppack/role` | User role management for WordPress |
-| [Security](../../src/Component/Security/README.md) | `wppack/security` | Authentication and authorization framework for WordPress |
-| [SamlSecurity](../../src/Component/Security/Bridge/SAML/README.md) | `wppack/saml-security` | SAML 2.0 SP authentication for WPPack Security |
-| [OAuthSecurity](../../src/Component/Security/Bridge/OAuth/README.md) | `wppack/oauth-security` | OAuth 2.0 / OpenID Connect authentication for WPPack Security |
-| [PasskeySecurity](../../src/Component/Security/Bridge/Passkey/README.md) | `wppack/passkey-security` | WebAuthn/Passkey authentication bridge for WPPack Security |
-| [Nonce](../../src/Component/Nonce/README.md) | `wppack/nonce` | CSRF token management for WordPress |
-| [Scim](../../src/Component/Scim/README.md) | `wppack/scim` | SCIM 2.0 provisioning for WordPress |
-| [Site](../../src/Component/Site/README.md) | `wppack/site` | Multisite management for WordPress (blog switching, context, site queries) |
+| [User](./user/) | `wppack/user` | User management for WordPress |
+| [Role](./role/) | `wppack/role` | User role management for WordPress |
+| [Security](./security/) | `wppack/security` | Authentication and authorization framework for WordPress |
+| [SamlSecurity](./security/saml-security.md) | `wppack/saml-security` | SAML 2.0 SP authentication for WPPack Security |
+| [OAuthSecurity](./security/oauth-security.md) | `wppack/oauth-security` | OAuth 2.0 / OpenID Connect authentication for WPPack Security |
+| [PasskeySecurity](./security/passkey-security.md) | `wppack/passkey-security` | WebAuthn/Passkey authentication bridge for WPPack Security |
+| [Nonce](./nonce/) | `wppack/nonce` | CSRF token management for WordPress |
+| [Scim](./scim/) | `wppack/scim` | SCIM 2.0 provisioning for WordPress |
+| [Site](./site/) | `wppack/site` | Multisite management for WordPress (blog switching, context, site queries) |
 
 ## 5. HTTP
 
@@ -136,12 +134,12 @@ Primitives for HTTP input and output, and dispatch for URLs, REST, Ajax, and sho
 
 | Component | Package | Description |
 |-----------|---------|-------------|
-| [HttpFoundation](../../src/Component/HttpFoundation/README.md) | `wppack/http-foundation` | HTTP request and response abstraction for WordPress |
-| [HttpClient](../../src/Component/HttpClient/README.md) | `wppack/http-client` | PSR-18 HTTP client wrapping WordPress HTTP API |
-| [Routing](../../src/Component/Routing/README.md) | `wppack/routing` | URL routing for WordPress |
-| [Rest](../../src/Component/Rest/README.md) | `wppack/rest` | REST API framework for WordPress |
-| [Ajax](../../src/Component/Ajax/README.md) | `wppack/ajax` | Ajax handler utilities for WordPress |
-| [Shortcode](../../src/Component/Shortcode/README.md) | `wppack/shortcode` | Shortcode framework for WordPress |
+| [HttpFoundation](./http-foundation/) | `wppack/http-foundation` | HTTP request and response abstraction for WordPress |
+| [HttpClient](./http-client/) | `wppack/http-client` | PSR-18 HTTP client wrapping WordPress HTTP API |
+| [Routing](./routing/) | `wppack/routing` | URL routing for WordPress |
+| [Rest](./rest/) | `wppack/rest` | REST API framework for WordPress |
+| [Ajax](./ajax/) | `wppack/ajax` | Ajax handler utilities for WordPress |
+| [Shortcode](./shortcode/) | `wppack/shortcode` | Shortcode framework for WordPress |
 
 ## 6. Presentation
 
@@ -149,15 +147,15 @@ Templates, assets, themes, and widgets for the front end, plus text processing f
 
 | Component | Package | Description |
 |-----------|---------|-------------|
-| [Templating](../../src/Component/Templating/README.md) | `wppack/templating` | Template engine for WordPress |
-| [TwigTemplating](../../src/Component/Templating/Bridge/Twig/README.md) | `wppack/twig-templating` | Twig bridge for WPPack Templating |
-| [Asset](../../src/Component/Asset/README.md) | `wppack/asset` | Asset management (scripts and styles) for WordPress |
-| [Theme](../../src/Component/Theme/README.md) | `wppack/theme` | Theme development framework for WordPress |
-| [Widget](../../src/Component/Widget/README.md) | `wppack/widget` | Widget system for WordPress |
-| [Translation](../../src/Component/Translation/README.md) | `wppack/translation` | Internationalization for WordPress |
-| [Escaper](../../src/Component/Escaper/README.md) | `wppack/escaper` | Output escaping for WordPress |
-| [Sanitizer](../../src/Component/Sanitizer/README.md) | `wppack/sanitizer` | Data sanitization for WordPress |
-| [Mime](../../src/Component/Mime/README.md) | `wppack/mime` | MIME type detection and extension mapping with WordPress integration |
+| [Templating](./templating/) | `wppack/templating` | Template engine for WordPress |
+| [TwigTemplating](./templating/twig-templating.md) | `wppack/twig-templating` | Twig bridge for WPPack Templating |
+| [Asset](./asset/) | `wppack/asset` | Asset management (scripts and styles) for WordPress |
+| [Theme](./theme/) | `wppack/theme` | Theme development framework for WordPress |
+| [Widget](./widget/) | `wppack/widget` | Widget system for WordPress |
+| [Translation](./translation/) | `wppack/translation` | Internationalization for WordPress |
+| [Escaper](./escaper/) | `wppack/escaper` | Output escaping for WordPress |
+| [Sanitizer](./sanitizer/) | `wppack/sanitizer` | Data sanitization for WordPress |
+| [Mime](./mime/) | `wppack/mime` | MIME type detection and extension mapping with WordPress integration |
 
 ## 7. Admin
 
@@ -165,10 +163,10 @@ UI and dispatch for wp-admin: menu registration, the Settings API, dashboard wid
 
 | Component | Package | Description |
 |-----------|---------|-------------|
-| [Admin](../../src/Component/Admin/README.md) | `wppack/admin` | Administration utilities for WordPress |
-| [Setting](../../src/Component/Setting/README.md) | `wppack/setting` | Settings management for WordPress |
-| [DashboardWidget](../../src/Component/DashboardWidget/README.md) | `wppack/dashboard-widget` | Dashboard widget for WordPress |
-| [SiteHealth](../../src/Component/SiteHealth/README.md) | `wppack/site-health` | Attribute-based site health checks for WordPress |
+| [Admin](./admin/) | `wppack/admin` | Administration utilities for WordPress |
+| [Setting](./setting/) | `wppack/setting` | Settings management for WordPress |
+| [DashboardWidget](./dashboard-widget/) | `wppack/dashboard-widget` | Dashboard widget for WordPress |
+| [SiteHealth](./site-health/) | `wppack/site-health` | Attribute-based site health checks for WordPress |
 
 ## 8. Utility
 
@@ -176,9 +174,9 @@ General-purpose tools that are independent of the WordPress domain and used by t
 
 | Component | Package | Description |
 |-----------|---------|-------------|
-| [Serializer](../../src/Component/Serializer/README.md) | `wppack/serializer` | Object serialization with normalizer chain |
-| [OptionsResolver](../../src/Component/OptionsResolver/README.md) | `wppack/options-resolver` | WordPress-aware options resolver extending Symfony OptionsResolver |
-| [Wpress](../../src/Component/Wpress/README.md) | `wppack/wpress` | All-in-One WP Migration .wpress archive format handling |
+| [Serializer](./serializer/) | `wppack/serializer` | Object serialization with normalizer chain |
+| [OptionsResolver](./options-resolver/) | `wppack/options-resolver` | WordPress-aware options resolver extending Symfony OptionsResolver |
+| [Wpress](./wpress/) | `wppack/wpress` | All-in-One WP Migration .wpress archive format handling |
 
 ## Namespace
 

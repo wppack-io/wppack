@@ -193,7 +193,7 @@ The ACS, SLO and metadata URLs are built from the main site's URL. Register only
 
 ## Configuration from IdP metadata
 
-`IdpMetadataParser` reads the `IdpSettings` (Entity ID, SSO URL, SLO URL and certificate) from the IdP metadata XML. See the [saml-security documentation](../ja/components/security/saml-security.md#idp-メタデータの取り込み) (Japanese) for details.
+`IdpMetadataParser` reads the `IdpSettings` (Entity ID, SSO URL, SLO URL and certificate) from the IdP metadata XML. See the [saml-security documentation](../components/security/saml-security.md#importing-idp-metadata) for details.
 
 > [!NOTE]
 > The settings page cannot import IdP metadata. Set the values you read as constants or on the settings page. The SP metadata for the IdP is available from "Download SP Metadata" on the settings page or at `/saml/metadata`.
@@ -330,7 +330,7 @@ final class CustomSamlMapper
 }
 ```
 
-See the [saml-security documentation](../ja/components/security/saml-security.md#属性マッピングのカスタマイズ) (Japanese) for details.
+See the [saml-security documentation](../components/security/saml-security.md#customizing-the-attribute-mapping) for details.
 
 ## Security considerations
 

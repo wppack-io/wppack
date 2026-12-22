@@ -1,6 +1,8 @@
-## Named Hook 属性
+# Templating Named Hook 属性
 
-Templating コンポーネントは `the_content` / `the_title` フィルター用の Named Hook 属性も提供します:
+[English](../../../components/hook/templating.md) | 日本語
+
+Hook コンポーネントは `the_content` / `the_title` フィルター用の Named Hook 属性を提供します:
 
 ```php
 use WPPack\Component\Hook\Attribute\Templating\Filter\TheContentFilter;

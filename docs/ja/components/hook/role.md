@@ -1,17 +1,19 @@
-## Named Hook アトリビュート
+# Role Named Hook アトリビュート
+
+[English](../../../components/hook/role.md) | 日本語
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Role/Subscriber/`
 
-### 権限フィルタリング
+## 権限フィルタリング
 
-#### #[UserHasCapFilter]
+### #[UserHasCapFilter]
 
 ランタイムで権限を動的に付与・拒否します。
 
 **WordPress Hook:** `user_has_cap`
 
 ```php
-use WPPack\Component\Hook\Attribute\Role\UserHasCapFilter;
+use WPPack\Component\Hook\Attribute\Role\Filter\UserHasCapFilter;
 
 class CapabilityManager
 {
@@ -40,14 +42,14 @@ class CapabilityManager
 }
 ```
 
-#### #[MapMetaCapFilter]
+### #[MapMetaCapFilter]
 
 メタ権限をプリミティブ権限にマッピングします。
 
 **WordPress Hook:** `map_meta_cap`
 
 ```php
-use WPPack\Component\Hook\Attribute\Role\MapMetaCapFilter;
+use WPPack\Component\Hook\Attribute\Role\Filter\MapMetaCapFilter;
 
 class MetaCapabilityMapper
 {
@@ -78,19 +80,24 @@ class MetaCapabilityMapper
 }
 ```
 
-### ロール割り当てフック
+## ロール割り当てフック
 
-#### #[SetUserRoleAction]
+### #[SetUserRoleAction]
 
 ユーザーのロールが変更された時にアクションを実行します。
 
 **WordPress Hook:** `set_user_role`
 
 ```php
-use WPPack\Component\Hook\Attribute\Role\SetUserRoleAction;
+use Psr\Log\LoggerInterface;
+use WPPack\Component\Hook\Attribute\Role\Action\SetUserRoleAction;
 
 class RoleChangeHandler
 {
+    public function __construct(
+        private readonly LoggerInterface $logger,
+    ) {}
+
     #[SetUserRoleAction(priority: 10)]
     public function handleRoleChange(int $userId, string $role, array $oldRoles): void
     {
@@ -107,7 +114,7 @@ class RoleChangeHandler
 }
 ```
 
-### Hook Attribute 一覧
+## Hook Attribute 一覧
 
 ```php
 // 権限フィルタリング

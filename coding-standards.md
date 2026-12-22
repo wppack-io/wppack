@@ -174,10 +174,10 @@ as individual repositories via `splitsh-lite`.
 - `src/Component/{Name}/README.md` — concise package overview only: a
   one-paragraph description, install command, one or two minimal usage
   snippets, and a pointer to the full docs. Keep under ~60 lines.
-- `docs/ja/components/{name}.md` (or `docs/ja/components/{name}/`) —
+- `docs/components/{name}.md` (or `docs/components/{name}/`), with the
+  Japanese version at the same path under `docs/ja/components/` —
   authoritative reference: scope, grammar / API detail, corner cases,
-  integration examples, design notes. Japanese only for now; an English
-  version goes to the same path under `docs/components/`.
+  integration examples, design notes.
 
 The package README is the first thing a user sees on Packagist. Keep it
 scannable. Everything that someone might want to look up twice belongs in
@@ -189,9 +189,14 @@ scannable. Everything that someone might want to look up twice belongs in
   (`docs/plugins/x.md` ↔ `docs/ja/plugins/x.md`). No Japanese text outside
   `docs/ja/`.
 - `README.md` (Japanese: `docs/ja/introduction.md`), `plugins/`, `guides/`,
-  `architecture/` and `components/README.md` exist in both languages. Change
-  both in the same commit; each page links to the other under its title.
-- Japanese only: the component references, `wordpress/`,
+  `architecture/` and `components/` exist in both languages. Change both in
+  the same commit; each page links to the other under its title.
+- **The documentation always describes the current code.** A commit that
+  changes something a page describes (API, defaults, options, hooks,
+  behaviour, requirements) updates that page, in both languages, in the same
+  commit. Pages describe what exists; anything not implemented is marked as
+  such.
+- Japanese only: `wordpress/`,
   `architecture/maintainer-notes.md` and `project-evaluation.md`. English pages
   that link to them mark the link "(Japanese)".
 - Package READMEs (`src/**/README.md`) are English.
@@ -377,7 +382,8 @@ Register the new package in:
 - `codecov.yml` — `individual_components` entry
 - `docs/components/README.md` and `docs/ja/components/README.md` — catalogue
   table under the correct category
-- `docs/ja/components/{name}/` — component documentation (if introducing one)
+- `docs/components/{name}/` and `docs/ja/components/{name}/` — component
+  documentation
 
 ## Adding a Plugin
 

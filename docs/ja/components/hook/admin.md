@@ -1,5 +1,7 @@
 # Admin Named Hook アトリビュート
 
+[English](../../../components/hook/admin.md) | 日本語
+
 WordPress 管理画面に関連するフック（メニュー登録、通知表示、スクリプト読み込み、カラムカスタマイズなど）の Named Hook アトリビュートです。
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Admin/Subscriber/`

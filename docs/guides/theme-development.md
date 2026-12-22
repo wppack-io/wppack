@@ -8,11 +8,11 @@ This is a practical guide to building a WordPress theme from scratch with WPPack
 
 | Component | Role |
 |--------------|------|
-| [Kernel](../ja/components/kernel/README.md) (Japanese) | Application bootstrap and lifecycle management |
-| [DependencyInjection](../ja/components/dependency-injection/README.md) (Japanese) | Service container, auto-discovery |
-| [EventDispatcher](../ja/components/event-dispatcher/README.md) (Japanese) | PSR-14 event system (**recommended for new code**) |
-| [Hook](../ja/components/hook/README.md) (Japanese) | Attribute-based action/filter registration |
-| [Theme Named Hooks](../ja/components/hook/theme.md) (Japanese) | Named Hook attributes for themes (in the Hook component) |
+| [Kernel](../components/kernel/README.md) | Application bootstrap and lifecycle management |
+| [DependencyInjection](../components/dependency-injection/README.md) | Service container, auto-discovery |
+| [EventDispatcher](../components/event-dispatcher/README.md) | PSR-14 event system (**recommended for new code**) |
+| [Hook](../components/hook/README.md) | Attribute-based action/filter registration |
+| [Theme Named Hooks](../components/hook/theme.md) | Named Hook attributes for themes (in the Hook component) |
 
 > [!NOTE]
 > Prefer **EventDispatcher** for new code. For details, see [Registering Events and Hooks in the plugin development guide](plugin-development.md#registering-events-and-hooks).
@@ -439,7 +439,7 @@ final class WidgetAreas
 }
 ```
 
-→ Details: [Theme Named Hooks](../ja/components/hook/theme.md) (Japanese)
+→ Details: [Theme Named Hooks](../components/hook/theme.md)
 
 ### Full Example: A Classic Theme with Customizer Support
 
@@ -727,7 +727,7 @@ final class BlockStyles
 
 ### Working with the Block Component
 
-Use the [Block Named Hooks](../ja/components/hook/block.md) (Japanese) of the Hook component to manage assets specific to the block editor.
+Use the [Block Named Hooks](../components/hook/block.md) of the Hook component to manage assets specific to the block editor.
 
 ```php
 <?php

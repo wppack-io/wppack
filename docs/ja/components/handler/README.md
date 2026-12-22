@@ -1,5 +1,7 @@
 # Handler
 
+[English](../../../components/handler/README.md) | 日本語
+
 モダン PHP リクエストハンドラー。WordPress のフロントコントローラーとして、リクエストルーティング・静的ファイル配信・セキュリティチェックを一元管理する。
 
 ## インストール
@@ -26,13 +28,19 @@ if ($result !== null) {
 
 `run()` メソッドが以下のライフサイクルを一貫して管理する:
 
-1. Request がなければ `createFromGlobals()` で生成
-2. 環境セットアップ（Lambda ディレクトリ作成等）
+1. 環境セットアップ（Lambda ディレクトリ作成等）
+2. Request がなければ `createFromGlobals()` で生成
 3. プロセッサチェーンによるリクエスト処理
 4. 静的ファイルやリダイレクトは即座にレスポンス送信し `null` を返す
 5. PHP ファイルの場合は `$_SERVER` 変数を準備
 6. Kernel が利用可能なら `Kernel::create($request)` で Request を引き渡し
 7. 解決されたファイルパスを返す — 呼び出し元がグローバルスコープで `require` する
+
+処理中の例外は `run()` が捕捉し、レスポンスを送信して `null` を返す。`SecurityException` は 403、`FileNotFoundException` は 404、その他の `Exception` は 500 になる。500 の場合は、`Handler` の第2引数に渡した PSR-3 ロガーにエラーを記録する:
+
+```php
+$handler = new Handler($config, $logger);
+```
 
 ## プロセッサチェーン
 
@@ -55,9 +63,14 @@ if ($result !== null) {
 - `false` — チェーンを停止し、レスポンスを送信しない（サーバーに委譲。例: PHP 内蔵サーバーの静的ファイル直接配信）
 - `null` — 現在のリクエストのまま次のプロセッサに進む
 
+> [!NOTE]
+> `StaticFileProcessor` は MIME 型の判定に WordPress の `wp_check_filetype()` を使う。`run()` は WordPress の読み込み前に実行されるため、PHP 内蔵サーバー（ファイル配信をサーバーに委譲する）以外の環境では、静的ファイルは Web サーバーや CDN から直接配信する。
+
 ## 設定
 
 ```php
+use WPPack\Component\Handler\Configuration;
+
 $config = new Configuration([
     'web_root'        => __DIR__,
     'wordpress_index' => '/index.php',
@@ -75,6 +88,20 @@ $config = new Configuration([
 
 ドット記法で値にアクセス可能: `$config->get('security.check_symlinks')`
 
+| キー | デフォルト | 説明 |
+|------|-----------|------|
+| `web_root` | `getcwd()` | Web ルートディレクトリ |
+| `wordpress_index` | `'/index.php'` | WordPress のエントリーポイント（Web ルートからのパス） |
+| `wp_directory` | `'/wp'` | WordPress コアのディレクトリ。標準のプロセッサは参照しない |
+| `index_files` | `['index.php', 'index.html', 'index.htm']` | ディレクトリのインデックスファイル |
+| `multisite` | `false` | マルチサイトの URL 書き換え |
+| `lambda` | 自動検出 | Lambda モード |
+| `security.allow_directory_listing` | `false` | インデックスファイルの無いディレクトリの一覧を表示する |
+| `security.check_symlinks` | `true` | ファイルの実パスを解決して検証する |
+| `security.blocked_patterns` | 下記 | 403 を返すパスの正規表現 |
+
+`blocked_patterns` のデフォルトは `/\.git/`、`/\.env/`、`/\.htaccess/`、`/composer\.(json|lock)/`、`/wp-config\.php/`、`/readme\.(txt|html|md)/i`。指定するとデフォルトに追加されず、全体が置き換わる。
+
 ## マルチサイト
 
 ### シンプルモード
@@ -82,6 +109,7 @@ $config = new Configuration([
 ```php
 $config = new Configuration(['multisite' => true]);
 // デフォルトパターン: #^/[_0-9a-zA-Z-]+(/wp-.*)#
+// デフォルトの置換:   /wp$1
 ```
 
 ### カスタムパターン
@@ -98,7 +126,7 @@ $config = new Configuration([
 
 ## Lambda サポート
 
-Lambda 環境は自動検出される（`AWS_LAMBDA_FUNCTION_NAME` 等の環境変数）。`setup()` 時に `/tmp` 配下のディレクトリを自動作成する。
+Lambda 環境は自動検出される（`$_ENV` の `AWS_LAMBDA_FUNCTION_NAME`、`LAMBDA_TASK_ROOT`、`_HANDLER` のいずれか）。`run()` の開始時に `/tmp/uploads`、`/tmp/cache`、`/tmp/sessions` を自動作成する。
 
 ```php
 // 手動制御
@@ -117,7 +145,11 @@ $config = new Configuration([
 ## カスタムプロセッサ
 
 ```php
+use WPPack\Component\Handler\Configuration;
+use WPPack\Component\Handler\Handler;
 use WPPack\Component\Handler\Processor\ProcessorInterface;
+use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\HttpFoundation\Response;
 
 class MaintenanceProcessor implements ProcessorInterface
 {
@@ -130,15 +162,20 @@ class MaintenanceProcessor implements ProcessorInterface
     }
 }
 
+$handler = new Handler($config);
 $handler->addProcessor(new MaintenanceProcessor(), priority: 1);
 ```
+
+`priority` はチェーン内の挿入位置（0 始まり）。`0` は先頭、`1` は `SecurityProcessor` の直後になる。デフォルトの `100` では末尾（`WordPressProcessor` の後）に追加される。
 
 ## セキュリティ
 
 - ディレクトリトラバーサル防止（`../`、エンコード済みパターン）
 - Null バイトインジェクション防止
-- シンボリックリンク検証（Web ルート外への脱出防止）
+- Web ルート外のパスの拒否（Web ルート内に置かれたシンボリックリンクは、リンク先が外にあっても許可される）
 - 設定可能なブロックパターン（`.git`、`.env`、`wp-config.php` 等）
+
+違反したリクエストには 403 を返す。
 
 ## 依存関係
 

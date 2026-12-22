@@ -1,5 +1,7 @@
 # Debug コンポーネント
 
+[English](../../../components/debug/README.md) | 日本語
+
 > [!WARNING]
 > **このコンポーネントは開発環境専用です。**
 >
@@ -8,15 +10,16 @@
 > - `ipWhitelist` と `roleWhitelist` を適切に設定し、アクセスを制限してください。
 > - ステージング環境では `enabled: false` をデフォルトとし、必要時のみ有効化することを推奨します。
 
-Debug コンポーネントは、Symfony スタイルの Web デバッグツールバーと美麗なエラーページを WordPress 環境で提供します。完全オリジナルの UI を `wp_footer` にレンダリングし、拡張可能なコレクター・パネルレンダラーシステムによるプロファイリング・モニタリング機能を備えています。
+Debug コンポーネントは、Symfony スタイルの Web デバッグツールバーと美麗なエラーページを WordPress 環境で提供します。完全オリジナルの UI を `wp_footer` / `admin_footer` にレンダリングし、拡張可能なコレクター・パネルレンダラーシステムによるプロファイリング・モニタリング機能を備えています。
 
 ## このコンポーネントの機能
 
 - **オリジナル Web デバッグツールバー** — ページ下部に固定表示、インライン CSS/JS で外部アセット不要
-- **美麗なエラーページ** — ダークテーマ、コードコンテキスト付きスタックトレース、リクエスト/環境情報タブ
+- **美麗なエラーページ** — コードコンテキスト付きスタックトレース、previous exception の表示、テキストのコピーボタン
 - **データベースクエリ分析** — クエリ数、合計時間、重複・スロークエリ検出、最適化サジェスチョン
 - **メモリ使用量トラッキング** — スナップショットベースの計測、メモリリミットとの比率表示
 - **実行時間計測** — WordPress ライフサイクルフェーズ別タイミング、Stopwatch によるカスタム計測
+- **`WP_Error` の追跡** — リクエスト中に作られた `WP_Error` のコード・メッセージ・発生箇所
 - **キャッシュ統計** — オブジェクトキャッシュのヒット率、トランジェント操作追跡
 - **拡張可能なコレクターシステム** — `#[AsDataCollector]` アトリビュートによるカスタムコレクター登録
 - **パネルレンダラーシステム** — `#[AsPanelRenderer]` アトリビュートによるカスタムパネル登録
@@ -53,9 +56,8 @@ echo 'Time: ' . (microtime(true) - $start);
 use WPPack\Component\Debug\DebugConfig;
 use WPPack\Component\Debug\Profiler\Profiler;
 use WPPack\Component\Stopwatch\Stopwatch;
-use WPPack\Component\Debug\Toolbar\ToolbarSubscriber;
 
-// 設定 — 環境変数 or コンストラクタ引数
+// 設定 — コンストラクタ引数で渡す
 $config = new DebugConfig(enabled: true, showToolbar: true);
 
 // Stopwatch で任意の処理を計測
@@ -67,12 +69,12 @@ echo $event->duration; // ms
 
 // Profiler でクロージャをプロファイリング
 $profiler = new Profiler($stopwatch);
-$result = $profiler->profile('order.create', function () {
+$result = $profiler->profile('order.create', function () use ($data) {
     return createOrder($data);
 });
 
-// ツールバーは wp_footer で自動レンダリング
-// エラーページは set_exception_handler で自動表示
+// ツールバーは ToolbarSubscriber::register() を呼ぶと wp_footer でレンダリング
+// エラーページは ExceptionHandler::register() を呼ぶと未キャッチ例外で表示
 ```
 
 ## コア機能
@@ -95,6 +97,8 @@ $config->shouldShowToolbar();   // isAccessAllowed + showToolbar + !ajax/cron/RE
 $config->isAllowedIp($ip);     // IP ホワイトリストチェック
 $config->isAllowedRole();      // ロールホワイトリストチェック
 ```
+
+`WP_DEBUG` が `false` に定義されているとき、または `wp_get_environment_type()` が `'production'` のとき、`isEnabled()` は `false` を返します。`roleWhitelist` を空配列にするとロールのチェックを行いません。
 
 ### Stopwatch（タイマー計測）
 
@@ -133,7 +137,7 @@ use WPPack\Component\Stopwatch\Stopwatch;
 
 $profiler = new Profiler(new Stopwatch());
 
-// 戻り値はクロージャの結果
+// 戻り値はクロージャの結果。第3引数でカテゴリを指定できる（デフォルト: 'default'）
 $user = $profiler->profile('user.fetch', function () use ($id) {
     return $database->find('users', $id);
 });
@@ -178,31 +182,32 @@ echo $profile->getTime();
 | コレクター | 名前 | Indicator 表示 | 説明 |
 |-----------|------|---------------|------|
 | `RequestDataCollector` | request | Method + Status | HTTP リクエスト/レスポンス情報 |
-| `StopwatchDataCollector` | stopwatch | Total time | WP ライフサイクルフェーズ別タイミング |
+| `StopwatchDataCollector` | stopwatch | —（アイコンのみ） | WP ライフサイクルフェーズ別タイミング |
 | `MemoryDataCollector` | memory | Peak memory | メモリ使用量スナップショット |
 | `DatabaseDataCollector` | database | 合計秒数 | クエリ分析（重複/スロー検出） |
 | `CacheDataCollector` | cache | Hit rate | オブジェクトキャッシュ統計 |
 | `HttpClientDataCollector` | http_client | リクエスト数 | 外部 HTTP リクエスト（タイミング/ステータス） |
 | `RouterDataCollector` | router | テンプレート名 | マッチしたルール・テンプレート・クエリ変数 |
 | `PluginDataCollector` | plugin | プラグイン数 | アクティブプラグイン情報 |
-| `ThemeDataCollector` | theme | テーマ名 | アクティブテーマ情報 |
-| `EventDataCollector` | event | フック発火数 | WordPress フックモニタリング |
-| `AjaxDataCollector` | ajax | AJAX 数 | WordPress AJAX リクエスト追跡 |
-| `RestDataCollector` | rest | エンドポイント数 | REST API エンドポイント情報 |
-| `AssetDataCollector` | asset | アセット数 | スクリプト/スタイルシートの登録・出力状況 |
-| `AdminDataCollector` | admin | 管理ページ | 管理画面情報 |
+| `ThemeDataCollector` | theme | —（アイコンのみ） | アクティブテーマ情報 |
+| `EventDataCollector` | event | フックの合計秒数 | WordPress フックモニタリング |
+| `AjaxDataCollector` | ajax | AJAX 数 | 登録済み AJAX アクションと、ページから送られた `admin-ajax.php` リクエスト |
+| `RestDataCollector` | rest | —（アイコンのみ） | REST API エンドポイント情報 |
+| `AssetDataCollector` | asset | エンキュー数 | スクリプト/スタイルシートの登録・エンキュー状況 |
+| `AdminDataCollector` | admin | スクリーン ID | 管理画面情報 |
 | `LoggerDataCollector` | logger | ログ数 | ログメッセージ・PHP エラー・非推奨警告 |
-| `DumpDataCollector` | dump | dump 数 | dump() 呼び出しキャプチャ |
+| `DumpDataCollector` | dump | dump 数 | `capture()` に渡した変数のダンプ |
 | `MailDataCollector` | mail | メール数 | wp_mail() 送信メール追跡 |
 | `SecurityDataCollector` | security | ユーザー名 | 現在のユーザー・ロール・権限 |
+| `WpErrorDataCollector` | wp_error | エラー数 | リクエスト中に発生した `WP_Error` |
 | `WidgetDataCollector` | widget | ウィジェット数 | 登録済みウィジェット情報 |
 | `ContainerDataCollector` | container | サービス数 | DI コンテナのサービス情報 |
 | `ShortcodeDataCollector` | shortcode | ショートコード数 | 登録済みショートコード情報 |
 | `FeedDataCollector` | feed | フィード数 | RSS/Atom フィード情報 |
-| `EnvironmentDataCollector` | environment | 環境タイプ | PHP/サーバー環境情報 |
-| `SchedulerDataCollector` | scheduler | タスク数 | スケジュールタスク情報 |
+| `EnvironmentDataCollector` | environment | PHP バージョン + サーバー | PHP/サーバー/実行環境の情報 |
+| `SchedulerDataCollector` | scheduler | WP-Cron イベント数 | WP-Cron と Action Scheduler の情報 |
 | `TranslationDataCollector` | translation | 未翻訳数 | テキストドメイン・翻訳漏れ検出 |
-| `WordPressDataCollector` | wordpress | WP version | 環境情報（PHP, WP, プラグイン） |
+| `WordPressDataCollector` | wordpress | WP version | WordPress のバージョン・環境タイプ・デバッグ定数 |
 
 > 各コレクターの詳細（収集データ、Indicator 色の基準、WordPress フック等）は [collectors.md](./collectors.md) を参照してください。
 
@@ -217,15 +222,15 @@ HTTP リクエスト/レスポンス情報を収集。
 - `wp_headers` フィルターでレスポンスヘッダーをキャプチャ
 - `http_api_debug` アクションで外部 HTTP API 呼び出しも追跡
 - 機密データ自動マスク: `$_POST` / `$_COOKIE` 内のパスワード・トークン・API キー等、`Authorization` / `Cookie` 等のヘッダー
-- Indicator 色: green（2xx）、yellow（3xx）、red（4xx/5xx）
+- Indicator 色: green（3xx 未満）、yellow（3xx）、red（4xx/5xx）
 
 #### DatabaseDataCollector
 
-WordPress クエリログを分析。`SAVEQUERIES` 有効時に動作。
+WordPress クエリログを分析。`SAVEQUERIES` 有効時に動作（Debug コンポーネントは `SAVEQUERIES` を定義しません）。
 
 - `log_query_custom_data` フィルターでリアルタイム収集
 - `$wpdb->queries` からのフォールバック一括収集
-- 重複クエリ検出（同一 SQL が複数回実行）
+- 重複クエリ検出（同一の SQL とパラメータの組み合わせが複数回実行）
 - スロークエリ検出（>100ms）
 - 最適化サジェスチョン自動生成
 - Indicator 色: green（<0.5s）、yellow（<1s）、red（>=1s）
@@ -248,14 +253,16 @@ $collector->takeSnapshot('after_heavy_operation');
 // wp_loaded, template_redirect, wp_footer, shutdown
 ```
 
+`wp_footer` と `shutdown` のスナップショットはツールバーの描画（`wp_footer` の priority 9999）より後に撮られるため、ページ下部のツールバーには出ません。
+
 - Indicator 色: green（<70% of limit）、yellow（<90%）、red（>=90%）
 
 #### CacheDataCollector
 
 WordPress オブジェクトキャッシュの統計を収集。
 
-- `$wp_object_cache->cache_hits` / `cache_misses` から取得
-- `setted_transient`, `deleted_transient` フックでトランジェント操作も追跡
+- `$wp_object_cache` に `getMetrics()` があればその値、なければ `cache_hits` / `cache_misses` から取得
+- `set_transient`, `deleted_transient`, `set_site_transient`, `deleted_site_transient` フックでトランジェント操作も追跡
 - Indicator 色: green（>=80%）、yellow（>=50%）、red（<50%）
 
 ### カスタムコレクターの作成
@@ -311,31 +318,31 @@ final class ApiCallsDataCollector extends AbstractDataCollector
 
 ## パネルレンダラー
 
-ツールバーの各パネル（インジケーター + サイドバーパネル）は、`RendererInterface` を実装するパネルレンダラーが描画します。`AbstractPanelRenderer` を継承することで、テーブル・パフォーマンスカード・タイムライン等の豊富な UI ヘルパーを利用できます。
+ツールバーの各パネル（インジケーター + サイドバーパネル）は、`AbstractPanelRenderer` を継承し `RendererInterface` を実装するパネルレンダラーが描画します。`AbstractPanelRenderer` からは、コレクターのデータ、フォーマッター（`getFormatters()`）、テーブル・パフォーマンスカード・タイムライン等の部分テンプレートを描く `getPhpRenderer()` を利用できます。
 
 ```
 DataCollector → Profile → PanelRenderer → ToolbarRenderer → HTML
 ```
 
-組み込みパネルレンダラーは 28 個。`PerformancePanelRenderer` のように複数コレクターのデータを集約するパネルや、`GenericPanelRenderer`（専用レンダラーがないコレクターのフォールバック）もあります。
+組み込みパネルレンダラーは 30 個。`PerformancePanelRenderer` のように複数コレクターのデータを集約するパネルや、`GenericPanelRenderer`（専用レンダラーがないコレクターのフォールバック）もあります。
 
 カスタムパネルレンダラーの作成方法やアーキテクチャの詳細は [toolbar.md](./toolbar.md) を参照してください。
 
 ## エラーハンドラー
 
-Debug コンポーネントは 4 つのエラーハンドラーを提供します。すべてのハンドラーは「統一アーキテクチャ」を採用しており、DI 依存をコンストラクタで nullable にすることで、ドロップインによる早期登録（DI なし軽量モード）と `DebugPlugin::boot()` による DI 版置換の両方に対応します。
+Debug コンポーネントは 4 つのエラーハンドラーを提供します。ツールバーやプロファイルなどの DI 依存はコンストラクタで nullable になっており、`ExceptionHandler` はドロップインによる早期登録（DI なし軽量モード）と、[DebugPlugin](../../plugins/debug-plugin.md) の `DebugPlugin::boot()` による DI 版への置換の両方で使われます。
 
 ### ExceptionHandler
 
-`set_exception_handler()` で未キャッチ例外をインターセプトし、ダークテーマの HTML エラーページを表示:
+`set_exception_handler()` で未キャッチ例外をインターセプトし、HTML エラーページを表示:
 
-1. 例外クラス名 + メッセージ + ファイル:行
-2. コードスニペット（エラー行ハイライト、±10行コンテキスト）
-3. 折りたたみ可能なスタックトレース（各フレームにコードスニペット）
-4. Previous exception チェーン
-5. Request タブ（URL, method, headers, GET, POST, cookies, server vars）
-6. Environment タブ（PHP, WP, extensions, constants）
-7. Performance タブ（メモリ/時間情報）
+1. 例外クラス名 + コード + メッセージ
+2. 折りたたみ可能なスタックトレース（各フレームにファイル:行、引数、コードスニペット。該当行をハイライト、±10行コンテキスト）
+3. Previous exception チェーン
+4. 例外とトレースをプレーンテキストでコピーする Copy ボタン
+5. デバッグツールバー（コンストラクタに `ToolbarRenderer` と `Profile` を渡したとき）
+
+リクエスト・環境・パフォーマンスの情報はツールバーのパネルで確認します。
 
 ```php
 use WPPack\Component\Debug\DebugConfig;
@@ -353,7 +360,7 @@ $handler->register();
 add_action('wppack_routing_exception', [$handler, 'onRoutingException']);
 ```
 
-本番環境（`isEnabled() === false`）では WordPress デフォルトに委譲。
+`isAccessAllowed()` が `false` のとき（本番環境、許可していない IP・ロールなど）は、前に登録されていた例外ハンドラーに渡します。なければ例外を投げ直します。
 
 ### WpDieHandler
 
@@ -363,30 +370,39 @@ add_action('wppack_routing_exception', [$handler, 'onRoutingException']);
 - **Ajax ハンドラ** — JSON レスポンスで返却
 - **JSON ハンドラ** — JSON レスポンスで返却
 
-`wp_die()` の呼び出し元をバックトレースから特定し、正確なファイル:行をエラーページに表示します。`WP_Error` が渡された場合はエラーコード・データも収集します。
+JSON のキーは `error`, `message`, `status`, `wp_error_codes`, `file`, `line` です。`isAccessAllowed()` が `false` のとき、および `wp_send_json()` の終了処理では、元のハンドラーに渡します。
+
+`wp_die()` の呼び出し元をバックトレースから特定し、正確なファイル:行をエラーページに表示します。`WP_Error` が渡された場合はエラーコード・データも収集し、`WP_Error` が作られた箇所を previous exception として表示します。
 
 ### RedirectHandler
 
 `wp_redirect` フィルタ（priority: `PHP_INT_MAX`）でリダイレクトをインターセプトし、プロファイルデータ付きの中間ページを表示:
 
 - shutdown function ベースで中間ページをレンダリング
-- DI 版（フルブート後）ではツールバー付きの中間ページを表示
-- 軽量モード（ドロップイン経由、DI なし）ではツールバーなしのシンプルな中間ページを表示
+- コンストラクタに `ToolbarRenderer` と `Profile` を渡すとツールバー付き、渡さなければツールバーなしの中間ページを表示
+- `DebugConfig::shouldShowToolbar()` が `false` のときはインターセプトせず、通常どおりリダイレクトする
+- 中間ページのリンク（Follow redirect）でリダイレクト先に進む。`http` / `https` 以外のスキームはリンクにしない
+- CLI（WP-CLI など）では中間ページを表示しない
 - POST → redirect → GET パターンでのリクエストプロファイリングに有用
 
 ### FatalErrorHandler
 
-`WP_Fatal_Error_Handler` インターフェースの実装。致命的な PHP エラー（`E_ERROR`, `E_PARSE`, `E_CORE_ERROR`, `E_COMPILE_ERROR`, `E_USER_ERROR`）をシャットダウン時にキャッチし、`ErrorRenderer` で整形表示します。`fatal-error-handler.php` ドロップインから return されることで WordPress に登録されます。
+WordPress の `WP_Fatal_Error_Handler` の代わりに使われる、`handle()` メソッドを持つクラスです。致命的な PHP エラー（`E_ERROR`, `E_PARSE`, `E_CORE_ERROR`, `E_COMPILE_ERROR`, `E_USER_ERROR`）をシャットダウン時にキャッチし、`ErrorRenderer` で整形表示します。`fatal-error-handler.php` ドロップインから return されることで WordPress に登録されます。
 
 ### ドロップインによる二段階アーキテクチャ
 
 `fatal-error-handler.php` ドロップインは、DI コンテナ起動前（WordPress の `mu-plugins` ロード前）に以下を早期登録します:
 
 1. **ExceptionHandler**（軽量モード） — `set_exception_handler()` で登録
-2. **RedirectHandler**（軽量モード） — `wp_redirect` フィルタで登録
-3. **FatalErrorHandler** — `WP_Fatal_Error_Handler` として return
+2. **WpErrorDataCollector** — `wp_error_added` アクションで登録。DI コンテナの起動前に作られた `WP_Error` も記録する
+3. **ErrorLogInterceptor** — `wppack/logger` があるとき、`error_log()` の出力をキャプチャする
+4. **FatalErrorHandler** — `WP_Fatal_Error_Handler` の代わりとして return
 
-`DebugPlugin::boot()` 実行後、DI コンテナから取得した完全版のハンドラーが `register()` で上書きします。これにより、プラグインロード中や DI コンテナコンパイル中の例外・リダイレクトもキャッチできます。
+ドロップインは `RedirectHandler` も生成しますが、ドロップインの `DebugConfig` は `showToolbar: false` のため登録されません。リダイレクトの中間ページは `DebugPlugin::boot()` の後から働きます。
+
+ドロップインは `WP_DEBUG` が `true` のときだけ動き、`define('WPPACK_DEBUG_ENABLED', false)` で止められます。この段階では IP（`127.0.0.1` / `::1`）だけを確認し、ロールは確認しません。
+
+`DebugPlugin::boot()` 実行後、DI コンテナから取得した完全版のハンドラーが `register()` で上書きします。これにより、プラグインロード中や DI コンテナコンパイル中の例外もキャッチできます。
 
 ### FlattenException
 
@@ -403,7 +419,8 @@ $flat->getFile();       // ファイルパス
 $flat->getLine();       // 行番号
 $flat->getStatusCode(); // HTTP ステータスコード（HttpException 対応）
 $flat->getTrace();      // コードコンテキスト付きトレース
-$flat->getChain();      // Previous exception チェーン
+$flat->getChain();      // 例外自身から始まる Previous exception チェーン
+$flat->toPlainText(fn(string $path): string => $path); // プレーンテキスト表現（引数はパスの短縮処理）
 ```
 
 ## ツールバー
@@ -414,10 +431,11 @@ $flat->getChain();      // Previous exception チェーン
 
 - **インジケーターバー**: 各コレクターのインジケーター（アイコン + 値）を横並び表示
 - **サイドバーパネル**: インジケータークリックで展開するパネル
+- コンストラクタの第1引数に `Profile` が必須
 - インライン CSS/JS（外部アセット不要）
 - CSS は `#wppack-debug` スコープで名前衝突回避
 - z-index: 99999 で常に最前面
-- ダークテーマ（#1e1e2e 背景）
+- 背景は白。配色は `CssTheme::cssVariables()` の CSS カスタムプロパティで定義
 
 ### ToolbarSubscriber
 
@@ -429,10 +447,13 @@ use WPPack\Component\Debug\Profiler\Profile;
 use WPPack\Component\Debug\Toolbar\ToolbarRenderer;
 use WPPack\Component\Debug\Toolbar\ToolbarSubscriber;
 
+$config = new DebugConfig(enabled: true, showToolbar: true);
+$profile = new Profile();
+
 $subscriber = new ToolbarSubscriber(
     config: $config,
-    renderer: new ToolbarRenderer(),
-    profile: new Profile(),
+    renderer: new ToolbarRenderer($profile), // 同じ Profile を渡す
+    profile: $profile,
     collectors: $collectors,  // iterable<DataCollectorInterface>
 );
 
@@ -444,14 +465,20 @@ $subscriber->register();
 
 ## アダプター（サードパーティ拡張統合）
 
-Debug Bar プラグイン自体の UI には出さず（競合関係）、サードパーティ製の拡張パネルをアダプター経由で WPPack ツールバーに取り込み表示。
+Debug Bar プラグインの UI とは別に、サードパーティ製の拡張パネルをアダプター経由で WPPack ツールバーに取り込み表示。
 
 ### DebugBarPanelAdapter
 
+`debug_bar_panels` フィルターから登録済みパネルを取得し、各パネルの `title()` と `render()` の出力（`wp_kses_post()` 済み）を 1 つのパネルにまとめて表示します。パネルが 1 つもなければ表示しません。
+
+Debug Bar プラグインがなくても動くよう、互換用の `Debug_Bar` / `Debug_Bar_Panel` クラスを同梱しています（同名のクラスがすでにあれば定義しません）:
+
 ```php
-// Debug_Bar_Panel を継承したサードパーティクラスを DataCollectorInterface に変換
-// class_exists('Debug_Bar_Panel') ガードで安全に動作
-// debug_bar_panels フィルターから登録済みパネルを取得
+add_filter('debug_bar_panels', function (array $panels): array {
+    $panels[] = new My_Debug_Bar_Panel('My Panel'); // Debug_Bar_Panel を継承したクラス
+
+    return $panels;
+});
 ```
 
 ## DI 統合
@@ -459,25 +486,46 @@ Debug Bar プラグイン自体の UI には出さず（競合関係）、サー
 ### DebugServiceProvider
 
 ```php
+use WPPack\Component\Debug\DebugConfig;
 use WPPack\Component\Debug\DependencyInjection\DebugServiceProvider;
+use WPPack\Component\Debug\DependencyInjection\InjectContainerSnapshotPass;
 use WPPack\Component\Debug\DependencyInjection\RegisterDataCollectorsPass;
 use WPPack\Component\Debug\DependencyInjection\RegisterPanelRenderersPass;
+use WPPack\Component\Debug\ErrorHandler\ExceptionHandler;
+use WPPack\Component\Debug\Toolbar\ToolbarSubscriber;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
 
 $builder = new ContainerBuilder();
 $builder->addServiceProvider(new DebugServiceProvider());
+
+// DebugServiceProvider が登録する DebugConfig はデフォルト値（無効）なので上書きする
+$builder->register(DebugConfig::class)
+    ->setArgument('$enabled', true)
+    ->setArgument('$showToolbar', true);
+
 $builder->addCompilerPass(new RegisterDataCollectorsPass());
 $builder->addCompilerPass(new RegisterPanelRenderersPass());
+$builder->addCompilerPass(new InjectContainerSnapshotPass());
 $container = $builder->compile();
+
+// フックとハンドラーの登録は明示的に行う
+$container->get(ToolbarSubscriber::class)->register();
+$container->get(ExceptionHandler::class)->register();
 ```
+
+WordPress では [DebugPlugin](../../plugins/debug-plugin.md) がこの設定をまとめて行います。
 
 ### RegisterDataCollectorsPass
 
-`#[AsDataCollector]` アトリビュートまたは `debug.data_collector` タグを持つサービスを自動検出し、`Profile` に priority 順で注入。
+`#[AsDataCollector]` アトリビュートまたは `debug.data_collector` タグを持つサービスを自動検出し、`Profile`・`ToolbarSubscriber`・`RedirectHandler` に priority 順で注入。priority はアトリビュートから読み、タグだけのサービスは 0 になります。
 
 ### RegisterPanelRenderersPass
 
 `#[AsPanelRenderer]` アトリビュートまたは `debug.panel_renderer` タグを持つサービスを自動検出し、`ToolbarRenderer` に priority 順で注入。
+
+### InjectContainerSnapshotPass
+
+コンパイル時のサービス・タグ・コンパイラーパス・パラメータの一覧を `ContainerDataCollector` に渡します。このパスを登録しないと Container パネルは空になります。
 
 ## テスト
 
@@ -529,25 +577,29 @@ final class StopwatchTest extends TestCase
 
 ### 必須
 - PHP 8.2+
+- WordPress 7.2+
 - **Stopwatch コンポーネント** — タイマー計測・ライフサイクルプロファイリング用
+- **Templating コンポーネント** — ツールバー・エラーページのテンプレート描画用
 
-### 開発時推奨
-- **Hook コンポーネント** — WordPress アクション/フィルター登録用
+### 推奨
 - **DependencyInjection コンポーネント** — サービスコンテナと `#[AsDataCollector]` / `#[AsPanelRenderer]` 自動検出用
-- **HttpFoundation コンポーネント** — `HttpException` ステータスコード取得用
+- **HttpFoundation コンポーネント** — `HttpException` のステータスコードをエラーページの HTTP ステータスに使う場合
 
 ### オプション
+- **psr/log** — `ExceptionHandler` / `WpDieHandler` の内部エラーのログ出力用
 - **Logger コンポーネント** — PHP エラーキャプチャ、チャンネル自動解決、ログパイプライン統合
 - **Database コンポーネント** — データベースクエリプロファイリング用
 - **Cache コンポーネント** — キャッシュ操作モニタリング用
 
 ## Logger コンポーネント統合
 
-Logger コンポーネント（`wppack/logger`）がインストールされている場合、以下の統合が自動的に有効化されます:
+Logger コンポーネント（`wppack/logger`）の `LoggerServiceProvider` が `DebugServiceProvider` より先に登録されている場合、以下の統合が有効化されます:
 
 ### PHP エラーキャプチャ
 
 Logger の `ErrorHandler` が `set_error_handler()` で PHP エラー（`E_WARNING`, `E_DEPRECATED`, `E_NOTICE` 等）をキャプチャし、PSR-3 ログに変換します。ログは `ErrorLogHandler`（`error_log()` 出力）と `DebugHandler`（ツールバー表示）の両方に流れます。
+
+ハンドラーが登録されるのは `ErrorHandler` サービスがコンテナから生成されたときです。DebugPlugin の `boot()` はこのサービスを取得しないため、使うには `$container->get(\WPPack\Component\Logger\ErrorHandler::class)` を呼びます。呼ばない場合も、PHP の `log_errors` が有効なら PHP エラーは `error_log()` のキャプチャ経由でツールバーに表示されます。
 
 ### チャンネル自動解決
 
@@ -561,25 +613,32 @@ ABSPATH/wp-includes/... or wp-admin/... → チャンネル "wordpress"
 その他                                  → チャンネル "php"
 ```
 
-### WordPress 非推奨警告の Logger 統合
+### WordPress 非推奨警告のキャプチャ
 
-`LoggerDataCollector` はコンストラクタで `LoggerFactory` を必須注入し、WordPress deprecation キャプチャ（`deprecated_function_run` 等）を Logger パイプライン経由で `notice` レベルとして処理します。これにより `error_log()` への出力とツールバー表示が統一されます。
+`LoggerDataCollector` は WordPress の deprecation フック（`deprecated_function_run` 等）を直接リッスンし、`wordpress` チャンネルの `notice` レベルとして記録します。この記録は Logger パイプラインを通らず、ツールバーにだけ表示されます。
+
+### error_log() のキャプチャ
+
+Logger の `ErrorLogInterceptor` が `error_log()` の出力を仮ファイルに集め、`error_log` チャンネルとしてツールバーに表示します。キャプチャ中の出力は元のログファイルに書かれません（詳細は [Logger ドキュメント](../logger/) を参照）。
 
 ### データフロー
 
 ```
 PHP Error (E_WARNING, E_DEPRECATED, etc.)
   → ErrorHandler (Logger)
-    → WordPressChannelResolver → "akismet"
-    → LoggerFactory::create("akismet")->warning(...)
+    → WordPressChannelResolver → "plugin:akismet"
+    → LoggerFactory::create("plugin:akismet")->log("warning", ...)
       → ErrorLogHandler → error_log()
       → DebugHandler → LoggerDataCollector → ツールバー
 
 WordPress deprecation hook
-  → LoggerDataCollector::captureDeprecation()
-    → LoggerFactory::create("wordpress")->notice(...)
-      → ErrorLogHandler → error_log()
-      → DebugHandler → LoggerDataCollector → ツールバー
+  → LoggerDataCollector::captureDeprecation() → ツールバー
+
+error_log("...")
+  → 仮ファイル
+    → ErrorLogInterceptor::collect()
+      → LoggerFactory::create("error_log")->log(...)
+        → DebugHandler → LoggerDataCollector → ツールバー
 
 Application code: $logger->info("...")
   → ErrorLogHandler → error_log()
@@ -588,13 +647,32 @@ Application code: $logger->info("...")
 
 ### DI 設定
 
-`DebugServiceProvider` が Logger 利用可能時に自動で以下を行います:
+`DebugServiceProvider` は `LoggerFactory` が登録済みのときに以下を行います:
 
-1. `LoggerDataCollector` をコンストラクタ注入（autowire）で登録
-2. `LoggerPanelRenderer` を条件付きで登録
-3. `ErrorHandler::register()` を呼び出して PHP エラーハンドラーを登録
+1. `DebugHandler` を登録し、`LoggerFactory::pushHandler()` で追加
+2. `LoggerDataCollector` と `LoggerPanelRenderer` を登録
+3. `ErrorHandler` のサービス生成時に `ErrorHandler::register()` を呼び出す設定を追加
+4. `ErrorLogInterceptor` を `LoggerDataCollector` に接続
+5. `ExceptionHandler` / `WpDieHandler` に `logger.debug` サービスを注入
+
+`logger.debug` は `DebugServiceProvider` では登録しないため、自分でコンテナを組み立てる場合は登録が必要です:
+
+```php
+use Psr\Log\LoggerInterface;
+use WPPack\Component\Debug\DependencyInjection\DebugServiceProvider;
+use WPPack\Component\DependencyInjection\Reference;
+use WPPack\Component\Logger\DependencyInjection\LoggerServiceProvider;
+use WPPack\Component\Logger\LoggerFactory;
+
+$builder->addServiceProvider(new LoggerServiceProvider());
+$builder->addServiceProvider(new DebugServiceProvider());
+
+$builder->register('logger.debug', LoggerInterface::class)
+    ->setFactory([new Reference(LoggerFactory::class), 'create'])
+    ->setArgument(0, 'debug');
+```
 
 ## 関連ドキュメント
 
-- [データコレクター一覧](./collectors.md) — 全 26 コレクターの詳細リファレンス
+- [データコレクター一覧](./collectors.md) — 全 27 コレクターの詳細リファレンス
 - [ツールバー・パネルレンダラー](./toolbar.md) — ToolbarRenderer アーキテクチャとカスタムパネルの作成方法

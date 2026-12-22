@@ -1,5 +1,7 @@
 # Filesystem Component
 
+[English](../../../components/filesystem/README.md) | 日本語
+
 **Package:** `wppack/filesystem`
 **Namespace:** `WPPack\Component\Filesystem\`
 **Category:** Substrate (Runtime)
@@ -46,6 +48,18 @@ $content = $filesystem->read('/path/to/file.txt');
 $filesystem->write('/path/to/file.txt', $content);
 ```
 
+DI コンテナでは、`WordPressServiceProvider` が提供する `WP_Filesystem_Base` をオートワイヤリングで注入できます：
+
+```php
+use WPPack\Component\DependencyInjection\WordPress\WordPressServiceProvider;
+use WPPack\Component\Filesystem\Filesystem;
+
+$builder->addServiceProvider(new WordPressServiceProvider());
+$builder->register(Filesystem::class)->autowire();
+```
+
+`Filesystem` を取得する前に `WP_Filesystem()` を呼び、グローバル変数 `$wp_filesystem` を初期化しておく必要があります。初期化されていなければ `RuntimeException` がスローされます。
+
 ## Filesystem クラス
 
 `WP_Filesystem_Base` をラップし DI 注入可能にするサービスクラスです。`WP_Filesystem_Base` の注入は必須です。
@@ -62,6 +76,8 @@ $filesystem = new Filesystem($wp_filesystem);
 $filesystem = new Filesystem(new \WP_Filesystem_Direct(null));
 ```
 
+第2引数に `WPPack\Component\Mime\MimeTypesInterface` を渡すと、`mimeType()` の判定方法を変更できます。省略時は `MimeTypes::getDefault()` を使います。
+
 ### ファイルの読み書き
 
 ```php
@@ -74,6 +90,8 @@ $filesystem->write('/path/to/file.txt', 'content');
 // 追記
 $filesystem->append('/path/to/file.txt', 'more content');
 ```
+
+`read()` はファイルを読み込めなければ `null` を返します。
 
 ### 存在チェック
 
@@ -97,6 +115,8 @@ $filesystem->copy('/path/from.txt', '/path/to.txt');
 $filesystem->move('/path/from.txt', '/path/to.txt');
 ```
 
+コピー先・移動先が既に存在する場合は上書きせず、`false` を返します。
+
 ### ディレクトリ作成
 
 ```php
@@ -118,6 +138,8 @@ $mtime = $filesystem->lastModified('/path/to/file.txt');  // UNIX タイムス�
 $mime = $filesystem->mimeType('/path/to/file.txt');       // MIME タイプ
 ```
 
+いずれも、取得できなければ `null` を返します。
+
 ### ディレクトリ一覧
 
 ```php
@@ -127,11 +149,13 @@ $all = $filesystem->listContents('/path/to/directory');      // 全エントリ
 $all = $filesystem->listContents('/path/to/dir', recursive: true);  // 再帰
 ```
 
+結果は名前順です。再帰した場合は、`sub/file.txt` のように `$directory` からの相対パスを返します。ディレクトリを読み込めなければ空の配列を返します。
+
 ### メソッドリファレンス
 
 | メソッド | 戻り値 | 説明 |
 |---------|--------|------|
-| `read(string $path)` | `string\|false` | ファイル読み込み |
+| `read(string $path)` | `?string` | ファイル読み込み |
 | `write(string $path, string $content)` | `bool` | ファイル書き込み |
 | `append(string $path, string $content)` | `bool` | 追記 |
 | `exists(string $path)` | `bool` | 存在チェック |
@@ -143,9 +167,9 @@ $all = $filesystem->listContents('/path/to/dir', recursive: true);  // 再帰
 | `move(string $source, string $dest)` | `bool` | 移動 |
 | `mkdir(string $path, bool $recursive = false)` | `bool` | ディレクトリ作成 |
 | `chmod(string $path, int $mode)` | `bool` | パーミッション変更 |
-| `size(string $path)` | `int\|false` | サイズ取得 |
-| `lastModified(string $path)` | `int\|false` | 更新日時取得 |
-| `mimeType(string $path)` | `string\|false` | MIME タイプ取得 |
+| `size(string $path)` | `?int` | サイズ取得 |
+| `lastModified(string $path)` | `?int` | 更新日時取得 |
+| `mimeType(string $path)` | `?string` | MIME タイプ取得 |
 | `files(string $directory)` | `list<string>` | ファイル一覧 |
 | `directories(string $directory)` | `list<string>` | ディレクトリ一覧 |
 | `listContents(string $directory, bool $recursive = false)` | `list<string>` | 全コンテンツ一覧 |
@@ -172,6 +196,8 @@ $customPath = $uploadPath->subdir('exports');
 // /var/www/html/wp-content/uploads/exports
 ```
 
+`subdir()` に `..` またはヌルバイトを含む名前を渡すと、`InvalidArgumentException` がスローされます。
+
 ## Hook アトリビュート
 
 → 詳細は [Hook コンポーネント — Filesystem](../hook/filesystem.md) を参照してください。
@@ -189,13 +215,25 @@ class FileOperationsTest extends TestCase
 
     protected function setUp(): void
     {
-        if (!class_exists(\WP_Filesystem_Direct::class)) {
-            self::markTestSkipped('WordPress Filesystem API is not available.');
+        // WP_Filesystem() が定義する定数。呼ばずに使う場合は自分で定義する
+        if (!defined('FS_CHMOD_DIR')) {
+            define('FS_CHMOD_DIR', 0755);
         }
+        if (!defined('FS_CHMOD_FILE')) {
+            define('FS_CHMOD_FILE', 0644);
+        }
+
+        require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-base.php';
+        require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-direct.php';
 
         $this->filesystem = new Filesystem(new \WP_Filesystem_Direct(null));
         $this->testDir = sys_get_temp_dir() . '/wppack_test_' . uniqid();
         mkdir($this->testDir, 0755, true);
+    }
+
+    protected function tearDown(): void
+    {
+        $this->filesystem->deleteDirectory($this->testDir);
     }
 
     public function testWriteAndRead(): void
@@ -219,6 +257,7 @@ class FileOperationsTest extends TestCase
 
 ### 必須
 - **WordPress** - `WP_Filesystem_Base`（コンストラクタ注入）
+- **Mime コンポーネント** - `mimeType()` の判定
 
 ### 推奨
 - **Hook コンポーネント** - Named Hook Attributes 使用時

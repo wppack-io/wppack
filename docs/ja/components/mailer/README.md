@@ -1,5 +1,7 @@
 # Mailer コンポーネント
 
+[English](../../../components/mailer/README.md) | 日本語
+
 **パッケージ:** `wppack/mailer`
 **名前空間:** `WPPack\Component\Mailer\`
 **Category:** Substrate (Async & Delivery)
@@ -29,7 +31,7 @@ use WPPack\Component\Mailer\Mailer;
 use WPPack\Component\Mailer\Email;
 use WPPack\Component\Mailer\Transport\Transport;
 
-// DSN からトランスポートを生成して WordPress に登録
+// DSN（wppack/amazon-mailer が必要）からトランスポートを生成して WordPress に登録
 $mailer = new Mailer('ses+api://KEY:SECRET@default?region=ap-northeast-1');
 $mailer->boot();
 
@@ -51,6 +53,10 @@ $email = (new Email())
 
 $mailer->send($email);
 ```
+
+`Mailer` を作る前に、WordPress に同梱の PHPMailer を読み込んでおく必要があります（[PHPMailer の読み込み](#phpmailer-の読み込み)）。
+
+`boot()` は `wp_mail` フィルターを登録します。有効なのは最初に `boot()` を呼んだ `Mailer` だけで、2 つ目以降の `boot()` は何もしません。
 
 ## 2つの送信パス
 
@@ -96,7 +102,7 @@ postSend() がトランスポートの send() を呼び出し
 wp_mail_succeeded / wp_mail_failed
 ```
 
-`wp_mail()` を呼ばずに PHPMailer を直接操作。トランスポートはコンストラクタ時に PhpMailer に登録済みのため、`postSend()` で自動的に呼び出されます。`phpmailer_init` 以降の WordPress フック（`wp_mail_succeeded`, `wp_mail_failed`）は発火するため、ログプラグイン等との互換性を維持します。
+`wp_mail()` を呼ばずに PHPMailer を直接操作。トランスポートはコンストラクタ時に PhpMailer に登録済みのため、`postSend()` で自動的に呼び出されます。`phpmailer_init` 以降の WordPress フック（`wp_mail_succeeded`, `wp_mail_failed`）は発火するため、ログプラグイン等との互換性を維持します。送信に失敗すると `TransportException` をスローします。From がない場合や宛先が 1 件もない場合は、送信前に `InvalidArgumentException` をスローします。
 
 ### 使い分け
 
@@ -107,14 +113,16 @@ wp_mail_succeeded / wp_mail_failed
 
 ## DSN 設定
 
-`wp-config.php` で `MAILER_DSN` 定数を定義してトランスポートを切り替えます。
+DSN 文字列でトランスポートを切り替えます。`wppack/mailer` 自体は `MAILER_DSN` 定数を読み取らないので、`new Mailer(MAILER_DSN)` のように渡してください。
+
+ユーザー名やパスワードに `+`・`/`・`@`・`?` などの記号が含まれる場合は、URL エンコードしてください。対応していないスキームは `UnsupportedSchemeException`、解析できない DSN は `WPPack\Component\Dsn\Exception\InvalidDsnException` になります。
 
 ### コアトランスポート
 
 | DSN | getName() | 説明 |
 |-----|----------|------|
 | `native://default` | `mail` | PHP `mail()` 関数（WordPress デフォルト） |
-| `smtp://user:pass@host:port?encryption=tls` | `smtp` | 汎用 SMTP（デフォルト: ポート 587, TLS） |
+| `smtp://user:pass@host:port?encryption=tls` | `smtp` | 汎用 SMTP（デフォルト: ポート 587, TLS）。`encryption` は `tls` / `ssl` |
 | `smtps://user:pass@host` | `smtp` | SMTP over SSL（デフォルト: ポート 465, SSL） |
 | `null://default` | `null` | テスト用 no-op |
 
@@ -133,10 +141,10 @@ define('MAILER_DSN', 'ses+api://ACCESS_KEY:SECRET_KEY@default?region=ap-northeas
 
 ## PhpMailer
 
-PHPMailer を拡張し、トランスポートオブジェクトを直接保持するクラス。
+WordPress の `WP_PHPMailer`（PHPMailer を継承）を拡張し、トランスポートオブジェクトを直接保持するクラス。
 
 ```php
-class PhpMailer extends \PHPMailer\PHPMailer\PHPMailer
+class PhpMailer extends \WP_PHPMailer
 {
     private ?TransportInterface $transport = null;
 
@@ -146,10 +154,23 @@ class PhpMailer extends \PHPMailer\PHPMailer\PHPMailer
         $this->Mailer = $transport->getName();
     }
 
+    public function setLastMessageId(string $messageId): void
+    {
+        $this->lastMessageID = $messageId;
+    }
+
     public function postSend(): bool
     {
         if ($this->transport !== null) {
-            $this->transport->send($this);
+            try {
+                $this->transport->send($this);
+            } catch (\Throwable $e) {
+                $this->setError($e->getMessage());
+                $this->edebug($e->getMessage());
+
+                throw $e;
+            }
+
             return true;
         }
         return parent::postSend();
@@ -170,10 +191,10 @@ class PhpMailer extends \PHPMailer\PHPMailer\PHPMailer
 | SmtpTransport | `smtp` | SMTP 設定 + `nativePostSend()` → `smtpSend()` |
 | NullTransport | `null` | no-op（送信なし） |
 | SesHttpTransport | `ses+https` | SES Raw API で送信 |
-| SesApiTransport | `sesapi` | SES Simple API で送信 |
+| SesApiTransport | `ses+api` | SES Simple API で送信 |
 | SesSmtpTransport | `ses+smtp` | SES SMTP 設定 + `nativePostSend()` → `smtpSend()` |
-| AzureApiTransport | `azureapi` | Azure REST API で送信 |
-| SendGridApiTransport | `sendgridapi` | SendGrid v3 API で送信 |
+| AzureApiTransport | `azure+api` | Azure REST API で送信 |
+| SendGridApiTransport | `sendgrid+api` | SendGrid v3 API で送信 |
 | SendGridSmtpTransport | `sendgrid+smtp` | SendGrid SMTP で送信 |
 
 ## トランスポートアーキテクチャ
@@ -217,7 +238,7 @@ abstract class AbstractTransport implements TransportInterface
 
 ### AbstractApiTransport
 
-API ベースのトランスポートの基底クラス。PHPMailer のプロパティから構造化データを抽出するヘルパーを提供。
+API ベースのトランスポートの基底クラス。`doSendApi()` が返したメッセージ ID を PhpMailer に設定します。PHPMailer のアドレス配列を `"Name" <email>` 形式にする `formatAddress()` も提供します。
 
 ```php
 abstract class AbstractApiTransport extends AbstractTransport
@@ -238,6 +259,9 @@ abstract class AbstractApiTransport extends AbstractTransport
 ## Email Fluent API
 
 ```php
+use WPPack\Component\Mailer\Address;
+use WPPack\Component\Mailer\Email;
+
 $email = (new Email())
     ->from(new Address('admin@example.com', 'Admin'))
     ->to('user1@example.com', 'user2@example.com')
@@ -274,9 +298,13 @@ use WPPack\Component\Mailer\Address;
 $address = new Address('user@example.com', 'John Doe');
 $address = new Address('John Doe <john@example.com>');  // "Name <email>" 形式もパース
 $address = new Address('user@example.com');
+echo $address->toString(); // user@example.com
 
+$address = new Address('user@example.com', 'John Doe');
 echo $address->toString(); // "John Doe" <user@example.com>
 ```
+
+`to()` などのアドレスを受け取るメソッドは可変長引数で、文字列または `Address` を渡します。名前を付けるには `Address` か `"Name <email>"` 形式の文字列を使います（第二引数に名前を取れるのは `from()` だけです）。
 
 ### Attachment
 
@@ -317,11 +345,16 @@ $email = (new Email())
 | `Email::PRIORITY_LOW` | 4 |
 | `Email::PRIORITY_LOWEST` | 5 |
 
+範囲外の値を渡すと `InvalidArgumentException` をスローします。
+
 ## Envelope
 
-SMTP エンベロープ（送信者 + 全受信者）を表す値オブジェクト。`Mailer::send()` で自動生成されますが、明示的に指定することも可能です。
+送信者と全受信者を表す値オブジェクト。`Mailer::send()` で自動生成されますが、明示的に指定することも可能です。
+
+Envelope は `SentMessage` と、`wp_mail_succeeded` / `wp_mail_failed` のデータ（`to`）に使われます。実際の送信先と送信者は変わらず、`Email` の To / Cc / Bcc と From が使われます。SMTP の MAIL FROM を From ヘッダーと別にするには、`Email::returnPath()` を使ってください。
 
 ```php
+use WPPack\Component\Mailer\Address;
 use WPPack\Component\Mailer\Envelope;
 
 // Email から自動生成（From, To, Cc, Bcc を集約）
@@ -329,7 +362,7 @@ $envelope = Envelope::create($email);
 echo $envelope->getSender()->address;       // From アドレス
 echo count($envelope->getRecipients());     // To + Cc + Bcc の合計
 
-// 明示的に指定（SMTP MAIL FROM を From ヘッダと別にする場合）
+// 明示的に指定（フックと SentMessage に渡される）
 $mailer->send($email, new Envelope(
     new Address('bounce@example.com'),
     [new Address('user@example.com')],
@@ -362,7 +395,7 @@ $mailer->setTemplateRenderer($renderer); // TemplateRendererInterface 実装
 $mailer->boot();
 ```
 
-`send()` 時に `TemplatedEmail` を検出し、`html()` / `text()` が未設定の場合にテンプレートをレンダリングします。手動で `html()` / `text()` を設定済みの場合はテンプレートより優先されます。
+`send()` 時に `TemplatedEmail` を検出し、`html()` / `text()` が未設定の場合にテンプレートをレンダリングします。手動で `html()` / `text()` を設定済みの場合はテンプレートより優先されます。レンダラーを設定せずに `TemplatedEmail` を送信すると、`InvalidArgumentException` をスローします。
 
 `htmlTemplate(null)` / `textTemplate(null)` で設定済みのテンプレートをリセットできます。
 
@@ -375,15 +408,36 @@ interface TemplateRendererInterface
 }
 ```
 
-Templating コンポーネント等の実装を注入できます。
+`WPPack\Component\Mailer\TemplateRendererInterface` を実装したオブジェクトを渡します。[Templating コンポーネント](../templating/README.md)のレンダラーは別のインターフェースを実装しているため、次のようなアダプターが必要です。
+
+```php
+use WPPack\Component\Mailer\TemplateRendererInterface;
+use WPPack\Component\Templating\TemplateRendererInterface as TemplatingRendererInterface;
+
+final class TemplatingMailRenderer implements TemplateRendererInterface
+{
+    public function __construct(
+        private readonly TemplatingRendererInterface $renderer,
+    ) {}
+
+    public function render(string $template, array $context = []): string
+    {
+        return $this->renderer->render($template, $context);
+    }
+}
+```
 
 ## SentMessage
 
-`wp_mail_succeeded` アクションデータの `sent_message` キーから取得できます。メッセージ ID と Envelope を保持する値オブジェクトです。
+`$mailer->send()` で送信したとき、`wp_mail_succeeded` アクションデータの `sent_message` キーから取得できます（`wp_mail()` で送信したときは、このキーはありません）。メッセージ ID と Envelope を保持する値オブジェクトです。
 
 ```php
 add_action('wp_mail_succeeded', function (array $data): void {
-    $sentMessage = $data['sent_message'];
+    $sentMessage = $data['sent_message'] ?? null;
+    if ($sentMessage === null) {
+        return; // wp_mail() で送信された
+    }
+
     $messageId = $sentMessage->getMessageId(); // SES のメッセージ ID 等
     $originalEmail = $sentMessage->getEmail();
     $envelope = $sentMessage->getEnvelope();   // Sender + Recipients
@@ -421,7 +475,10 @@ Mailer コンポーネントは以下の WordPress フックと連携します:
 
 ### TestMailer
 
+送信せずに記録するテスト用のメーラーです。`Mailer` の派生クラスではなく、`sendEmail()` で記録します。
+
 ```php
+use WPPack\Component\Mailer\Email;
 use WPPack\Component\Mailer\Test\TestMailer;
 
 $testMailer = new TestMailer();
@@ -440,11 +497,20 @@ $testMailer->reset();
 ### MailerAssertions トレイト
 
 ```php
+use PHPUnit\Framework\TestCase;
 use WPPack\Component\Mailer\Test\MailerAssertions;
+use WPPack\Component\Mailer\Test\TestMailer;
 
 class EmailTest extends TestCase
 {
     use MailerAssertions;
+
+    private TestMailer $testMailer;
+
+    protected function setUp(): void
+    {
+        $this->testMailer = new TestMailer();
+    }
 
     protected function getTestMailer(): TestMailer { return $this->testMailer; }
 
@@ -455,11 +521,15 @@ class EmailTest extends TestCase
         $this->assertEmailSentTo('user@example.com');
         $this->assertEmailSentFrom('admin@example.com');
         $this->assertEmailSubject('Welcome');
-        $this->assertEmailBodyContains('Hello');
-        $this->assertEmailHtmlContains('<h1>');
-        $this->assertNoEmailSent(); // 送信なしを検証
+        $this->assertEmailBodyContains('Hello');  // テキスト本文
+        $this->assertEmailHtmlContains('<h1>');   // HTML 本文
 
         $last = $this->getLastSentEmail(); // SentMessage を取得
+    }
+
+    public function test_no_email_sent(): void
+    {
+        $this->assertNoEmailSent(); // 送信なしを検証
     }
 }
 ```
@@ -478,9 +548,22 @@ $mailer->boot(); // wp_mail() フックを登録
 // これ以降、すべての wp_mail() が設定したトランスポートを使用
 ```
 
+### PHPMailer の読み込み
+
+`Mailer` が使う `PhpMailer` は、WordPress の `WP_PHPMailer` を継承しています。WordPress は `wp_mail()` が呼ばれるまでこのクラスを読み込まないため、先に自分で読み込んでください。読み込まずに `new Mailer()` を呼ぶと、`Class "WP_PHPMailer" not found` エラーになります。
+
+```php
+require_once ABSPATH . WPINC . '/PHPMailer/PHPMailer.php';
+require_once ABSPATH . WPINC . '/PHPMailer/SMTP.php';
+require_once ABSPATH . WPINC . '/PHPMailer/Exception.php';
+require_once ABSPATH . WPINC . '/class-wp-phpmailer.php';
+```
+
+`SMTP.php` は SMTP で送信するトランスポート（`smtp://`、`ses+smtp://`、`sendgrid+smtp://` など）に必要です。
+
 ### カスタム PhpMailer の注入
 
-`Mailer` コンストラクタの第2引数で、拡張した `PhpMailer` を注入できます。
+`Mailer` コンストラクタの第2引数で、拡張した `PhpMailer` を注入できます。第3引数には、添付ファイルの MIME タイプを推測する `MimeTypesInterface`（`wppack/mime`）を渡せます。
 
 ```php
 use WPPack\Component\Mailer\Mailer;
@@ -508,11 +591,13 @@ $mailer->boot();
 ### お問い合わせフォーム
 
 ```php
+use WPPack\Component\Mailer\Address;
 use WPPack\Component\Mailer\Email;
 
 $email = (new Email())
+    ->from('noreply@example.com')
     ->to(get_option('admin_email'))
-    ->replyTo($userEmail, $userName)
+    ->replyTo(new Address($userEmail, $userName))
     ->subject('お問い合わせ')
     ->html(sprintf('<h2>%s</h2><p>%s</p>', esc_html($userName), nl2br(esc_html($message))))
     ->text(sprintf("From: %s\n\n%s", $userName, $message));
@@ -539,6 +624,8 @@ $mailer->send($email);
 ### fromDsn()（スタンドアロン）
 
 ```php
+use WPPack\Component\Mailer\Transport\Transport;
+
 // インストール済みのブリッジパッケージを class_exists() で自動検出
 $transport = Transport::fromDsn('ses+api://KEY:SECRET@default?region=ap-northeast-1');
 ```
@@ -558,46 +645,39 @@ $resolved = $transport->fromString('ses+api://KEY:SECRET@default?region=ap-north
 `Transport` コンストラクタは `iterable<TransportFactoryInterface>` を受け取ります。DI コンテナのタグ付きサービスでファクトリを自動注入できます。
 
 ```php
-use WPPack\Component\Mailer\Transport\TransportFactoryInterface;
+use WPPack\Component\DependencyInjection\Configurator\ContainerConfigurator;
 use WPPack\Component\Mailer\Transport\NativeTransportFactory;
 use WPPack\Component\Mailer\Bridge\Amazon\Transport\SesTransportFactory;
 
-// services.php でタグ付きサービスとして登録
-// $services->set(NativeTransportFactory::class)->tag('mailer.transport_factory');
-// $services->set(SesTransportFactory::class)->tag('mailer.transport_factory');
-final class NativeTransportFactory implements TransportFactoryInterface { /* ... */ }
-
-final class SesTransportFactory implements TransportFactoryInterface { /* ... */ }
+// config/services.php
+return static function (ContainerConfigurator $services): void {
+    $services->set(NativeTransportFactory::class)->tag('mailer.transport_factory');
+    $services->set(SesTransportFactory::class)->tag('mailer.transport_factory');
+};
 ```
 
-コンパイラーパスでファクトリを自動収集し、Transport に注入:
+`MailerServiceProvider` が `NativeTransportFactory`・`Transport`・`TransportInterface`・`Mailer` を登録し、`RegisterTransportFactoriesPass` がタグ付きのファクトリを集めて `Transport` に注入します。
 
 ```php
-use WPPack\Component\DependencyInjection\Compiler\CompilerPassInterface;
+use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\Mailer\Bridge\Amazon\Transport\SesTransportFactory;
+use WPPack\Component\Mailer\DependencyInjection\MailerServiceProvider;
+use WPPack\Component\Mailer\DependencyInjection\RegisterTransportFactoriesPass;
+use WPPack\Component\Mailer\Mailer;
 
-final class RegisterTransportFactoriesPass implements CompilerPassInterface
-{
-    public function process(ContainerBuilder $builder): void
-    {
-        $factories = [];
-        foreach ($builder->findTaggedServiceIds('mailer.transport_factory') as $id => $tags) {
-            $factories[] = new Reference($id);
-        }
-        $builder->findDefinition(Transport::class)->setArgument(0, $factories);
-    }
-}
+$builder = new ContainerBuilder();
+$builder->addServiceProvider(new MailerServiceProvider(MAILER_DSN)); // デフォルト: 'native://default'
 
-// TransportInterface をファクトリサービスで解決
-$builder->register(TransportInterface::class)
-    ->setFactory([new Reference(Transport::class), 'fromString'])
-    ->addArgument('%mailer.dsn%');
+// ブリッジパッケージのファクトリは自分で登録する
+$builder->register(SesTransportFactory::class)->addTag('mailer.transport_factory');
 
-// Mailer サービス
-$builder->register(Mailer::class)
-    ->addArgument(new Reference(TransportInterface::class));
+$builder->addCompilerPass(new RegisterTransportFactoriesPass());
+$container = $builder->compile();
+
+$container->get(Mailer::class)->boot();
 ```
 
-DI 環境では `$container->get(Mailer::class)` でメーラーを取得できます。
+DI 環境では `$container->get(Mailer::class)` でメーラーを取得できます。サービスプロバイダーは PHPMailer を読み込まないため、取得する前に[読み込んで](#phpmailer-の読み込み)ください。
 
 ## 独自トランスポートの作成
 
@@ -691,11 +771,29 @@ final class MySmtpTransport extends SmtpTransport
 DSN からトランスポートを生成するファクトリを作成します。
 
 ```php
+use WPPack\Component\Dsn\Dsn;
+use WPPack\Component\Mailer\Exception\UnsupportedSchemeException;
+use WPPack\Component\Mailer\Transport\TransportDefinition;
 use WPPack\Component\Mailer\Transport\TransportFactoryInterface;
-use WPPack\Component\Mailer\Transport\Dsn;
+use WPPack\Component\Mailer\Transport\TransportField;
+use WPPack\Component\Mailer\Transport\TransportInterface;
 
 final class MyTransportFactory implements TransportFactoryInterface
 {
+    public static function definitions(): array
+    {
+        return [
+            new TransportDefinition(
+                scheme: 'myapi',
+                label: 'My API',
+                fields: [
+                    new TransportField('key', 'API Key', required: true, dsnPart: 'user'),
+                    new TransportField('secret', 'API Secret', type: 'password', required: true, dsnPart: 'password'),
+                ],
+            ),
+        ];
+    }
+
     public function create(Dsn $dsn): TransportInterface
     {
         return match ($dsn->getScheme()) {
@@ -712,7 +810,9 @@ final class MyTransportFactory implements TransportFactoryInterface
 }
 ```
 
-DI 環境では `services.php` で `->tag('mailer.transport_factory')` を付けるだけで自動登録されます。
+`definitions()` は、設定画面などが入力欄を組み立てるための情報（スキーム・表示名・入力項目）を返します。`TransportDefinition::buildDsn()` は、入力値から DSN 文字列を作ります。
+
+`Transport::fromDsn()` が自動検出するのは WPPack のブリッジパッケージだけです。独自のファクトリは、`new Transport([new MyTransportFactory()])` のように渡して `fromString()` を呼びます。`RegisterTransportFactoriesPass` を追加した DI 環境では、`services.php` で `->tag('mailer.transport_factory')` を付けると登録されます。
 
 ## クラス一覧
 
@@ -734,20 +834,29 @@ DI 環境では `services.php` で `->tag('mailer.transport_factory')` を付け
 | `Transport\NativeTransport` | PHP `mail()` トランスポート |
 | `Transport\SmtpTransport` | SMTP トランスポート |
 | `Transport\NullTransport` | テスト用 no-op トランスポート |
-| `Transport\Dsn` | DSN パーサー |
+| `Transport\TransportDefinition` | トランスポートの定義（スキーム・表示名・入力項目） |
+| `Transport\TransportField` | トランスポートの入力項目 |
 | `Transport\TransportFactoryInterface` | ファクトリインターフェース |
 | `Transport\NativeTransportFactory` | コアトランスポートファクトリ |
 | `Transport\Transport` | DSN ルーター |
+| `DependencyInjection\MailerServiceProvider` | DI サービスプロバイダー |
+| `DependencyInjection\RegisterTransportFactoriesPass` | タグ付きファクトリを `Transport` に注入するコンパイラーパス |
+| `Exception\TransportException` | 送信失敗 |
+| `Exception\InvalidArgumentException` | 不正な引数 |
+| `Exception\UnsupportedSchemeException` | 対応していない DSN スキーム |
 | `Test\TestMailer` | テスト用メーラー |
 | `Test\MailerAssertions` | テストアサーショントレイト |
 
 ## 依存関係
 
 ### 必須
-- なし（WordPress の PHPMailer を使用）
+- **WordPress 7.2 以上**（同梱の PHPMailer を使用）
+- **wppack/dsn** -- DSN パーサー（`WPPack\Component\Dsn\Dsn`）
+- **wppack/mime** -- 添付ファイルの MIME タイプ推測
 
 ### 推奨
+- **wppack/dependency-injection** -- DI コンテナとの統合
 - **wppack/amazon-mailer** -- Amazon SES トランスポート
 - **wppack/azure-mailer** -- Azure Communication Services トランスポート
 - **wppack/sendgrid-mailer** -- SendGrid トランスポート
-- **Templating コンポーネント** -- テンプレートエンジン連携
+- **wppack/templating** -- テンプレートのレンダリング（アダプターが必要）

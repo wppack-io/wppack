@@ -1,5 +1,7 @@
 # Scim Component
 
+[English](../../../components/scim/README.md) | 日本語
+
 **パッケージ:** `wppack/scim`
 **名前空間:** `WPPack\Component\Scim\`
 **Category:** Identity & Security
@@ -29,7 +31,7 @@ composer require wppack/scim
 // IdP が SCIM API を呼び出し、自動的にプロビジョニング
 // POST /wp-json/scim/v2/Users → ユーザー作成
 // PATCH /wp-json/scim/v2/Users/42 → 属性更新
-// DELETE /wp-json/scim/v2/Users/42 → ユーザー削除
+// DELETE /wp-json/scim/v2/Users/42 → ユーザー無効化（設定により削除）
 // PUT /wp-json/scim/v2/Groups/editor → グループ更新
 ```
 
@@ -43,7 +45,7 @@ composer require wppack/scim
 | Filter | SCIM フィルター式の解析と `WP_User_Query` への変換 |
 | PatchProcessor | RFC 7644 §3.5.2 PATCH 操作の処理 |
 | Serializer | WordPress オブジェクトから SCIM JSON への変換 |
-| Authenticator | Bearer トークン認証（`StatelessAuthenticatorInterface`） |
+| Authenticator | Bearer トークン認証（`StatelessAuthenticatorInterface`）、無効化したユーザーのログイン拒否 |
 | Event | プロビジョニングライフサイクルイベント |
 
 ## 認証
@@ -81,8 +83,11 @@ use WPPack\Component\Scim\Authentication\ScimBearerAuthenticator;
 
 $authenticator = new ScimBearerAuthenticator(
     bearerToken: $token,               // #[\SensitiveParameter]
+    pathPrefix: '/wp-json/scim/v2',    // デフォルト
 );
 ```
+
+`pathPrefix` は、サイトのディレクトリを除いたパス（`SitePath`）と比べます。`https://example.com/blog` のようなサブディレクトリのサイトでも、既定値のまま使えます。REST API のプレフィックスを `rest_url_prefix` フィルターで変えているサイトでは指定してください。空のトークンを渡すと `InvalidArgumentException` をスローします。
 
 ## ユーザープロビジョニング
 
@@ -92,10 +97,22 @@ $authenticator = new ScimBearerAuthenticator(
 |------|-------------|---------------|------|
 | 一覧 | GET | `/scim/v2/Users` | フィルター・ページネーション対応 |
 | 取得 | GET | `/scim/v2/Users/{id}` | 単一ユーザー取得 |
-| 作成 | POST | `/scim/v2/Users` | ユーザー作成 |
-| 置換 | PUT | `/scim/v2/Users/{id}` | ユーザー全属性更新 |
+| 作成 | POST | `/scim/v2/Users` | ユーザー作成。`userName` と `emails` が必須 |
+| 置換 | PUT | `/scim/v2/Users/{id}` | 送られた属性を更新 |
 | 部分更新 | PATCH | `/scim/v2/Users/{id}` | PATCH 操作 |
-| 削除 | DELETE | `/scim/v2/Users/{id}` | ユーザー削除 |
+| 削除 | DELETE | `/scim/v2/Users/{id}` | ユーザーを無効化。`allowUserDeletion` が `true` なら削除 |
+
+`UserController` の動作は、コンストラクタの引数で変えられます:
+
+| 引数 | デフォルト | 説明 |
+|---|---|---|
+| `maxResults` | `100` | 一覧で返す件数の上限 |
+| `baseUrl` | `''` | レスポンスの `meta.location` などに付ける REST API の URL（`rest_url()` の末尾のスラッシュを除いたもの） |
+| `defaultRole` | `'subscriber'` | 作成したユーザーと、ロールがない状態で再有効化したユーザーのロール |
+| `allowUserDeletion` | `false` | DELETE でユーザーを削除するか。`false` なら無効化する |
+| `autoProvision` | `true` | `false` なら POST を 403 で断る |
+
+`externalId` は一意です。ほかのユーザーが使っている `externalId` を送ると 409 になります。`active` は真偽値のほか、文字列（`"True"` / `"False"`）も受け付けます。
 
 ### 属性マッピング
 
@@ -109,12 +126,14 @@ $authenticator = new ScimBearerAuthenticator(
 | `displayName` | `display_name` | |
 | `nickName` | `nickname` | |
 | `profileUrl` | `user_url` | |
-| `emails[primary].value` | `user_email` | primary メールを使用 |
+| `emails[primary].value` | `user_email` | primary メールを使用。なければ先頭のメール |
 | `externalId` | `_wppack_scim_external_id` (meta) | IdP 側 ID |
 | `active` | `_wppack_scim_active` (meta) | `0`/`1` |
 | `locale` | `locale` (meta) | |
 | `timezone` | `_wppack_scim_timezone` (meta) | |
 | `title` | `_wppack_scim_title` (meta) | |
+
+PUT と PATCH は、値のある属性だけを保存します。PUT で省略した属性や、PATCH の `remove` で消した属性は、WordPress に保存されている値のまま残ります。`title` のような任意の属性の値を消すには、空文字列を送ってください。
 
 すべてのユーザー入力は WordPress のサニタイズ関数（`sanitize_user`, `sanitize_email`, `sanitize_text_field`, `esc_url_raw`）で処理されます。
 
@@ -145,6 +164,8 @@ $builder->findDefinition(UserAttributeMapper::class)
         new ScimAttributeMapping('urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department', 'department'),
     ]);
 ```
+
+マッピングは両方向に働き、保存したメタはレスポンスにも含まれます。スキーマ拡張の属性を返すときは、`schemas` にそのスキーマも加えます。
 
 対象は、値が文字列の属性です。入れ子の属性は `.` で（`name.middleName`）、スキーマ拡張の属性はスキーマ名の後に `:` を付けて書きます。
 
@@ -203,7 +224,7 @@ SCIM Group は WordPress のロールに対応します:
 
 | SCIM 属性 | WordPress | 説明 |
 |-----------|-----------|------|
-| `id` | ロール名（slug） | 例: `editor`, `administrator` |
+| `id` | ロール名（slug） | 例: `editor`, `administrator`。作成時は `displayName` を `sanitize_key()` で変換した値（"Shop Manager" → `shopmanager`） |
 | `displayName` | ロールラベル | 例: "Editor", "Administrator" |
 | `members` | ロールに属するユーザー一覧 | `value` = ユーザー ID |
 
@@ -215,7 +236,7 @@ SCIM Group は WordPress のロールに対応します:
 > - **メンバー追加** — `updateMeta()` でメタデータを `'1'` に設定
 > - **メンバー削除** — `deleteMeta()` でメタデータを削除
 > - **SCIM User レスポンス** — `groups` 配列に SCIM メタベースのグループメンバーシップが含まれる
-> - **ロール割り当て** — メンバーシップから WordPress ロールへの変換は将来の設定画面で制御予定
+> - **ロール割り当て** — メンバーシップを変えても、ユーザーの WordPress ロールは変わらない
 
 ### グループ CRUD
 
@@ -227,6 +248,8 @@ SCIM Group は WordPress のロールに対応します:
 | 置換 | PUT | `/scim/v2/Groups/{id}` | ロール更新・メンバー置換 |
 | 部分更新 | PATCH | `/scim/v2/Groups/{id}` | メンバー追加・削除 |
 | 削除 | DELETE | `/scim/v2/Groups/{id}` | ロール削除 |
+
+作成したロールは権限を持ちません。`GroupController` の `allowGroupManagement`（デフォルト `true`）を `false` にすると、作成・置換・更新・削除を 403 で断り、一覧と取得だけを許可します。グループのメンバーを空にするには、PUT か PATCH の `replace` で `members` に空の配列を送ってください（`members` 全体の `remove` は反映されません）。
 
 ## フィルター
 
@@ -242,10 +265,8 @@ SCIM フィルター式（RFC 7644 §3.4.2.2）を解析し、`WP_User_Query` �
 | `sw` | 前方一致 | `userName sw "j"` |
 | `ew` | 後方一致 | `emails.value ew "@example.com"` |
 | `pr` | 存在確認 | `externalId pr` |
-| `gt` | より大きい | 数値比較 |
-| `ge` | 以上 | 数値比較 |
-| `lt` | より小さい | 数値比較 |
-| `le` | 以下 | 数値比較 |
+
+`gt` / `ge` / `lt` / `le` は解析されますが、対応する属性がないため `invalidFilter`（400）になります。
 
 ### 論理演算子
 
@@ -254,11 +275,16 @@ SCIM フィルター式（RFC 7644 §3.4.2.2）を解析し、`WP_User_Query` �
 userName eq "john" and active eq true
 
 // OR（優先度低）
-displayName co "Smith" or displayName co "Jones"
+name.familyName eq "Smith" or name.familyName eq "Jones"
 
 // 括弧によるグルーピング
-(userName sw "j" or userName sw "k") and active eq true
+(name.familyName eq "Smith" or externalId eq "a1b2") and active eq true
 ```
+
+ユーザーの検索は 1 つの `WP_User_Query` で行うため、組み合わせには制限があります:
+
+- `or` は、両辺がユーザーメタの属性（`name.givenName`、`name.familyName`、`externalId`、`active`）のときに使えます。`userName`、`displayName`、`emails.value` どうしの `or` は `invalidFilter`（400）になります
+- `and` では、`userName` の `co` / `sw` / `ew` と、`displayName`、`emails.value` の `eq` / `co` / `sw` / `ew` のうち、使えるのは 1 つまでです
 
 ユーザーの検索はネットワーク全体が対象です。マルチサイトで、リクエストを受けたサイトに所属しないユーザーも見つかります。
 
@@ -266,13 +292,15 @@ displayName co "Smith" or displayName co "Jones"
 
 | SCIM 属性 | WP_User_Query 変換先 |
 |-----------|---------------------|
-| `userName` | `login` / `user_login` |
-| `displayName` | `display_name` |
-| `name.givenName` | `first_name` |
-| `name.familyName` | `last_name` |
-| `emails.value` | `user_email` |
+| `userName` | `login`（`eq`）、`search`（`user_login` 列） |
+| `displayName` | `search`（`display_name` 列） |
+| `name.givenName` | `meta_query`（`first_name`） |
+| `name.familyName` | `meta_query`（`last_name`） |
+| `emails.value` | `search`（`user_email` 列） |
 | `externalId` | `meta_query`（`_wppack_scim_external_id`） |
 | `active` | `meta_query`（`_wppack_scim_active`） |
+
+属性名は表のとおりに書いてください（大文字小文字を区別します）。ほかの属性は `invalidFilter`（400）になります。`active` のメタがあるのは、SCIM で作成したユーザーか、SCIM で `active` を保存したユーザーだけです。
 
 ## PATCH 操作
 
@@ -282,7 +310,11 @@ RFC 7644 §3.5.2 に準拠した 3 種類の PATCH 操作をサポートしま�
 |------|------|-----|
 | `add` | 属性の追加または既存値へのマージ | `{"op": "add", "path": "emails", "value": [...]}` |
 | `replace` | 属性の置換 | `{"op": "replace", "path": "name.givenName", "value": "Jane"}` |
-| `remove` | 属性の削除 | `{"op": "remove", "path": "title"}` |
+| `remove` | 属性の削除、複数値の属性からの値の削除 | `{"op": "remove", "path": "members", "value": [{"value": "5"}]}` |
+
+操作名は大文字小文字を区別しません。`add` と `replace` は `path` を省略でき、そのときは `value` のオブジェクトをリソースにマージします。`path` の入れ子の属性は `.` で、スキーマ拡張の属性は `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department` のように、スキーマ名の後に `:` を付けて書きます。コアスキーマの名前を付けた `urn:ietf:params:scim:schemas:core:2.0:User:displayName` は `displayName` と同じです。
+
+ユーザーの単一値の属性に対する `remove` は、保存されている値を消しません（「属性マッピング」参照）。
 
 ### 値の選択フィルター
 
@@ -329,8 +361,8 @@ RFC 7644 §3.5.2 に準拠した 3 種類の PATCH 操作をサポートしま�
 | イベント | タイミング | 主なデータ |
 |---------|----------|-----------|
 | `UserProvisionedEvent` | ユーザー作成時 | `WP_User`, SCIM 属性 |
-| `UserUpdatedEvent` | ユーザー更新時 | `WP_User`, 変更属性 |
-| `UserDeactivatedEvent` | ユーザー無効化時 | `WP_User` |
+| `UserUpdatedEvent` | ユーザー更新時 | `WP_User`, SCIM 属性（PUT ではリクエストの内容、PATCH では適用後の全属性） |
+| `UserDeactivatedEvent` | ユーザー無効化時（`active: false`、または `allowUserDeletion` が `false` のときの DELETE） | `WP_User` |
 | `UserReactivatedEvent` | ユーザー再有効化時 | `WP_User` |
 | `UserDeletedEvent` | ユーザー削除時 | userId, userLogin |
 | `ScimUserAttributesMappedEvent` | SCIM→WP マッピング後（永続化前） | SCIM 属性, WP data, WP meta |
@@ -341,7 +373,7 @@ RFC 7644 §3.5.2 に準拠した 3 種類の PATCH 操作をサポートしま�
 | イベント | タイミング | 主なデータ |
 |---------|----------|-----------|
 | `GroupProvisionedEvent` | ロール作成時 | roleName, roleLabel |
-| `GroupUpdatedEvent` | ロール更新時 | roleName, 変更内容 |
+| `GroupUpdatedEvent` | ロール更新時 | roleName, SCIM 属性（PUT ではリクエストの内容、PATCH では適用後の全属性） |
 | `GroupDeletedEvent` | ロール削除時 | roleName |
 | `GroupMembershipChangedEvent` | メンバー変更時 | roleName, added[], removed[] |
 
@@ -380,17 +412,45 @@ final class ScimAuditListener
 ```php
 use WPPack\Component\Scim\DependencyInjection\ScimServiceProvider;
 
-$builder->registerServiceProvider(new ScimServiceProvider());
+$builder->addServiceProvider(new ScimServiceProvider());
 ```
 
 `ScimServiceProvider` は以下のサービスを登録します:
 
+- Authentication（`ScimUserStatusChecker`）
+- Schema（`ServiceProviderConfig`）
 - Mapper（`UserAttributeMapper`, `GroupMapper`）
 - Serializer（`ScimUserSerializer`, `ScimGroupSerializer`）
 - Filter（`FilterParser`, `WpUserQueryAdapter`）
 - Patch（`PatchProcessor`）
 - Repository（`ScimUserRepository`, `ScimGroupRepository`）
 - Controller（`UserController`, `GroupController`, `SchemaController`, `ResourceTypeController`, `ServiceProviderConfigController`）
+
+`EventDispatcherServiceProvider`、`SecurityServiceProvider`（`UserRepositoryInterface` も登録）、`RestRegistry` は別に登録してください。`ScimBearerAuthenticator` は登録されないので、`security.authenticator` タグを付けて登録します。マルチサイトでは、リポジトリに Site コンポーネントのサービスを渡します。渡さないと、ロールの操作とユーザーの無効化が現在のサイトだけになります:
+
+```php
+use WPPack\Component\DependencyInjection\Reference;
+use WPPack\Component\Scim\Authentication\ScimBearerAuthenticator;
+use WPPack\Component\Scim\Repository\ScimGroupRepository;
+use WPPack\Component\Scim\Repository\ScimUserRepository;
+use WPPack\Component\Site\BlogSwitcher;
+use WPPack\Component\Site\SiteRepository;
+
+$builder->register(ScimBearerAuthenticator::class)
+    ->addArgument($token)
+    ->addTag('security.authenticator');
+
+$builder->register(BlogSwitcher::class);
+$builder->register(SiteRepository::class);
+
+foreach ([ScimUserRepository::class, ScimGroupRepository::class] as $repository) {
+    $builder->findDefinition($repository)
+        ->setArgument('$blogSwitcher', new Reference(BlogSwitcher::class))
+        ->setArgument('$siteRepository', new Reference(SiteRepository::class));
+}
+```
+
+コンテナのコンパイル後、`AuthenticationManager::register()` を呼びます（[Security コンポーネント](../security/README.md)参照）。[SCIM プラグイン](../../plugins/scim-plugin.md)は、これらをすべて設定します。
 
 ### CompilerPass
 
@@ -406,7 +466,7 @@ $builder->addCompilerPass(new RegisterRestControllersPass());
 
 ## ディスカバリーエンドポイント
 
-SCIM 2.0 仕様に準拠したディスカバリーエンドポイントを提供します:
+SCIM 2.0 仕様に準拠したディスカバリーエンドポイントを提供します。ほかのエンドポイントと同じく、Bearer トークンが必要です:
 
 | エンドポイント | 説明 |
 |--------------|------|
@@ -420,27 +480,27 @@ SCIM 2.0 仕様に準拠したディスカバリーエンドポイントを提�
 
 SCIM はマルチサイト環境を以下のように扱います:
 
-- **ルート登録**: メインサイトのみで REST API エンドポイントを登録。サブサイトでは、無効化したユーザーのログインを断る処理だけが動く
+- **ルート登録**: SCIM プラグインはメインサイトのみで REST API エンドポイントを登録。サブサイトでは、無効化したユーザーのログインを断る処理だけが動く
 - **ロール定義**: `create` / `update` / `delete` 操作は `forEachSite()` で全サイトに伝播
 - **メンバーシップ**: ユーザーメタ（`_wppack_scim_group_{roleName}`）はネットワーク共有のため全サイトで参照可能
-- **ユーザー削除**: ハードデリートはアカウントをネットワークから削除する（`UserRepository::deleteFromNetwork()`、`wpmu_delete_user()`）。サイトから外すだけの `wp_delete_user()` とは違い、ログインもメールアドレスの再利用もできるようになる
+- **ユーザー削除**: `allowUserDeletion` が `true` のときの削除はアカウントをネットワークから削除する（`UserRepository::deleteFromNetwork()`、`wpmu_delete_user()`）。サイトから外すだけの `wp_delete_user()` とは違い、ログイン名とメールアドレスを再利用できるようになる
 - **ユーザー無効化**: 多層防御
 
 | レイヤー | シングル | マルチ | 目的 |
 |---------|--------|-------|------|
 | `_wppack_scim_active = '0'` | ✅ | ✅ | SCIM 状態管理 |
-| `wp_authenticate_user` / `wppack_security_check_login` フィルター | ✅ | ✅（全サイト） | ログインブロック（パスワード / SSO・パスキー） |
+| `wp_authenticate_user` / `wppack_security_check_login` フィルター、`wp_authenticate_application_password_errors` アクション | ✅ | ✅（全サイト） | ログインブロック（パスワード / SSO・パスキー / アプリケーションパスワード） |
 | セッションの破棄 | ✅ | ✅ | ログイン中のセッションを終わらせる |
-| `set_role('')` | 現在サイト | 全サイト | ロール剥奪 |
+| `set_role('')` | 現在サイト | ユーザーが所属する全サイト | ロール剥奪 |
 | `wp_users.deleted = 1` | — | ✅ | WP ネイティブ無効化（非推奨の `update_user_status()` と同じ列） |
 
 ## セキュリティ考慮事項
 
 | 脅威 | 対策 | 実装箇所 |
 |------|------|---------|
-| トークン漏洩 | `#[\SensitiveParameter]` でスタックトレースからの漏洩防止 | `ScimBearerAuthenticator`, `ScimConfiguration` |
+| トークン漏洩 | `#[\SensitiveParameter]` でスタックトレースからの漏洩防止 | `ScimBearerAuthenticator`、SCIM プラグインの `ScimConfiguration` |
 | タイミング攻撃 | `hash_equals()` による定数時間比較 | `ScimBearerAuthenticator::authenticate()` |
-| 不正アクセス | `#[IsGranted('scim_provision')]` + `ServiceToken` によるトークンベース認可 | `UserController`, `GroupController` |
+| 不正アクセス | `#[IsGranted('scim_provision')]` + `ServiceToken` によるトークンベース認可 | 全コントローラー |
 | XSS / インジェクション | WordPress サニタイズ関数による入力検証 | `UserAttributeMapper` |
 | userName 変更 | `MutabilityException` でイミュータブル属性の変更を拒否 | `UserController`, `PatchProcessor` |
 | 不正なフィルター | `InvalidFilterException` でパース失敗を安全にハンドリング | `FilterParser` |

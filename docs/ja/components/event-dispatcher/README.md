@@ -1,10 +1,12 @@
 # EventDispatcher Component
 
+[English](../../../components/event-dispatcher/README.md) | 日本語
+
 **パッケージ:** `wppack/event-dispatcher`
 **名前空間:** `WPPack\Component\EventDispatcher\`
 **Category:** Substrate (Runtime)
 
-PSR-14 準拠のイベントディスパッチャー。WordPress フックシステム（`$wp_filter`）をバックエンドとして使用し、型安全なイベントオブジェクト、アトリビュートベースのリスナー登録、イベント伝播制御、WordPress フックとの双方向連携を提供します。
+PSR-14 準拠のイベントディスパッチャー。WordPress フックシステム（`$wp_filter`）をバックエンドとして使用し、型安全なイベントオブジェクト、アトリビュートベースのリスナー登録、WordPress フックとの双方向連携を提供します。
 
 ## インストール
 
@@ -26,7 +28,6 @@ function send_welcome_email($user_id, $userdata) {
 }
 
 function add_to_newsletter($user_id, $userdata) {
-    // 伝播を停止する手段がない
     $api = new NewsletterAPI();
     $api->subscribe($userdata['user_email']);
 }
@@ -41,11 +42,11 @@ do_action('user_registered', $user_id, $userdata);
 use WPPack\Component\EventDispatcher\Event;
 use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
 
-final readonly class UserRegisteredEvent extends Event
+final class UserRegisteredEvent extends Event
 {
     public function __construct(
-        public User $user,
-        public string $source = 'unknown',
+        public readonly User $user,
+        public readonly string $source = 'unknown',
     ) {}
 }
 
@@ -87,19 +88,21 @@ $this->dispatcher->dispatch($event);
 ```php
 use WPPack\Component\EventDispatcher\Event;
 
-final readonly class OrderPlacedEvent extends Event
+final class OrderPlacedEvent extends Event
 {
     public function __construct(
-        public Order $order,
-        public Customer $customer,
-        public \DateTimeImmutable $placedAt = new \DateTimeImmutable(),
+        public readonly Order $order,
+        public readonly Customer $customer,
+        public readonly \DateTimeImmutable $placedAt = new \DateTimeImmutable(),
     ) {}
 }
 ```
 
+`Event` は `readonly` クラスではないため、サブクラスを `readonly class` として宣言することはできません。プロパティごとに `readonly` を付けてください。`Event` を継承しないクラスのオブジェクトもディスパッチできます。
+
 ### WordPressEvent
 
-WordPress フックを PSR-14 イベントとしてラップするクラスです。フック名と引数を保持し、マジック getter でタイプセーフなアクセスを提供します：
+WordPress フックを PSR-14 イベントとしてラップするクラスです。フック名と引数を保持し、サブクラスではマジック getter で引数にアクセスできます：
 
 ```php
 use WPPack\Component\EventDispatcher\WordPressEvent;
@@ -113,7 +116,7 @@ $dispatcher->addListener('save_post', function (WordPressEvent $event): void {
 
 #### カスタム WordPressEvent サブクラス
 
-`HOOK_NAME` 定数と `$argMap` でタイプセーフなアクセサを定義できます：
+`HOOK_NAME` 定数と `$argMap`（名前 → 引数の位置）で、引数の getter を定義できます。`$argMap` に無い名前や、渡されなかった引数の getter を呼ぶと `BadMethodCallException` がスローされます：
 
 ```php
 class SavePostEvent extends WordPressEvent
@@ -171,7 +174,7 @@ use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
 final class SendWelcomeEmailListener
 {
     public function __construct(
-        private readonly Mailer $mailer,
+        private readonly MailerInterface $mailer,
     ) {}
 
     public function __invoke(UserRegisteredEvent $event): void
@@ -208,6 +211,8 @@ final class OrderEventHandler
 }
 ```
 
+メソッドレベルのアトリビュートは `public` メソッドでのみ検出されます。
+
 ### 手動登録
 
 ```php
@@ -242,6 +247,15 @@ $dispatcher->addListener(
     priority: 10,
     eventClass: SavePostEvent::class,
 );
+```
+
+`eventClass` に `WordPressEvent` でもそのサブクラスでもないクラスを渡すと、`WPPack\Component\EventDispatcher\Exception\InvalidArgumentException` がスローされます。
+
+登録したリスナーは、同じイベント名・callable・優先度を渡して解除します：
+
+```php
+$dispatcher->addListener('save_post', $listener, priority: 20);
+$dispatcher->removeListener('save_post', $listener, priority: 20);
 ```
 
 ## イベントサブスクライバー
@@ -313,7 +327,7 @@ $dispatcher = new EventDispatcher();
 $event = $dispatcher->dispatch(new OrderPlacedEvent($order, $customer));
 ```
 
-内部的に `do_action(EventClass::class, $event)` を呼び出すため、WordPress の `add_action()` で登録したリスナーも連携可能です。
+内部的に `do_action(EventClass::class, $event)` を呼び出すため、WordPress の `add_action()` で登録したリスナーも連携可能です。呼び出されるのは、イベントオブジェクトのクラス名そのもので登録したリスナーです。親クラスやインターフェースの名前で登録したリスナーは呼び出されません。
 
 ## WordPress フック連携
 
@@ -411,7 +425,7 @@ final class ThemeSetupSubscriber implements EventSubscriberInterface
     public static function getSubscribedEvents(): array
     {
         return [
-            'after_setup_theme' => 'setup',
+            'init' => 'setup',
             'wp_enqueue_scripts' => 'enqueueAssets',
             'body_class' => ['filterBodyClass', 10],
             'save_post' => ['onSavePost', 10],
@@ -446,9 +460,12 @@ final class ThemeSetupSubscriber implements EventSubscriberInterface
 }
 ```
 
+> [!NOTE]
+> Kernel は `init`（priority 0）でコンテナをコンパイルします。コンテナ経由で登録するリスナーは、`plugins_loaded` や `after_setup_theme` のように `init` より前に実行されるフックを受け取れません。
+
 ### WordPressEvent サブクラスによる型安全なアクセス
 
-頻繁に使用するフックには `WordPressEvent` サブクラスを定義すると、マジック getter で型安全なアクセスが可能です：
+頻繁に使用するフックには `WordPressEvent` サブクラスを定義すると、引数の位置ではなく名前でアクセスできます：
 
 ```php
 use WPPack\Component\EventDispatcher\WordPressEvent;
@@ -470,7 +487,7 @@ final class PostCacheInvalidator
     #[AsEventListener(event: SavePostEvent::class)]
     public function invalidateCache(SavePostEvent $event): void
     {
-        // マジック getter で型安全にアクセス
+        // マジック getter で名前からアクセス
         $postId = $event->getPostId(); // int
         $post = $event->getPost();     // \WP_Post
         $update = $event->getUpdate(); // bool
@@ -487,7 +504,7 @@ final class PostCacheInvalidator
 | 方法 | 用途 |
 |------|------|
 | **Named Hook アトリビュート**（`#[InitAction]` 等） | WordPress フックを直接扱うシンプルなケース。メソッドの引数が WordPress フックの引数そのまま |
-| **EventDispatcher + WordPressEvent** | フィルター値の変更、伝播停止、テスト容易性が必要なケース |
+| **EventDispatcher + WordPressEvent** | フィルター値の変更、テスト容易性が必要なケース |
 | **EventDispatcher + カスタムイベント** | ドメインイベント。WordPress フックに依存しないアプリケーションロジック |
 
 ```php
@@ -517,9 +534,12 @@ final class PostTypeRegistrar
 
 ## イベント伝播の停止
 
-`Event` 基底クラスは `StoppableEventInterface` を実装済みです。`stopPropagation()` を呼び出すと後続リスナーの実行がスキップされます：
+`Event` 基底クラスは `StoppableEventInterface` を実装済みです。`stopPropagation()` を呼び出すと、`isPropagationStopped()` が `true` を返すようになります。
+
+`dispatch()` は、渡された時点で伝播が停止しているイベントをディスパッチしません。一方、リスナーの呼び出しは WordPress の `do_action()` が行うため、リスナーの中で `stopPropagation()` を呼んでも後続のリスナーは実行されます。後続のリスナーは `isPropagationStopped()` を確認してください：
 
 ```php
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
 use WPPack\Component\EventDispatcher\Event;
 
 final class PaymentProcessingEvent extends Event
@@ -532,19 +552,26 @@ final class PaymentProcessingEvent extends Event
 
 final class PaymentHandler
 {
+    public function __construct(
+        private readonly FraudDetector $security,
+        private readonly PaymentGateway $paymentGateway,
+    ) {}
+
     #[AsEventListener(priority: 5)]
     public function validatePayment(PaymentProcessingEvent $event): void
     {
         if ($this->security->isFraudulent($event->payment)) {
-            $event->stopPropagation(); // 以降のリスナーは実行されない
-            throw new FraudulentPaymentException();
+            $event->stopPropagation();
         }
     }
 
     #[AsEventListener(priority: 15)]
     public function processPayment(PaymentProcessingEvent $event): void
     {
-        // validatePayment で stopPropagation() が呼ばれた場合、実行されない
+        if ($event->isPropagationStopped()) {
+            return;
+        }
+
         $this->paymentGateway->charge($event->payment);
     }
 }
@@ -559,6 +586,20 @@ use WPPack\Component\EventDispatcher\DependencyInjection\RegisterEventListenersP
 $builder->addServiceProvider(new EventDispatcherServiceProvider());
 $builder->addCompilerPass(new RegisterEventListenersPass());
 ```
+
+リスナーは、コンテナが `EventDispatcher` を生成するときにフックへ登録されます。`EventDispatcher` を注入するサービスが無い場合でも登録されるように、プラグインの `boot()` で取得してください：
+
+```php
+use WPPack\Component\DependencyInjection\Container;
+use WPPack\Component\EventDispatcher\EventDispatcher;
+
+public function boot(Container $container): void
+{
+    $container->get(EventDispatcher::class);
+}
+```
+
+`EventDispatcherServiceProvider` は `Psr\EventDispatcher\EventDispatcherInterface` のエイリアスも登録します。複数のプラグインが `RegisterEventListenersPass` を追加しても、リスナーは一度だけ登録されます。
 
 `RegisterEventListenersPass` は以下を自動検出します：
 
@@ -582,11 +623,7 @@ class OrderServiceTest extends TestCase
 
     public function testOrderPlacedEventIsDispatched(): void
     {
-        $service = new OrderService($this->getEventDispatcher());
-        $service->placeOrder([
-            'customer_id' => 123,
-            'total' => 99.99,
-        ]);
+        $this->dispatch(new OrderPlacedEvent($order, $customer));
 
         $this->assertEventDispatched(OrderPlacedEvent::class);
     }
@@ -608,12 +645,14 @@ class OrderServiceTest extends TestCase
 
 | メソッド | 説明 |
 |---------|------|
-| `getEventDispatcher()` | `EventDispatcher` シングルトンインスタンスを取得 |
+| `getEventDispatcher()` | テストケースごとに共有される `EventDispatcher` を取得 |
 | `dispatch(object $event)` | イベントをディスパッチし、履歴に記録 |
 | `getLastDispatchedEvent(class-string)` | 指定クラスの最後のイベントを取得（`null` 可） |
 | `assertEventDispatched(class-string)` | イベントがディスパッチされたことをアサート |
 | `assertEventNotDispatched(class-string)` | イベントがディスパッチされていないことをアサート |
 | `resetDispatchedEvents()` | ディスパッチ履歴をリセット |
+
+`assertEventDispatched()`、`assertEventNotDispatched()`、`getLastDispatchedEvent()` の対象は、トレイトの `dispatch()` でディスパッチしたイベントだけです。`getEventDispatcher()` を渡したサービスが直接ディスパッチしたイベントは記録されません。その場合は `addListener()` で受け取って検証してください。
 
 ### リスナーの単体テスト
 
@@ -636,6 +675,17 @@ class WelcomeEmailHandlerTest extends TestCase
 }
 ```
 
+## EventDispatcher のメソッド
+
+| メソッド | 戻り値 | 説明 |
+|---------|--------|------|
+| `dispatch(object $event)` | `object` | イベントをディスパッチし、同じオブジェクトを返す |
+| `addListener(string $event, callable $listener, int $priority = 10, int $acceptedArgs = PHP_INT_MAX, ?string $eventClass = null)` | `void` | リスナーを登録 |
+| `removeListener(string $event, callable $listener, int $priority = 10)` | `void` | リスナーを解除 |
+| `addSubscriber(EventSubscriberInterface $subscriber)` | `void` | サブスクライバーを登録 |
+| `removeSubscriber(EventSubscriberInterface $subscriber)` | `void` | サブスクライバーを解除 |
+| `hasListeners(string $event)` | `bool` | フックにリスナーがあるか（`WordPressEvent` サブクラスは、クラス名ではなくフック名で指定） |
+
 ## 主要クラス
 
 | クラス | 説明 |
@@ -648,3 +698,5 @@ class WelcomeEmailHandlerTest extends TestCase
 | `DependencyInjection\EventDispatcherServiceProvider` | DI サービスプロバイダー |
 | `DependencyInjection\RegisterEventListenersPass` | アトリビュート / サブスクライバーの自動検出コンパイラーパス |
 | `Test\EventDispatcherTestTrait` | テスト用トレイト（ディスパッチ履歴・アサーション） |
+| `Exception\InvalidArgumentException` | `eventClass` が不正な場合の例外 |
+| `Exception\ExceptionInterface` | このコンポーネントの例外の共通インターフェース |

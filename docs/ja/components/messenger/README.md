@@ -1,5 +1,7 @@
 # Messenger コンポーネント
 
+[English](../../../components/messenger/README.md) | 日本語
+
 **パッケージ:** `wppack/messenger`
 **名前空間:** `WPPack\Component\Messenger\`
 **Category:** Substrate (Async & Delivery)
@@ -63,6 +65,8 @@ final class ProcessImageHandler
 $messageBus->dispatch(new ProcessImageMessage(attachmentId: 42));
 ```
 
+`#[AsMessageHandler]` のハンドラーは、DI コンテナのコンパイル時に登録されます（[ハンドラーの自動登録](#ハンドラーの自動登録)）。
+
 ## アーキテクチャ
 
 ```
@@ -116,7 +120,7 @@ final readonly class ProcessImageMessage
 }
 ```
 
-シリアライゼーション（`JsonSerializer`）はコンストラクタの public プロパティをリフレクションで読み書きするため、プロパティ名はコンストラクタ引数名と一致させてください。
+シリアライゼーション（`JsonSerializer`）は public プロパティを読み取り、復元時には同じ名前のコンストラクタ引数に渡すため、プロパティ名はコンストラクタ引数名と一致させてください。
 
 ## メッセージハンドラー
 
@@ -127,6 +131,8 @@ final readonly class ProcessImageMessage
 クラスに `#[AsMessageHandler]` を付与し、`__invoke()` メソッドの引数型からメッセージ型が自動推論されます。
 
 ```php
+use WPPack\Component\Mailer\Email;
+use WPPack\Component\Mailer\Mailer;
 use WPPack\Component\Messenger\Attribute\AsMessageHandler;
 
 #[AsMessageHandler]
@@ -144,6 +150,7 @@ final class SendEmailMessageHandler
         }
 
         $email = (new Email())
+            ->from('noreply@example.com')
             ->to($user->user_email)
             ->subject($message->subject)
             ->html($message->body);
@@ -175,8 +182,48 @@ final class NotificationHandler
 | パラメータ | 型 | デフォルト | 説明 |
 |-----------|------|-----------|------|
 | `handles` | `?string` | `null` | メッセージクラス名を明示（引数型推論の代替） |
-| `method` | `?string` | `null` | ハンドラーメソッド名を明示 |
+| `method` | `?string` | `null` | クラスに付けたときに呼び出すメソッド名（省略時は `__invoke`） |
 | `priority` | `int` | `0` | ハンドラー優先度（高い値が先に実行） |
+
+アトリビュートは繰り返し付与できます。`handles` を変えて複数付けると、1 つのメソッドで複数のメッセージ型を処理できます。
+
+### ハンドラーの自動登録
+
+`#[AsMessageHandler]` は `RegisterMessageHandlersPass` が読み取ります。DI コンテナ（`wppack/dependency-injection`）に `HandlerLocator` とハンドラーをサービスとして登録し、このコンパイラーパスを追加してください。
+
+```php
+use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\DependencyInjection\Reference;
+use WPPack\Component\Messenger\DependencyInjection\RegisterMessageHandlersPass;
+use WPPack\Component\Messenger\Handler\HandlerLocator;
+use WPPack\Component\Messenger\MessageBus;
+use WPPack\Component\Messenger\MessageBusInterface;
+use WPPack\Component\Messenger\Middleware\HandleMessageMiddleware;
+
+$builder = new ContainerBuilder();
+
+$builder->register(HandlerLocator::class);
+$builder->register(HandleMessageMiddleware::class)
+    ->addArgument(new Reference(HandlerLocator::class));
+$builder->register(MessageBus::class)
+    ->addArgument([new Reference(HandleMessageMiddleware::class)]);
+$builder->setAlias(MessageBusInterface::class, MessageBus::class);
+
+// ハンドラーをサービスとして登録
+$builder->register(ProcessImageHandler::class);
+
+$builder->addCompilerPass(new RegisterMessageHandlersPass());
+$container = $builder->compile();
+
+$container->get(MessageBusInterface::class)->dispatch(new ProcessImageMessage(attachmentId: 42));
+```
+
+- 対象は、クラスまたは public メソッドに `#[AsMessageHandler]` が付いたサービスです。アトリビュートがなくても、`messenger.message_handler` タグ（`RegisterMessageHandlersPass::TAG`）を付けたサービスの `__invoke()` は登録されます
+- メッセージ型は `handles`、なければメソッドの第一引数の型から決まります。どちらからも決まらないメソッドは登録されません
+- `HandlerLocator` がコンテナに登録されていなければ、何もしません
+- 同じコンテナに複数回追加しても、ハンドラーは 1 回だけ登録されます
+
+DI コンテナを使わない場合は、[`HandlerLocator`](#handlerlocator) に手動で登録します。`priority` は手動の登録には影響せず、登録した順に実行されます。
 
 ## MessageBus
 
@@ -218,6 +265,8 @@ $messageBus->dispatch(new SendEmailMessage(
 
 `dispatch()` はメッセージオブジェクトまたは `Envelope` を受け取ります。メッセージオブジェクトの場合、内部で `Envelope::wrap()` によりラップされます。
 
+トランスポートに送るのは、`TransportStamp` で名前を指定したメッセージだけです。`TransportStamp` がない場合や、指定した名前のトランスポートが登録されていない場合は、その場でハンドラーが実行されます。
+
 ## Envelope と Stamp
 
 `Envelope` はメッセージと Stamp（メタデータ）を束ねる不変オブジェクトです。コンストラクタは private であり、必ず `Envelope::wrap()` を使って生成します。
@@ -227,6 +276,7 @@ $messageBus->dispatch(new SendEmailMessage(
 ```php
 use WPPack\Component\Messenger\Envelope;
 use WPPack\Component\Messenger\Stamp\DelayStamp;
+use WPPack\Component\Messenger\Stamp\PriorityStamp;
 
 // メッセージから Envelope を生成
 $envelope = Envelope::wrap(new SendEmailMessage(userId: 123, subject: 'Hi', body: '...'));
@@ -246,6 +296,9 @@ $envelope = Envelope::wrap($envelope, [new PriorityStamp(priority: 1)]);
 すべての操作はクローンを返します。元の Envelope は変更されません。
 
 ```php
+use WPPack\Component\Messenger\Stamp\DelayStamp;
+use WPPack\Component\Messenger\Stamp\SentStamp;
+
 // Stamp を追加
 $newEnvelope = $envelope->with(new SentStamp('sqs'));
 
@@ -273,12 +326,12 @@ $message = $envelope->getMessage();
 
 | Stamp | コンストラクタ | 説明 |
 |-------|-------------|------|
-| `DelayStamp` | `delayInMilliseconds: int` | 指定ミリ秒だけ配信を遅延 |
-| `PriorityStamp` | `priority: int` | メッセージの優先度 |
+| `DelayStamp` | `delayInMilliseconds: int` | 指定ミリ秒だけ配信を遅延（`SqsTransport` が対応。同期実行では無視） |
+| `PriorityStamp` | `priority: int = 0` | メッセージの優先度（組み込みのミドルウェアとトランスポートは参照しない） |
 | `TransportStamp` | `transportName: string` | 送信先トランスポートを名前で指定 |
 | `BusNameStamp` | `busName: string` | ディスパッチ元バス名（`AddBusNameStampMiddleware` が自動付与） |
-| `MultisiteStamp` | `blogId: int` | マルチサイトのブログ ID（`AddMultisiteStampMiddleware` が自動付与） |
-| `SentStamp` | `transportName: string` | 送信済みマーカー（`SendMessageMiddleware` が自動付与） |
+| `MultisiteStamp` | `blogId: int` | ブログ ID（`AddMultisiteStampMiddleware` が自動付与） |
+| `SentStamp` | `transportName: string` | 送信済みマーカー（トランスポートの `send()` が付与） |
 | `ReceivedStamp` | `transportName: string` | 受信マーカー（コンシューマーが付与） |
 | `HandledStamp` | `result: mixed, handlerName: string` | 処理済みマーカー（`HandleMessageMiddleware` が自動付与） |
 
@@ -290,10 +343,10 @@ $message = $envelope->getMessage();
 use WPPack\Component\Messenger\Stamp\DelayStamp;
 use WPPack\Component\Messenger\Stamp\TransportStamp;
 
-// 5分後に実行
+// 5分後に実行（遅延に対応したトランスポートに送る）
 $messageBus->dispatch(
     new SendEmailMessage(userId: 123, subject: 'Reminder', body: '...'),
-    [new DelayStamp(delayInMilliseconds: 300_000)],
+    [new TransportStamp(transportName: 'sqs'), new DelayStamp(delayInMilliseconds: 300_000)],
 );
 
 // 特定のトランスポートに送信
@@ -321,13 +374,14 @@ interface MiddlewareInterface
 | ミドルウェア | 説明 |
 |------------|------|
 | `AddBusNameStampMiddleware` | `BusNameStamp` を自動付与。コンストラクタで `busName` を指定（デフォルト `'default'`） |
-| `AddMultisiteStampMiddleware` | マルチサイト環境で `MultisiteStamp` を自動付与（`get_current_blog_id()` を使用） |
-| `SendMessageMiddleware` | `TransportStamp` で指定されたトランスポートにメッセージを送信。`SentStamp` を付与。非同期トランスポートの場合はハンドラーに到達しない |
-| `HandleMessageMiddleware` | `HandlerLocatorInterface` からハンドラーを取得して実行。`HandledStamp` を付与 |
+| `AddMultisiteStampMiddleware` | 現在のブログ ID で `MultisiteStamp` を自動付与（シングルサイトでも付与。すでにあれば変更しない） |
+| `SendMessageMiddleware` | `TransportStamp` で指定されたトランスポートにメッセージを送信。`ReceivedStamp` か `SentStamp` があれば送信しない。非同期トランスポートの場合はハンドラーに到達しない |
+| `HandleMessageMiddleware` | `HandlerLocatorInterface` からハンドラーを取得して実行。`HandledStamp` を付与。例外が出ても残りのハンドラーを実行し、最後に `HandlerFailedException` をスロー。ハンドラーがなければ `NoHandlerForMessageException`（コンストラクタの `allowNoHandlers: true` で抑止） |
 
 ### カスタムミドルウェアの作成
 
 ```php
+use Psr\Log\LoggerInterface;
 use WPPack\Component\Messenger\Middleware\MiddlewareInterface;
 use WPPack\Component\Messenger\Middleware\StackInterface;
 use WPPack\Component\Messenger\Envelope;
@@ -361,6 +415,10 @@ final class LoggingMiddleware implements MiddlewareInterface
 
 ```php
 use WPPack\Component\Messenger\MessageBus;
+use WPPack\Component\Messenger\Middleware\AddBusNameStampMiddleware;
+use WPPack\Component\Messenger\Middleware\AddMultisiteStampMiddleware;
+use WPPack\Component\Messenger\Middleware\HandleMessageMiddleware;
+use WPPack\Component\Messenger\Middleware\SendMessageMiddleware;
 
 $messageBus = new MessageBus([
     new LoggingMiddleware($logger),
@@ -387,7 +445,7 @@ interface TransportInterface
 
 ### SyncTransport
 
-同期トランスポート。メッセージをそのまま返し、`HandleMessageMiddleware` で即座に処理されます。開発環境やテスト環境で非同期処理を無効化する場合に使用します。
+同期トランスポート。`SentStamp` を付けて返し、`HandleMessageMiddleware` で即座に処理されます。開発環境やテスト環境で非同期処理を無効化する場合に使用します。
 
 ```php
 use WPPack\Component\Messenger\Transport\SyncTransport;
@@ -405,7 +463,7 @@ $syncTransport = new SyncTransport(); // getName() → 'sync'
 
 ### HandlerLocatorInterface
 
-メッセージクラスからハンドラーを解決するインターフェースです。
+メッセージからハンドラーを解決するインターフェースです。
 
 ```php
 namespace WPPack\Component\Messenger\Handler;
@@ -421,7 +479,7 @@ interface HandlerLocatorInterface
 
 ### HandlerLocator
 
-デフォルトのハンドラーロケーター実装。コンストラクタで `メッセージクラス => callable のリスト` を渡すか、`addHandler()` で個別に登録します。
+デフォルトのハンドラーロケーター実装。コンストラクタで `メッセージクラス => callable のリスト` を渡すか、`addHandler()` で個別に登録します。メッセージの親クラスやインターフェースに登録したハンドラーも対象になります。
 
 ```php
 use WPPack\Component\Messenger\Handler\HandlerLocator;
@@ -484,7 +542,7 @@ interface SerializerInterface
 
 ### JsonSerializer
 
-リフレクションベースの JSON シリアライザー。メッセージとスタンプの public プロパティを読み書きします。
+リフレクションベースの JSON シリアライザー。メッセージとスタンプの public プロパティを読み書きします。`wppack/serializer` を使い、バックド enum・日時・入れ子のオブジェクトにも対応します。コンストラクタに別の `WPPack\Component\Serializer\SerializerInterface` を渡すこともできます。
 
 ```php
 use WPPack\Component\Messenger\Serializer\JsonSerializer;
@@ -556,8 +614,11 @@ $this->assertCount(0, $testBus->getDispatched());
 | `TransportException` | トランスポートでの送信失敗 |
 | `HandlerFailedException` | ハンドラーの実行失敗（Envelope と例外リストを保持） |
 | `NoHandlerForMessageException` | メッセージに対応するハンドラーがない |
-| `MessageDecodingFailedException` | デシリアライゼーション失敗 |
-| `InvalidArgumentException` | 不正な引数 |
+| `MessageEncodingFailedException` | シリアライゼーション失敗 |
+| `MessageDecodingFailedException` | エンコード済みデータの不足、メッセージクラスが見つからない |
+| `InvalidArgumentException` | 不正な引数（組み込みのクラスはスローしない） |
+
+すべて `WPPack\Component\Messenger\Exception\ExceptionInterface` を実装しています。
 
 ## 主要クラス一覧
 
@@ -590,12 +651,16 @@ $this->assertCount(0, $testBus->getDispatched());
 | `Handler\HandlerDescriptor` | ハンドラー記述子 |
 | `Serializer\SerializerInterface` | シリアライザーインターフェース |
 | `Serializer\JsonSerializer` | リフレクションベース JSON シリアライザー |
+| `DependencyInjection\RegisterMessageHandlersPass` | ハンドラーを `HandlerLocator` に登録するコンパイラーパス |
 | `Test\TestMessageBus` | テスト用 MessageBus |
 
 ## 依存関係
 
 ### 必須
 - **psr/log ^3.0** -- PSR-3 ロガーインターフェース
+- **wppack/serializer** -- `JsonSerializer` の正規化とエンコード
+- **wppack/site** -- ブログ ID の取得（`AddMultisiteStampMiddleware`）
 
 ### 推奨
+- **wppack/dependency-injection** -- ハンドラーの自動登録（`RegisterMessageHandlersPass`）
 - **wppack/sqs-messenger** -- SQS トランスポート（非同期メッセージング）

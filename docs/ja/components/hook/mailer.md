@@ -1,3 +1,7 @@
+# Mailer Named Hook アトリビュート
+
+[English](../../../components/hook/mailer.md) | 日本語
+
 ## Named Hook アトリビュート
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Mailer/Subscriber/`
@@ -86,6 +90,11 @@ class MailModifier
     #[WpMailFilter]
     public function modifyMail(array $args): array
     {
+        // headers は文字列または配列で渡される
+        if (!is_array($args['headers'])) {
+            $args['headers'] = array_filter(explode("\n", str_replace("\r\n", "\n", $args['headers'])));
+        }
+
         // BCC に管理者を追加
         $args['headers'][] = 'Bcc: admin@example.com';
 
@@ -107,11 +116,13 @@ class MailGatekeeper
     public function gatekeepMail(null|bool $return, array $atts): null|bool
     {
         // 特定ドメインへの送信をブロック
-        if (str_ends_with($atts['to'], '@blocked.example.com')) {
-            return false;
+        foreach ((array) $atts['to'] as $to) {
+            if (str_ends_with($to, '@blocked.example.com')) {
+                return false;
+            }
         }
 
-        return null;
+        return $return;
     }
 }
 ```
@@ -123,15 +134,20 @@ class MailGatekeeper
 **WordPress Hook:** `wp_mail_succeeded`
 
 ```php
+use Psr\Log\LoggerInterface;
 use WPPack\Component\Hook\Attribute\Mailer\Action\WpMailSucceededAction;
 
 class MailSuccessHandler
 {
+    public function __construct(
+        private readonly LoggerInterface $logger,
+    ) {}
+
     #[WpMailSucceededAction]
     public function onMailSucceeded(array $mailData): void
     {
         // 送信成功をログに記録
-        do_action('wppack.mailer.log', 'success', $mailData['to'], $mailData['subject']);
+        $this->logger->info('Mail sent', ['to' => $mailData['to'], 'subject' => $mailData['subject']]);
     }
 }
 ```

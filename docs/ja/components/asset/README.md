@@ -1,5 +1,7 @@
 # Asset コンポーネント
 
+[English](../../../components/asset/README.md) | 日本語
+
 **パッケージ:** `wppack/asset`
 **名前空間:** `WPPack\Component\Asset\`
 **Category:** Presentation
@@ -126,8 +128,10 @@ Asset コンポーネントは Hook コンポーネントの以下のアトリ�
 ```php
 use WPPack\Component\Asset\AssetManager;
 use WPPack\Component\Hook\Attribute\Admin\Action\AdminEnqueueScriptsAction;
+use WPPack\Component\Hook\Attribute\AsHookSubscriber;
 use WPPack\Component\Hook\Attribute\Theme\Action\WpEnqueueScriptsAction;
 
+#[AsHookSubscriber]
 final class AssetSubscriber
 {
     public function __construct(

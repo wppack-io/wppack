@@ -1,5 +1,7 @@
 # EventBridgeScheduler コンポーネント
 
+[English](../../../components/scheduler/eventbridge-scheduler.md) | 日本語
+
 **パッケージ:** `wppack/eventbridge-scheduler`
 **名前空間:** `WPPack\Component\Scheduler\Bridge\EventBridge\`
 **Category:** Substrate (Async & Delivery)
@@ -59,10 +61,10 @@ WP-Cron との比較:
 既存の WP-Cron API をそのまま使いながら、バックエンドを EventBridge に差し替えます。Cavalcade（humanmade/Cavalcade）と同じアプローチです。
 
 ```
-wp_schedule_event('hourly', 'my_hook', $args)
+wp_schedule_event($timestamp, 'hourly', 'my_hook', $args)
   ↓ pre_schedule_event フィルター（WpCronInterceptor がインターセプト）
   ↓ wp_options.cron に書き込み（DB first — 必ず永続化）
-  ↓ EventBridge に rate(1 hours) スケジュール作成（best-effort — 失敗時はログ出力して継続）
+  ↓ EventBridge に rate(1 hour) スケジュール作成（best-effort — 失敗時はログ出力して継続）
   ↓ return true（WP は正常にスケジュールされたと認識）
 
 EventBridge が指定時刻に発火
@@ -78,6 +80,7 @@ EventBridge が指定時刻に発火
 - **Write**: `pre_*` フィルターでインターセプト → DB first（`wp_options.cron` に必ず永続化）+ EventBridge best-effort（失敗時はログ出力して継続）
 - **Read**: `wp_options.cron` から直接読み取り（高速、管理ツール互換）
 - **Execution**: `pre_get_ready_cron_jobs` で空配列返却 → ローカル実行を無効化、EventBridge が sole executor
+- **初回実行**: `rate()` のスケジュールには `StartDate` を付け、WordPress が予定した時刻（過去の場合は次の予定時刻）から始める
 - **Recovery**: EventBridge 作成失敗時は `synchronize()` で DB 状態をもとに一括リカバリ可能
 
 ## EventBridgeScheduler
@@ -88,6 +91,7 @@ EventBridge が指定時刻に発火
 use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduler;
 use WPPack\Component\Scheduler\Bridge\EventBridge\MultisiteScheduleGroupResolver;
 
+// 組み立ての全体はクイックスタートを参照
 $scheduler = new EventBridgeScheduler(
     schedulerClient: $schedulerClient,        // async-aws SchedulerClient
     scheduleFactory: $scheduleFactory,        // EventBridgeScheduleFactory
@@ -98,9 +102,13 @@ $scheduler = new EventBridgeScheduler(
 );
 ```
 
+スケジュールは UTC で評価されます（`ScheduleExpressionTimezone: UTC`）。cron 式は UTC で書いてください。操作に失敗すると `EventBridgeException` をスローします。
+
 ### schedule()
 
-`ScheduledMessage` の Trigger を EventBridge 式に変換し、SQS ターゲットへのスケジュールを作成します。
+`ScheduledMessage` の Trigger を EventBridge 式に変換し、SQS ターゲットへのスケジュールを作成します。同じ ID のスケジュールがあれば更新します。一度だけ実行する `at()` のスケジュールは、実行後に EventBridge が削除します。
+
+`IntervalTrigger` の `from` は渡されず、`rate()` のスケジュールは作成時から始まります。開始日時を指定するには `createScheduleRaw()` の `startDate` を使ってください。
 
 ```php
 use WPPack\Component\Scheduler\Message\RecurringMessage;
@@ -117,6 +125,8 @@ $scheduler->schedule(
 $scheduler->unschedule('daily-cleanup');
 ```
 
+スケジュールが存在しない場合は何もしません。
+
 ### has()
 
 ```php
@@ -125,14 +135,18 @@ if ($scheduler->has('daily-cleanup')) {
 }
 ```
 
+### getNextRunDate()
+
+EventBridge Scheduler の API は次回実行日時を返さないため、常に `null` を返します。
+
 ### createScheduleRaw()
 
-Trigger を経由せず直接 EventBridge スケジュールを作成します。`WpCronInterceptor` が内部的に使用します。
+Trigger を経由せず直接 EventBridge スケジュールを作成します。`WpCronInterceptor` と `ActionSchedulerInterceptor` が内部的に使用します。
 
 ```php
 $scheduler->createScheduleRaw(
     scheduleId: 'wpcron_my_hook_abcdef12',
-    expression: 'rate(1 hours)',
+    expression: 'rate(1 hour)',
     payload: '{"headers":{"type":"..."},"body":"..."}',
     autoDelete: false,
     startDate: new \DateTimeImmutable('tomorrow 03:00'),  // rate() の最初の実行日時。省略するとすぐに始まる
@@ -146,7 +160,9 @@ $scheduler->createScheduleRaw(
 `pre_*` フィルターで WP-Cron API をインターセプトし、EventBridge にスケジュールを作成します。
 
 ```php
+use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Interceptor\WpCronInterceptor;
+use WPPack\Component\Scheduler\Bridge\EventBridge\SqsPayloadFactory;
 
 $interceptor = new WpCronInterceptor(
     scheduler: $eventBridgeScheduler,
@@ -170,18 +186,36 @@ $interceptor->unregister(); // フィルター解除
 | `pre_unschedule_hook` | `onPreUnscheduleHook()` | hook の全スケジュール削除（EventBridge は best-effort）→ 削除件数 |
 | `pre_get_ready_cron_jobs` | `onPreGetReadyCronJobs()` | `[]` 返却（ローカル実行無効化） |
 
-`register()` 内で `DISABLE_WP_CRON` を定義し、`spawn_cron()` を完全に無効化します。
+`register()` は、`DISABLE_WP_CRON` が未定義なら `true` で定義し、`spawn_cron()` を完全に無効化します。
 
 ### WpCronMessageHandler
 
 Lambda 上で WP-Cron メッセージを処理するハンドラー。`#[AsMessageHandler]` アトリビュート付き。
 
 ```php
-// 自動的に MessageBus 経由で呼び出される
+// HandlerLocator に登録すると MessageBus 経由で呼び出される
 // 1. do_action_ref_array($hook, $args) — 既存のコールバックが動作
 // 2. 繰り返し: wp_options.cron の次回実行時刻を更新
 // 3. 単発: wp_options.cron から削除
 ```
+
+コンシューマー側の `HandlerLocator` への登録が必要です。DI コンテナに登録して `RegisterMessageHandlersPass` を使うか（[ハンドラーの自動登録](../messenger/README.md#ハンドラーの自動登録)）、手動で登録します。
+
+```php
+use WPPack\Component\Messenger\Handler\HandlerLocator;
+use WPPack\Component\Scheduler\Bridge\EventBridge\Handler\ActionSchedulerMessageHandler;
+use WPPack\Component\Scheduler\Bridge\EventBridge\Handler\WpCronMessageHandler;
+use WPPack\Component\Scheduler\Message\ActionSchedulerMessage;
+use WPPack\Component\Scheduler\Message\WpCronMessage;
+
+$handlerLocator = new HandlerLocator([
+    WpCronMessage::class => [new WpCronMessageHandler()],
+    ActionSchedulerMessage::class => [new ActionSchedulerMessageHandler()],
+]);
+```
+
+> [!NOTE]
+> 繰り返しの予定のペイロードは、作成時の `timestamp` のまま毎回送られます。2 回目以降の実行では前回の予定のエントリーが見つからず削除されないため、`wp_options.cron` に過去の時刻のエントリーが残ります。
 
 ### WpCronMessage
 
@@ -200,14 +234,14 @@ $message = new WpCronMessage(
 
 ### ScheduleIdGenerator
 
-WP-Cron の `(hook, args, timestamp)` から EventBridge スケジュール名（最大 64 文字）を決定的に生成します。
+WP-Cron の `(hook, args, schedule, timestamp)` から EventBridge スケジュール名（最大 64 文字）を決定的に生成します。
 
 | 種類 | フォーマット | 例 |
 |------|------------|-----|
-| 繰り返し | `wpcron_{hook}_{md5(args)[0:8]}` | `wpcron_my_hook_a1b2c3d4` |
-| 単発 | `wpcron_{hook}_{md5(args)[0:8]}_{timestamp}` | `wpcron_my_hook_a1b2c3d4_1700000000` |
+| 繰り返し | `wpcron_{hook}_{md5(json(args))[0:8]}` | `wpcron_my_hook_a1b2c3d4` |
+| 単発 | `wpcron_{hook}_{md5(json(args))[0:8]}_{timestamp}` | `wpcron_my_hook_a1b2c3d4_1700000000` |
 | 64 文字超過 | `wpcron_{md5(full_id)[0:32]}` | `wpcron_abcdef1234567890...` |
-| Action Scheduler | `as_{md5(hook+args)[0:16]}_{actionId}` | `as_abcdef1234567890_42` |
+| Action Scheduler | `as_{md5(hook+json(args))[0:16]}_{actionId}` | `as_abcdef1234567890_42` |
 
 ### WpCronCollector
 
@@ -230,18 +264,20 @@ $events = $collector->collect();
 | Trigger | EventBridge 式 | 例 |
 |---------|---------------|-----|
 | `IntervalTrigger` | `rate(N minutes)` / `rate(N hours)` | `rate(5 minutes)` |
-| `WpCronScheduleTrigger` | `rate(N hours)` | `rate(24 hours)` |
+| `WpCronScheduleTrigger` | `rate(N minutes)` / `rate(N hours)` | `rate(24 hours)` |
 | `CronExpressionTrigger` | `cron(expr)` | `cron(0 3 * * ? *)` |
-| `DateTimeTrigger` | `at(datetime)` | `at(2024-12-31T23:59:59)` |
-| `JitterTrigger` | 内部 Trigger に委譲 | — |
+| `DateTimeTrigger` | `at(datetime)`（UTC に変換） | `at(2024-12-31T23:59:59)` |
+| `JitterTrigger` | 内部 Trigger に委譲（ジッターは反映されない） | — |
 
 ### rate 式の単位選択
 
 | インターバル | 式 |
 |------------|-----|
 | 60 秒未満 | `rate(1 minute)` — EventBridge 最小粒度 |
-| 60 〜 3599 秒 | `rate(N minutes)` |
-| 3600 秒以上 | `rate(N hours)` |
+| 3600 秒の倍数 | `rate(N hours)` |
+| それ以外 | `rate(N minutes)` — 分の端数は切り上げ |
+
+N が 1 のときは `rate(1 minute)` / `rate(1 hour)` になります。
 
 ### cron 式の変換
 
@@ -250,7 +286,14 @@ WordPress の cron 式（5 フィールド）を EventBridge の cron 式（6 �
 ```
 WordPress:    */15 * * * *
 EventBridge:  cron(*/15 * * * ? *)
+
+WordPress:    0 9 * * 1-5
+EventBridge:  cron(0 9 ? * 2,3,4,5,6 *)
 ```
+
+- 曜日の番号は、cron の 0〜7（0 と 7 が日曜）から EventBridge の 1〜7（1 が日曜）に変換します。範囲は 1 日ずつ並べます。`MON` のような名前はそのまま使います
+- EventBridge は日と曜日のどちらかが `?` でなければならないため、`*` のほうを `?` にします。両方を指定した場合は日を使い、曜日は無視します
+- 5 フィールドでない式は `InvalidArgumentException` をスローします
 
 ### WP-Cron interval からの直接変換
 
@@ -259,7 +302,10 @@ EventBridge:  cron(*/15 * * * ? *)
 ```php
 $factory = new EventBridgeScheduleFactory();
 $factory->fromWpCronInterval(3600);    // → ['expression' => 'rate(1 hour)', 'type' => 'rate']
-$factory->fromTimestamp(1700000000);   // → ['expression' => 'at(...)', 'type' => 'at']
+$factory->fromTimestamp(1700000000);   // → ['expression' => 'at(2023-11-14T22:13:20)', 'type' => 'at']
+
+// rate() の開始日時: 初回の予定時刻。過ぎていれば次の予定時刻
+$factory->startDate(1700000000, 3600); // → DateTimeImmutable
 ```
 
 ## マルチサイト対応
@@ -268,7 +314,14 @@ $factory->fromTimestamp(1700000000);   // → ['expression' => 'at(...)', 'type'
 
 マルチサイト環境では、ブログごとにスケジュールグループを分離します。`ScheduleGroupResolverInterface` を実装し、`EventBridgeScheduler` に注入することで、`switch_to_blog()` 時にも正しいグループに操作が向きます。
 
-メッセージには `SqsPayloadFactory` が `MultisiteStamp` でサイトを記録し、コンシューマーがそのサイトに切り替えて実行します。
+スケジュールグループは自動では作成されません。使うグループをすべて（マルチサイトではサイトごとに）先に作成してください。グループがないと、スケジュールの作成は失敗します。
+
+```bash
+aws scheduler create-schedule-group --name wppack
+aws scheduler create-schedule-group --name wppack_2
+```
+
+マルチサイトでは、`SqsPayloadFactory` がメッセージに `MultisiteStamp` で現在のサイトを記録し、コンシューマーがそのサイトに切り替えて実行します。切り替えても別のサイトのプラグインは読み込まれないため、予定を実行するプラグインはネットワーク全体かメインサイトで有効にしてください。
 
 ```php
 use WPPack\Component\Scheduler\Bridge\EventBridge\MultisiteScheduleGroupResolver;
@@ -320,29 +373,38 @@ EventBridge が SQS に送信するペイロードは、`SqsEventHandler` が処
 {
     "headers": {
         "type": "WPPack\\Component\\Scheduler\\Message\\WpCronMessage",
-        "stamps": {}
+        "stamps": []
     },
     "body": "{\"hook\":\"my_hook\",\"args\":[\"arg1\"],\"schedule\":\"hourly\",\"timestamp\":1700000000}"
 }
 ```
 
+マルチサイトでは `stamps` に `MultisiteStamp` が入ります。
+
+```json
+{
+    "WPPack\\Component\\Messenger\\Stamp\\MultisiteStamp": [{"blogId": 3}]
+}
+```
+
 ## 設定
+
+このパッケージが自分で読み取る定数や環境変数はありません。グループ名・ARN は自分のコードでコンストラクタに渡します。
 
 ### 環境変数
 
 ```bash
-# SQS キュー URL（SqsTransport 用）
-SQS_QUEUE_URL=https://sqs.ap-northeast-1.amazonaws.com/123456789012/wppack
-
-# AWS リージョン
+# AWS リージョン（async-aws が読み取る）
 AWS_REGION=ap-northeast-1
 ```
 
 ### wp-config.php 定数
 
+定数名は例です。[クイックスタート](#クイックスタート)ではこの定数を使います。
+
 ```php
-// EventBridge スケジュールグループ名
-define('WPPACK_SCHEDULER_GROUP', 'wppack-production');
+// EventBridge スケジュールグループ名（MultisiteScheduleGroupResolver の prefix）
+define('WPPACK_SCHEDULER_GROUP', 'wppack');
 
 // SQS ターゲット ARN
 define('WPPACK_SCHEDULER_TARGET_ARN', 'arn:aws:sqs:ap-northeast-1:123456789012:wppack');
@@ -369,7 +431,10 @@ EventBridge スケジュールの作成・更新・削除:
                 "scheduler:DeleteSchedule",
                 "scheduler:GetSchedule"
             ],
-            "Resource": "arn:aws:scheduler:ap-northeast-1:123456789012:schedule/wppack-*/*"
+            "Resource": [
+                "arn:aws:scheduler:ap-northeast-1:123456789012:schedule/wppack/*",
+                "arn:aws:scheduler:ap-northeast-1:123456789012:schedule/wppack_*/*"
+            ]
         },
         {
             "Effect": "Allow",
@@ -387,7 +452,7 @@ EventBridge スケジュールの作成・更新・削除:
 
 ### EventBridge 実行ロール用
 
-EventBridge が SQS にメッセージを送信するロール:
+EventBridge が SQS にメッセージを送信するロール（信頼ポリシーで `scheduler.amazonaws.com` に `sts:AssumeRole` を許可する）:
 
 ```json
 {
@@ -418,7 +483,7 @@ $scheduler = new EventBridgeScheduler(
     schedulerClient: new SchedulerClient(['region' => 'ap-northeast-1']),
     scheduleFactory: new EventBridgeScheduleFactory(),
     payloadFactory: new SqsPayloadFactory(),
-    groupResolver: new MultisiteScheduleGroupResolver(),
+    groupResolver: new MultisiteScheduleGroupResolver(prefix: WPPACK_SCHEDULER_GROUP),
     targetArn: WPPACK_SCHEDULER_TARGET_ARN,
     roleArn: WPPACK_SCHEDULER_ROLE_ARN,
 );
@@ -432,7 +497,9 @@ $scheduler->schedule(
 ### WP-Cron インターセプション
 
 ```php
+use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Interceptor\WpCronInterceptor;
+use WPPack\Component\Scheduler\Bridge\EventBridge\SqsPayloadFactory;
 
 // 自動では登録されないので、register() を自分で呼ぶ
 $interceptor = new WpCronInterceptor(
@@ -445,7 +512,7 @@ $interceptor->register();
 
 // 以後、既存の WP-Cron API がそのまま使える
 wp_schedule_event(time(), 'hourly', 'my_hook', ['arg1']);
-// → EventBridge に rate(1 hours) スケジュールが作成される
+// → EventBridge に rate(1 hour) スケジュールが作成される
 ```
 
 ## Action Scheduler インターセプション
@@ -458,7 +525,7 @@ WP-Cron とは異なり、Action Scheduler（AS）には `pre_schedule_event` �
 as_schedule_recurring_action($timestamp, 3600, 'my_hook', $args)
   ↓ AS がアクションを DB に保存（ステータス: pending）
   ↓ action_scheduler_stored_action フック発火
-  ↓ ActionSchedulerInterceptor が EventBridge に rate(1 hours) スケジュール作成（best-effort）
+  ↓ ActionSchedulerInterceptor が EventBridge に rate(1 hour) スケジュール作成（best-effort）
   ↓ AS queue runner は無効化済み（ローカル実行なし）
 
 EventBridge が指定時刻に発火
@@ -473,7 +540,9 @@ EventBridge が指定時刻に発火
 Post-store/cancel フックで AS ライフサイクルをインターセプトし、EventBridge にスケジュールを作成します。
 
 ```php
+use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Interceptor\ActionSchedulerInterceptor;
+use WPPack\Component\Scheduler\Bridge\EventBridge\SqsPayloadFactory;
 
 $interceptor = new ActionSchedulerInterceptor(
     scheduler: $eventBridgeScheduler,
@@ -503,16 +572,21 @@ $interceptor->unregister(); // フック解除
 | `ActionScheduler_IntervalSchedule`（recurring） | `rate(interval)` | `false` |
 | `ActionScheduler_CronSchedule`（cron） | `cron(expression)` | `false` |
 
+`ActionScheduler_IntervalSchedule` には初回の予定時刻を `StartDate` として付けます。
+
 ### ActionSchedulerMessageHandler
 
 Lambda 上で Action Scheduler メッセージを処理するハンドラー。`#[AsMessageHandler]` アトリビュート付き。
 
 ```php
-// 自動的に MessageBus 経由で呼び出される
+// HandlerLocator に登録すると MessageBus 経由で呼び出される
 // 1. do_action_ref_array($hook, $args) — 既存のコールバックが動作
 // 2. AS ストアのステータスを complete に更新
 //    (EventBridge の rate()/cron() が繰り返しを担当、AS は自動リスケジュールしない)
 ```
+
+> [!NOTE]
+> 繰り返しのアクションも、1 回目の実行で complete になります。以後は `as_has_scheduled_action()` が `false` を返し、`as_unschedule_action()` でも取り消せませんが、EventBridge のスケジュールは動き続けます。`as_has_scheduled_action()` で確認して再登録するプラグインでは、スケジュールが重複します。
 
 ### ActionSchedulerCollector
 
@@ -612,19 +686,24 @@ $interceptor = new WpCronInterceptor(
 | `ScheduleGroupResolverInterface` | グループ名解決インターフェース |
 | `MultisiteScheduleGroupResolver` | マルチサイト対応グループ名解決 |
 | `SqsPayloadFactory` | SQS ペイロード構築 |
-| `WpCronInterceptor` | WP-Cron API の EventBridge バックエンド差し替え |
-| `WpCronMessageHandler` | Lambda での WP-Cron メッセージ処理 |
-| `WpCronCollector` | 既存 WP-Cron イベントの収集（マイグレーション用） |
-| `ActionSchedulerInterceptor` | Action Scheduler の EventBridge バックエンド差し替え |
-| `ActionSchedulerMessageHandler` | Lambda での AS メッセージ処理 |
-| `ActionSchedulerCollector` | 既存 AS アクションの収集（マイグレーション用） |
-| `WpCronMessage` | WP-Cron イベントを表現するメッセージ |
-| `ActionSchedulerMessage` | Action Scheduler アクションを表現するメッセージ |
-| `EventBridgeException` | EventBridge 操作エラー |
+| `Interceptor\WpCronInterceptor` | WP-Cron API の EventBridge バックエンド差し替え |
+| `Handler\WpCronMessageHandler` | Lambda での WP-Cron メッセージ処理 |
+| `Collector\WpCronCollector` | 既存 WP-Cron イベントの収集（マイグレーション用） |
+| `Interceptor\ActionSchedulerInterceptor` | Action Scheduler の EventBridge バックエンド差し替え |
+| `Handler\ActionSchedulerMessageHandler` | Lambda での AS メッセージ処理 |
+| `Collector\ActionSchedulerCollector` | 既存 AS アクションの収集（マイグレーション用） |
+| `WPPack\Component\Scheduler\Message\WpCronMessage` | WP-Cron イベントを表現するメッセージ（`wppack/scheduler`） |
+| `WPPack\Component\Scheduler\Message\ActionSchedulerMessage` | Action Scheduler アクションを表現するメッセージ（`wppack/scheduler`） |
+| `Exception\EventBridgeException` | EventBridge 操作エラー |
 
 ## 依存関係
 
 ### 必須
 - **wppack/scheduler** -- Scheduler 基盤（`SchedulerInterface`, Trigger, Message）
 - **wppack/messenger** -- メッセージングバス（`AsMessageHandler`, `JsonSerializer`）
+- **wppack/serializer** -- ペイロードのシリアライズ
+- **wppack/site** -- サイトの判定
 - **async-aws/scheduler ^1.0** -- EventBridge Scheduler API クライアント
+- **WordPress 7.2 以上**
+
+SQS から受け取る側には **wppack/sqs-messenger**（`SqsEventHandler`）も必要です。

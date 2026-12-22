@@ -12,7 +12,7 @@ The design and structure of the whole project: component categories, multi-cloud
 
 ### [components/](./components/README.md) - Components
 
-Detailed documentation for each component package, grouped into 8 categories: Substrate / Data / Content / Identity & Security / HTTP / Presentation / Admin / Utility. See [components/README.md](./components/README.md). The page for each component is available in Japanese only.
+Detailed documentation for each component package, grouped into 8 categories: Substrate / Data / Content / Identity & Security / HTTP / Presentation / Admin / Utility. See [components/README.md](./components/README.md).
 
 ### [plugins/](./plugins/README.md) - Plugins
 

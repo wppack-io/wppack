@@ -1,5 +1,7 @@
 # S3 Storage
 
+[English](../../../components/storage/s3-storage.md) | 日本語
+
 **パッケージ:** `wppack/s3-storage`
 **名前空間:** `WPPack\Component\Storage\Bridge\S3\`
 **Category:** Data
@@ -39,7 +41,7 @@ s3://{bucket}.s3.{region}.amazonaws.com/{prefix}
 | 形式 | 例 | 説明 |
 |------|------|------|
 | 仮想ホスト（リージョンあり） | `my-bucket.s3.ap-northeast-1.amazonaws.com` | バケット名・リージョンを自動抽出 |
-| 仮想ホスト（リージョンなし） | `my-bucket.s3.amazonaws.com` | バケット名を自動抽出、リージョンは SDK デフォルト |
+| 仮想ホスト（リージョンなし） | `my-bucket.s3.amazonaws.com` | バケット名を自動抽出、リージョンは SDK が決める（環境変数、プロファイル、なければ `us-east-1`） |
 | プレーンホスト | `my-bucket` | ホスト = バケット名（カスタムエンドポイント向け） |
 
 ### クエリオプション
@@ -48,7 +50,23 @@ s3://{bucket}.s3.{region}.amazonaws.com/{prefix}
 |-----------|------|------|
 | `public_url` | 公開ベース URL（`publicUrl()` で使用） | `https://cdn.example.com` |
 | `endpoint` | カスタムエンドポイント（MinIO, R2 等） | `http://localhost:9000` |
-| `region` | リージョン上書き（プレーンホスト時） | `ap-northeast-1` |
+| `region` | リージョン（プレーンホスト時だけ有効） | `ap-northeast-1` |
+
+アクセスキーとシークレットキーは URL デコードされます。`+` や `@` を含む値は URL エンコードして書きます。
+
+### `$options`
+
+`Storage::fromDsn()` の第 2 引数では、次のキーを使えます。`region` は DSN より優先され、ほかのキーは DSN に値がないときに使われます。
+
+| キー | 説明 |
+|------|------|
+| `s3_client` | 使用する `S3Client` のインスタンス。指定すると、認証情報・リージョン・エンドポイントの設定はクライアントには反映されない |
+| `region` | リージョン |
+| `endpoint` | カスタムエンドポイント |
+| `access_key` / `secret_key` | 認証情報（両方が必要） |
+| `bucket` | バケット名（DSN にホストがないとき） |
+| `prefix` | パスプレフィックス（DSN にパスがないとき） |
+| `public_url` | 公開ベース URL |
 
 ## 使い方
 
@@ -87,7 +105,11 @@ $adapter = new S3StorageAdapter(
 | `$bucket` | `string` | バケット名 |
 | `$prefix` | `string` | パスプレフィックス（デフォルト: `''`） |
 | `$publicUrl` | `?string` | 公開ベース URL（デフォルト: `null`） |
-| `$credentialProvider` | `?CredentialProvider` | アップロードフォームの署名に使う認証情報（デフォルト: S3Client と同じデフォルトチェーン） |
+| `$credentialProvider` | `?CredentialProvider` | アップロードフォームの署名に使う認証情報（デフォルト: async-aws のデフォルトチェーン） |
+
+## 書き込み時のメタデータ
+
+`write()` / `writeStream()` の `$metadata` の `Content-Type` は、オブジェクトの Content-Type になります。ほかのキーは、S3 のユーザー定義メタデータ（`x-amz-meta-*`）として保存されます。
 
 ## URL 生成
 
@@ -105,13 +127,15 @@ $adapter->publicUrl('images/photo.jpg');
 // => 'https://my-bucket.s3.amazonaws.com/uploads/images/photo.jpg'
 ```
 
+公開 URL がない場合は、カスタムエンドポイントやリージョンの設定にかかわらず、この形式の URL を返します。MinIO や R2 では `public_url` を指定してください。
+
 ### 署名付き一時 URL
 
 S3 のプリサイン URL を生成します。プライベートオブジェクトへの一時的なアクセスに使用します。
 
 ```php
 $url = $adapter->temporaryUrl('private/document.pdf', new \DateTimeImmutable('+1 hour'));
-// => 'https://my-bucket.s3.amazonaws.com/uploads/private/document.pdf?X-Amz-Signature=...'
+// => 'https://my-bucket.s3.ap-northeast-1.amazonaws.com/uploads/private/document.pdf?...&X-Amz-Signature=...'
 ```
 
 ### 署名付き一時アップロード URL
@@ -123,7 +147,7 @@ $url = $adapter->temporaryUploadUrl('uploads/photo.jpg', new \DateTimeImmutable(
     'Content-Type' => 'image/jpeg',
     'Content-Length' => 1024000,
 ]);
-// => 'https://my-bucket.s3.amazonaws.com/uploads/uploads/photo.jpg?X-Amz-Signature=...'
+// => 'https://my-bucket.s3.ap-northeast-1.amazonaws.com/uploads/uploads/photo.jpg?...&X-Amz-Signature=...'
 ```
 
 async-aws のプリサイン URL が署名するのは `host` ヘッダーだけです。`$options` の `Content-Type` と `Content-Length` は URL に含まれず、S3 はアップロードされる内容の Content-Type やサイズを検証しません。それらを S3 に検証させるには、次のアップロードフォームを使います。
@@ -151,7 +175,11 @@ $form->fields; // => ['key' => 'uploads/2026/12/photo.jpg', 'Content-Type' => 'i
 | `content-length-range`（指定時） | 400 `EntityTooLarge` / `EntityTooSmall` |
 | 有効期限 | 403 `AccessDenied`（Policy expired） |
 
-URL はクライアントの設定（カスタムエンドポイント、パススタイル、リージョン）から決まります。一時的な認証情報（IAM ロール）の場合は `x-amz-security-token` もフィールドとポリシーに含まれます。認証情報が得られない場合は `StorageException` を投げます。
+URL はクライアントの設定（カスタムエンドポイント、パススタイル、リージョン）から決まります。一時的な認証情報（IAM ロール）の場合は `x-amz-security-token` もフィールドとポリシーに含まれます。認証情報が得られない場合は `StorageException`、`content-length-range` の範囲が不正な場合は `InvalidArgumentException` を投げます。
+
+## 公開範囲
+
+`setVisibility()` は `PutObjectAcl` でオブジェクトの ACL を変更します。`Visibility::PUBLIC` は `public-read`、`Visibility::PRIVATE` は `private` です。
 
 ## パスプレフィックス
 
@@ -192,6 +220,21 @@ $adapter = Storage::fromDsn('s3://minioadmin:minioadmin@my-bucket?endpoint=http:
 $adapter = Storage::fromDsn('s3://my-bucket?endpoint=https://<account-id>.r2.cloudflarestorage.com');
 ```
 
+URL は仮想ホスト形式（`http://my-bucket.localhost:9000/`）になります。エンドポイントのホストが IP アドレスの場合（例: `http://127.0.0.1:9000`）と、バケット名にドットが含まれる場合はパススタイル（`http://127.0.0.1:9000/my-bucket/`）になります。ホスト名のエンドポイントでパススタイルを使うには、設定済みのクライアントを渡します。
+
+```php
+use AsyncAws\S3\S3Client;
+
+$adapter = Storage::fromDsn('s3://my-bucket', [
+    's3_client' => new S3Client([
+        'endpoint' => 'http://localhost:9000',
+        'pathStyleEndpoint' => true,
+        'accessKeyId' => 'minioadmin',
+        'accessKeySecret' => 'minioadmin',
+    ]),
+]);
+```
+
 ## S3 API マッピング
 
 | StorageAdapterInterface | S3 API |
@@ -211,6 +254,7 @@ $adapter = Storage::fromDsn('s3://my-bucket?endpoint=https://<account-id>.r2.clo
 | `temporaryUrl()` | プリサイン URL 生成（GET） |
 | `temporaryUploadUrl()` | プリサイン URL 生成（PUT） |
 | `temporaryUploadForm()` | POST ポリシーの生成と署名（S3 API の呼び出しなし） |
+| `setVisibility()` | `PutObjectAcl` |
 | `listContents()` | `ListObjectsV2`（ページネーション対応） |
 
 ## 内部メソッドマッピング
@@ -222,7 +266,7 @@ $adapter = Storage::fromDsn('s3://my-bucket?endpoint=https://<account-id>.r2.clo
 
 ## 例外処理
 
-S3 固有のエラーは `AbstractStorageAdapter` の `execute()` ラッパーにより `StorageException` に変換されます。ただし、404 系のエラーは `ObjectNotFoundException` として伝播します。
+S3 固有のエラーは `AbstractStorageAdapter` の `execute()` ラッパーにより `StorageException` に変換されます。`read()` / `readStream()` / `metadata()` でオブジェクトが存在しない場合は、`ObjectNotFoundException` になります。
 
 ```php
 use WPPack\Component\Storage\Exception\ObjectNotFoundException;
@@ -240,4 +284,5 @@ try {
 ## 依存関係
 
 - `wppack/storage` — Storage コアパッケージ
+- `wppack/dsn` — DSN のパース
 - `async-aws/s3` — AWS S3 SDK

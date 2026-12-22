@@ -1,5 +1,7 @@
 # Cache コンポーネント
 
+[English](../../../components/cache/README.md) | 日本語
+
 **パッケージ:** `wppack/cache`
 **名前空間:** `WPPack\Component\Cache\`
 **Category:** Data
@@ -97,8 +99,8 @@ final class DataService
 | `delete(string $key, string $group = ''): bool` | キャッシュ値を削除 |
 | `flush(): bool` | 全キャッシュをクリア |
 | `flushGroup(string $group): bool` | 指定グループのキャッシュをクリア（WP 6.1+） |
-| `increment(string $key, int $offset = 1, string $group = ''): int\|false` | 数値をインクリメント |
-| `decrement(string $key, int $offset = 1, string $group = ''): int\|false` | 数値をデクリメント |
+| `increment(string $key, int $offset = 1, string $group = ''): ?int` | 数値をインクリメント。失敗した場合は `null` |
+| `decrement(string $key, int $offset = 1, string $group = ''): ?int` | 数値をデクリメント。失敗した場合は `null` |
 | `supports(string $feature): bool` | 機能サポートの確認（例: `'flush_group'`） |
 
 ### 基本操作
@@ -161,7 +163,7 @@ $cache->decrement('page_views', 1, 'stats');
 WPPack は `object-cache.php` ドロップインを提供し、WordPress のオブジェクトキャッシュバックエンドを Redis / Valkey 等に差し替えることができます。`CacheManager` はドロップインの有無にかかわらず同じインターフェースで動作します。
 
 > [!NOTE]
-> Object Cache ドロップインの WordPress 内部での仕組みについては [docs/wordpress/object-cache-dropin.md](../../wordpress/object-cache-dropin.md) を参照してください。
+> Object Cache ドロップインの WordPress 内部での仕組みについては [docs/ja/wordpress/object-cache-dropin.md](../../wordpress/object-cache-dropin.md) を参照してください。
 
 ### セットアップ
 
@@ -190,6 +192,12 @@ define('WPPACK_CACHE_HASH_ALLOPTIONS', true);
 // phpredis / Relay の OPT_COMPRESSOR で処理（Predis は非対応）
 define('WPPACK_CACHE_COMPRESSION', 'zstd');
 
+// シリアライザ（オプション、'igbinary' または 'msgpack'。デフォルトは PHP の serialize()）
+define('WPPACK_CACHE_REDIS_SERIALIZER', 'igbinary');
+
+// Redis クライアントのクラス名（オプション、デフォルトは自動検出）
+define('WPPACK_CACHE_REDIS_CLIENT', 'Relay\Relay');
+
 // Async Flush（オプション、デフォルト false — DEL の代わりに UNLINK を使用）
 define('WPPACK_CACHE_ASYNC_FLUSH', true);
 
@@ -199,6 +207,9 @@ define('WPPACK_CACHE_OPTIONS', [
     'read_timeout' => 3,
     'persistent' => 1,
 ]);
+
+// ドロップインの無効化（オプション。false でバックエンドに接続せず、リクエスト内メモリだけで動作）
+define('WPPACK_CACHE_ENABLED', false);
 ```
 
 定数の代わりに、同じ名前の環境変数も使えます（`WPPACK_CACHE_OPTIONS` と `WPPACK_CACHE_ENABLED` は定数だけ）。`CACHE_DSN` が定数にも環境変数にもないときは、Redis Cache プラグインの設定画面で保存した設定をデータベースから読みます（`DropInSettings`）。
@@ -217,7 +228,8 @@ Symfony Cache 互換の DSN 形式をサポートします。
 // Standalone
 'redis://127.0.0.1:6379'
 'redis://127.0.0.1:6379/2'                     // DB index 2
-'redis://secret@127.0.0.1:6379'                // パスワード認証
+'redis://secret@127.0.0.1:6379'                // パスワード認証（redis://:secret@... も可）
+'redis://user:secret@127.0.0.1:6379'           // ACL ユーザーで認証
 
 // TLS
 'rediss://127.0.0.1:6380'
@@ -274,10 +286,17 @@ define('WPPACK_CACHE_MAX_TTL', 86400); // 24 時間
 
 - `set()`, `setMultiple()`, `add()`, `addMultiple()`, `replace()` に適用
 - 負の TTL（即時削除）はクランプされず、そのままアダプタに渡される
+- Hash 格納のキーには適用されない（TTL なしで保存される）
+- `increment()` / `decrement()` は値を TTL なしで保存し直すため、適用されない
 
 ### 圧縮
 
-`ObjectCache` は PHP 標準の `serialize()`、または `WPPACK_CACHE_REDIS_SERIALIZER` で選んだ igbinary / msgpack でデータをシリアライズします。圧縮は phpredis / Relay の `OPT_COMPRESSOR` でアダプタレベルで処理されます。
+`ObjectCache` は PHP 標準の `serialize()`、または `WPPACK_CACHE_REDIS_SERIALIZER` で選んだ igbinary / msgpack でデータをシリアライズします。igbinary / msgpack には同じ名前の PHP 拡張が必要で、ない場合は `serialize()` を使います。値ごとに形式を記録するため、設定を変えても以前の値を読み取れます。Hash 格納のフィールドは常に `serialize()` を使います。
+
+> [!WARNING]
+> igbinary / msgpack はバイナリを出力します。DynamoDB アダプタは値を文字列属性（UTF-8）で保存するため、これらと併用できません。
+
+圧縮は phpredis / Relay の `OPT_COMPRESSOR` でアダプタレベルで処理されます。
 
 ```php
 // wp-config.php
@@ -286,15 +305,15 @@ define('WPPACK_CACHE_COMPRESSION', 'zstd');
 
 **対応圧縮アルゴリズム:**
 
-| 設定値 | 必要な拡張 | 備考 |
+| 設定値 | 必要なもの | 備考 |
 |-------|-----------|------|
 | `'none'`（デフォルト） | なし | 圧縮なし |
-| `'zstd'` | ext-zstd | 高速・高圧縮率。推奨 |
-| `'lz4'` | ext-lz4 | 超高速。圧縮率は控えめ |
-| `'lzf'` | ext-lzf | 軽量圧縮 |
+| `'zstd'` | ext-redis / Relay の zstd サポート | 高速・高圧縮率。推奨 |
+| `'lz4'` | ext-redis / Relay の lz4 サポート | 超高速。圧縮率は控えめ |
+| `'lzf'` | ext-redis / Relay の lzf サポート | 軽量圧縮 |
 
 > [!NOTE]
-> 圧縮は phpredis（ext-redis）および Relay のみ対応しています。Predis は `OPT_COMPRESSOR` に相当する機能がないため、圧縮設定は無視されます。
+> 圧縮は phpredis（ext-redis）および Relay のみ対応しています。Predis は `OPT_COMPRESSOR` に相当する機能がないため、圧縮設定は無視されます。拡張が指定のアルゴリズムに対応していない場合も、エラーにならず圧縮なしで保存します。
 
 ### Async Flush
 
@@ -312,7 +331,7 @@ define('WPPACK_CACHE_ASYNC_FLUSH', true);
 | `WPPACK_CACHE_ASYNC_FLUSH` 未定義 / `false` | `DEL`（デフォルト、同期削除） |
 | `true` | `UNLINK`（非同期削除） |
 
-- `flushdb()`（プレフィックスなしの全削除）は `FLUSHDB` コマンドを使用するため対象外
+- `flushdb()`（プレフィックスなしの全削除）は `FLUSHDB` コマンドを使用するため対象外。`wp_cache_flush()` は常にプレフィックスを渡すため、SCAN のパスを使う
 - `HDEL`（Hash フィールド削除）は `UNLINK` に相当するコマンドがないため対象外
 - Redis 4.0+ / Valkey が必要（`UNLINK` コマンドのサポート）
 
@@ -337,7 +356,7 @@ WordPress は `alloptions` キーに全自動読み込みオプションをシ�
 - **Race condition**: 複数リクエストが同時にオプションを更新すると、一方の変更が上書きされる（lost update）
 - **帯域幅の浪費**: 1 つのオプションを変更するだけで、数十〜数百 KB の blob 全体を再書き込みする
 
-alloptions Hash 格納は、この blob を Redis Hash に変換し、各オプションを個別のフィールドとして保存します。これにより、個別オプションの更新が `HSET` / `HDEL` で完結し、race condition と帯域幅の問題を解決します。
+alloptions Hash 格納は、この blob を Redis Hash に変換し、各オプションを個別のフィールドとして保存します。これにより、個別オプションの更新が `HMSET` / `HDEL` で完結し、race condition と帯域幅の問題を解決します。
 
 #### 有効化
 
@@ -364,7 +383,7 @@ Hash 格納にはアダプタが `HashableAdapterInterface` を実装してい�
 |------------|:-----------:|------|
 | Redis / Valkey（ext-redis） | 対応 | Standalone / Cluster 両対応 |
 | Redis / Valkey（Relay） | 対応 | Standalone / Cluster 両対応 |
-| Redis / Valkey（Predis） | 対応 | |
+| Redis / Valkey（Predis） | 対応 | 使用は推奨しない（下記の注意事項を参照） |
 | Memcached | 非対応 | blob フォールバック（従来動作） |
 | APCu | 非対応 | blob フォールバック（従来動作） |
 | DynamoDB | 非対応 | blob フォールバック（従来動作） |
@@ -373,8 +392,10 @@ Hash 格納にはアダプタが `HashableAdapterInterface` を実装してい�
 
 #### マイグレーション注意事項
 
-- **WRONGTYPE エラーの自動リカバリ**: Hash 格納を有効化すると、既存の blob 形式のキーに対して Hash コマンドが実行され Redis から `WRONGTYPE` エラーが返されます。`ObjectCache` はこのエラーを検知して既存キーを自動的に削除し、次回アクセス時に Hash 形式で再作成します
-- **全サーバーの統一**: ロードバランサー配下の全アプリケーションサーバーで同時に設定を切り替えてください。一部のサーバーだけ有効化すると、blob 形式と Hash 形式が混在し、繰り返しリカバリが発生します
+- **切り替え時のキャッシュクリア**: 設定を切り替えたら `wp cache flush` を実行してください。Redis は、文字列（blob）のキーへの Hash コマンドと、Hash のキーへの文字列コマンドに `WRONGTYPE` エラーを返します。ext-redis ではキャッシュミスとして扱われ、次に `wp_cache_set()` が呼ばれたときに正しい形式で保存し直します
+- **`wp_cache_add()` は blob で保存**: Hash 戦略は `get()` / `set()` / `delete()` に適用されます。`add()` には適用されません。WordPress は `alloptions` がキャッシュにないとき `wp_cache_add()` で保存するため、キーは blob になり、次に `wp_cache_set()` が呼ばれるまで（autoload のオプションが更新されるまで）Hash 形式になりません。その間、`alloptions` の読み取りはキャッシュミスになります
+- **Predis では有効にしない**: Predis は `WRONGTYPE` エラーを `AdapterException` としてスローします。`alloptions` は WordPress の起動時に読まれるため、キーが blob になるとサイトが動作しなくなります
+- **全サーバーの統一**: ロードバランサー配下の全アプリケーションサーバーで同時に設定を切り替えてください。一部のサーバーだけ有効化すると、blob 形式と Hash 形式が混在し、`WRONGTYPE` エラーが繰り返し発生します
 
 ### 動作確認
 
@@ -430,22 +451,31 @@ class CacheInvalidator
 | `CacheManager` | WordPress Object Cache API のラッパー |
 | `ObjectCache` | WP_Object_Cache エンジン（ドロップイン用） |
 | `ObjectCacheConfig` | ObjectCache 設定 VO |
+| `DropInSettings` | ドロップインの設定（定数 → 環境変数 → 保存した設定の順に解決。readonly VO） |
 | `ObjectCacheMetrics` | キャッシュヒット/ミス統計（readonly VO） |
 | `Adapter\AdapterInterface` | 永続化アダプタのコントラクト |
+| `Adapter\AbstractAdapter` | 例外を `AdapterException` に統一するテンプレートメソッド基底クラス |
 | `Adapter\HashableAdapterInterface` | Redis Hash 操作コントラクト（`AdapterInterface` 拡張） |
 | `Adapter\AbstractHashableAdapter` | Hash 操作のテンプレートメソッド基底クラス |
 | `Adapter\Adapter` | DSN からアダプタを自動検出するレジストリ |
-| `Adapter\Dsn` | DSN パーサー |
+| `Adapter\AdapterFactoryInterface` | DSN からアダプタを生成するファクトリのコントラクト |
+| `Adapter\AdapterDefinition` | アダプタの種類と設定項目のメタデータ（readonly VO） |
+| `Adapter\AdapterField` | `AdapterDefinition` の設定項目 1 件（readonly VO） |
 | `Strategy\HashStrategyInterface` | Hash 格納戦略コントラクト |
 | `Strategy\AllOptionsHashStrategy` | `alloptions` を Redis Hash に格納 |
 | `Strategy\NotOptionsHashStrategy` | `notoptions` を Redis Hash に格納 |
 | `Strategy\SiteOptionsHashStrategy` | マルチサイト `site-options` を Redis Hash に格納 |
 | `Strategy\SiteNotOptionsHashStrategy` | マルチサイト `site-notoptions` を Redis Hash に格納 |
+| `Exception\AdapterException` | アダプタの操作に失敗したときの例外 |
+| `Exception\UnsupportedSchemeException` | DSN のスキームに対応するアダプタがないときの例外 |
+| `Exception\InvalidArgumentException` | 引数が不正なときの例外 |
+| `Exception\ExceptionInterface` | Cache コンポーネントの例外の共通インターフェース |
 
 ## 依存関係
 
 ### 必須
-- なし（WordPress ネイティブの Object Cache API を使用）
+- PHP 8.2 以上、WordPress 7.2 以上
+- `wppack/dsn`（DSN パーサー `WPPack\Component\Dsn\Dsn`）
 
 ### ドロップイン利用時
 - Redis / Valkey: `wppack/redis-cache`（ext-redis, ext-relay, または predis/predis のいずれかが必要）
@@ -468,4 +498,4 @@ class CacheInvalidator
 | AWS マネージドサービス | — | ElastiCache, MemoryDB | ElastiCache | DynamoDB |
 | コスト | 無料 | サーバーコスト | サーバーコスト | 従量課金 |
 | TTL の精度 | GC 依存 | 正確 | 正確 | DynamoDB TTL |
-| プレフィックス削除 | APCUIterator | SCAN | 制限あり | クエリ |
+| プレフィックス削除 | APCUIterator | SCAN | 制限あり | グループ単位のみ（Query） |

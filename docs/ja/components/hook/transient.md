@@ -1,12 +1,14 @@
-## Named Hook アトリビュート
+# Transient Named Hook アトリビュート
+
+[English](../../../components/hook/transient.md) | 日本語
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Transient/Subscriber/`
 
-Transient コンポーネントは WordPress のトランジェントフックに対応する Named Hook Attributes を提供します。
+Hook コンポーネントは WordPress のトランジェントフックに対応する Named Hook Attributes を提供します。
 
-### トランジェント読み取りフック
+## トランジェント読み取りフック
 
-#### #[PreTransientFilter]
+### #[PreTransientFilter]
 
 データベースから読み取る前にトランジェント値をインターセプトします。
 
@@ -31,7 +33,7 @@ class TransientInterceptor
 }
 ```
 
-#### #[TransientFilter]
+### #[TransientFilter]
 
 データベースから読み取った後にトランジェント値をフィルタリングします。
 
@@ -55,9 +57,9 @@ class TransientProcessor
 }
 ```
 
-### トランジェント書き込みフック
+## トランジェント書き込みフック
 
-#### #[PreSetTransientFilter]
+### #[PreSetTransientFilter]
 
 トランジェント値を保存する前にバリデーションや変更を行います。
 
@@ -81,7 +83,7 @@ class TransientValidator
 }
 ```
 
-#### #[TransientTimeoutFilter]
+### #[TransientTimeoutFilter]
 
 トランジェントの有効期限を変更します。
 
@@ -106,17 +108,22 @@ class TransientTimeoutManager
 }
 ```
 
-#### #[SetTransientAction]
+### #[SetTransientAction]
 
 トランジェントが保存された後にアクションを実行します。
 
 **WordPress Hook:** `set_transient_{$transient}`
 
 ```php
+use Psr\Log\LoggerInterface;
 use WPPack\Component\Hook\Attribute\Transient\Action\SetTransientAction;
 
 class TransientMonitor
 {
+    public function __construct(
+        private readonly LoggerInterface $logger,
+    ) {}
+
     #[SetTransientAction('api_cache', priority: 10)]
     public function onApiCacheSet(mixed $value, int $expiration, string $transient): void
     {
@@ -129,17 +136,22 @@ class TransientMonitor
 }
 ```
 
-#### #[DeletedTransientAction]
+### #[DeletedTransientAction]
 
 トランジェントが削除された後にアクションを実行します。
 
 **WordPress Hook:** `deleted_transient`
 
 ```php
+use Psr\Log\LoggerInterface;
 use WPPack\Component\Hook\Attribute\Transient\Action\DeletedTransientAction;
 
 class TransientCleanupHandler
 {
+    public function __construct(
+        private readonly LoggerInterface $logger,
+    ) {}
+
     #[DeletedTransientAction(priority: 10)]
     public function onTransientDeleted(string $transient): void
     {
@@ -150,15 +162,20 @@ class TransientCleanupHandler
 }
 ```
 
-### サイトトランジェントフック（マルチサイト）
+## サイトトランジェントフック（マルチサイト）
 
 ```php
+use Psr\Log\LoggerInterface;
 use WPPack\Component\Hook\Attribute\Transient\Filter\PreSiteTransientFilter;
 use WPPack\Component\Hook\Attribute\Transient\Filter\SiteTransientFilter;
 use WPPack\Component\Hook\Attribute\Transient\Action\SetSiteTransientAction;
 
 class NetworkCacheHandler
 {
+    public function __construct(
+        private readonly LoggerInterface $logger,
+    ) {}
+
     #[PreSiteTransientFilter('update_plugins', priority: 10)]
     public function interceptPluginUpdates(mixed $preValue): mixed
     {

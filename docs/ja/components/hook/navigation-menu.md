@@ -1,13 +1,15 @@
-## Named Hook アトリビュート
+# NavigationMenu Named Hook アトリビュート
+
+[English](../../../components/hook/navigation-menu.md) | 日本語
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/NavigationMenu/Subscriber/`
 
-### メニュー登録フック
+## メニュー登録フック
 
 メニューロケーション登録には、Hook コンポーネントの `#[AfterSetupThemeAction]` アトリビュートを使用します。
 
 ```php
-use WPPack\Component\Hook\Attribute\AfterSetupThemeAction;
+use WPPack\Component\Hook\Attribute\Action\AfterSetupThemeAction;
 use WPPack\Component\NavigationMenu\MenuRegistry;
 
 class MenuManager
@@ -26,15 +28,15 @@ class MenuManager
 }
 ```
 
-### メニュー表示フック
+## メニュー表示フック
 
-#### #[WpNavMenuArgsFilter]
+### #[WpNavMenuArgsFilter]
 
 **WordPress フック:** `wp_nav_menu_args`
 **使用場面:** 表示前にナビゲーションメニュー引数を変更する場合。
 
 ```php
-use WPPack\Component\Hook\Attribute\NavigationMenu\WpNavMenuArgsFilter;
+use WPPack\Component\Hook\Attribute\NavigationMenu\Filter\WpNavMenuArgsFilter;
 
 class MenuArgumentsCustomizer
 {
@@ -56,13 +58,13 @@ class MenuArgumentsCustomizer
 }
 ```
 
-#### #[WpNavMenuItemsFilter]
+### #[WpNavMenuItemsFilter]
 
 **WordPress フック:** `wp_nav_menu_items`
 **使用場面:** メニュー HTML 出力を変更する場合。
 
 ```php
-use WPPack\Component\Hook\Attribute\NavigationMenu\WpNavMenuItemsFilter;
+use WPPack\Component\Hook\Attribute\NavigationMenu\Filter\WpNavMenuItemsFilter;
 
 class MenuItemsEnhancer
 {
@@ -94,13 +96,13 @@ class MenuItemsEnhancer
 }
 ```
 
-#### #[WpNavMenuObjectsFilter]
+### #[WpNavMenuObjectsFilter]
 
 **WordPress フック:** `wp_nav_menu_objects`
 **使用場面:** レンダリング前にメニューアイテムオブジェクトを変更する場合。
 
 ```php
-use WPPack\Component\Hook\Attribute\NavigationMenu\WpNavMenuObjectsFilter;
+use WPPack\Component\Hook\Attribute\NavigationMenu\Filter\WpNavMenuObjectsFilter;
 
 class MenuObjectProcessor
 {
@@ -132,20 +134,20 @@ class MenuObjectProcessor
 }
 ```
 
-### メニューアイテムフック
+## メニューアイテムフック
 
-#### #[WpNavMenuItemCustomFieldsAction]
+### #[WpNavMenuItemCustomFieldsAction]
 
 **WordPress フック:** `wp_nav_menu_item_custom_fields`
-**使用場面:** 管理画面でメニューアイテムにカスタムフィールドを追加する場合。
+**使用場面:** 管理画面でメニューアイテムにカスタムフィールドを追加する場合。`$item_id` は数値文字列で渡されます。
 
 ```php
-use WPPack\Component\Hook\Attribute\NavigationMenu\WpNavMenuItemCustomFieldsAction;
+use WPPack\Component\Hook\Attribute\NavigationMenu\Action\WpNavMenuItemCustomFieldsAction;
 
 class MenuItemFields
 {
     #[WpNavMenuItemCustomFieldsAction]
-    public function addIconField(int $item_id, \WP_Post $item, int $depth, \stdClass $args): void
+    public function addIconField(string $item_id, \WP_Post $item, int $depth, \stdClass $args): void
     {
         $icon = get_post_meta($item_id, '_menu_item_icon', true);
         ?>
@@ -164,13 +166,13 @@ class MenuItemFields
 }
 ```
 
-#### #[WpUpdateNavMenuItemAction]
+### #[WpUpdateNavMenuItemAction]
 
 **WordPress フック:** `wp_update_nav_menu_item`
 **使用場面:** カスタムメニューアイテムデータを保存する場合。
 
 ```php
-use WPPack\Component\Hook\Attribute\NavigationMenu\WpUpdateNavMenuItemAction;
+use WPPack\Component\Hook\Attribute\NavigationMenu\Action\WpUpdateNavMenuItemAction;
 
 class MenuItemSaver
 {
@@ -185,15 +187,15 @@ class MenuItemSaver
 }
 ```
 
-### CSS クラスフック
+## CSS クラスフック
 
-#### #[NavMenuCssClassFilter]
+### #[NavMenuCssClassFilter]
 
 **WordPress フック:** `nav_menu_css_class`
 **使用場面:** メニューアイテムの CSS クラスを変更する場合。
 
 ```php
-use WPPack\Component\Hook\Attribute\NavigationMenu\NavMenuCssClassFilter;
+use WPPack\Component\Hook\Attribute\NavigationMenu\Filter\NavMenuCssClassFilter;
 
 class MenuClassCustomizer
 {

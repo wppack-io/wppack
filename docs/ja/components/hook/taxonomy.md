@@ -1,18 +1,20 @@
-## Named Hook アトリビュート
+# Taxonomy Named Hook アトリビュート
+
+[English](../../../components/hook/taxonomy.md) | 日本語
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Taxonomy/Subscriber/`
 
-### タクソノミー登録フック
+## タクソノミー登録フック
 
 タクソノミー登録には、Hook コンポーネントの `#[InitAction]` アトリビュートを使用します。
 
-### #[RegisteredTaxonomyAction]
+## #[RegisteredTaxonomyAction]
 
 **WordPress フック:** `registered_taxonomy`
 **使用場面:** タクソノミーが登録された後にアクションを実行する場合。
 
 ```php
-use WPPack\Component\Hook\Attribute\Taxonomy\RegisteredTaxonomyAction;
+use WPPack\Component\Hook\Attribute\Taxonomy\Action\RegisteredTaxonomyAction;
 
 class TaxonomySetup
 {
@@ -32,13 +34,13 @@ class TaxonomySetup
 }
 ```
 
-### #[CreateTermAction]
+## #[CreateTermAction]
 
 **WordPress フック:** `create_{$taxonomy}`
 **使用場面:** タームが作成されたときにアクションを実行する場合。
 
 ```php
-use WPPack\Component\Hook\Attribute\Taxonomy\CreateTermAction;
+use WPPack\Component\Hook\Attribute\Taxonomy\Action\CreateTermAction;
 
 class TermManager
 {
@@ -59,13 +61,13 @@ class TermManager
 }
 ```
 
-### #[EditTermAction]
+## #[EditTermAction]
 
 **WordPress フック:** `edit_{$taxonomy}`
 **使用場面:** タームが更新されたときにアクションを実行する場合。
 
 ```php
-use WPPack\Component\Hook\Attribute\Taxonomy\EditTermAction;
+use WPPack\Component\Hook\Attribute\Taxonomy\Action\EditTermAction;
 
 class TermUpdateHandler
 {
@@ -84,36 +86,32 @@ class TermUpdateHandler
 }
 ```
 
-### #[DeleteTermAction]
+## #[DeleteTermAction]
 
 **WordPress フック:** `delete_{$taxonomy}`
-**使用場面:** タームが削除されたときにクリーンアップを実行する場合。
+**使用場面:** タームが削除されたときにクリーンアップを実行する場合。発火時点でタームとタームメタは削除済みです。タームメタを参照する処理には、削除前に発火する `pre_delete_term` を汎用の `#[Action('pre_delete_term')]` で使用します。
 
 ```php
-use WPPack\Component\Hook\Attribute\Taxonomy\DeleteTermAction;
+use WPPack\Component\Hook\Attribute\Taxonomy\Action\DeleteTermAction;
 
 class TermDeletionHandler
 {
     #[DeleteTermAction(taxonomy: 'product_category')]
     public function onCategoryDeleted(int $term_id, int $tt_id, \WP_Term $deleted_term): void
     {
-        $thumbnail_id = get_term_meta($term_id, 'thumbnail_id', true);
-        if ($thumbnail_id) {
-            wp_delete_attachment($thumbnail_id, true);
-        }
-
+        wp_cache_delete("category_{$term_id}", 'wppack');
         wp_cache_delete('product_categories', 'wppack');
     }
 }
 ```
 
-### #[PreGetTermsAction]
+## #[PreGetTermsAction]
 
 **WordPress フック:** `pre_get_terms`
 **使用場面:** タームクエリが実行される前に変更する場合。
 
 ```php
-use WPPack\Component\Hook\Attribute\Taxonomy\PreGetTermsAction;
+use WPPack\Component\Hook\Attribute\Taxonomy\Action\PreGetTermsAction;
 
 class TermQueryModifier
 {
@@ -132,13 +130,14 @@ class TermQueryModifier
 }
 ```
 
-### #[TermsClausesFilter]
+## #[TermsClausesFilter]
 
 **WordPress フック:** `terms_clauses`
 **使用場面:** タームクエリの SQL 句を変更する場合。
 
 ```php
-use WPPack\Component\Hook\Attribute\Taxonomy\TermsClausesFilter;
+use WPPack\Component\Database\DatabaseManager;
+use WPPack\Component\Hook\Attribute\Taxonomy\Filter\TermsClausesFilter;
 
 class TermQueryOptimizer
 {
@@ -153,7 +152,11 @@ class TermQueryOptimizer
             $clauses['join'] .= " LEFT JOIN {$this->db->termmeta} AS tm_order
                                   ON (t.term_id = tm_order.term_id
                                   AND tm_order.meta_key = 'menu_order')";
-            $clauses['orderby'] = "CAST(tm_order.meta_value AS SIGNED) ASC, " . $clauses['orderby'];
+            $clauses['orderby'] = str_replace(
+                'ORDER BY ',
+                'ORDER BY CAST(tm_order.meta_value AS SIGNED) ASC, ',
+                $clauses['orderby']
+            );
         }
 
         return $clauses;
@@ -161,13 +164,13 @@ class TermQueryOptimizer
 }
 ```
 
-### #[TermLinkFilter]
+## #[TermLinkFilter]
 
 **WordPress フック:** `term_link`
 **使用場面:** タームのパーマリンクを変更する場合。
 
 ```php
-use WPPack\Component\Hook\Attribute\Taxonomy\TermLinkFilter;
+use WPPack\Component\Hook\Attribute\Taxonomy\Filter\TermLinkFilter;
 
 class TermLinkCustomizer
 {
@@ -186,18 +189,18 @@ class TermLinkCustomizer
 }
 ```
 
-### #[GetTermsFilter]
+## #[GetTermsFilter]
 
 **WordPress フック:** `get_terms`
 **使用場面:** 取得されたターム一覧をフィルタリングする場合。
 
 ```php
-use WPPack\Component\Hook\Attribute\Taxonomy\GetTermsFilter;
+use WPPack\Component\Hook\Attribute\Taxonomy\Filter\GetTermsFilter;
 
 class TermFilterHandler
 {
     #[GetTermsFilter]
-    public function filterTermResults(array $terms, array $taxonomies, array $args, \WP_Term_Query $term_query): array
+    public function filterTermResults(array $terms, ?array $taxonomies, array $args, \WP_Term_Query $term_query): array
     {
         foreach ($terms as $term) {
             if ($term instanceof \WP_Term) {
@@ -222,8 +225,6 @@ class TermFilterHandler
 #[CreateTermAction(taxonomy: string, priority?: int = 10)]   // ターム作成時
 #[EditTermAction(taxonomy: string, priority?: int = 10)]     // ターム編集時
 #[DeleteTermAction(taxonomy: string, priority?: int = 10)]   // ターム削除時
-#[CreatedTermAction(priority?: int = 10)]                    // ターム作成後（全タクソノミー）
-#[EditedTermAction(priority?: int = 10)]                     // ターム編集後（全タクソノミー）
 
 // タームクエリ
 #[PreGetTermsAction(priority?: int = 10)]             // タームクエリ実行前
@@ -232,6 +233,4 @@ class TermFilterHandler
 
 // ターム表示
 #[TermLinkFilter(priority?: int = 10)]                // タームパーマリンクの変更
-#[GetTheTermsFilter(priority?: int = 10)]             // 投稿タームのフィルタリング
-#[TermNameFilter(priority?: int = 10)]                // ターム名のフィルタリング
 ```

@@ -1,3 +1,7 @@
+# Media Named Hook アトリビュート
+
+[English](../../../components/hook/media.md) | 日本語
+
 ## Named Hook アトリビュート
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Media/Subscriber/`
@@ -9,7 +13,7 @@
 **WordPress Hook:** `wp_handle_upload`
 
 ```php
-use WPPack\Component\Hook\Attribute\Media\WpHandleUploadFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\WpHandleUploadFilter;
 
 class UploadHandler
 {
@@ -37,7 +41,7 @@ class UploadHandler
 **WordPress Hook:** `wp_handle_upload_prefilter`
 
 ```php
-use WPPack\Component\Hook\Attribute\Media\WpHandleUploadPrefilterFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\WpHandleUploadPrefilterFilter;
 
 class UploadValidator
 {
@@ -98,7 +102,7 @@ class UploadValidator
 **WordPress Hook:** `upload_mimes`
 
 ```php
-use WPPack\Component\Hook\Attribute\Media\UploadMimesFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\UploadMimesFilter;
 
 class MimeTypeManager
 {
@@ -126,7 +130,7 @@ class MimeTypeManager
 **WordPress Hook:** `wp_generate_attachment_metadata`
 
 ```php
-use WPPack\Component\Hook\Attribute\Media\WpGenerateAttachmentMetadataFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\WpGenerateAttachmentMetadataFilter;
 
 class AttachmentMetadataProcessor
 {
@@ -151,7 +155,7 @@ class AttachmentMetadataProcessor
 **WordPress Hook:** `intermediate_image_sizes_advanced`
 
 ```php
-use WPPack\Component\Hook\Attribute\Media\IntermediateSizesAdvancedFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\IntermediateSizesAdvancedFilter;
 
 class ImageSizeManager
 {
@@ -182,7 +186,7 @@ class ImageSizeManager
 **WordPress Hook:** `wp_image_editors`
 
 ```php
-use WPPack\Component\Hook\Attribute\Media\WpImageEditorsFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\WpImageEditorsFilter;
 
 class ImageEditorSelector
 {
@@ -197,6 +201,26 @@ class ImageEditorSelector
 }
 ```
 
+#### #[WpReadImageMetadataFilter]
+
+**WordPress Hook:** `wp_read_image_metadata`
+
+```php
+use WPPack\Component\Hook\Attribute\Media\Filter\WpReadImageMetadataFilter;
+
+class ImageMetadataFilter
+{
+    #[WpReadImageMetadataFilter]
+    public function filterImageMetadata(array $meta, string $file): array
+    {
+        // 画像から読み取った撮影者情報を保存しない
+        $meta['credit'] = '';
+
+        return $meta;
+    }
+}
+```
+
 ### メディアライブラリフック
 
 #### #[AjaxQueryAttachmentsArgsFilter]
@@ -204,7 +228,7 @@ class ImageEditorSelector
 **WordPress Hook:** `ajax_query_attachments_args`
 
 ```php
-use WPPack\Component\Hook\Attribute\Media\AjaxQueryAttachmentsArgsFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\AjaxQueryAttachmentsArgsFilter;
 
 class MediaLibraryFilter
 {
@@ -237,7 +261,7 @@ class MediaLibraryFilter
 **WordPress Hook:** `media_upload_tabs`
 
 ```php
-use WPPack\Component\Hook\Attribute\Media\MediaUploadTabsFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\MediaUploadTabsFilter;
 
 class MediaTabManager
 {
@@ -252,30 +276,6 @@ class MediaTabManager
 }
 ```
 
-#### #[AttachmentFieldsToEditFilter]
-
-**WordPress Hook:** `attachment_fields_to_edit`
-
-```php
-use WPPack\Component\Hook\Attribute\Media\AttachmentFieldsToEditFilter;
-
-class AttachmentFieldEditor
-{
-    #[AttachmentFieldsToEditFilter]
-    public function addCustomFields(array $form_fields, \WP_Post $post): array
-    {
-        $form_fields['photographer'] = [
-            'label' => __('Photographer', 'wppack'),
-            'input' => 'text',
-            'value' => get_post_meta($post->ID, 'photographer', true),
-            'helps' => __('Credit the photographer.', 'wppack'),
-        ];
-
-        return $form_fields;
-    }
-}
-```
-
 ### アタッチメント表示フック
 
 #### #[WpGetAttachmentImageAttributesFilter]
@@ -283,7 +283,7 @@ class AttachmentFieldEditor
 **WordPress Hook:** `wp_get_attachment_image_attributes`
 
 ```php
-use WPPack\Component\Hook\Attribute\Media\WpGetAttachmentImageAttributesFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\WpGetAttachmentImageAttributesFilter;
 
 class ImageAttributeManager
 {
@@ -317,7 +317,7 @@ class ImageAttributeManager
 **WordPress Hook:** `wp_get_attachment_url`
 
 ```php
-use WPPack\Component\Hook\Attribute\Media\WpGetAttachmentUrlFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\WpGetAttachmentUrlFilter;
 
 class AttachmentUrlModifier
 {
@@ -335,74 +335,94 @@ class AttachmentUrlModifier
 }
 ```
 
-#### #[WpGetAttachmentLinkFilter]
+#### #[WpGetAttachmentImageSrcFilter]
 
-**WordPress Hook:** `wp_get_attachment_link`
+**WordPress Hook:** `wp_get_attachment_image_src`
 
 ```php
-use WPPack\Component\Hook\Attribute\Media\WpGetAttachmentLinkFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\WpGetAttachmentImageSrcFilter;
 
-class AttachmentLinkModifier
+class ImageSrcModifier
 {
-    #[WpGetAttachmentLinkFilter]
-    public function modifyAttachmentLink(string $link, int $id, $size, bool $permalink): string
+    #[WpGetAttachmentImageSrcFilter]
+    public function modifyImageSrc(array|false $image): array|false
     {
-        // ライトボックス用のデータ属性を追加
-        $link = str_replace('<a ', '<a data-lightbox="gallery" ', $link);
+        // $image は [URL, 幅, 高さ, リサイズ済みか]。画像がない場合は false
+        if ($image !== false) {
+            $image[0] = set_url_scheme($image[0], 'https');
+        }
 
-        return $link;
+        return $image;
+    }
+}
+```
+
+#### #[WpCalculateImageSrcsetFilter]
+
+**WordPress Hook:** `wp_calculate_image_srcset`
+
+```php
+use WPPack\Component\Hook\Attribute\Media\Filter\WpCalculateImageSrcsetFilter;
+
+class SrcsetModifier
+{
+    #[WpCalculateImageSrcsetFilter]
+    public function limitSrcset(array $sources): array
+    {
+        // 幅 2048px を超える候補を除外（キーは画像の幅）
+        return array_filter($sources, static fn(int $width): bool => $width <= 2048, ARRAY_FILTER_USE_KEY);
+    }
+}
+```
+
+#### #[GetAttachedFileFilter]
+
+**WordPress Hook:** `get_attached_file`
+
+```php
+use WPPack\Component\Hook\Attribute\Media\Filter\GetAttachedFileFilter;
+
+class AttachedFileResolver
+{
+    #[GetAttachedFileFilter]
+    public function resolveAttachedFile(string|false $file): string|false
+    {
+        // 添付ファイルのパスを差し替え
+        return $file;
+    }
+}
+```
+
+#### #[WpResourceHintsFilter]
+
+**WordPress Hook:** `wp_resource_hints`
+
+```php
+use WPPack\Component\Hook\Attribute\Media\Filter\WpResourceHintsFilter;
+
+class ResourceHintManager
+{
+    #[WpResourceHintsFilter]
+    public function addResourceHints(array $urls, string $relationType): array
+    {
+        // CDN への事前接続を追加
+        if ($relationType === 'preconnect') {
+            $urls[] = 'https://cdn.example.com';
+        }
+
+        return $urls;
     }
 }
 ```
 
 ### アタッチメント管理フック
 
-#### #[AddAttachmentAction]
-
-**WordPress Hook:** `add_attachment`
-
-```php
-use WPPack\Component\Hook\Attribute\Media\AddAttachmentAction;
-
-class AttachmentCreationHandler
-{
-    #[AddAttachmentAction]
-    public function onAddAttachment(int $attachment_id): void
-    {
-        // デフォルトメタデータを設定
-        update_post_meta($attachment_id, 'uploaded_by', get_current_user_id());
-        update_post_meta($attachment_id, 'upload_date', current_time('mysql'));
-    }
-}
-```
-
-#### #[EditAttachmentAction]
-
-**WordPress Hook:** `edit_attachment`
-
-```php
-use WPPack\Component\Hook\Attribute\Media\EditAttachmentAction;
-
-class AttachmentEditHandler
-{
-    #[EditAttachmentAction]
-    public function onEditAttachment(int $attachment_id): void
-    {
-        // 更新日時を記録
-        update_post_meta($attachment_id, 'last_modified_by', get_current_user_id());
-
-        // キャッシュをクリア
-        clean_post_cache($attachment_id);
-    }
-}
-```
-
 #### #[DeleteAttachmentAction]
 
 **WordPress Hook:** `delete_attachment`
 
 ```php
-use WPPack\Component\Hook\Attribute\Media\DeleteAttachmentAction;
+use WPPack\Component\Hook\Attribute\Media\Action\DeleteAttachmentAction;
 
 class AttachmentDeletionHandler
 {
@@ -429,19 +449,22 @@ class AttachmentDeletionHandler
 #[WpGenerateAttachmentMetadataFilter(priority?: int = 10)] // アタッチメントメタデータの変更
 #[IntermediateSizesAdvancedFilter(priority?: int = 10)]    // カスタム画像サイズの生成
 #[WpImageEditorsFilter(priority?: int = 10)]              // 画像エディターの選択
+#[WpReadImageMetadataFilter(priority?: int = 10)]         // 画像から読み取ったメタデータの変更
 
 // メディアライブラリ
 #[AjaxQueryAttachmentsArgsFilter(priority?: int = 10)]    // メディアクエリのフィルタリング
 #[MediaUploadTabsFilter(priority?: int = 10)]             // アップロードタブの追加
-#[AttachmentFieldsToEditFilter(priority?: int = 10)]      // カスタムアタッチメントフィールド
 
 // 表示
 #[WpGetAttachmentImageAttributesFilter(priority?: int = 10)] // 画像属性
 #[WpGetAttachmentUrlFilter(priority?: int = 10)]          // アタッチメント URL
-#[WpGetAttachmentLinkFilter(priority?: int = 10)]         // アタッチメントリンク
+#[WpGetAttachmentImageSrcFilter(priority?: int = 10)]     // 画像の URL とサイズ
+#[WpCalculateImageSrcsetFilter(priority?: int = 10)]      // srcset の候補
+#[GetAttachedFileFilter(priority?: int = 10)]             // 添付ファイルのパス
+#[WpResourceHintsFilter(priority?: int = 10)]             // リソースヒント
 
 // 管理
-#[AddAttachmentAction(priority?: int = 10)]               // アタッチメント追加後
-#[EditAttachmentAction(priority?: int = 10)]              // アタッチメント編集後
 #[DeleteAttachmentAction(priority?: int = 10)]            // アタッチメント削除前
 ```
+
+`add_attachment` や `attachment_fields_to_edit` など、専用のアトリビュートがないフックには汎用の `#[Action]` / `#[Filter]` を使います。

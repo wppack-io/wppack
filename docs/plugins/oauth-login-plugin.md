@@ -220,6 +220,9 @@ define('OAUTH_PROVIDERS', [
 
 The available types are `amazon`, `apple`, `auth0`, `cognito`, `d-account`, `discord`, `entra-id`, `facebook`, `github`, `google`, `keycloak`, `line`, `microsoft` (personal accounts), `oidc`, `okta`, `onelogin`, `slack`, `yahoo` and `yahoo-japan`.
 
+> [!WARNING]
+> `d-account` cannot complete a login: the provider has no JWKS URI, and the plugin has no setting for it, so the ID token cannot be verified.
+
 #### Optional
 
 | Parameter | Default | Description |

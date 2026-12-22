@@ -1,5 +1,7 @@
 # SqsMessenger コンポーネント
 
+[English](../../../components/messenger/sqs-messenger.md) | 日本語
+
 **パッケージ:** `wppack/sqs-messenger`
 **名前空間:** `WPPack\Component\Messenger\Bridge\Sqs\`
 **Category:** Substrate (Async & Delivery)
@@ -39,6 +41,8 @@ $transport = new SqsTransport(
 | `serializer` | `SerializerInterface` | — | メッセージシリアライザー |
 | `queueUrl` | `string` | — | SQS キュー URL |
 | `name` | `string` | `'sqs'` | トランスポート名 |
+| `logger` | `?LoggerInterface` | `null` | PSR-3 ロガー（遅延をクランプしたときに警告を出力） |
+| `jsonEncoder` | `JsonEncoder` | `new JsonEncoder()` | メッセージ本文の JSON エンコーダー（`wppack/serializer`） |
 
 ### 送信フロー
 
@@ -48,17 +52,20 @@ $transport = new SqsTransport(
 4. `SqsClient::sendMessage()` で送信
 5. `SentStamp` を付与した Envelope を返す
 
+送信に失敗すると `TransportException` をスローします。
+
 ### DelayStamp 対応
 
 `DelayStamp` のミリ秒値を秒に変換（切り上げ）して SQS の `DelaySeconds` に設定します。SQS の上限は 900 秒（15 分）で、超過分はクランプされます。
 
 ```php
 use WPPack\Component\Messenger\Stamp\DelayStamp;
+use WPPack\Component\Messenger\Stamp\TransportStamp;
 
 // 5分後に実行
 $messageBus->dispatch(
     new SendEmailMessage(userId: 123, subject: 'Reminder', body: '...'),
-    [new DelayStamp(delayInMilliseconds: 300_000)],
+    [new TransportStamp('sqs'), new DelayStamp(delayInMilliseconds: 300_000)],
 );
 ```
 
@@ -93,6 +100,8 @@ return new SqsEventHandler(
 | `messageBus` | `MessageBusInterface` | — | メッセージバス |
 | `serializer` | `SerializerInterface` | — | メッセージシリアライザー |
 | `logger` | `?LoggerInterface` | `null` | PSR-3 ロガー |
+| `jsonEncoder` | `JsonEncoder` | `new JsonEncoder()` | メッセージ本文の JSON デコードに使用（`wppack/serializer`） |
+| `blogSwitcher` | `BlogSwitcherInterface` | `new BlogSwitcher()` | ブログの切り替え（`wppack/site`） |
 
 ### 処理フロー
 
@@ -105,7 +114,7 @@ return new SqsEventHandler(
 
 ### batchItemFailures
 
-SQS の partial batch failure を活用します。成功したメッセージはキューから削除され、失敗したメッセージのみ再試行されます。
+SQS の partial batch failure を活用します。Lambda のイベントソースマッピングで `ReportBatchItemFailures` を有効にしてください。成功したメッセージはキューから削除され、失敗したメッセージのみ再試行されます。
 
 ```php
 // 戻り値の形式
@@ -119,7 +128,7 @@ SQS の partial batch failure を活用します。成功したメッセージ�
 
 ### マルチサイト対応
 
-`AddMultisiteStampMiddleware` が送信時に `MultisiteStamp` を自動付与します。`SqsEventHandler` は受信時にこの Stamp を読み取り、`switch_to_blog()` でコンテキストを切り替えます。
+`AddMultisiteStampMiddleware` が送信時に `MultisiteStamp` を自動付与します。`SqsEventHandler` は受信時にこの Stamp を読み取り、`switch_to_blog()` でコンテキストを切り替えます。切り替えても別のサイトのプラグインは読み込まれないため、処理を行うプラグインはネットワーク全体かメインサイトで有効にしてください。
 
 ```
 送信側: dispatch() → AddMultisiteStampMiddleware → MultisiteStamp(blogId: 3)
@@ -128,6 +137,8 @@ SQS の partial batch failure を活用します。成功したメッセージ�
 ```
 
 ## 環境変数・設定
+
+このパッケージが自分で読み取る環境変数はありません。`SQS_QUEUE_URL` は[クイックスタート](#クイックスタート)のように自分のコードで `SqsTransport` に渡します。AWS の認証情報は async-aws が読み取ります。
 
 ### SQS 設定
 
@@ -177,7 +188,7 @@ $sqsClient = new SqsClient([
 
 ## AWS IAM ポリシー
 
-SQS メッセージング に必要な最小権限:
+SQS メッセージングに必要な最小権限:
 
 ```json
 {
@@ -242,12 +253,19 @@ Lambda 側（受信・削除）:
 ```php
 use AsyncAws\Sqs\SqsClient;
 use WPPack\Component\Messenger\Bridge\Sqs\Transport\SqsTransport;
+use WPPack\Component\Messenger\Handler\HandlerLocator;
 use WPPack\Component\Messenger\MessageBus;
 use WPPack\Component\Messenger\Middleware\AddBusNameStampMiddleware;
 use WPPack\Component\Messenger\Middleware\AddMultisiteStampMiddleware;
 use WPPack\Component\Messenger\Middleware\HandleMessageMiddleware;
 use WPPack\Component\Messenger\Middleware\SendMessageMiddleware;
 use WPPack\Component\Messenger\Serializer\JsonSerializer;
+use WPPack\Component\Messenger\Stamp\TransportStamp;
+
+// ハンドラーの登録（同期で実行するメッセージと、Lambda での受信に使う）
+$handlerLocator = new HandlerLocator([
+    SendEmailMessage::class => [new SendEmailMessageHandler($mailer)],
+]);
 
 // トランスポート設定
 $sqsTransport = new SqsTransport(
@@ -267,7 +285,7 @@ $messageBus = new MessageBus([
 // メッセージをディスパッチ（SQS に送信）
 $messageBus->dispatch(
     new SendEmailMessage(userId: 123, subject: 'Welcome!', body: 'Hello!'),
-    [new \WPPack\Component\Messenger\Stamp\TransportStamp('sqs')],
+    [new TransportStamp('sqs')],
 );
 ```
 
@@ -282,4 +300,6 @@ $messageBus->dispatch(
 
 ### 必須
 - **wppack/messenger** -- メッセージバス基盤
+- **wppack/serializer** -- JSON エンコード
+- **wppack/site** -- ブログの切り替え
 - **async-aws/sqs ^2.0** -- SQS API クライアント

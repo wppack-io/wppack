@@ -1,5 +1,7 @@
 # Stopwatch
 
+[English](../../../components/stopwatch/README.md) | 日本語
+
 コード実行時間を計測するストップウォッチコンポーネント。名前付きタイマーの開始・停止とタイミングデータの収集を行います。
 
 ## インストール
@@ -45,7 +47,9 @@ $events = $stopwatch->getEvents();
 
 ## Debug コンポーネントとの統合
 
-`wppack/debug` の `StopwatchDataCollector` は Stopwatch のデータを自動的に収集し、デバッグツールバーのパフォーマンスパネルに表示します。
+`wppack/debug` の `StopwatchDataCollector` は、注入された `Stopwatch` の完了済みイベントを収集し、デバッグツールバーの Stopwatch パネルとパフォーマンスパネルに表示します。DI コンテナを使う場合は、コンテナの `Stopwatch` サービスを注入して計測してください。自分で `new` した `Stopwatch` のイベントは表示されません。
+
+`Profiler` を使うと、クロージャの実行時間を計測できます。
 
 ```php
 use WPPack\Component\Stopwatch\Stopwatch;
@@ -67,11 +71,11 @@ $result = $profiler->profile('my_operation', function () {
 
 | メソッド | 説明 |
 |---------|------|
-| `start(string $name, string $category = 'default'): void` | 名前付きタイマーを開始 |
-| `stop(string $name): StopwatchEvent` | タイマーを停止しイベントを返す |
+| `start(string $name, string $category = 'default'): void` | 名前付きタイマーを開始。実行中の同じ名前のタイマーは最初からやり直しになる |
+| `stop(string $name): StopwatchEvent` | タイマーを停止しイベントを返す。開始していなければ `\LogicException` |
 | `isStarted(string $name): bool` | タイマーが実行中か確認 |
-| `getEvent(string $name): StopwatchEvent` | 完了したイベントを取得 |
-| `getEvents(): array<string, StopwatchEvent>` | すべての完了イベントを取得 |
+| `getEvent(string $name): StopwatchEvent` | 完了したイベントを取得。なければ `\LogicException` |
+| `getEvents(): array<string, StopwatchEvent>` | すべての完了イベントをタイマー名をキーにして取得。同じ名前で計測し直すと最後の結果だけが残る |
 | `reset(): void` | すべてのタイマーとイベントをクリア |
 
 ### StopwatchEvent（readonly）

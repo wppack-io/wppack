@@ -1,5 +1,7 @@
 # Transient コンポーネント
 
+[English](../../../components/transient/README.md) | 日本語
+
 **パッケージ:** `wppack/transient`
 **名前空間:** `WPPack\Component\Transient\`
 **Category:** Data

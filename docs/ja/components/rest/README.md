@@ -1,5 +1,7 @@
 # Rest コンポーネント
 
+[English](../../../components/rest/README.md) | 日本語
+
 WordPress REST API をモダン PHP でラップするコントローラーフレームワーク。Symfony スタイルのアトリビュートベースルーティング、型安全なリクエスト/レスポンス、例外ベースのエラーハンドリングを提供する。
 
 ## インストール
@@ -21,7 +23,8 @@ use WPPack\Component\HttpFoundation\Exception\NotFoundException;
 use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\HttpFoundation\JsonResponse;
-use WPPack\Component\Security\Attribute\IsGranted;
+use WPPack\Component\HttpFoundation\Response;
+use WPPack\Component\Role\Attribute\IsGranted;
 
 #[RestRoute('/products', namespace: 'my-plugin/v1')]
 #[Permission(public: true)]
@@ -62,7 +65,7 @@ class ProductController extends AbstractRestController
 
     #[RestRoute('/{id}', methods: HttpMethod::DELETE, requirements: ['id' => '\d+'])]
     #[Permission(callback: 'canDelete')]
-    public function delete(int $id): JsonResponse
+    public function delete(int $id): Response
     {
         wp_delete_post($id, true);
         return $this->noContent();
@@ -78,11 +81,45 @@ class ProductController extends AbstractRestController
 ### ルート登録
 
 ```php
+use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Rest\RestRegistry;
 
-$registry = new RestRegistry();
+$registry = new RestRegistry(Request::createFromGlobals());
 $registry->register(new ProductController());
 ```
+
+`register()` は `rest_api_init` にルートの登録処理を追加する。`rest_api_init` より前に呼ぶこと。
+
+`RestRegistry` の引数:
+
+| 引数 | 型 | 用途 |
+|------|------|------|
+| `request` | `Request` | 必須。コントローラーに注入する `Request` |
+| `security` | `?Security` | `#[CurrentUser]` の注入と `AbstractRestController` の Security メソッド |
+| `isGrantedChecker` | `?IsGrantedChecker` | `#[IsGranted]` の判定。省略時は `current_user_can()` で判定 |
+
+`AbstractRestController` を継承するには、Security の機能を使わない場合でも `wppack/security` パッケージのインストールが必要。継承せずに `JsonResponse` や配列を直接返すこともできる。
+
+### DI コンテナとの統合
+
+`RestServiceProvider` は `RestRegistry` と `RestUrlGenerator` を登録する。コンパイラーパス `RegisterRestControllersPass` は、コンテナに登録されたサービスのうち、`#[RestRoute]` を付けたクラスと `rest.controller` タグを付けたサービスを `RestRegistry` に自動で渡す。
+
+```php
+use WPPack\Component\Rest\DependencyInjection\RegisterRestControllersPass;
+use WPPack\Component\Rest\DependencyInjection\RestServiceProvider;
+use WPPack\Component\Rest\RestRegistry;
+
+$builder->addServiceProvider(new RestServiceProvider());
+$builder->addCompilerPass(new RegisterRestControllersPass());
+$builder->register(ProductController::class);
+
+$container = $builder->compile();
+
+// RestRegistry を取得した時点でコントローラーが登録される
+$container->get(RestRegistry::class);
+```
+
+`RestRegistry` には、コンテナの `Request` サービス（Kernel コンポーネントが登録する）が渡される。`Security` がコンテナに登録されている場合は、`Security` と `IsGrantedChecker` も渡される。`RestServiceProvider` は `Security` より後に追加すること。
 
 ## アトリビュート
 
@@ -114,7 +151,7 @@ $registry->register(new ProductController());
 
 クラスレベルとメソッドレベルの `requirements` はマージされる（メソッドが優先）。
 
-従来の `(?P<param>...)` 形式もそのまま使用可能。
+従来の `(?P<param>...)` 形式もそのまま使用可能。ただし `RestUrlGenerator` が値を埋め込めるのは `{param}` 形式だけ。
 
 #### `__invoke` コントローラー
 
@@ -143,11 +180,25 @@ class HealthController
 int $perPage = 10
 ```
 
+| パラメータ | 型 | 説明 |
+|-----------|------|------|
+| `description` | `?string` | 説明 |
+| `enum` | `?array` | 許可する値の一覧 |
+| `minimum` / `maximum` | `?int` | 数値の範囲 |
+| `minLength` / `maxLength` | `?int` | 文字列の長さの範囲 |
+| `pattern` | `?string` | 正規表現パターン |
+| `format` | `?string` | フォーマット（`email`、`date-time`、`uri` など） |
+| `items` | `?string` | `array` 型の要素の型 |
+| `validate` | `?string` | 検証に使うコントローラーのメソッド名。`bool` を返す |
+| `sanitize` | `?string` | サニタイズに使うコントローラーのメソッド名。サニタイズ後の値を返す |
+
+`validate` と `sanitize` のメソッドは `($value, \WP_REST_Request $request, string $key)` を受け取る public メソッドにする。`sanitize` を指定すると WordPress 標準のスキーマ検証と型変換は行われないため、型の変換と必要な検証もそのメソッドと `validate` で行うこと。
+
 **自動推論ルール:**
 - **名前**: PHP パラメータ名を snake_case に変換（`$perPage` → `per_page`）
-- **型**: `int` → `'integer'`, `string` → `'string'`, `bool` → `'boolean'`, `float` → `'number'`, `array` → `'array'`
+- **型**: `int` → `'integer'`, `string` → `'string'`, `bool` → `'boolean'`, `float` → `'number'`, `array` → `'array'`、それ以外 → `'string'`
 - **required**: デフォルト値なし → `true`
-- **default**: PHP のデフォルト値をそのまま使用
+- **default**: PHP のデフォルト値をそのまま使用（`null` の場合は設定しない）
 
 ### `#[Permission]`
 
@@ -158,12 +209,19 @@ int $perPage = 10
 #[Permission(public: true)]                // 公開エンドポイント
 ```
 
-capability チェックには `#[IsGranted]`（Security コンポーネント）を使用する:
+コールバックは `\WP_REST_Request` を受け取り、`bool` を返す public メソッドにする。
+
+capability チェックには `#[IsGranted]`（Role コンポーネントの `WPPack\Component\Role\Attribute\IsGranted`）を使用する:
 
 ```php
 #[IsGranted('edit_posts')]                 // ケイパビリティチェック
 #[IsGranted('edit_post', subject: 42)]     // オブジェクトレベル権限
 ```
+
+クラスとメソッドに付けた `#[IsGranted]` と `#[Permission]` のコールバックは、すべてを満たす必要がある。`#[Permission(public: true)]` と `#[IsGranted]` を両方付けた場合も、`#[IsGranted]` のチェックは行われる。
+
+> [!WARNING]
+> `#[Permission]` も `#[IsGranted]` も付けていないルートは、誰でもアクセスできる。
 
 ## レスポンス
 
@@ -171,8 +229,9 @@ capability チェックには `#[IsGranted]`（Security コンポーネント）
 
 ```
 Controller メソッドの返り値 → WP REST API への変換
-├── Response / JsonResponse → WP_REST_Response（data + status + headers）
-├── array                   → rest_ensure_response() で変換
+├── JsonResponse            → WP_REST_Response（data + status + headers）
+├── Response                → WP_REST_Response（status + headers。本文は送られない）
+├── array などその他の値    → rest_ensure_response() で変換
 ├── null                    → 204 No Content
 └── throw HttpException     → WP_Error に変換
 ```
@@ -181,10 +240,29 @@ Controller メソッドの返り値 → WP REST API への変換
 
 | メソッド | 返り値 | ステータス |
 |---------|--------|-----------|
-| `json($data, $status, $headers)` | `JsonResponse` | 200（デフォルト） |
+| `json($data, $statusCode, $headers)` | `JsonResponse` | 200（デフォルト） |
 | `created($data, $headers)` | `JsonResponse` | 201 |
 | `noContent($headers)` | `Response` | 204 |
-| `response($data, $status, $headers)` | `Response` | 200（デフォルト） |
+| `response($data, $statusCode, $headers)` | `Response` | 200（デフォルト） |
+
+`response()` に渡した `$data` は REST API のレスポンスには含まれない。本文を返すには `json()` を使う。
+
+### Security の利用
+
+`RestRegistry` に `Security`（`wppack/security`）を渡すと、`#[CurrentUser]` でログインユーザーを注入でき、`AbstractRestController` の `getUser()`、`getUserId()`、`isGranted()`、`denyAccessUnlessGranted()` を使える。
+
+```php
+use WPPack\Component\Security\Attribute\CurrentUser;
+
+#[RestRoute('/me', methods: HttpMethod::GET)]
+#[IsGranted('read')]
+public function me(#[CurrentUser] \WP_User $user): JsonResponse
+{
+    return $this->json(['id' => $user->ID, 'name' => $user->display_name]);
+}
+```
+
+`denyAccessUnlessGranted()` がスローする `AccessDeniedException` は `HttpException` ではないため、`WP_Error` には変換されない。403 を返すには、`#[IsGranted]` を使うか、`isGranted()` の結果を見て `ForbiddenException` を throw すること。
 
 ## Request
 
@@ -200,6 +278,8 @@ public function show(Request $request): JsonResponse
     // ...
 }
 ```
+
+URL パラメータは `$request->attributes->get('id')` でも取得できます。
 
 `\WP_REST_Request` を直接受け取ることも可能:
 
@@ -228,13 +308,15 @@ throw new ForbiddenException('Access denied.');         // 403
 
 | クラス | ステータス | デフォルト errorCode |
 |--------|-----------|---------------------|
-| `BadRequestException` | 400 | `rest_bad_request` |
-| `UnauthorizedException` | 401 | `rest_unauthorized` |
-| `ForbiddenException` | 403 | `rest_forbidden` |
-| `NotFoundException` | 404 | `rest_not_found` |
-| `MethodNotAllowedException` | 405 | `rest_method_not_allowed` |
-| `ConflictException` | 409 | `rest_conflict` |
-| `UnprocessableEntityException` | 422 | `rest_unprocessable_entity` |
+| `BadRequestException` | 400 | `http_bad_request` |
+| `UnauthorizedException` | 401 | `http_unauthorized` |
+| `ForbiddenException` | 403 | `http_forbidden` |
+| `NotFoundException` | 404 | `http_not_found` |
+| `MethodNotAllowedException` | 405 | `http_method_not_allowed` |
+| `ConflictException` | 409 | `http_conflict` |
+| `UnprocessableEntityException` | 422 | `http_unprocessable_entity` |
+
+errorCode は第 2 引数で変更できる（例: `new NotFoundException('Product not found.', 'product_not_found')`）。
 
 ## Named Hook アトリビュート
 
@@ -247,7 +329,7 @@ throw new ForbiddenException('Access denied.');         // 403
 | 登録先 | `add_rewrite_rule()` | `register_rest_route()` |
 | フック | `init` | `rest_api_init` |
 | レスポンス | Template/Block/Redirect 等 | Response/JsonResponse |
-| エラー処理 | null で WordPress に委譲 | `throw HttpException` → `WP_Error` |
+| エラー処理 | `throw HttpException` → エラーページ | `throw HttpException` → `WP_Error` |
 | リクエスト | `Request` + パラメータ自動注入 | `Request` / `WP_REST_Request` |
 | パーミッション | `#[IsGranted]` | `#[Permission]` + `#[IsGranted]` |
 | パスベース定義 | `{param}` → rewrite rule | `{param}` → `(?P<param>...)` |
@@ -282,7 +364,6 @@ $restUrl->generate('product_list');
 **主な利用場面:**
 - 名前付きルートからの URL 生成（パラメータ付き）
 - JavaScript に REST API URL を渡す際に、`rest_url()` の直接呼び出しを避けて DI 経由で注入したい場合
-- テスト時に REST URL をモック可能にしたい場合
 
 ### 名前付きルートの照会
 

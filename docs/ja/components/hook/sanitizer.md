@@ -1,10 +1,12 @@
-## Named Hook アトリビュート
+# Sanitizer Named Hook アトリビュート
+
+[English](../../../components/hook/sanitizer.md) | 日本語
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Sanitizer/Subscriber/`
 
-### メタサニタイズフック
+## メタサニタイズフック
 
-#### `#[SanitizePostMetaFilter]`
+### `#[SanitizePostMetaFilter]`
 
 **WordPress Hook:** `sanitize_post_meta_{$meta_key}`
 
@@ -12,6 +14,7 @@
 
 ```php
 use WPPack\Component\Hook\Attribute\Sanitizer\Filter\SanitizePostMetaFilter;
+use WPPack\Component\Sanitizer\Sanitizer;
 
 final class PostMetaSanitizer
 {
@@ -31,7 +34,7 @@ final class PostMetaSanitizer
 }
 ```
 
-#### `#[SanitizeCommentMetaFilter]`
+### `#[SanitizeCommentMetaFilter]`
 
 **WordPress Hook:** `sanitize_comment_meta_{$meta_key}`
 
@@ -50,7 +53,7 @@ final class CommentMetaSanitizer
 }
 ```
 
-#### `#[SanitizeTermMetaFilter]`
+### `#[SanitizeTermMetaFilter]`
 
 **WordPress Hook:** `sanitize_term_meta_{$meta_key}`
 
@@ -58,6 +61,7 @@ final class CommentMetaSanitizer
 
 ```php
 use WPPack\Component\Hook\Attribute\Sanitizer\Filter\SanitizeTermMetaFilter;
+use WPPack\Component\Sanitizer\Sanitizer;
 
 final class TermMetaSanitizer
 {
@@ -69,7 +73,7 @@ final class TermMetaSanitizer
 }
 ```
 
-#### `#[SanitizeUserMetaFilter]`
+### `#[SanitizeUserMetaFilter]`
 
 **WordPress Hook:** `sanitize_user_meta_{$meta_key}`
 
@@ -77,6 +81,7 @@ final class TermMetaSanitizer
 
 ```php
 use WPPack\Component\Hook\Attribute\Sanitizer\Filter\SanitizeUserMetaFilter;
+use WPPack\Component\Sanitizer\Sanitizer;
 
 final class UserMetaSanitizer
 {
@@ -88,9 +93,9 @@ final class UserMetaSanitizer
 }
 ```
 
-### フィールドサニタイズフック
+## フィールドサニタイズフック
 
-#### `#[SanitizeTextFieldFilter]`
+### `#[SanitizeTextFieldFilter]`
 
 **WordPress Hook:** `sanitize_text_field`
 
@@ -100,7 +105,7 @@ use WPPack\Component\Hook\Attribute\Sanitizer\Filter\SanitizeTextFieldFilter;
 final class TextFieldSanitizer
 {
     #[SanitizeTextFieldFilter(priority: 10)]
-    public function sanitizeTextField(string $filtered, string $str): string
+    public function sanitizeTextField(string $filtered, mixed $str): string
     {
         // 追加のサニタイズ処理
         return trim($filtered);
@@ -108,7 +113,7 @@ final class TextFieldSanitizer
 }
 ```
 
-#### `#[SanitizeTitleFilter]`
+### `#[SanitizeTitleFilter]`
 
 **WordPress Hook:** `sanitize_title`
 
@@ -130,7 +135,7 @@ final class TitleSanitizer
 }
 ```
 
-#### `#[SanitizeFileNameFilter]`
+### `#[SanitizeFileNameFilter]`
 
 **WordPress Hook:** `sanitize_file_name`
 
@@ -148,7 +153,7 @@ final class FileNameSanitizer
 }
 ```
 
-#### `#[SanitizeEmailFilter]`
+### `#[SanitizeEmailFilter]`
 
 **WordPress Hook:** `sanitize_email`
 
@@ -158,14 +163,14 @@ use WPPack\Component\Hook\Attribute\Sanitizer\Filter\SanitizeEmailFilter;
 final class EmailSanitizer
 {
     #[SanitizeEmailFilter(priority: 10)]
-    public function sanitizeEmail(string $sanitizedEmail, string $email, string $message): string
+    public function sanitizeEmail(string $sanitizedEmail, string $email, ?string $message): string
     {
         return strtolower($sanitizedEmail);
     }
 }
 ```
 
-#### `#[SanitizeKeyFilter]`
+### `#[SanitizeKeyFilter]`
 
 **WordPress Hook:** `sanitize_key`
 
@@ -175,16 +180,16 @@ use WPPack\Component\Hook\Attribute\Sanitizer\Filter\SanitizeKeyFilter;
 final class KeySanitizer
 {
     #[SanitizeKeyFilter(priority: 10)]
-    public function sanitizeKey(string $sanitizedKey, string $rawKey): string
+    public function sanitizeKey(string $sanitizedKey, mixed $rawKey): string
     {
         return $sanitizedKey;
     }
 }
 ```
 
-### その他のフック
+## その他のフック
 
-#### `#[PreInsertTermFilter]`
+### `#[PreInsertTermFilter]`
 
 **WordPress Hook:** `pre_insert_term`
 
@@ -203,7 +208,7 @@ final class TermValidator
 }
 ```
 
-#### `#[PreUserLoginFilter]`
+### `#[PreUserLoginFilter]`
 
 **WordPress Hook:** `pre_user_login`
 
@@ -237,4 +242,3 @@ final class UserLoginSanitizer
 | `#[SanitizeKeyFilter(priority: 10)]` | `sanitize_key` | キー文字列をサニタイズ |
 | `#[PreInsertTermFilter(priority: 10)]` | `pre_insert_term` | ターム挿入前にフィルター |
 | `#[PreUserLoginFilter(priority: 10)]` | `pre_user_login` | ユーザーログイン名をフィルター |
-```

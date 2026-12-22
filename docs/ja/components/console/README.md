@@ -1,10 +1,12 @@
 # Console コンポーネント
 
+[English](../../../components/console/README.md) | 日本語
+
 **パッケージ:** `wppack/console`
 **名前空間:** `WPPack\Component\Console\`
 **Category:** Substrate (Runtime)
 
-Console コンポーネントは、Symfony Console に倣った `configure()` + `execute()` パターンで WP-CLI コマンドを型安全に作成するためのフレームワークです。DI コンテナとの統合により、`#[AsCommand]` アトリビュートを付けたコマンドクラスが自動的に検出・登録されます。
+Console コンポーネントは、Symfony Console に倣った `configure()` + `execute()` パターンで WP-CLI コマンドを型安全に作成するためのフレームワークです。DI コンテナとの統合により、`#[AsCommand]` アトリビュートを付けたコマンドクラスがコンパイラーパスで検出・登録されます。
 
 ## インストール
 
@@ -17,7 +19,7 @@ composer require wppack/console
 - **`configure()` + `execute()` パターン** — 引数/オプション定義と実行ロジックを明確に分離
 - **型安全な入出力** — `InputInterface` / `OutputStyle` による型付きアクセス
 - **WP-CLI synopsis 自動生成** — `InputDefinition` から `wp help` 用の定義を自動構築
-- **DI 自動登録** — `#[AsCommand]` + `RegisterCommandsPass` で追加設定不要
+- **DI 自動登録** — `#[AsCommand]` を付けたサービスを `RegisterCommandsPass` が `CommandRegistry` に登録
 - **テスト容易性** — `ArrayInput` + `BufferedOutput` でコマンドのユニットテストが可能
 - **リッチ出力** — success/error/warning/table/progress 等の出力ヘルパー
 
@@ -139,6 +141,14 @@ final class GenerateReportCommand extends AbstractCommand
 }
 ```
 
+### `#[AsCommand]` のパラメータ
+
+| パラメータ | 型 | デフォルト | 説明 |
+|-----------|-----|-----------|------|
+| `name` | `string` | *(必須)* | コマンド名（`wp` に続く部分） |
+| `description` | `string` | `''` | `wp help` の短い説明 |
+| `usage` | `string` | `''` | `wp help` の詳しい説明 |
+
 ### 引数の定義
 
 位置引数は `InputArgument` で定義します:
@@ -162,12 +172,14 @@ $definition->addArgument(new InputArgument('files', InputArgument::OPTIONAL | In
 // フラグ（--verbose）
 $definition->addOption(new InputOption('verbose', InputOption::VALUE_NONE, 'Verbose output'));
 
-// 値必須（--format=csv）
+// オプション自体が必須（--format=csv）
 $definition->addOption(new InputOption('format', InputOption::VALUE_REQUIRED, 'Output format'));
 
-// 値オプション（--role[=editor]）
+// 省略可能（--role=editor）。省略時はデフォルト値
 $definition->addOption(new InputOption('role', InputOption::VALUE_OPTIONAL, 'User role', 'subscriber'));
 ```
+
+`InputArgument::REQUIRED` の引数と `InputOption::VALUE_NONE` のフラグには、デフォルト値を設定できません（`InvalidArgumentException`）。任意引数の後に必須引数を追加したり、配列引数の後に引数を追加したりすると `LogicException` がスローされます。フラグの値は、指定されていれば `true`、いなければ `false` です。
 
 ### 終了コード
 
@@ -177,12 +189,14 @@ return self::FAILURE; // 1 — 一般的なエラー
 return self::INVALID; // 2 — 無効な入力
 ```
 
+0 以外を返すと、`WP_CLI::halt()` でその終了コードのままプロセスが終了します。
+
 ## 出力メソッド
 
-`OutputStyle` はリッチな出力ヘルパーを提供します。WP-CLI 環境では `WP_CLI::success()` 等に委譲し、テスト環境ではバッファに書き込みます。
+`OutputStyle` はリッチな出力ヘルパーを提供します。WP-CLI 環境では `WP_CLI::success()` 等に委譲します。それ以外の `OutputInterface`（テスト用の `BufferedOutput` など）には、コメントに示した形式で書き込みます。
 
 ```php
-$output->info('Informational message');     // [INFO] テキスト
+$output->info('Informational message');     // [INFO] テキスト（WP-CLI時は接頭辞なし）
 $output->success('Success message');         // [SUCCESS] テキスト
 $output->warning('Warning message');         // [WARNING] テキスト
 $output->error('Error message');             // [ERROR] テキスト（WP-CLI時はプロセス終了）
@@ -224,13 +238,16 @@ $name = $output->ask('Enter name:', 'default');
 
 ## DI 統合
 
-### 自動登録（推奨）
+### 自動登録
 
 `#[AsCommand]` アトリビュートを付けたコマンドは、`RegisterCommandsPass` が自動的に検出し `CommandRegistry` に登録します。
 
 ```php
-// ServiceProvider で CommandRegistry を登録
-$builder->register(CommandRegistry::class);
+use WPPack\Component\Console\DependencyInjection\CommandServiceProvider;
+use WPPack\Component\Console\DependencyInjection\RegisterCommandsPass;
+
+// CommandRegistry を登録
+$builder->addServiceProvider(new CommandServiceProvider());
 
 // コマンドを DI コンテナに登録
 $builder->register(ImportUsersCommand::class)->autowire();
@@ -239,12 +256,28 @@ $builder->register(ImportUsersCommand::class)->autowire();
 $builder->addCompilerPass(new RegisterCommandsPass());
 ```
 
+コマンドは、コンテナが `CommandRegistry` を生成するときに WP-CLI へ登録されます。プラグインの `boot()` で取得してください：
+
+```php
+use WPPack\Component\Console\CommandRegistry;
+use WPPack\Component\DependencyInjection\Container;
+
+public function boot(Container $container): void
+{
+    $container->get(CommandRegistry::class);
+}
+```
+
+> [!WARNING]
+> `RegisterCommandsPass` は、1つのコンテナに一度だけ追加してください。二度実行されると、`CommandRegistry` の生成時に `LogicException` がスローされます。
+
 ### タグベースの登録
 
-アトリビュートの代わりにタグを使うこともできます:
+`console.command` タグ（`RegisterCommandsPass::TAG`）を付けたコマンドも登録の対象になります。コマンド名は `#[AsCommand]` から読み取るため、タグを使う場合もアトリビュートは必要です。アトリビュートが無いと、登録時に `LogicException` がスローされます:
 
 ```php
 $builder->register(ImportUsersCommand::class)
+    ->autowire()
     ->addTag('console.command');
 ```
 
@@ -253,17 +286,23 @@ $builder->register(ImportUsersCommand::class)
 DI を使わない場合は直接 `CommandRegistry` を利用できます:
 
 ```php
+use WPPack\Component\Console\CommandRegistry;
+
 $registry = new CommandRegistry();
 $registry->add(new ImportUsersCommand($userRepo));
 $registry->register(); // WP_CLI::add_command() を一括呼び出し
 ```
+
+`register()` を呼んだ後に `add()` を呼ぶと `LogicException` がスローされます。
 
 ## テスト
 
 `ArrayInput` と `BufferedOutput` を使い、WP-CLI なしでコマンドをテストできます:
 
 ```php
+use PHPUnit\Framework\Attributes\Test;
 use WPPack\Component\Console\AbstractCommand;
+use WPPack\Component\Console\Attribute\AsCommand;
 use WPPack\Component\Console\Input\ArrayInput;
 use WPPack\Component\Console\Input\InputArgument;
 use WPPack\Component\Console\Input\InputDefinition;
@@ -297,6 +336,8 @@ public function greetingCommandOutputsMessage(): void
     self::assertStringContainsString('Hello, World!', $buffer->getBuffer());
 }
 ```
+
+`ArrayInput` は `configure()` の定義を参照しません。デフォルト値は補われず、渡していない引数やオプションを取得すると `InvalidArgumentException` がスローされます。`execute()` が読む値はすべて `arguments` / `options` で渡してください。`BufferedOutput` の `getBuffer()` は内容を返し、`fetch()` は内容を返してからバッファを空にします。
 
 ## アーキテクチャ
 
@@ -346,7 +387,7 @@ wp myapp generate-report content --format=table --include-drafts
 ## 依存関係
 
 ### 必須
-- **WP-CLI** — WordPress コマンドラインインターフェース（実行時のみ。テスト時は不要）
+- **WP-CLI**（`wp-cli/wp-cli` ^2.11）— Composer の依存としてインストールされる
 
 ### 推奨
 - **DependencyInjection コンポーネント** — コマンドの自動検出・登録

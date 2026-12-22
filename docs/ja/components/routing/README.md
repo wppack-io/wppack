@@ -1,5 +1,7 @@
 # Routing Component
 
+[English](../../../components/routing/README.md) | 日本語
+
 **パッケージ:** `wppack/routing`
 **名前空間:** `WPPack\Component\Routing\`
 **Category:** HTTP
@@ -37,6 +39,7 @@ add_action('template_redirect', function () {
 ### After（WPPack — path ベースの Route 定義）
 
 ```php
+use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Routing\Attribute\Route;
 use WPPack\Component\Routing\Response\TemplateResponse;
 use WPPack\Component\Routing\RouteRegistry;
@@ -53,21 +56,24 @@ class ShowProductController
     }
 }
 
-$registry = new RouteRegistry();
+$registry = new RouteRegistry(Request::createFromGlobals());
 $registry->register(new ShowProductController());
 ```
 
 `{product_slug}` は自動的に正規表現 `[^/]+` に変換され、WordPress リライトルールとクエリ文字列が生成されます。
+
+`RouteRegistry` には `Request` を渡してください。ルートパラメータの注入、`methods` による制限、末尾スラッシュのリダイレクトは `Request` を使って行われます。
 
 ## Route パラメータ一覧
 
 | パラメータ | 型 | デフォルト | 説明 |
 |-----------|------|-----------|------|
 | `path` | `string` | （必須） | URL パスパターン（例: `/products/{slug}`） |
-| `name` | `string` | `''` | ルート識別子（URL 生成に必要） |
+| `name` | `string` | `''` | ルート識別子（URL 生成と、`{param}` のないルートに必要） |
 | `requirements` | `array<string, string>` | `[]` | パラメータ正規表現（Symfony 同様） |
 | `vars` | `array<string, string>` | `[]` | 静的クエリ変数 |
 | `position` | `RoutePosition` | `Top` | `Top`（既存ルールより優先）/ `Bottom` |
+| `methods` | `list<string>` | `[]` | 対象の HTTP メソッド（大文字）。空の場合はすべてのメソッド。一致しないリクエストは WordPress の通常処理に進む |
 
 ### path → regex/query 変換
 
@@ -79,16 +85,35 @@ requirements: []
 → regex: ^products/(?P<product_slug>[^/]+)/?$
 → query: index.php?product_slug=$matches[1]
 
-path: '/events/{year}/{month}'
-requirements: ['year' => '\d{4}', 'month' => '\d{2}']
-→ regex: ^events/(?P<year>\d{4})/(?P<month>\d{2})/?$
-→ query: index.php?year=$matches[1]&month=$matches[2]
+path: '/events/{event_year}/{event_month}'
+requirements: ['event_year' => '\d{4}', 'event_month' => '\d{2}']
+→ regex: ^events/(?P<event_year>\d{4})/(?P<event_month>\d{2})/?$
+→ query: index.php?event_year=$matches[1]&event_month=$matches[2]
 
-path: '/events/{year}'
+path: '/events/{event_year}'
 vars: ['post_type' => 'event']
-→ regex: ^events/(?P<year>[^/]+)/?$
-→ query: index.php?post_type=event&year=$matches[1]
+→ regex: ^events/(?P<event_year>[^/]+)/?$
+→ query: index.php?post_type=event&event_year=$matches[1]
+
+path: '/products'
+name: 'product_list'
+→ regex: ^products/?$
+→ query: index.php?_route_product_list=1
 ```
+
+### パラメータ名の付け方
+
+`{param}` の名前はそのまま WordPress のクエリ変数になります。リクエストがどのルートに当たるかは、ルートのクエリ変数のどれかに値があるかどうかで判定されます。そのため、次の 2 点に注意してください。
+
+- **WordPress 標準のクエリ変数の名前を使わない。** `year`、`day`、`page`、`name`、`p` などです。特に `year` のように WordPress が整数に変換する変数はどのページでも `0` になるため、そのルートがサイトのすべてのページで実行されます。
+- **異なるルートで同じ名前を使わない。** `/events/{event_year}` と `/events/{event_year}/{event_slug}` を同時に登録すると、どちらの URL でも両方の Controller が実行されます。`/events/{archive_year}` と `/events/{event_year}/{event_slug}` のように名前を分けてください。
+
+### 末尾スラッシュ
+
+`path` の末尾の `/` の有無が正規の URL になります。`GET` / `HEAD` リクエストの URL が正規の形と異なる場合は、301 で正規の URL にリダイレクトします。
+
+- `path: '/products/{product_slug}'` → `/products/foo/` は `/products/foo` にリダイレクト
+- `path: '/products/{product_slug}/'` → `/products/foo` は `/products/foo/` にリダイレクト
 
 ## URL 生成
 
@@ -104,6 +129,7 @@ interface UrlGeneratorInterface
     /**
      * @param array<string, string|int> $parameters
      * @throws RouteNotFoundException
+     * @throws MissingParametersException
      */
     public function generate(string $name, array $parameters = []): string;
 }
@@ -121,7 +147,7 @@ $url = $generator->generate('product_detail', ['product_slug' => 'foo']);
 // → /products/foo
 
 // 複数パラメータ
-$url = $generator->generate('event_archive', ['year' => 2024, 'month' => '03']);
+$url = $generator->generate('event_archive', ['event_year' => 2024, 'event_month' => '03']);
 // → /events/2024/03
 
 // 存在しないルート → RouteNotFoundException
@@ -131,17 +157,32 @@ $generator->generate('nonexistent'); // throws RouteNotFoundException
 $generator->generate('product_detail'); // throws MissingParametersException
 ```
 
+返り値は `/` で始まるパスです。値の URL エンコードは行いません。スキームとホストを含む URL が必要な場合や、WordPress をサブディレクトリで運用している場合は、`home_url($generator->generate(...))` のように使います。
+
 ### DI での登録
 
 ```php
+use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\DependencyInjection\Reference;
+use WPPack\Component\DependencyInjection\ServiceProviderInterface;
+use WPPack\Component\HttpFoundation\RedirectResponse;
+use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Routing\Generator\UrlGenerator;
 use WPPack\Component\Routing\Generator\UrlGeneratorInterface;
 use WPPack\Component\Routing\RouteRegistry;
 
-// コンテナに登録
-$container->set(UrlGeneratorInterface::class, new UrlGenerator(
-    $container->get(RouteRegistry::class),
-));
+// サービスプロバイダーで登録
+final class RoutingServiceProvider implements ServiceProviderInterface
+{
+    public function register(ContainerBuilder $builder): void
+    {
+        $builder->register(RouteRegistry::class)
+            ->addArgument(new Reference(Request::class));
+        $builder->register(UrlGenerator::class)
+            ->addArgument(new Reference(RouteRegistry::class));
+        $builder->setAlias(UrlGeneratorInterface::class, UrlGenerator::class);
+    }
+}
 
 // Controller でインジェクション
 class ProductController
@@ -163,6 +204,8 @@ class ProductController
 
 Controller は `?Response` を返す。`null` を返すと WordPress 通常処理に委譲。
 
+`TemplateResponse` と `BlockTemplateResponse` は `WPPack\Component\Routing\Response`、`Response` / `JsonResponse` / `RedirectResponse` / `BinaryFileResponse` は `WPPack\Component\HttpFoundation` 名前空間にある。
+
 ### TemplateResponse（クラシックテンプレート）
 
 WordPress テーマの PHP テンプレートファイルを指定。`wp_head()` / `wp_footer()` を含む通常のテーマ出力が行われる。`context` は `set_query_var()` でテンプレートから `get_query_var()` で取得可能。
@@ -171,12 +214,12 @@ WordPress テーマの PHP テンプレートファイルを指定。`wp_head()`
 #[Route('/member/{member_slug}', name: 'member_profile')]
 class ShowMemberController
 {
-    public function __invoke(string $memberSlug): ?TemplateResponse
+    public function __invoke(string $memberSlug): TemplateResponse
     {
         $member = $this->findMember($memberSlug);
 
         if (!$member) {
-            return null; // WordPress の 404 処理に委譲
+            throw new NotFoundException('Member not found.'); // 404 ページを表示
         }
 
         return new TemplateResponse(
@@ -222,7 +265,7 @@ class ShowPortfolioController
 
 ### JsonResponse
 
-JSON API レスポンス。`wp_send_json()` で送信（内部で `wp_die()` を呼ぶ）。
+JSON API レスポンス。`wp_send_json()` で送信し、処理を終了する。
 
 ```php
 class ProductApiController
@@ -239,7 +282,7 @@ class ProductApiController
 
 ### RedirectResponse
 
-HTTP リダイレクト。デフォルトで `wp_safe_redirect()`（同一ドメイン制限）を使用。外部リダイレクトには `safe: false` を指定。
+HTTP リダイレクト。デフォルトで `wp_safe_redirect()`（同一ドメイン制限）を使用。外部リダイレクトには `safe: false` を指定。`safe` のまま許可されていない外部ホストを指定すると、リダイレクトせずに 403 のエラー処理（[エラーハンドリング](#エラーハンドリング)）になる。
 
 ```php
 return new RedirectResponse('/new-location');                     // 302 + wp_safe_redirect
@@ -249,7 +292,7 @@ return new RedirectResponse('https://external.com', safe: false); // 外部サ�
 
 ### BinaryFileResponse（ファイルダウンロード）
 
-ファイルを送信するレスポンス。Symfony の `BinaryFileResponse` に相当。
+ファイルを送信するレスポンス。Symfony の `BinaryFileResponse` に相当。`Content-Type`、`Content-Disposition`、`Content-Length` ヘッダーは自動で付く。
 
 ```php
 // ダウンロードとして送信（デフォルト）
@@ -281,38 +324,47 @@ return new Response('', 204, ['X-Custom' => 'value']);
 
 ### null（WordPress に委譲）
 
-`null` を返すと WordPress の通常テンプレート処理が続行。404 処理をテーマに委譲する場合に有用。
+`null` を返すと WordPress の通常テンプレート処理が続行し、メインクエリの結果に応じたテンプレートが表示される。`vars` で WordPress のクエリを指定したルートで、特定の条件のときだけ独自の表示に切り替える場合に有用。
 
 ```php
-public function __invoke(string $productSlug): ?TemplateResponse
+#[Route('/events/{event_year}', name: 'event_by_year', vars: ['post_type' => 'event'])]
+class EventByYearController
 {
-    $product = $this->findProduct($productSlug);
+    public function __invoke(string $eventYear): ?TemplateResponse
+    {
+        if ((int) $eventYear >= 2020) {
+            return null; // テーマの event 投稿タイプのアーカイブを表示
+        }
 
-    if (!$product) {
-        return null; // WordPress の 404 テンプレートが表示される
+        return new TemplateResponse(
+            get_template_directory() . '/templates/event-legacy.php',
+            ['event_year' => (int) $eventYear],
+        );
     }
-
-    return new TemplateResponse(...);
 }
 ```
 
+`null` は 404 にはならない。独自のクエリ変数だけのルートでは、WordPress のメインクエリは投稿一覧になるため、投稿一覧のテンプレートがステータス 200 で表示される。404 を返すには `NotFoundException` を throw する。
+
 ## AbstractController
 
-Symfony の `AbstractController` と同様のヘルパーメソッドを提供。使用は任意 — Controller は POPO（plain old PHP object）でもレスポンスを `new` で直接返しても動作する。
+Symfony の `AbstractController` と同様のヘルパーメソッドを提供。使用は任意 — Controller は POPO（plain old PHP object）でもレスポンスを `new` で直接返しても動作する。`AbstractController` を継承するには、Security の機能を使わない場合でも `wppack/security` パッケージのインストールが必要。
 
 ```php
+use WPPack\Component\HttpFoundation\Exception\NotFoundException;
 use WPPack\Component\Routing\AbstractController;
 use WPPack\Component\Routing\Attribute\Route;
+use WPPack\Component\Routing\Response\TemplateResponse;
 
 #[Route('/products/{product_slug}', name: 'product_detail')]
 class ShowProductController extends AbstractController
 {
-    public function __invoke(string $productSlug): ?TemplateResponse
+    public function __invoke(string $productSlug): TemplateResponse
     {
         $product = $this->findProduct($productSlug);
 
         if (!$product) {
-            return null;
+            throw new NotFoundException('Product not found.');
         }
 
         return $this->renderTemplate(
@@ -327,14 +379,15 @@ class ShowProductController extends AbstractController
 
 | メソッド | 返り値 | 用途 |
 |---------|--------|------|
-| `$this->render($view, $parameters, $status, $headers)` | `Response` | Templating でレンダリング（Symfony スタイル） |
+| `$this->render($view, $parameters, $statusCode, $headers)` | `Response` | Templating でレンダリング（Symfony スタイル） |
 | `$this->renderView($view, $parameters)` | `string` | Templating でレンダリング（HTML 文字列） |
-| `$this->renderTemplate($template, $context, $status, $headers)` | `TemplateResponse` | WordPress クラシックテンプレート |
-| `$this->renderBlockTemplate($slug, $context, $status, $headers)` | `BlockTemplateResponse` | WordPress FSE ブロックテンプレート |
-| `$this->json($data, $status, $headers)` | `JsonResponse` | JSON レスポンス |
-| `$this->redirect($url, $status, $safe, $headers)` | `RedirectResponse` | リダイレクト |
+| `$this->renderTemplate($template, $context, $statusCode, $headers)` | `TemplateResponse` | WordPress クラシックテンプレート |
+| `$this->renderBlockTemplate($slug, $context, $statusCode, $headers)` | `BlockTemplateResponse` | WordPress FSE ブロックテンプレート |
+| `$this->json($data, $statusCode, $headers)` | `JsonResponse` | JSON レスポンス |
+| `$this->redirect($url, $statusCode, $safe, $headers)` | `RedirectResponse` | リダイレクト |
 | `$this->file($path, $filename, $disposition, $headers)` | `BinaryFileResponse` | ファイルダウンロード |
 | `$this->getUser()` | `?\WP_User` | 認証済みユーザー取得 |
+| `$this->getUserId()` | `int` | 認証済みユーザーの ID 取得（未ログインなら `0`） |
 | `$this->isGranted($attribute, $subject)` | `bool` | 権限チェック |
 | `$this->denyAccessUnlessGranted($attribute, $subject, $message)` | `void` | 権限がなければ例外 |
 
@@ -377,7 +430,7 @@ class EventController extends AbstractController
 
 ## エラーハンドリング
 
-Controller から `HttpException` を throw すると、Routing コンポーネントが自動的にキャッチして適切なエラーページを表示します。
+Controller から `HttpException` を throw すると、Routing コンポーネントが自動的にキャッチして適切なエラーページを表示します。`HttpException` 以外の例外はキャッチしません。
 
 ### 基本的な使い方
 
@@ -471,6 +524,10 @@ get_header();
 | `wppack_routing_exception_response` | filter | `null`, `HttpException $e` → `?Response` | カスタムレスポンスで上書き |
 
 ```php
+use WPPack\Component\HttpFoundation\Exception\HttpException;
+use WPPack\Component\HttpFoundation\JsonResponse;
+use WPPack\Component\HttpFoundation\Response;
+
 // ログ出力（LoggerInterface を DI またはクロージャ経由で注入）
 add_action('wppack_routing_exception', function (HttpException $e) use ($logger): void {
     $logger->error('Routing exception', [
@@ -515,7 +572,8 @@ class ShowMemberController
 
 ```php
 use WPPack\Component\Routing\Attribute\Route;
-use WPPack\Component\Routing\Response\{TemplateResponse, JsonResponse, RedirectResponse};
+use WPPack\Component\HttpFoundation\Exception\NotFoundException;
+use WPPack\Component\Routing\Response\TemplateResponse;
 
 class ProductController
 {
@@ -528,12 +586,12 @@ class ProductController
     }
 
     #[Route('/products/{product_slug}', name: 'product_detail')]
-    public function show(string $productSlug): ?TemplateResponse
+    public function show(string $productSlug): TemplateResponse
     {
         $product = $this->findProduct($productSlug);
 
         if (!$product) {
-            return null; // 404 に委譲
+            throw new NotFoundException('Product not found.');
         }
 
         return new TemplateResponse(
@@ -556,12 +614,12 @@ class ShowPortfolioController
         private readonly PortfolioRepository $repository,
     ) {}
 
-    public function __invoke(string $portfolioSlug): ?TemplateResponse
+    public function __invoke(string $portfolioSlug): TemplateResponse
     {
         $portfolio = $this->repository->findBySlug($portfolioSlug);
 
         if (!$portfolio) {
-            return null;
+            throw new NotFoundException('Portfolio not found.');
         }
 
         return new TemplateResponse(
@@ -580,19 +638,19 @@ $registry->register($container->get(ShowPortfolioController::class));
 
 ```php
 #[Route(
-    '/events/{year}/{month}',
+    '/events/{event_year}/{event_month}',
     name: 'event_archive',
-    requirements: ['year' => '\d{4}', 'month' => '\d{2}'],
+    requirements: ['event_year' => '\d{4}', 'event_month' => '\d{2}'],
 )]
 class EventArchiveController
 {
-    public function __invoke(string $year, string $month): TemplateResponse
+    public function __invoke(string $eventYear, string $eventMonth): TemplateResponse
     {
-        // $year は \d{4} にマッチした値のみ
-        // $month は \d{2} にマッチした値のみ
+        // $eventYear は \d{4} にマッチした値のみ
+        // $eventMonth は \d{2} にマッチした値のみ
         return new TemplateResponse(
             get_template_directory() . '/templates/event-archive.php',
-            ['year' => (int) $year, 'month' => (int) $month],
+            ['event_year' => (int) $eventYear, 'event_month' => (int) $eventMonth],
         );
     }
 }
@@ -603,15 +661,15 @@ class EventArchiveController
 `vars` でルートに紐づく静的な WordPress クエリ変数を指定。`post_type` の指定などに使用。
 
 ```php
-#[Route('/events/{year}', name: 'event_by_year', vars: ['post_type' => 'event'])]
+#[Route('/events/{event_year}', name: 'event_by_year', vars: ['post_type' => 'event'])]
 class EventByYearController
 {
-    public function __invoke(string $year): TemplateResponse
+    public function __invoke(string $eventYear): TemplateResponse
     {
-        // query: index.php?post_type=event&year=$matches[1]
+        // query: index.php?post_type=event&event_year=$matches[1]
         return new TemplateResponse(
             get_template_directory() . '/templates/event-year.php',
-            ['year' => (int) $year],
+            ['event_year' => (int) $eventYear],
         );
     }
 }
@@ -630,14 +688,16 @@ use WPPack\Component\Routing\Response\TemplateResponse;
 #[RewriteTag('%event_month%', '(\d{2})')]
 class EventController
 {
-    #[Route('/events/{event_year}/{event_month}', name: 'event_archive', requirements: ['event_year' => '\d{4}', 'event_month' => '\d{2}'])]
-    public function archive(string $eventYear, string $eventMonth): TemplateResponse
+    #[RewriteTag('%archive_year%', '(\d{4})')]
+    #[RewriteTag('%archive_month%', '(\d{2})')]
+    #[Route('/events/{archive_year}/{archive_month}', name: 'event_archive', requirements: ['archive_year' => '\d{4}', 'archive_month' => '\d{2}'])]
+    public function archive(string $archiveYear, string $archiveMonth): TemplateResponse
     {
         return new TemplateResponse(
             get_template_directory() . '/templates/event-archive.php',
             [
-                'event_year' => (int) $eventYear,
-                'event_month' => (int) $eventMonth,
+                'archive_year' => (int) $archiveYear,
+                'archive_month' => (int) $archiveMonth,
             ],
         );
     }
@@ -660,10 +720,12 @@ class EventController
 
 ## Request / パラメータ自動注入
 
-`RouteRegistry` にコンストラクタで `Request` を渡すと、コントローラーメソッドのパラメータに `Request` オブジェクトとルートパラメータを自動注入できます。
+`RouteRegistry` にコンストラクタで `Request` を渡すと、コントローラーメソッドのパラメータにルートパラメータを自動注入できます。`RequestValueResolver` を含む `ArgumentResolver` も渡すと、`Request` オブジェクトも注入できます。
 
 - camelCase のパラメータ名は snake_case の query var に自動マッチング（例: `$productSlug` → `product_slug`）
 - ルートパラメータは `Request::$attributes` にも格納されるため、`$request->attributes->get('product_slug')` でもアクセス可能
+- ルートパラメータの値は文字列で渡される
+- `Request` を渡していない場合、ルートパラメータはすべて `null` になる
 
 ```php
 use WPPack\Component\HttpFoundation\ArgumentResolver;
@@ -686,7 +748,7 @@ class ProductController extends AbstractController
     #[Route('/products/{product_slug}', name: 'product_detail')]
     public function show(Request $request, string $productSlug): TemplateResponse
     {
-        // $productSlug は query var 'product_slug' から自動解決（camelCase ↔ snake_case）
+        // $productSlug は query var 'product_slug' から自動解決（camelCase → snake_case）
         // $request->attributes->get('product_slug') でも取得可能
         return $this->renderTemplate(
             get_template_directory() . '/templates/single-product.php',
@@ -698,20 +760,43 @@ class ProductController extends AbstractController
 
 ## Security 統合
 
-`RouteRegistry` に `Security` を渡すと、`#[CurrentUser]` アトリビュートによるユーザー注入と `AbstractController` の Security ヘルパーメソッドが利用可能になります。
+### `#[IsGranted]` による権限チェック
+
+`#[IsGranted]`（Role コンポーネント）をクラスまたはメソッドに付けると、Controller を実行する前に権限を確認します。権限がない場合は `ForbiddenException`（403）として[エラーハンドリング](#エラーハンドリング)で処理されます。クラスとメソッドの両方に付けた場合は、すべてを満たす必要があります。
+
+```php
+use WPPack\Component\Role\Attribute\IsGranted;
+
+#[Route('/reports/{report_id}', name: 'report_detail')]
+#[IsGranted('edit_posts')]
+class ShowReportController
+{
+    public function __invoke(string $reportId): TemplateResponse
+    {
+        return new TemplateResponse(
+            get_template_directory() . '/templates/report.php',
+            ['report_id' => (int) $reportId],
+        );
+    }
+}
+```
+
+`RouteRegistry` に `Security` を渡すと Security コンポーネント（Voter を含む）で判定し、渡さない場合は `current_user_can()` で判定します。
+
+`AbstractController` の Security ヘルパーメソッドを使うには、`RouteRegistry` に `Security` を渡します。`#[CurrentUser]` アトリビュートによるユーザー注入には、`CurrentUserValueResolver` を含む `ArgumentResolver` を渡します。
 
 ### `#[CurrentUser]` による WP_User 注入
 
 ```php
+use WPPack\Component\Role\Attribute\IsGranted;
 use WPPack\Component\Security\Attribute\CurrentUser;
 
 class DashboardController extends AbstractController
 {
     #[Route('/dashboard/{dashboard_page}', name: 'dashboard')]
+    #[IsGranted('read')]
     public function index(#[CurrentUser] \WP_User $user, string $dashboardPage): TemplateResponse
     {
-        $this->denyAccessUnlessGranted('read');
-
         return $this->renderTemplate(
             get_template_directory() . '/templates/dashboard.php',
             [
@@ -729,7 +814,9 @@ class DashboardController extends AbstractController
 
 - `$this->getUser()` — 認証済みユーザー（`?\WP_User`）を取得
 - `$this->isGranted($attribute, $subject)` — 権限チェック（`bool`）
-- `$this->denyAccessUnlessGranted($attribute, $subject, $message)` — 権限がなければ例外を throw
+- `$this->denyAccessUnlessGranted($attribute, $subject, $message)` — 権限がなければ `WPPack\Component\Security\Exception\AccessDeniedException` を throw
+
+`AccessDeniedException` は `HttpException` ではないため、403 のエラーページには変換されません。403 を返すには、`#[IsGranted]` を使うか、`isGranted()` の結果を見て `ForbiddenException` を throw してください。
 
 ### 構成
 
@@ -811,6 +898,31 @@ $registry->get('product_detail');         // RouteEntry
 register_activation_hook(__FILE__, fn() => $registry->flush());
 ```
 
+リライトルールは WordPress が保存しているため、ルートを追加・変更したあとはフラッシュが必要です。`flush()` は `flush_rewrite_rules()` を呼びます。`invalidate()` は保存済みのルールを削除し、WordPress が次に必要としたときに作り直させます。`invalidate()` を使うには、コンストラクタの `optionManager` に `OptionManager`（`wppack/option`）を渡してください。渡していない場合は `LogicException` がスローされます。
+
+アトリビュートを使わずにルートを登録するには `addRoute()` を使います。実行時に決まるパスに向いています。
+
+```php
+$registry->addRoute(
+    path: '/login/callback',
+    controller: $controller,
+    action: 'callback',       // デフォルトは '__invoke'
+    name: 'login_callback',
+    methods: ['GET'],
+);
+```
+
+コンストラクタの引数はすべて省略できます:
+
+| 引数 | 型 | 用途 |
+|------|------|------|
+| `request` | `?Request` | ルートパラメータの注入、`methods` の判定、末尾スラッシュのリダイレクト |
+| `security` | `?Security` | `AbstractController` の Security ヘルパー、`#[IsGranted]` の判定 |
+| `renderer` | `?TemplateRendererInterface` | `render()` / `renderView()` |
+| `isGrantedChecker` | `?IsGrantedChecker` | `#[IsGranted]` の判定方法の差し替え |
+| `argumentResolver` | `?ArgumentResolver` | `Request`、`#[CurrentUser]` などの注入 |
+| `optionManager` | `?OptionManager` | `invalidate()` |
+
 ## Named Hook アトリビュート
 
 → [Hook コンポーネントのドキュメント](../hook/routing.md) を参照してください。
@@ -838,10 +950,12 @@ REST API コントローラー（`src/Rest/Controller/`）とは別のディレ�
 
 - **HttpFoundation Component** — Request/Response 基盤
 - **Mime Component** — `BinaryFileResponse` の MIME 型判定に使用
+- **Role Component** — `#[IsGranted]` に使用
 
 ### 推奨
 
 - **Hook Component** — Named Hook アトリビュートで使用
 - **DependencyInjection Component** — Controller の DI に使用
-- **Security Component** — `#[CurrentUser]` 注入と `getUser()` / `isGranted()` に使用
+- **Security Component** — `AbstractController`、`#[CurrentUser]` 注入、`getUser()` / `isGranted()` に使用
 - **Templating Component** — `render()` / `renderView()` によるテンプレートレンダリングに使用
+- **Option Component** — `RouteRegistry::invalidate()` に使用

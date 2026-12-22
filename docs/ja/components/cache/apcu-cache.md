@@ -1,5 +1,7 @@
 # APCu Cache Bridge
 
+[English](../../../components/cache/apcu-cache.md) | 日本語
+
 **パッケージ:** `wppack/apcu-cache`
 **名前空間:** `WPPack\Component\Cache\Bridge\Apcu\`
 
@@ -80,7 +82,9 @@ apc.enable_cli=1
 
 ## マルチサイト対応
 
-マルチサイト環境では `WPPACK_CACHE_PREFIX` でサイトごとのプレフィックスを設定:
+キーには `blogId` が含まれるため、マルチサイトの各サイトのキャッシュは自動的に分離されます。
+
+同じサーバーで複数の WordPress を動かす場合は、インストールごとに異なるプレフィックスを設定します:
 
 ```php
 define('WPPACK_CACHE_PREFIX', 'site1:');
@@ -99,10 +103,14 @@ apcu_delete(new \APCUIterator('/^prefix:/'));
 
 `APCUIterator` が利用できない場合は `apcu_clear_cache()` にフォールバックします。
 
+`wp_cache_flush()` もこの方法で、`WPPACK_CACHE_PREFIX` に一致するキーを削除します。
+
 ### 全体 flush
 
+アダプタの `flush()` をプレフィックスなしで呼ぶと、APCu のユーザーキャッシュ全体を削除します:
+
 ```php
-apcu_clear_cache()
+apcu_clear_cache();
 ```
 
 ## メモリ管理
@@ -164,11 +172,7 @@ apc.shm_size=128M
 
 ### CLI でキャッシュが使えない
 
-```
-APCu is not available (ext-apcu required with apc.enable_cli=1).
-```
-
-php.ini に以下を追加:
+CLI で APCu が無効のとき、ドロップインはエラーを出さず、リクエスト内メモリだけで動作します。php.ini に以下を追加:
 
 ```ini
 apc.enable_cli=1

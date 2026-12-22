@@ -1,5 +1,7 @@
 # ElastiCache IAM 認証
 
+[English](../../../components/cache/elasticache-auth.md) | 日本語
+
 **パッケージ:** `wppack/elasticache-auth`
 **名前空間:** `WPPack\Component\Cache\Bridge\ElastiCacheAuth\`
 
@@ -14,7 +16,7 @@ ElastiCache IAM 認証は、AWS IAM の認証情報（アクセスキー / イ�
 1. `ElastiCacheIamTokenGenerator` が AWS SigV4 プリサイン URL を生成
 2. プリサイン URL（`http://` プレフィックスを除去）を AUTH パスワードとして、ユーザー ID とともに送信
 3. トークンの有効期限は **15分**
-4. PHP-FPM リクエストごとに新しいトークンを生成
+4. アダプタが接続するたびに新しいトークンを生成
 
 **メリット:**
 
@@ -54,6 +56,13 @@ define('WPPACK_CACHE_OPTIONS', [
 ]);
 ```
 
+クラスターモードとサーバーレスキャッシュでは、エンドポイントを `host[...]` で指定します:
+
+```php
+// wp-config.php
+define('CACHE_DSN', 'rediss:?host[my-cache-xxxxx.serverless.apne1.cache.amazonaws.com:6379]&redis_cluster=1');
+```
+
 ### 方法 2: DSN クエリパラメータ
 
 ```php
@@ -88,10 +97,10 @@ define('WPPACK_CACHE_OPTIONS', [
 |-----------|-----|------|
 | `iam_auth` | bool | IAM 認証を有効にする |
 | `iam_region` | string | AWS リージョン（例: `ap-northeast-1`）。省略するとエンドポイントから読み取る |
-| `iam_user_id` | string | ElastiCache IAM ユーザー ID。ElastiCache 側で、ユーザー名も同じにしておく |
-| `iam_access_key` / `iam_secret_key` | string | AWS のアクセスキー。省略すると標準の順序で探す |
+| `iam_user_id` | string | ElastiCache IAM ユーザー ID（必須）。ElastiCache 側で、ユーザー名も同じにしておく |
+| `iam_access_key` / `iam_secret_key` | string | AWS のアクセスキー。両方を指定したときだけ使う。省略すると標準の順序で探す |
 
-トークンはエンドポイントではなく、キャッシュの名前に対して署名します。方法 1 と 2 では、名前とサーバーレスかどうかを、AWS が表示するエンドポイント（`...cache.amazonaws.com`）から読み取ります。
+トークンはエンドポイントではなく、キャッシュの名前に対して署名します。方法 1 と 2 では、名前とサーバーレスかどうかを、AWS が表示するエンドポイント（`...cache.amazonaws.com`）から読み取ります。そのため、CNAME などの別のホスト名は使えません。別のホスト名を使う場合は方法 3 で名前を指定します。
 
 ## AWS IAM ポリシー
 
@@ -142,8 +151,8 @@ ElastiCache に IAM 認証で接続するには、以下の権限が必要です
 |---------|--------|------|
 | 1 | 環境変数 | すべて |
 | 2 | Web Identity Token | EKS（IRSA） |
-| 3 | SSO クレデンシャル | ローカル開発 |
-| 4 | 共有クレデンシャルファイル | ローカル開発 |
+| 3 | 共有クレデンシャルファイル | ローカル開発 |
+| 4 | SSO クレデンシャル（`async-aws/sso`、SSO セッションを使う場合は `async-aws/sso-oidc` も必要） | ローカル開発 |
 | 5 | ECS コンテナクレデンシャル | ECS |
 | 6 | EC2 インスタンスメタデータ | EC2 |
 
@@ -172,16 +181,14 @@ metadata:
 
 ### PHP-FPM 環境
 
-PHP-FPM のリクエストごとに新しいトークンが生成されます。トークンの有効期限は 15 分であり、通常の PHP リクエスト処理時間内であれば問題ありません。
+アダプタはリクエストで最初にキャッシュへ接続するときに、新しいトークンを生成します。トークンの有効期限は 15 分であり、通常の PHP リクエスト処理時間内であれば問題ありません。
 
 ### 持続的接続での注意点
 
-持続的接続（`persistent=1`）を使用する場合、接続が再利用されるため、初回接続時に生成されたトークンが使い続けられます。ElastiCache は接続タイムアウト（最大 12 時間）まで接続を維持するため、通常は問題ありません。
+持続的接続（`persistent=1`）を使用する場合も、アダプタはリクエストごとに新しいトークンを生成します。Standalone では、再利用した接続にも `AUTH` を送り直すため、トークンの有効期限は問題になりません。ElastiCache は、IAM 認証の接続を最大 12 時間で切断します。
 
-ただし、以下の点に注意してください:
-
-- PHP-FPM ワーカーが長時間稼働する場合、接続が切断された際に新しいトークンで再接続されます
-- `tcp_keepalive` を設定して接続の生存を確認することを推奨します
+- ドロップインはリクエストの終わりに接続を閉じます。ext-redis では持続的接続もこのときに閉じられます
+- `tcp_keepalive` を設定して接続の生存を確認することを推奨します（Standalone のみ）
 
 ```php
 define('WPPACK_CACHE_OPTIONS', [
@@ -194,6 +201,8 @@ define('WPPACK_CACHE_OPTIONS', [
 ```
 
 ## トラブルシューティング
+
+ドロップインは、接続や認証に失敗してもエラーを出さず、リクエスト内メモリだけで動作します。以下のエラーを確認するには、`Adapter::fromDsn()` で作ったアダプタの `get()` を直接呼びます。`isAvailable()` は例外をスローせず `false` を返します。
 
 ### TLS 接続エラー
 
@@ -221,6 +230,8 @@ Error: WRONGPASS invalid username-password pair
 ```
 RuntimeException: Unable to resolve AWS credentials for ElastiCache IAM authentication.
 ```
+
+アダプタ経由では、同じメッセージの `AdapterException` になります。
 
 AWS クレデンシャルが利用可能であることを確認してください:
 

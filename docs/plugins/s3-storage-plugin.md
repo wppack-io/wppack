@@ -10,10 +10,10 @@ S3StoragePlugin is a thin layer that provides the S3-specific features. The gene
 
 | Feature | Provided by |
 |------|-----------|
-| Stream wrapper (`s3://` protocol) | [Storage component](../ja/components/storage/stream-wrapper.md) (Japanese) `StorageStreamWrapper` |
-| WordPress hook integration (upload_dir, attachment URLs, etc.) | [Media component](../ja/components/media/storage.md) (Japanese) subscribers |
-| S3 adapter | [S3Storage Bridge](../ja/components/storage/s3-storage.md) (Japanese) `S3StorageAdapter` |
-| Pre-signed URL generation (`temporaryUploadUrl`) | [Storage component](../ja/components/storage/README.md) (Japanese) `StorageAdapterInterface` |
+| Stream wrapper (`s3://` protocol) | [Storage component](../components/storage/stream-wrapper.md) `StorageStreamWrapper` |
+| WordPress hook integration (upload_dir, attachment URLs, etc.) | [Media component](../components/media/storage.md) subscribers |
+| S3 adapter | [S3Storage Bridge](../components/storage/s3-storage.md) `S3StorageAdapter` |
+| Pre-signed URL generation (`temporaryUploadUrl`) | [Storage component](../components/storage/README.md) `StorageAdapterInterface` |
 | Pre-signed URL REST API / policy | S3StoragePlugin |
 | S3 event handling | S3StoragePlugin |
 | S3-specific settings | S3StoragePlugin |
@@ -439,7 +439,10 @@ Handles S3 object removal events and permanently deletes the matching attachment
 
 #### GenerateThumbnailsHandler
 
-Generates the thumbnail images. The file is downloaded from S3 through `get_attached_file()` and the stream wrapper, resized with `StorageImageEditor`, and written back to S3 through the stream wrapper.
+Generates the thumbnail images. The file is downloaded from S3 through `get_attached_file()` and the stream wrapper, and resized with `StorageImageEditor`.
+
+> [!WARNING]
+> `StorageImageEditor` writes the resized images next to its local temporary file, not to S3.
 
 ```php
 namespace WPPack\Plugin\S3StoragePlugin\Handler;
@@ -839,7 +842,7 @@ The tests go through the actual flow: issue a form with `PreSignedUrlController`
 
 ## Related documentation
 
-- [Storage component](../ja/components/storage/README.md) (Japanese)
-- [StorageStreamWrapper](../ja/components/storage/stream-wrapper.md) (Japanese)
-- [S3Storage Bridge](../ja/components/storage/s3-storage.md) (Japanese)
-- [Media Storage integration](../ja/components/media/storage.md) (Japanese)
+- [Storage component](../components/storage/README.md)
+- [StorageStreamWrapper](../components/storage/stream-wrapper.md)
+- [S3Storage Bridge](../components/storage/s3-storage.md)
+- [Media Storage integration](../components/media/storage.md)

@@ -1,5 +1,7 @@
 # DependencyInjection コンポーネント
 
+[English](../../../components/dependency-injection/README.md) | 日本語
+
 **パッケージ:** `wppack/dependency-injection`
 **名前空間:** `WPPack\Component\DependencyInjection\`
 **Category:** Substrate (Runtime)
@@ -69,7 +71,7 @@ $builder = new ContainerBuilder();
 
 // サービスを登録
 $builder->register(PostRepository::class);
-$builder->register(PostService::class);
+$builder->register(PostService::class)->autowire();
 
 // コンテナをコンパイル
 $container = $builder->compile();
@@ -190,7 +192,7 @@ final class MyTheme extends AbstractTheme
 
 - `compile()` 後は Container が読み取り専用になり、サービスの登録・変更はできません
 - `init` より前にすべての登録を完了してください
-- 本番環境では PhpDumper でキャッシュし compile をスキップ可能です（「[本番環境用のコンテナコンパイル](#本番環境用のコンテナコンパイル)」を参照）
+- Kernel を使わずにコンテナを組み立てる場合は、本番環境では PhpDumper でキャッシュし compile をスキップ可能です。Kernel は `boot()` のたびにコンテナをコンパイルします（「[本番環境用のコンテナコンパイル](#本番環境用のコンテナコンパイル)」を参照）
 - `PluginInterface` / `ThemeInterface` の詳細は Kernel コンポーネントを参照してください
 
 ## オートワイヤリング
@@ -273,9 +275,15 @@ final class S3Client
 
         #[Autowire(constant: 'MY_PLUGIN_VERSION')]
         private readonly string $version,
+
+        #[Autowire(service: 'logger.s3')]
+        private readonly LoggerInterface $logger,
     ) {}
 }
 ```
+
+> [!NOTE]
+> `#[Autowire]` と以下のショートハンドアトリビュートを処理するのは `ServiceDiscovery`（`ContainerConfigurator` の `load()` を含む）です。`$builder->register()` や `$services->set()` だけで登録したクラスのアトリビュートは読まれません。その場合は `setArgument()` / `arg()` で値を渡してください。
 
 ### ショートハンドアトリビュート
 
@@ -307,6 +315,14 @@ final readonly class PluginConfig
 | `#[Option('NAME')]` | `#[Autowire(option: 'NAME')]` | WordPress option を注入 |
 | `#[Constant('NAME')]` | `#[Autowire(constant: 'NAME')]` | PHP 定数を注入 |
 
+環境変数・option・定数の値は、ディレクトリをスキャンした時点で次のように解決されます：
+
+- **環境変数** — `$_ENV`、`getenv()` の順に参照します
+- **option** — `get_option()` で取得します。`my_plugin_settings.email` のようにドットで区切ると、option の配列の中のキーをたどります
+- **型変換** — パラメータの型が `string` / `int` / `float` / `bool` / `array` なら、その型に変換します。`bool` では文字列の `''`、`'0'`、`'false'`、`'no'`、`'off'`（大文字小文字は区別しない）が `false` になります
+- **値が無い場合** — パラメータにデフォルト値があればそれを使います。デフォルト値が無ければ `RuntimeException` をスローします。環境変数ではサービスの生成時に、option と定数ではスキャン時にスローします
+- **`%` を含む値** — 値の中の `%` はそのまま渡され、パラメータの参照とは解釈されません
+
 ### `#[AsAlias]`
 
 インターフェースを具象実装にバインドします：
@@ -329,6 +345,8 @@ final class WordPressTransientCache implements CacheInterface
 }
 ```
 
+`#[AsAlias]` は繰り返し付与できます。`#[Autowire]` と同じく、`ServiceDiscovery` がスキャンしたクラスでのみ有効です。
+
 ## サービスディスカバリー
 
 ディレクトリ内のすべてのクラスをサービスとして自動登録します。`#[Exclude]` が付与されたクラスは除外されます：
@@ -344,7 +362,7 @@ $discovery->discover(
     'App\\',
 );
 
-// 特定のクラスを除外
+// 特定のファイルを除外（ディレクトリからの相対パスに対する fnmatch() パターン）
 $discovery->discover(
     __DIR__ . '/src',
     'App\\',
@@ -352,7 +370,7 @@ $discovery->discover(
 );
 ```
 
-`#[Exclude]` アトリビュートを付与したクラスも自動的に除外されます。
+`#[Exclude]` アトリビュートを付与したクラスも自動的に除外されます。抽象クラス、インターフェース、トレイトは登録されません。クラス名はファイルのパスから PSR-4 の規則で決まります。
 
 ## ContainerConfigurator
 
@@ -374,7 +392,7 @@ return static function (ContainerConfigurator $services): void {
     $services->set(HookRegistry::class);
 
     // パラメータの設定
-    $services->param('my_plugin.dir', dirname(__DIR__, 2));
+    $services->param('my_plugin.dir', dirname(__DIR__));
 };
 ```
 
@@ -421,20 +439,30 @@ return static function (ContainerConfigurator $services): void {
     $services->set(MyService::class)
         ->arg('$apiKey', '%env(API_KEY)%')
         ->tag('app.handler')
-        ->lazy();
+        ->lazy()
+        ->autowire()    // defaults() の設定を上書き
+        ->public();     // defaults() の設定を上書き
+
+    // set() - ファクトリで生成するサービス
+    $services->set('logger.app', LoggerInterface::class)
+        ->factory([new Reference(LoggerFactory::class), 'create'])
+        ->arg(0, 'app');
+
+    // alias() - エイリアスの設定
+    $services->alias(MyServiceInterface::class, MyService::class);
 
     // param() - パラメータの設定
     $services->param('app.debug', true);
 };
 ```
 
+`defaults()` を指定しない場合、オートワイヤリングは無効、サービスは非公開です。`load()` で登録済みのサービスを `set()` すると、その定義に設定を追加します。
+
 ## タグ付きサービスとコンパイラーパス
 
 ### タグ付きサービス
 
-一括操作のために関連するサービスをグループ化します：
-
-タグ付けは `ContainerConfigurator` またはコンパイラーパス内で行います：
+一括操作のために関連するサービスをグループ化します。タグ付けは `ContainerConfigurator` またはコンパイラーパス内で行います：
 
 ```php
 // config/services.php
@@ -472,6 +500,7 @@ final class SlackNotification implements NotificationChannel
 ```php
 use WPPack\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\DependencyInjection\Reference;
 
 final class RegisterNotificationChannelsPass implements CompilerPassInterface
 {
@@ -528,6 +557,18 @@ final class LoggerFactory
 }
 ```
 
+`setFactory()` でファクトリのサービスとメソッドを指定します：
+
+```php
+$builder->register(LoggerFactory::class)->autowire();
+
+$builder->register('logger.app', LoggerInterface::class)
+    ->setFactory([new Reference(LoggerFactory::class), 'createLogger'])
+    ->addArgument('app');
+```
+
+静的メソッドの場合は `Reference` の代わりにクラス名を渡します。
+
 ## サービスデコレーション
 
 既存のサービスを変更せずに拡張します：
@@ -552,6 +593,14 @@ final class CacheLogger implements CacheInterface
         return $this->inner->set($key, $value, $ttl);
     }
 }
+```
+
+`setDecoratedService()` で、置き換えるサービスのIDを指定します。オートワイヤリングが有効なら、元のサービスが `$inner` に渡されます：
+
+```php
+$builder->register(CacheLogger::class)
+    ->autowire()
+    ->setDecoratedService(CacheInterface::class);
 ```
 
 ## パラメータ
@@ -582,7 +631,7 @@ $builder->register(AppService::class)
 
 ### `%env(VAR)%` 構文
 
-環境変数は `%env(VAR)%` 構文で参照できます。値は実行時に解決されます：
+環境変数は `%env(VAR)%` 構文で参照できます。値は `compile()` の時点で解決されます。環境変数が設定されていない場合は、コンパイル時に Symfony の `EnvNotFoundException` がスローされます：
 
 ```php
 $builder->register(S3Client::class)
@@ -590,7 +639,9 @@ $builder->register(S3Client::class)
     ->setArgument('$bucket', '%env(S3_BUCKET)%');
 ```
 
-`#[Autowire]` アトリビュートでも同様に使用できます：
+`%env(int:SMTP_PORT)%` のように、Symfony の環境変数プロセッサーも使えます。
+
+`ServiceDiscovery` がスキャンするクラスでは、`#[Autowire]` アトリビュートでも指定できます：
 
 ```php
 final class S3Client
@@ -655,10 +706,32 @@ use WPPack\Component\DependencyInjection\WordPress\WordPressServiceProvider;
 
 $builder->addServiceProvider(new WordPressServiceProvider());
 
-// 以下のサービスが利用可能になります：
-// - wpdb ($wpdb インスタンス)
-// - wp_filesystem (WP_Filesystem_Base インスタンス)
+$wpdb = $builder->compile()->get('wpdb');
 ```
+
+以下のサービスが利用可能になります。クラス名のエイリアスがあるサービスは、コンストラクタの型ヒントでも注入できます：
+
+| サービスID | クラス | クラス名での取得 |
+|-----------|-------|----------------|
+| `wpdb` | `wpdb` | 可（ID とクラス名が同じ） |
+| `wp_filesystem` | `WP_Filesystem_Base` | 可 |
+| `wp` | `WP` | 可 |
+| `wp_rewrite` | `WP_Rewrite` | 可 |
+| `wp_the_query` | `WP_Query` | 不可（`Reference` で指定） |
+| `wp_query` | `WP_Query` | 不可（`Reference` で指定） |
+| `wp_roles` | `WP_Roles` | 可 |
+| `wp_locale` | `WP_Locale` | 可 |
+| `wp_locale_switcher` | `WP_Locale_Switcher` | 可 |
+| `wp_object_cache` | `WP_Object_Cache` | 可 |
+| `wp_embed` | `WP_Embed` | 可 |
+| `wp_widget_factory` | `WP_Widget_Factory` | 可 |
+| `wp_textdomain_registry` | `WP_Textdomain_Registry` | 可 |
+| `wp_scripts` | `WP_Scripts` | 可 |
+| `wp_styles` | `WP_Styles` | 可 |
+| `wp_admin_bar` | `WP_Admin_Bar` | 可 |
+| `wp_customize` | `WP_Customize_Manager` | 可 |
+
+サービスの取得時に対応するグローバル変数が初期化されていなければ、`RuntimeException` をスローします。`wp_filesystem` を取得する前には `WP_Filesystem()` を呼んでください。
 
 `WordPressServiceProvider` はファクトリメソッドを使用して、WordPress のグローバル変数をサービスとして安全に提供します。これにより、`global $wpdb` の直接使用を排除し、テスト時にモックへ差し替え可能になります。
 
@@ -695,7 +768,7 @@ return static function (ContainerConfigurator $services): void {
 ```
 
 ```php
-final class HeavyService
+class HeavyService
 {
     public function __construct(
         private readonly LargeDatasetLoader $loader,
@@ -703,16 +776,19 @@ final class HeavyService
 
     public function process(): void
     {
-        // サービスとその依存関係はここで初めて作成されます
+        // $this->loader を最初に使うとき、コンストラクタが実行されます
+        $this->loader->load();
     }
 }
 ```
+
+コンテナは `HeavyService` を継承した遅延オブジェクトを返します。そのため、遅延サービスのクラスを `final` にすることはできません（サービスの取得時に例外がスローされます）。
 
 ## 本番環境用のコンテナコンパイル
 
 ### PhpDumper の目的
 
-`PhpDumper` はコンパイル済みコンテナを PHP コードとしてダンプします。本番環境でダンプ済みのコンテナを使用することで、毎リクエストでのサービス解決・コンパイルをスキップし、パフォーマンスを向上させます。
+`PhpDumper` はコンパイル済みコンテナを PHP コードとしてダンプします。本番環境でダンプ済みのコンテナを使用することで、毎リクエストでのコンパイルをスキップします。
 
 ### 使い方
 
@@ -733,12 +809,15 @@ file_put_contents(__DIR__ . '/cache/container.php', $code);
 ### 本番環境での使用
 
 ```php
+use WPPack\Component\DependencyInjection\Container;
+use WPPack\Component\DependencyInjection\ContainerBuilder;
+
 // 本番環境でキャッシュ済みコンテナを使用
 $cachePath = __DIR__ . '/cache/container.php';
 
 if (file_exists($cachePath)) {
     require_once $cachePath;
-    $container = new \CachedContainer();
+    $container = new Container(new \CachedContainer());
 } else {
     // 開発環境ではオンデマンドでビルド
     $builder = new ContainerBuilder();
@@ -746,6 +825,13 @@ if (file_exists($cachePath)) {
     $container = $builder->compile();
 }
 ```
+
+ダンプされるクラスは Symfony のコンテナです。上のように `Container` で包むと、`compile()` の戻り値と同じ型で扱えます。
+
+> [!WARNING]
+> `%env(VAR)%`、`#[Env]`、`#[Option]`、`#[Constant]` の値はダンプの前に解決され、生成されたファイルに書き込まれます。秘密情報を含む場合はファイルの扱いに注意し、値を変えたらダンプし直してください。
+
+引数にオブジェクトのインスタンスを直接渡したサービスがあると、ダンプは例外をスローします。インスタンスの代わりに `Reference` を渡してください。
 
 ### dump() オプション
 
@@ -762,7 +848,11 @@ $dumper->dump([
 Mailer コンポーネントは `RegisterTransportFactoriesPass` コンパイラーパスを提供し、`mailer.transport_factory` タグ付きサービスを `Transport` に自動注入します。
 
 ```php
+use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\DependencyInjection\Reference;
+use WPPack\Component\Mailer\Bridge\Amazon\Transport\SesTransportFactory;
 use WPPack\Component\Mailer\DependencyInjection\RegisterTransportFactoriesPass;
+use WPPack\Component\Mailer\Transport\NativeTransportFactory;
 use WPPack\Component\Mailer\Transport\Transport;
 use WPPack\Component\Mailer\Transport\TransportInterface;
 use WPPack\Component\Mailer\Mailer;
@@ -834,6 +924,23 @@ final class PaymentService
 ```
 
 詳細は [Logger コンポーネント](../logger/) を参照。
+
+## コンポーネント連携: HttpFoundation
+
+`ContainerValueResolver` は、メソッドの引数の型をコンテナのサービスIDとして探し、見つかったサービスを渡します。HttpFoundation コンポーネントの `ArgumentResolver` と組み合わせて使います（`wppack/http-foundation` が必要です）。
+
+```php
+use WPPack\Component\DependencyInjection\ValueResolver\ContainerValueResolver;
+use WPPack\Component\HttpFoundation\ArgumentResolver;
+use WPPack\Component\HttpFoundation\RequestValueResolver;
+
+$argumentResolver = new ArgumentResolver([
+    new RequestValueResolver($request),
+    new ContainerValueResolver($container),
+]);
+```
+
+詳細は [HttpFoundation コンポーネント](../http-foundation/) を参照。
 
 ## テスト方法
 
@@ -927,10 +1034,10 @@ try {
 **よくある原因：**
 
 - サービスが登録されていない
-- サービスが `public` に設定されていない（`setPublic(true)` が必要）
+- サービスが `public` に設定されていない（`register()` の既定は公開。`ContainerConfigurator` の既定は非公開なので、`defaults()->public()` または `public()` が必要）
 - エイリアスのタイプミス
 
-`ContainerBuilder::findDefinition()` でもコンパイル前にサービスの存在を確認できます：
+`ContainerBuilder::findDefinition()` でもコンパイル前にサービスの存在を確認できます。エイリアスは対象外です：
 
 ```php
 try {
@@ -990,7 +1097,6 @@ Kernel::registerPlugin(new MyPlugin(__FILE__));
 ```php
 // config/services.php
 use WPPack\Component\DependencyInjection\Configurator\ContainerConfigurator;
-use WPPack\Component\DependencyInjection\WordPress\WordPressServiceProvider;
 
 return static function (ContainerConfigurator $services): void {
     $services->defaults()->autowire()->public();
@@ -1006,6 +1112,9 @@ return static function (ContainerConfigurator $services): void {
 use WPPack\Component\DependencyInjection\ContainerBuilder;
 use WPPack\Component\DependencyInjection\Container;
 use WPPack\Component\DependencyInjection\WordPress\WordPressServiceProvider;
+use WPPack\Component\Hook\DependencyInjection\HookServiceProvider;
+use WPPack\Component\Hook\DependencyInjection\RegisterHookSubscribersPass;
+use WPPack\Component\Hook\HookDiscovery;
 use WPPack\Component\Kernel\AbstractPlugin;
 
 final class MyPlugin extends AbstractPlugin
@@ -1020,6 +1129,9 @@ final class MyPlugin extends AbstractPlugin
         // WordPress サービスの登録
         $builder->addServiceProvider(new WordPressServiceProvider());
 
+        // フック登録用サービス（Hook コンポーネント）
+        $builder->addServiceProvider(new HookServiceProvider());
+
         // サービス設定の読み込み
         $builder->loadConfig(__DIR__ . '/config/services.php');
     }
@@ -1027,14 +1139,15 @@ final class MyPlugin extends AbstractPlugin
     public function getCompilerPasses(): array
     {
         return [
-            new RegisterHooksPass(),
-            new RegisterShortcodesPass(),
+            new RegisterHookSubscribersPass(),
         ];
     }
 
     public function boot(Container $container): void
     {
         // Container 確定後の初期化処理
+        // HookDiscovery の生成時に #[AsHookSubscriber] クラスのフックが登録される
+        $container->get(HookDiscovery::class);
     }
 
     public function onActivate(): void
@@ -1056,7 +1169,7 @@ final class MyPlugin extends AbstractPlugin
 | メソッド | 戻り値 | 説明 |
 |---------|--------|------|
 | `register(string $id, ?string $class = null)` | `Definition` | サービスを登録 |
-| `findDefinition(string $id)` | `Definition` | 定義を取得（未登録時は `ServiceNotFoundException`） |
+| `findDefinition(string $id)` | `Definition` | 定義を取得（未登録時は `ServiceNotFoundException`。エイリアスは対象外） |
 | `hasDefinition(string $id)` | `bool` | 定義が存在するか |
 | `all()` | `array<string, Definition>` | 全定義を取得 |
 | `findTaggedServiceIds(string $tag)` | `array` | タグ付きサービスID一覧 |
@@ -1075,6 +1188,7 @@ final class MyPlugin extends AbstractPlugin
 | メソッド | 戻り値 | 説明 |
 |---------|--------|------|
 | `getId()` | `string` | サービスIDを取得 |
+| `getSymfonyDefinition()` | `Symfony\Component\DependencyInjection\Definition` | 内部の Symfony の定義を取得 |
 | `setClass(?string $class)` | `self` | クラスを設定 |
 | `getClass()` | `?string` | クラスを取得 |
 | `setArgument(int\|string $key, mixed $value)` | `self` | 引数を設定 |
@@ -1096,6 +1210,19 @@ final class MyPlugin extends AbstractPlugin
 | `isLazy()` | `bool` | 遅延か |
 | `setAbstract(bool $abstract)` | `self` | 抽象設定 |
 | `setDecoratedService(?string $id, ?string $renamedId = null, int $priority = 0)` | `self` | デコレーション設定 |
+
+### ServiceConfigurator
+
+`ContainerConfigurator::set()` の戻り値です。
+
+| メソッド | 戻り値 | 説明 |
+|---------|--------|------|
+| `autowire(bool $autowire = true)` | `self` | オートワイヤリング設定 |
+| `public(bool $public = true)` | `self` | パブリック設定 |
+| `lazy(bool $lazy = true)` | `self` | 遅延設定 |
+| `tag(string $tag, array $attributes = [])` | `self` | タグを追加 |
+| `arg(string\|int $key, mixed $value)` | `self` | 引数を設定 |
+| `factory(array $factory)` | `self` | ファクトリを設定 |
 
 ### Container
 
@@ -1127,5 +1254,7 @@ final class MyPlugin extends AbstractPlugin
 | `Attribute\AsAlias` | インターフェースエイリアス |
 | `Compiler\CompilerPassInterface` | コンパイラーパスインターフェース |
 | `WordPress\WordPressServiceProvider` | WordPress サービス登録 |
+| `ValueResolver\ContainerValueResolver` | メソッド引数へのサービス注入 |
+| `Exception\ExceptionInterface` | このコンポーネントの例外の共通インターフェース |
 | `Exception\ServiceNotFoundException` | サービス未検出例外 |
 | `Exception\ParameterNotFoundException` | パラメータ未検出例外 |

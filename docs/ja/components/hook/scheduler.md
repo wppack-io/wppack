@@ -1,10 +1,12 @@
-## Named Hook アトリビュート
+# Scheduler Named Hook アトリビュート
+
+[English](../../../components/hook/scheduler.md) | 日本語
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Scheduler/Subscriber/`
 
-### Action アトリビュート
+## Action アトリビュート
 
-#### #[ScheduledEventAction]
+### #[ScheduledEventAction]
 
 **WordPress フック:** イベント名に基づく動的フック
 **用途:** スケジュールされたイベントが発火した際の処理を定義します。
@@ -14,6 +16,10 @@ use WPPack\Component\Hook\Attribute\Scheduler\Action\ScheduledEventAction;
 
 class ScheduledJobs
 {
+    public function __construct(
+        private readonly SyncRunner $runner,
+    ) {}
+
     #[ScheduledEventAction(event: 'wppack_process_queue', priority: 10)]
     public function processJobQueue(): void
     {
@@ -34,10 +40,10 @@ class ScheduledJobs
 }
 ```
 
-#### #[WpCronAction]
+### #[WpCronAction]
 
 **WordPress フック:** `wp_cron`
-**用途:** WP-Cron の実行時に処理を行います。
+**用途:** `wp_cron` フックの発火時に処理を行います。WordPress コアはこのフックを発火しません（`wp_cron` はコアの関数名です）。ほかのコードが発火した場合にだけ実行されます。
 
 ```php
 use WPPack\Component\Hook\Attribute\Scheduler\Action\WpCronAction;
@@ -47,14 +53,14 @@ class CronMonitor
     #[WpCronAction(priority: 10)]
     public function onCronRun(): void
     {
-        // WP-Cron 実行時のモニタリング
+        // wp_cron フック発火時のモニタリング
     }
 }
 ```
 
-### Filter アトリビュート
+## Filter アトリビュート
 
-#### #[CronSchedulesFilter]
+### #[CronSchedulesFilter]
 
 **WordPress フック:** `cron_schedules`
 **用途:** カスタム cron スケジュールを追加します。
@@ -77,7 +83,7 @@ class CronScheduleManager
 }
 ```
 
-#### #[PreScheduleEventFilter]
+### #[PreScheduleEventFilter]
 
 **WordPress フック:** `pre_schedule_event`
 **用途:** イベントのスケジューリングを変更または阻止します。
@@ -102,7 +108,7 @@ class ScheduleValidator
 }
 ```
 
-#### #[PreUnscheduleEventFilter]
+### #[PreUnscheduleEventFilter]
 
 **WordPress フック:** `pre_unschedule_event`
 **用途:** イベントのアンスケジューリングを制御します。
@@ -115,6 +121,11 @@ class UnscheduleManager
     #[PreUnscheduleEventFilter(priority: 10)]
     public function validateUnscheduling($pre, int $timestamp, string $hook, array $args, bool $wp_error)
     {
+        // WP-Cron は実行するイベントを自身でアンスケジュールするため、阻止しない
+        if (wp_doing_cron()) {
+            return $pre;
+        }
+
         $protected_events = ['wppack_health_check', 'wppack_security_scan'];
 
         if (in_array($hook, $protected_events) && !current_user_can('manage_options')) {
@@ -129,10 +140,10 @@ class UnscheduleManager
 }
 ```
 
-#### #[PreDoEventFilter]
+### #[PreDoEventFilter]
 
 **WordPress フック:** `pre_do_event`
-**用途:** イベントの実行前に処理を制御します。
+**用途:** `pre_do_event` フックの値をフィルタリングします。WordPress コアはこのフックを発火しません。ほかのコードが発火した場合にだけ実行されます。
 
 ```php
 use WPPack\Component\Hook\Attribute\Scheduler\Filter\PreDoEventFilter;
@@ -148,7 +159,7 @@ class EventExecutionGuard
 }
 ```
 
-#### #[ScheduleEventFilter]
+### #[ScheduleEventFilter]
 
 **WordPress フック:** `schedule_event`
 **用途:** スケジュールされたイベントを変更します。
@@ -167,7 +178,7 @@ class EventModifier
 }
 ```
 
-#### #[GetScheduleFilter]
+### #[GetScheduleFilter]
 
 **WordPress フック:** `get_schedule`
 **用途:** スケジュール情報の取得をフィルタリングします。
@@ -186,12 +197,12 @@ class ScheduleOverride
 }
 ```
 
-### Hook Attribute 一覧
+## Hook Attribute 一覧
 
 ```php
 // Action
 #[ScheduledEventAction(event: '...', priority: 10)]  // スケジュールイベント処理
-#[WpCronAction(priority: 10)]                          // WP-Cron 実行時
+#[WpCronAction(priority: 10)]                          // wp_cron（コアは発火しない）
 
 // Filter — スケジュール管理
 #[CronSchedulesFilter(priority: 10)]                   // カスタム cron スケジュールの追加
@@ -201,5 +212,5 @@ class ScheduleOverride
 // Filter — イベント制御
 #[PreScheduleEventFilter(priority: 10)]                // スケジューリングの制御
 #[PreUnscheduleEventFilter(priority: 10)]              // アンスケジューリングの制御
-#[PreDoEventFilter(priority: 10)]                      // イベント実行の制御
+#[PreDoEventFilter(priority: 10)]                      // pre_do_event（コアは発火しない）
 ```

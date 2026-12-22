@@ -1,12 +1,14 @@
-## Named Hook アトリビュート
+# Widget Named Hook アトリビュート
+
+[English](../../../components/hook/widget.md) | 日本語
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Widget/Subscriber/`
 
-Widget コンポーネントは、WordPress ウィジェット機能のための Named Hook アトリビュートを提供します。
+Hook コンポーネントは、WordPress ウィジェット機能のための Named Hook アトリビュートを提供します。
 
-### ウィジェット登録フック
+## ウィジェット登録フック
 
-#### #[WidgetsInitAction]
+### #[WidgetsInitAction]
 
 **WordPress フック:** `widgets_init`
 
@@ -26,9 +28,9 @@ class WidgetManager
     #[WidgetsInitAction]
     public function registerWidgets(): void
     {
-        $this->widgetRegistry->register(RecentPostsWidget::class);
-        $this->widgetRegistry->register(SocialLinksWidget::class);
-        $this->widgetRegistry->register(NewsletterWidget::class);
+        $this->widgetRegistry->register(new RecentPostsWidget());
+        $this->widgetRegistry->register(new SocialLinksWidget());
+        $this->widgetRegistry->register(new NewsletterWidget());
 
         $this->widgetRegistry->registerSidebar([
             'name' => __('Main Sidebar', 'wppack'),
@@ -45,15 +47,15 @@ class WidgetManager
     public function registerConditionalWidgets(): void
     {
         if (class_exists('WooCommerce')) {
-            $this->widgetRegistry->register(ProductCarouselWidget::class);
+            $this->widgetRegistry->register(new ProductCarouselWidget());
         }
     }
 }
 ```
 
-### ウィジェット表示フック
+## ウィジェット表示フック
 
-#### #[DynamicSidebarBeforeAction]
+### #[DynamicSidebarBeforeAction]
 
 **WordPress フック:** `dynamic_sidebar_before`
 
@@ -72,7 +74,7 @@ class SidebarManager
 }
 ```
 
-#### #[DynamicSidebarAfterAction]
+### #[DynamicSidebarAfterAction]
 
 **WordPress フック:** `dynamic_sidebar_after`
 
@@ -97,7 +99,7 @@ class SidebarEnhancer
 }
 ```
 
-#### #[DynamicSidebarParamsFilter]
+### #[DynamicSidebarParamsFilter]
 
 **WordPress フック:** `dynamic_sidebar_params`
 
@@ -127,9 +129,9 @@ class WidgetCustomizer
 }
 ```
 
-### ウィジェット更新フック
+## ウィジェット更新フック
 
-#### #[WidgetUpdateCallbackFilter]
+### #[WidgetUpdateCallbackFilter]
 
 **WordPress フック:** `widget_update_callback`
 
@@ -152,7 +154,7 @@ class WidgetValidator
 }
 ```
 
-#### #[WidgetFormCallbackFilter]
+### #[WidgetFormCallbackFilter]
 
 **WordPress フック:** `widget_form_callback`
 
@@ -176,7 +178,7 @@ class WidgetFormEnhancer
 }
 ```
 
-#### #[WidgetDisplayCallbackFilter]
+### #[WidgetDisplayCallbackFilter]
 
 **WordPress フック:** `widget_display_callback`
 
@@ -201,9 +203,9 @@ class WidgetVisibility
 }
 ```
 
-### ウィジェットタイトルフック
+## ウィジェットタイトルフック
 
-#### #[WidgetTitleFilter]
+### #[WidgetTitleFilter]
 
 **WordPress フック:** `widget_title`
 
@@ -224,11 +226,13 @@ class WidgetTitleFormatter
 }
 ```
 
-### サイドバー登録フック
+## サイドバー登録フック
 
-#### #[RegisterSidebarFilter]
+### #[RegisterSidebarFilter]
 
 **WordPress フック:** `register_sidebar`
+
+WordPress コアでは `register_sidebar` はアクションです。戻り値は使われないため、サイドバーの設定は変更できません。
 
 ```php
 use WPPack\Component\Hook\Attribute\Widget\Filter\RegisterSidebarFilter;
@@ -252,7 +256,7 @@ class SidebarRegistrar
 ```php
 // ウィジェット登録
 #[WidgetsInitAction(priority?: int = 10)]            // ウィジェットとサイドバーの登録
-#[RegisterSidebarFilter(priority?: int = 10)]         // サイドバー登録後のフィルター
+#[RegisterSidebarFilter(priority?: int = 10)]         // サイドバー登録後（戻り値は使われない）
 
 // ウィジェット表示
 #[DynamicSidebarBeforeAction(priority?: int = 10)]   // サイドバー表示前
@@ -267,10 +271,13 @@ class SidebarRegistrar
 // ウィジェットコンテンツ
 #[WidgetTitleFilter(priority?: int = 10)]            // ウィジェットタイトルのフィルター
 #[WidgetTextFilter(priority?: int = 10)]             // テキストウィジェットコンテンツのフィルター
-#[WidgetContentFilter(priority?: int = 10)]          // カスタム HTML ウィジェットコンテンツのフィルター
+#[WidgetContentFilter(priority?: int = 10)]          // widget_content（コアは発火しない）
 
 // その他
 #[DynamicSidebarHasWidgetsFilter(priority?: int = 10)] // サイドバーのウィジェット有無
-#[WidgetAreaPreviewFilter(priority?: int = 10)]        // ウィジェットエリアプレビュー
-#[WidgetsPrefetchingFilter(priority?: int = 10)]       // ウィジェットプリフェッチ
+#[WidgetAreaPreviewFilter(priority?: int = 10)]        // widget_area_preview（コアは発火しない）
+#[WidgetsPrefetchingFilter(priority?: int = 10)]       // widgets_prefetching（コアは発火しない）
 ```
+
+> [!NOTE]
+> `widget_content`、`widget_area_preview`、`widgets_prefetching` は WordPress コアが発火しないフックです。対応するアトリビュートを付けたメソッドは、ほかのコードがこれらのフックを発火した場合にだけ実行されます。カスタム HTML ウィジェットのコンテンツを変更するコアのフックは `widget_custom_html_content` で、汎用の `#[Filter('widget_custom_html_content')]` で登録できます。

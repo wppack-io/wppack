@@ -1,5 +1,7 @@
 # Site コンポーネント
 
+[English](../../../components/site/README.md) | 日本語
+
 **Package:** `wppack/site`
 **Namespace:** `WPPack\Component\Site\`
 **Category:** Identity & Security
@@ -51,7 +53,7 @@ $blogId = $this->blogContext->getCurrentBlogId();
 // 安全なブログ切替 — try/finally 自動復帰
 $name = $this->blogSwitcher->runInBlog(2, fn () => get_option('blogname'));
 
-// サイト検索 — null 安全な戻り値
+// サイト検索 — 見つからなければ null
 $site = $this->siteRepository->find(2);
 ```
 
@@ -88,6 +90,8 @@ $context->isSwitched();                   // false（切替中でなければ）
 > `isSwitched()` は `ms_is_switched()` が存在しない環境（シングルサイト）では常に `false` を返す。
 
 ## BlogSwitcher
+
+コンストラクタの引数は `BlogContextInterface $context = new BlogContext()`。
 
 コールバックベースでブログコンテキストを安全に切り替える。`try/finally` により、例外発生時も確実に元のブログに復帰する。
 
@@ -168,21 +172,21 @@ $result = $switcher->runInBlog(1, fn () => 'ok');
 
 ## SiteRepository
 
-マルチサイト環境のサイト情報を照会する。戻り値は null 安全。
+マルチサイト環境のサイト情報を照会する。サイトが見つからない場合は `null` を返す。
 
 ### メソッド一覧
 
 | メソッド | 説明 | WordPress 関数 |
 |---------|------|----------------|
-| `findAll(array $args = []): array` | 全サイトを取得（`get_sites()` 引数対応） | `get_sites()` |
+| `findAll(array $args = []): array` | サイトを取得（`get_sites()` 引数対応。件数の既定は `get_sites()` と同じ 100 件） | `get_sites()` |
 | `find(int $blogId): ?WP_Site` | ブログ ID でサイトを取得 | `get_blog_details()` |
 | `findByUrl(string $domain, string $path = '/'): ?WP_Site` | ドメイン + パスからサイトを取得 | `get_blog_id_from_url()` + `get_blog_details()` |
 | `findBySlug(string $slug): ?WP_Site` | スラッグからサイトを取得 | `get_id_from_blogname()` + `get_blog_details()` |
 | `getAllDomains(): array` | 全サイトのユニークなドメイン一覧 | `get_sites()` + 重複排除 |
-| `getMeta(int $blogId, string $key, bool $single): mixed` | サイトメタを取得 | `get_site_meta()` |
-| `addMeta(int $blogId, string $key, mixed $value, bool $unique): int\|false` | サイトメタを追加 | `add_site_meta()` |
-| `updateMeta(int $blogId, string $key, mixed $value, mixed $previousValue): int\|bool` | サイトメタを更新 | `update_site_meta()` |
-| `deleteMeta(int $blogId, string $key, mixed $value): bool` | サイトメタを削除 | `delete_site_meta()` |
+| `getMeta(int $blogId, string $key = '', bool $single = false): mixed` | サイトメタを取得 | `get_site_meta()` |
+| `addMeta(int $blogId, string $key, mixed $value, bool $unique = false): ?int` | サイトメタを追加（失敗時は `null`） | `add_site_meta()` |
+| `updateMeta(int $blogId, string $key, mixed $value, mixed $previousValue = ''): int\|bool` | サイトメタを更新 | `update_site_meta()` |
+| `deleteMeta(int $blogId, string $key, mixed $value = ''): bool` | サイトメタを削除 | `delete_site_meta()` |
 
 ### 使用例
 
@@ -191,8 +195,11 @@ use WPPack\Component\Site\SiteRepository;
 
 $repository = new SiteRepository();
 
-// 全サイト取得
+// サイト取得（最大 100 件）
 $sites = $repository->findAll();
+
+// 全サイト取得（件数の上限なし）
+$sites = $repository->findAll(['number' => 0]);
 
 // 条件付き取得
 $sites = $repository->findAll(['public' => 1, 'number' => 10]);
@@ -219,6 +226,8 @@ $value = $repository->getMeta($blogId, 'custom_key', single: true);
 $repository->updateMeta($blogId, 'custom_key', 'new_value');
 $repository->deleteMeta($blogId, 'custom_key');
 ```
+
+`findAll()` は `WP_Site` のリストだけを返す。`get_sites()` の `'count' => true` や `'fields' => 'ids'` を渡すと、結果は空の配列になる。
 
 ## DI パターン
 
@@ -265,6 +274,23 @@ final readonly class GenerateThumbnailsHandler
 }
 ```
 
+Site コンポーネントはサービスプロバイダーを提供しない。使用するインターフェースをコンテナに登録する:
+
+```php
+use WPPack\Component\DependencyInjection\Reference;
+use WPPack\Component\Site\BlogContext;
+use WPPack\Component\Site\BlogContextInterface;
+use WPPack\Component\Site\BlogSwitcher;
+use WPPack\Component\Site\BlogSwitcherInterface;
+use WPPack\Component\Site\SiteRepository;
+use WPPack\Component\Site\SiteRepositoryInterface;
+
+$builder->register(BlogContextInterface::class, BlogContext::class);
+$builder->register(BlogSwitcherInterface::class, BlogSwitcher::class)
+    ->addArgument(new Reference(BlogContextInterface::class));
+$builder->register(SiteRepositoryInterface::class, SiteRepository::class);
+```
+
 ### 使い分け
 
 | パターン | 使用場面 | 例 |
@@ -274,7 +300,7 @@ final readonly class GenerateThumbnailsHandler
 
 ## 利用コンポーネント
 
-Site コンポーネントは複数のパッケージから利用されている。
+Site コンポーネントは複数のパッケージから利用されている。主な利用箇所は次のとおり。
 
 ### BlogContextInterface の利用
 
@@ -283,10 +309,13 @@ Site コンポーネントは複数のパッケージから利用されている
 | Messenger | `AddMultisiteStampMiddleware` | メッセージに現在のブログ ID をスタンプ |
 | Security | `FormLoginAuthenticator` など | 認証トークンにブログ ID を関連付け |
 | Scheduler | `MultisiteScheduleGroupResolver` | ブログごとの EventBridge グループ名を解決 |
-| Media | `UploadDirSubscriber` | マルチサイトのアップロードパス構造を判定 |
+| Media | `StorageLocator` | マルチサイトのアップロードパス構造を判定 |
+| Monitoring | `MonitoringController` など | マルチサイトで必要な権限を判定 |
+| Security/Passkey | `CeremonyManager` | メインサイトの ID を取得 |
 | Security/OAuth | `CrossSiteRedirector` | クロスサイト OAuth リダイレクトの判定 |
 | Security/SAML | `CrossSiteRedirector` | クロスサイト SAML リダイレクトの判定 |
 | MultisiteUrlFixer | `UrlFixerSubscriber` | `/wp` サブディレクトリ環境での URL 書き換え（`isMainSite` / `isSubdomainInstall`） |
+| RoleProvisioningPlugin | `RoleProvisioner` | メインサイトへのロール付与の要否を判定 |
 | ScimPlugin | `ScimPlugin` / `ScimSettingsController` | SCIM エンドポイントをメインサイトに限定、REST URL をメインサイト基準で生成 |
 
 ### BlogSwitcherInterface の利用
@@ -303,6 +332,8 @@ Site コンポーネントは複数のパッケージから利用されている
 |---------------|-------|------|
 | Security/OAuth | `CrossSiteRedirector` | URL からブログ ID を解決、許可ドメイン判定 |
 | Security/SAML | `CrossSiteRedirector` | URL からブログ ID を解決、許可ドメイン判定 |
+| S3StoragePlugin | `AttachmentRegistrar` | アップロード先のサイトの存在を確認 |
+| RoleProvisioningPlugin | `RoleProvisioningSettingsController` | 設定画面のサイト一覧を取得 |
 
 ## 主要クラス
 
@@ -314,10 +345,10 @@ Site コンポーネントは複数のパッケージから利用されている
 
 ## シングルサイト環境での動作
 
-すべてのクラスは `function_exists()` ガードにより、シングルサイト環境でもエラーなく動作する。
+シングルサイトに存在しない WordPress 関数は `function_exists()` で確認してから呼び出すため、すべてのクラスがシングルサイト環境でもエラーなく動作する。
 
 | クラス | シングルサイトでの動作 |
 |-------|---------------------|
-| `BlogContext` | `getCurrentBlogId()` → `1`、`isMultisite()` → `false`、`isMainSite()` → `true`、`isSubdomainInstall()` → `false`、`isSwitched()` → `false` |
+| `BlogContext` | `getCurrentBlogId()` → `1`、`getMainSiteId()` → `1`、`isMultisite()` → `false`、`isMainSite()` → `true`、`isSubdomainInstall()` → `false`、`isSwitched()` → `false` |
 | `BlogSwitcher` | `switch_to_blog()` が存在しなければ `switchToBlog()` は何もしない、`restoreCurrentBlog()` も何もしない、コールバック版はそのまま実行 |
-| `SiteRepository` | マルチサイト関数が存在しなければ空配列 / `null` を返す |
+| `SiteRepository` | マルチサイト関数が存在しなければ、一覧は空配列、検索と `addMeta()` は `null`、`updateMeta()` / `deleteMeta()` は `false` を返す。`getMeta()` は `$single` が `true` なら空文字列、`false` なら空配列を返す |

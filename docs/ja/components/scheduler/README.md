@@ -1,10 +1,12 @@
 # Scheduler コンポーネント
 
+[English](../../../components/scheduler/README.md) | 日本語
+
 **パッケージ:** `wppack/scheduler`
 **名前空間:** `WPPack\Component\Scheduler\`
 **Category:** Substrate (Async & Delivery)
 
-Trigger ベースのタスクスケジューラー。WordPress の `wp_schedule_event()` / `wp_schedule_single_event()` をアトリビュートベースのモダンなインターフェースでラップし、5 種類の Trigger による柔軟なスケジュール定義と、複数バックエンド（WP-Cron / Action Scheduler / EventBridge）の切り替えをサポートします。
+Trigger ベースのタスクスケジューラー。WordPress の `wp_schedule_event()` / `wp_schedule_single_event()` をオブジェクト指向のインターフェースでラップし、5 種類の Trigger による柔軟なスケジュール定義と、複数バックエンド（WP-Cron / Action Scheduler / EventBridge）の切り替えをサポートします。
 
 ## インストール
 
@@ -16,7 +18,7 @@ composer require wppack/scheduler
 
 - **Trigger システム** — `TriggerInterface` による統一的なスケジュール定義（cron 式、インターバル、WP-Cron 名前付きスケジュール、日時指定、ジッター付き）
 - **RecurringMessage / OneTimeMessage** — 繰り返し実行と単発実行の宣言的なメッセージ定義
-- **`#[AsSchedule]` + `ScheduleProviderInterface`** — アトリビュートベースのスケジュール定義
+- **`ScheduleProviderInterface`** — スケジュールをまとめて定義するクラス（登録は自分のコードで行う）
 - **SchedulerInterface** — バックエンド切り替え可能な CRUD API（WP-Cron / Action Scheduler / EventBridge / Null）
 - **Messenger 連携** — `wppack/messenger` と組み合わせた非同期メッセージ処理
 - **Named Hook アトリビュート** — cron_schedules、pre_schedule_event 等の WordPress フック
@@ -60,7 +62,6 @@ function myplugin_deactivation() {
 ### After（WPPack）
 
 ```php
-use WPPack\Component\Scheduler\Attribute\AsSchedule;
 use WPPack\Component\Scheduler\ScheduleProviderInterface;
 use WPPack\Component\Scheduler\Schedule;
 use WPPack\Component\Scheduler\Message\RecurringMessage;
@@ -75,13 +76,12 @@ final readonly class CleanupOldPostsMessage
 }
 
 // スケジュール定義
-#[AsSchedule]
 final class CleanupScheduleProvider implements ScheduleProviderInterface
 {
     public function getSchedule(): Schedule
     {
         return (new Schedule())
-            ->add(RecurringMessage::schedule('daily', new CleanupOldPostsMessage()));
+            ->add(RecurringMessage::every('1 day', new CleanupOldPostsMessage())->name('cleanup-old-posts'));
     }
 }
 
@@ -104,18 +104,19 @@ final class CleanupOldPostsHandler
 }
 ```
 
+スケジュールの登録は自動では行われません。[スケジュールの登録](#スケジュールの登録)を参照してください。
+
 ## アーキテクチャ
 
 ```
 ┌─ Schedule 定義 ────────────────────────────────────┐
 │                                                    │
-│  #[AsSchedule]                                     │
 │  class MyScheduleProvider                          │
 │      implements ScheduleProviderInterface           │
 │      getSchedule(): Schedule                       │
 │                                                    │
 └────────────────────┬───────────────────────────────┘
-                     ↓ スケジュール収集
+                     ↓ 自分のコードで登録
 ┌─ SchedulerInterface ──────────────────────────────┐
 │  schedule($id, $message)                           │
 │  ├── WpCronScheduler（WP-Cron）                    │
@@ -173,7 +174,7 @@ $trigger = new IntervalTrigger(
 );
 ```
 
-`from` を指定すると、その日時以降に初回実行されます。省略時は即座に実行可能になります。
+`from` を指定すると、その日時以降に初回実行されます。省略時は即座に実行可能になります。`EventBridgeScheduler` は `from` を参照しません。
 
 #### WpCronScheduleTrigger
 
@@ -192,7 +193,7 @@ $trigger = new WpCronScheduleTrigger('daily');
 | `daily` | 86400 秒（1 日） |
 | `weekly` | 604800 秒（1 週間） |
 
-未知のスケジュール名を指定すると `InvalidArgumentException` がスローされます。
+このほか、`cron_schedules` フィルターなどで WordPress に登録されたスケジュール名（`wp_get_schedules()`）も使えます。未知のスケジュール名を指定すると `InvalidArgumentException` がスローされます。
 
 #### DateTimeTrigger
 
@@ -226,7 +227,7 @@ $trigger = new JitterTrigger(
 );
 ```
 
-0 から `maxJitterSeconds` 秒のランダムな遅延が次回実行日時に加算されます。
+0 から `maxJitterSeconds` 秒のランダムな遅延が `getNextRunDate()` の戻り値に加算されます。組み込みのバックエンド（WP-Cron / Action Scheduler / EventBridge）は内部の Trigger だけを登録するため、実際の実行時刻にジッターは反映されません。
 
 ### Trigger 比較表
 
@@ -236,7 +237,7 @@ $trigger = new JitterTrigger(
 | `IntervalTrigger` | 固定間隔 | 指定値 | 300 秒ごと |
 | `WpCronScheduleTrigger` | WP-Cron 名前付き | 対応する秒数 | `daily` |
 | `DateTimeTrigger` | 一度だけ実行 | `null` | 2024-12-31 |
-| `JitterTrigger` | ランダム遅延付き | 内部 Trigger の値 | ±60 秒 |
+| `JitterTrigger` | ランダム遅延付き | 内部 Trigger の値 | 0〜60 秒 |
 
 ## RecurringMessage
 
@@ -300,7 +301,7 @@ RecurringMessage::trigger(
 
 ### `name()` — 名前の設定
 
-`name()` メソッドでスケジュールに名前を付けられます（fluent）。
+`name()` メソッドでスケジュールに名前を付けられます（fluent）。バックエンドは名前を参照しません。登録時のスケジュール ID に使うには、`getName()` の値を自分で渡します。
 
 ```php
 RecurringMessage::schedule('daily', new CleanupMessage())
@@ -345,6 +346,8 @@ OneTimeMessage::delay('2 hours', new FollowUpMessage());
 OneTimeMessage::delay('1 day', new DailyDigestMessage());
 ```
 
+単位は `second` / `minute` / `hour` / `day`（複数形も可）です。`week` は使えません。
+
 ### `delaySeconds()` — 遅延指定（秒数）
 
 ```php
@@ -385,7 +388,10 @@ interface ScheduleProviderInterface
 
 ### `#[AsSchedule]` アトリビュート
 
-`ScheduleProviderInterface` を実装したクラスに `#[AsSchedule]` を付与します。
+`ScheduleProviderInterface` を実装したクラスにプロバイダー名を付けるためのアトリビュートです。
+
+> [!NOTE]
+> `#[AsSchedule]` を読み取る処理は、まだありません。付けてもスケジュールは登録されないため、[スケジュールの登録](#スケジュールの登録)のように自分のコードで登録してください。
 
 ```php
 use WPPack\Component\Scheduler\Attribute\AsSchedule;
@@ -419,9 +425,34 @@ $schedule = (new Schedule())
 | `add(ScheduledMessage)` | `self` | メッセージを追加（fluent） |
 | `getMessages()` | `list<ScheduledMessage>` | 全メッセージを取得 |
 
+### スケジュールの登録
+
+プロバイダーのメッセージを `SchedulerInterface::schedule()` に渡して登録します。
+
+```php
+use WPPack\Component\Scheduler\Scheduler\WpCronScheduler;
+
+$scheduler = new WpCronScheduler();
+
+foreach ((new CleanupScheduleProvider())->getSchedule()->getMessages() as $message) {
+    $id = $message->getName();
+
+    if ($id !== null && !$scheduler->has($id)) {
+        $scheduler->schedule($id, $message);
+    }
+}
+```
+
+`schedule()` は既存の登録を置き換え、次回実行時刻も計算し直します。リクエストのたびに呼ぶ場合は、この例のように `has()` で確認してください。
+
 ### 複数プロバイダーの例
 
 ```php
+use WPPack\Component\Scheduler\Attribute\AsSchedule;
+use WPPack\Component\Scheduler\Message\RecurringMessage;
+use WPPack\Component\Scheduler\Schedule;
+use WPPack\Component\Scheduler\ScheduleProviderInterface;
+
 #[AsSchedule(name: 'maintenance')]
 final class MaintenanceScheduleProvider implements ScheduleProviderInterface
 {
@@ -458,8 +489,17 @@ interface SchedulerInterface
     public function unschedule(string $scheduleId): void;
     public function has(string $scheduleId): bool;
     public function getNextRunDate(string $scheduleId): ?\DateTimeImmutable;
+    public function createScheduleRaw(
+        string $scheduleId,
+        string $expression,
+        string $payload,
+        bool $autoDelete = false,
+        ?\DateTimeImmutable $startDate = null,
+    ): void;
 }
 ```
+
+`createScheduleRaw()` は EventBridge の式を直接渡すメソッドです。`WpCronScheduler` と `ActionSchedulerScheduler` は `LogicException` をスローし、`NullScheduler` は何もしません。詳細は [EventBridgeScheduler](eventbridge-scheduler.md#createscheduleraw) を参照してください。
 
 ### バックエンド比較表
 
@@ -470,11 +510,69 @@ interface SchedulerInterface
 | EventBridgeScheduler | `wppack/eventbridge-scheduler` | 最高 | サーバーレス（AWS） |
 | NullScheduler | `wppack/scheduler` | — | テスト用 |
 
+### Trigger の対応表
+
+| Trigger | WpCronScheduler | ActionSchedulerScheduler | EventBridgeScheduler |
+|---------|-----------------|--------------------------|----------------------|
+| `CronExpressionTrigger` | — | ○ | ○ |
+| `IntervalTrigger` | ○ | ○ | ○（分単位に切り上げ） |
+| `WpCronScheduleTrigger` | — | — | ○ |
+| `DateTimeTrigger` | ○ | ○ | ○ |
+| `JitterTrigger` | 内部の Trigger を登録 | 内部の Trigger を登録 | 内部の Trigger を登録 |
+
+`WpCronScheduler` と `ActionSchedulerScheduler` は、対応していない Trigger を渡すと `LogicException` をスローします。`RecurringMessage::schedule()` は `WpCronScheduleTrigger` を使うため、この 2 つでは代わりに `RecurringMessage::every()` を使ってください。
+
+### WpCronScheduler
+
+WordPress 標準の WP-Cron に登録します。スケジュール ID がそのままフック名になり、メッセージは `base64_encode(serialize($message))` の文字列として第一引数に渡されます。メッセージを実行するには、そのフックにコールバックを登録し、`MessageBus` に渡します。
+
+```php
+use WPPack\Component\Scheduler\Message\RecurringMessage;
+use WPPack\Component\Scheduler\Scheduler\WpCronScheduler;
+
+add_action('cleanup-old-posts', static function (string $payload) use ($messageBus): void {
+    $messageBus->dispatch(unserialize(base64_decode($payload)));
+});
+
+$scheduler = new WpCronScheduler();
+
+if (!$scheduler->has('cleanup-old-posts')) {
+    $scheduler->schedule('cleanup-old-posts', RecurringMessage::every('1 day', new CleanupOldPostsMessage()));
+}
+```
+
+インターバルは `wppack_every_{秒数}s` という名前で `cron_schedules` に追加されます。登録に失敗すると `SchedulerException` をスローします。
+
+### ActionSchedulerScheduler
+
+Action Scheduler（`woocommerce/action-scheduler`）に登録します。フック名とペイロードの形式は `WpCronScheduler` と同じです。
+
+```php
+use WPPack\Component\Scheduler\Message\RecurringMessage;
+use WPPack\Component\Scheduler\Scheduler\ActionSchedulerScheduler;
+
+$scheduler = new ActionSchedulerScheduler(group: 'wppack'); // デフォルト: 'wppack'
+
+if (!$scheduler->has('nightly-cleanup')) {
+    $scheduler->schedule('nightly-cleanup', RecurringMessage::cron('0 3 * * *', new CleanupOldPostsMessage()));
+}
+```
+
+Action Scheduler の初期化後（`action_scheduler_init` アクション以降）に呼び出してください。Action Scheduler が読み込まれていなければ、`SchedulerException` をスローします。
+
+> [!WARNING]
+> `unschedule()` は引数のないアクションだけを取り消すため、`schedule()` で登録したアクション（ペイロードを引数に持つ）は残ります。`schedule()` を再び呼んだときも古いアクションは残ります。取り消すには `as_unschedule_all_actions('nightly-cleanup', null, 'wppack')` を呼んでください。
+
+### EventBridgeScheduler
+
+[eventbridge-scheduler.md](eventbridge-scheduler.md) を参照してください。スケジュールグループは自動では作成されないため、先に AWS 側で作成しておく必要があります。
+
 ### NullScheduler
 
 テスト用のインメモリ実装。実際のスケジューリングは行わず、登録されたメッセージを保持します。
 
 ```php
+use WPPack\Component\Scheduler\Message\RecurringMessage;
 use WPPack\Component\Scheduler\Scheduler\NullScheduler;
 
 $scheduler = new NullScheduler();
@@ -494,7 +592,7 @@ $schedules = $scheduler->getSchedules(); // array<string, ScheduledMessage>
 
 ## Messenger 連携
 
-Scheduler で定義されたメッセージは `wppack/messenger` の `MessageBus` を通じてディスパッチされます。メッセージクラスはプレーンな POPO として定義し、`#[AsMessageHandler]` でハンドラーを紐付けます。
+Scheduler で定義したメッセージは `wppack/messenger` の `MessageBus` で処理します。`EventBridgeScheduler` では `SqsEventHandler` が、`WpCronScheduler` と `ActionSchedulerScheduler` では自分で登録したフックのコールバックが、メッセージをディスパッチします。メッセージクラスはプレーンな POPO として定義し、`#[AsMessageHandler]` でハンドラーを紐付けます（[ハンドラーの自動登録](../messenger/README.md#ハンドラーの自動登録)）。
 
 ```
 Schedule → SchedulerInterface::schedule()
@@ -574,12 +672,14 @@ class CleanupScheduleProviderTest extends TestCase
 
 | クラス | 説明 |
 |-------|------|
-| `Attribute\AsSchedule` | スケジュールプロバイダーマーカー |
+| `Attribute\AsSchedule` | スケジュールプロバイダーマーカー（読み取る処理はまだない） |
 | `ScheduleProviderInterface` | スケジュール定義インターフェース |
 | `Schedule` | スケジュールコレクション |
 | `Message\ScheduledMessage` | スケジュールメッセージインターフェース |
 | `Message\RecurringMessage` | 繰り返し実行メッセージ |
 | `Message\OneTimeMessage` | 単発実行メッセージ |
+| `Message\WpCronMessage` | WP-Cron イベントを表すメッセージ（EventBridge 連携で使用） |
+| `Message\ActionSchedulerMessage` | Action Scheduler のアクションを表すメッセージ（EventBridge 連携で使用） |
 | `Trigger\TriggerInterface` | Trigger インターフェース |
 | `Trigger\CronExpressionTrigger` | cron 式 Trigger |
 | `Trigger\IntervalTrigger` | 固定間隔 Trigger |
@@ -587,6 +687,8 @@ class CleanupScheduleProviderTest extends TestCase
 | `Trigger\DateTimeTrigger` | 日時指定 Trigger |
 | `Trigger\JitterTrigger` | ジッター付き Trigger デコレーター |
 | `Scheduler\SchedulerInterface` | バックエンド CRUD インターフェース |
+| `Scheduler\WpCronScheduler` | WP-Cron バックエンド |
+| `Scheduler\ActionSchedulerScheduler` | Action Scheduler バックエンド |
 | `Scheduler\NullScheduler` | テスト用インメモリ実装 |
 | `Exception\SchedulerException` | スケジューラー例外 |
 | `Exception\InvalidArgumentException` | 不正な引数例外 |
@@ -597,6 +699,8 @@ class CleanupScheduleProviderTest extends TestCase
 ### 必須
 - **wppack/messenger** -- メッセージバス基盤
 - **dragonmantank/cron-expression ^3.0** -- cron 式パーサー
+- **WordPress 7.2 以上**
 
 ### 推奨
 - **wppack/eventbridge-scheduler** -- EventBridge バックエンド（高信頼性スケジューリング）
+- **woocommerce/action-scheduler** -- `ActionSchedulerScheduler` に必要

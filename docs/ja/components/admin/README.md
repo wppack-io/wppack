@@ -1,10 +1,12 @@
 # Admin コンポーネント
 
+[English](../../../components/admin/README.md) | 日本語
+
 **パッケージ:** `wppack/admin`
 **名前空間:** `WPPack\Component\Admin\`
 **Category:** Admin
 
-WordPress 管理画面のページ登録とフック管理を提供するコンポーネントです。クラスベースの管理ページ定義と、Named Hook アトリビュートによる型安全なフック登録の 2 つのアプローチをサポートします。
+WordPress 管理画面のページ登録とフック管理を提供するコンポーネントです。クラスベースで管理ページを定義し、`AdminPageRegistry` で登録します。管理画面のフック用の Named Hook アトリビュートは Hook コンポーネントが提供します。
 
 ## インストール
 
@@ -52,9 +54,10 @@ class MyPluginPage extends AbstractAdminPage
 | `icon` | `?string` | `null` | メニューアイコン URL / dashicons クラス |
 | `position` | `?int` | `null` | メニュー表示位置 |
 | `scope` | `AdminScope` | `AdminScope::Site` | 登録先スコープ（Site / Network / Auto） |
+| `textDomain` | `?string` | `null` | `label` / `menuLabel` を翻訳するテキストドメイン（null = 翻訳しない）。`AbstractBootAdminPage` では JS の翻訳にも使用 |
 
 > [!NOTE]
-> `#[IsGranted('capability')]`（Security コンポーネント）をクラスに付与して必要な権限を指定します。未指定時のデフォルトは `'manage_options'` です。
+> `#[IsGranted('capability')]`（Role コンポーネント、`WPPack\Component\Role\Attribute\IsGranted`）をクラスに付与して必要な権限を指定します。複数付与した場合は先頭の 1 つが使われます。未指定時のデフォルトは `'manage_options'` です。
 
 ### サブメニューページ
 
@@ -77,15 +80,15 @@ class MyPluginSettingsPage extends AbstractAdminPage
 
 ### サブメニューの表示位置
 
-`position` を指定するとサブメニュー内の並び順を制御できます。WPPack プラグインではカテゴリごとに 100 刻みで統一しています。
+`position` を指定するとサブメニュー内の並び順を制御できます。`AdminPageRegistry` に登録した `position` 付きのページは、同じ親メニューのほかの項目の後ろに `position` の昇順で並びます。WPPack プラグインではカテゴリごとに 100 刻みで統一しています。
 
 | position | カテゴリ | 例 |
 |----------|---------|-----|
 | 100 | インフラ（Cache, Storage, Mail 等） | RedisCachePlugin, S3StoragePlugin, AmazonMailerPlugin |
-| 200 | 認証（SSO, OAuth 等） | SamlLoginPlugin, OAuthLoginPlugin |
-| 300 | プロビジョニング | ScimPlugin |
+| 200 | 認証（SSO, OAuth 等） | SamlLoginPlugin, OAuthLoginPlugin, PasskeyLoginPlugin |
+| 300 | プロビジョニング | ScimPlugin, RoleProvisioningPlugin |
 
-同カテゴリ内の順序は WordPress の登録順に従います。新カテゴリが必要な場合は 100 刻みの空き番号を割り当てます。
+同カテゴリ内の順序は 101、102 のように 1 刻みの値で指定します。同じ値のページは登録順に並びます。新カテゴリが必要な場合は 100 刻みの空き番号を割り当てます。
 
 ### アセットのエンキュー
 
@@ -141,6 +144,10 @@ my-plugin/
 ```
 
 ```php
+use WPPack\Component\Admin\AbstractBootAdminPage;
+use WPPack\Component\Admin\Attribute\AsAdminPage;
+use WPPack\Component\Role\Attribute\IsGranted;
+
 #[AsAdminPage(slug: 'my-plugin', label: 'My Plugin', parent: 'options-general.php', textDomain: 'my-plugin')]
 #[IsGranted('manage_options')]
 final class MyPluginSettingsPage extends AbstractBootAdminPage
@@ -167,13 +174,18 @@ final class MyPluginSettingsPage extends AbstractBootAdminPage
 
 - `@wordpress/components` / `@wordpress/data` など `wp.*` を持つパッケージは core のものが使われます。`@wordpress/dataviews` / `@wordpress/admin-ui` / `@wordpress/ui` はルートのバンドルに含まれます。
 - `wp-build` が生成するページ用 PHP（`build/pages/*/page*.php` など）は使いません。メニュー slug、権限チェック、Network Admin 対応は `AbstractAdminPage` 側で行うため、`build` スクリプトで削除します。`build/routes/registry.php` と `build/pages/<slug>/loader.js` は使います。
+- `getBuildDirectory()` に `routes/registry.php` がない場合や、`page` が slug と一致するルートがない場合は、スクリプトは読み込まれず画面は空のままです。
+- `textDomain` を指定すると、ビルドディレクトリの隣の `languages/` から翻訳 JSON を読み込みます。
 - 翻訳 JSON は未圧縮の `build/routes/<name>/content.js` のパスで引かれます（WordPress は `.min.js` を `.js` に読み替えて md5 を取る）。`content.js` を消さず、`make-json` もこのファイルを対象にします。
 - `makejson` は `--scriptName` を1回の呼び出しで1ファイルしか扱えません（複数渡すと全 JS が対象になる）。そのためファイルごとにループします。
-- `--no-strip-unused` は必須です。ルートのバンドルは非 ASCII 文字を `…` のようにエスケープして出力するため、文字列照合で絞り込むと `…` や `—` を含む訳が落ちます。
+- `--no-strip-unused` は必須です。付けない場合、`makejson` はバンドルを解析して見つけた文字列の訳だけを残すため、検出できなかった文字列の訳が落ちます。
 
 複数の画面を持つページは、ルートを分けて `Page` のセクションナビゲーションでつなぎます。リンクは boot のルーター（`@wordpress/route` の `Link`）に渡すと再読み込みなしで移動します。
 
 ```jsx
+import { Page } from '@wordpress/admin-ui';
+import { Link } from '@wordpress/route';
+
 function RouterLink( { href, ...props } ) {
 	return <Link to={ href } { ...props } />;
 }
@@ -185,19 +197,37 @@ function RouterLink( { href, ...props } ) {
 >
 ```
 
-boot の外に出す UI（ユーザープロフィール画面への埋め込みなど）は、`packages/<name>/package.json` に `"wpScript": true` と `"module": "src/index.jsx"` を書くと、同じ `wp-build` で通常スクリプト（`build/scripts/<name>/index.min.js` と `.asset.php`）としてビルドされます。スタイルは `src/*.scss` に書くと `build/styles/<name>/` に出力され、RTL 版も作られます。この画面には core の `wp-editor` スタイルがないため、DataViews を使う場合は `@use "pkg:@wordpress/dataviews/build-style/style.css";` で取り込みます（ルートでは core の `@wordpress/boot` が読み込むので不要です）。
+boot の外に出す UI（ユーザープロフィール画面への埋め込みなど）は、`packages/<name>/package.json` に `"wpScript": true` と `"module": "src/index.jsx"` を書くと、同じ `wp-build` で通常スクリプト（`build/scripts/<name>/index.min.js` と `.asset.php`）としてビルドされます。スタイルは `src/*.scss` に書くと `build/styles/<name>/` に出力され、RTL 版も作られます。この場合、上の `build` スクリプトの `rm` から `build/scripts` と `build/styles` を外し、不要な `build/scripts/registry.php` と `build/styles/registry.php` だけを削除します。この画面には core の `wp-editor` スタイルがないため、DataViews を使う場合は `@use "pkg:@wordpress/dataviews/build-style/style.css";` で取り込みます（ルートでは core の `@wordpress/boot` が読み込むので不要です）。
 
 #### 設定画面
 
 WPPack のプラグインは、共有パッケージ `@wppack/settings`（`src/Component/Admin/packages/settings`）で設定画面を組みます。GET と POST が同じ形を返す REST エンドポイントがあれば、残りはフィールドの定義です。
 
 ```jsx
+import { __ } from '@wordpress/i18n';
 import { SettingsPage, secretControl, section, useSettings } from '@wppack/settings';
 
 const fields = [
 	{ id: 'enabled', label: __( 'Enabled', 'my-plugin' ), type: 'boolean', Edit: 'toggle' },
 	{ id: 'apiKey', label: __( 'API Key', 'my-plugin' ), type: 'text', Edit: secretControl( 'my-plugin' ) },
 ];
+
+const form = {
+	fields: [ section( 'general', __( 'General', 'my-plugin' ), [ 'enabled', 'apiKey' ] ) ],
+};
+
+export default function App() {
+	const settings = useSettings( { path: '/my-plugin/v1/settings', textDomain: 'my-plugin' } );
+
+	return (
+		<SettingsPage
+			title={ __( 'My Plugin', 'my-plugin' ) }
+			settings={ settings }
+			fields={ fields }
+			form={ form }
+		/>
+	);
+}
 ```
 
 | エクスポート | 用途 |
@@ -205,7 +235,8 @@ const fields = [
 | `useSettings` / `SettingsPage` | 読み込み、編集、保存、結果の通知 |
 | `section` | カード 1 枚分のレイアウト |
 | `secretControl` | 保存済みの値をブラウザに送らない秘密情報の入力欄 |
-| `lockedFields` | 定数・環境変数で決まっている項目の表示 |
+| `lockedFields` / `fieldValues` | `{ value, source, readonly }` 形式のレスポンスから、定数・環境変数で決まっている項目と値を取り出す |
+| `suggestControl` | 候補を表示する入力欄 |
 | `collectionControl` | 一覧（DataViews）とダイアログ（DataForm）で編集するリスト |
 | `definitionFields` ほか | PHP の接続定義（`AdapterDefinition` など）からフィールドを作る |
 | `RequestButton` / `PageNotice` | ヘッダーの操作ボタンと結果の通知 |
@@ -214,11 +245,10 @@ const fields = [
 
 ### Templating 連携
 
-`AdminPageRegistry` に `TemplateRendererInterface` を渡すと、登録時に各ページへ自動注入されます。`render()` ショートカットメソッドで `__invoke()` 内から簡潔にテンプレートを呼び出せます。
+`AdminPageRegistry` に `TemplateRendererInterface` を渡すと、登録時に各ページへ自動注入されます。`render()` ショートカットメソッドで `__invoke()` 内から簡潔にテンプレートを呼び出せます。レンダラーが注入されていない状態で `render()` を呼ぶと `\LogicException` がスローされます。
 
 ```php
 use WPPack\Component\Admin\AdminPageRegistry;
-use WPPack\Component\Templating\TemplateRendererInterface;
 
 // Registry に TemplateRendererInterface を渡す
 $registry = new AdminPageRegistry($renderer);
@@ -239,7 +269,7 @@ class MyPluginPage extends AbstractAdminPage
 }
 ```
 
-DI コンテナで直接 `TemplateRendererInterface` を注入する場合は、コンストラクタインジェクションも引き続き利用できます。
+DI コンテナで直接 `TemplateRendererInterface` を注入する場合は、コンストラクタインジェクションも引き続き利用できます。`AbstractAdminPage` のコンストラクタがアトリビュートを読み取るため、必ず `parent::__construct()` を呼び出してください。
 
 ```php
 #[AsAdminPage(slug: 'my-plugin', label: 'My Plugin')]
@@ -247,7 +277,9 @@ class MyPluginPage extends AbstractAdminPage
 {
     public function __construct(
         private readonly TemplateRendererInterface $renderer,
-    ) {}
+    ) {
+        parent::__construct();
+    }
 
     public function __invoke(): string
     {
@@ -270,28 +302,33 @@ $registry = new AdminPageRegistry();
 // 登録
 $registry->register(new MyPluginPage());
 
-// トップレベルメニュー削除
-$registry->unregister('my-plugin');
+// 削除はメニューの登録後に行う
+add_action('admin_menu', function () use ($registry): void {
+    // トップレベルメニュー削除
+    $registry->unregister('my-plugin');
 
-// サブメニュー削除
-$registry->unregisterSubmenu('my-plugin', 'my-plugin-settings');
+    // サブメニュー削除
+    $registry->unregisterSubmenu('my-plugin', 'my-plugin-settings');
+}, 999);
 ```
 
-## Network Admin Support (AdminScope)
+`register()` は `admin_menu`（または `network_admin_menu`）フックにページを登録するため、このフックより前に呼び出します。
 
-The Admin component supports registering pages in the network admin for multisite environments via the `AdminScope` enum.
+## ネットワーク管理画面のサポート（AdminScope）
 
-### AdminScope Enum
+Admin コンポーネントは、`AdminScope` enum によってマルチサイト環境のネットワーク管理画面へのページ登録をサポートします。
 
-| Value | Description |
+### AdminScope enum
+
+| 値 | 説明 |
 |-------|-------------|
-| `AdminScope::Site` | Always register in the site admin (`admin_menu`). This is the default. |
-| `AdminScope::Network` | Always register in the network admin (`network_admin_menu`). |
-| `AdminScope::Auto` | Auto-detect based on whether the plugin is network-activated. |
+| `AdminScope::Site` | 常にサイト管理画面（`admin_menu`）に登録。デフォルト |
+| `AdminScope::Network` | 常にネットワーク管理画面（`network_admin_menu`）に登録 |
+| `AdminScope::Auto` | `register()` の第 2 引数で登録先を決定（`true` = ネットワーク管理画面、`false` = サイト管理画面） |
 
-### Usage
+### 使い方
 
-Specify the `scope` parameter on the `#[AsAdminPage]` attribute:
+`#[AsAdminPage]` アトリビュートの `scope` パラメータで指定します。
 
 ```php
 use WPPack\Component\Admin\AbstractAdminPage;
@@ -313,9 +350,9 @@ class MyPluginPage extends AbstractAdminPage
 }
 ```
 
-### How Auto-Detection Works
+### Auto の判定方法
 
-When `AdminScope::Auto` is used, the registry determines the target admin screen at registration time. In the plugin's `boot()` method, pass the result of `AbstractPlugin::isNetworkActivated()` to `AdminPageRegistry::register()`:
+`AdminScope::Auto` の場合、レジストリは登録時に登録先の管理画面を決定します。プラグインの `boot()` メソッドで、`AbstractPlugin::isNetworkActivated()` の結果を `AdminPageRegistry::register()` に渡します。
 
 ```php
 public function boot(Container $container): void
@@ -326,20 +363,20 @@ public function boot(Container $container): void
 }
 ```
 
-`isNetworkActivated()` returns `true` when the plugin is network-activated on a multisite installation, and `false` otherwise (including single-site). The registry calls `setNetwork()` on the page, which only takes effect when the scope is `Auto`.
+`isNetworkActivated()` は、マルチサイトでプラグインがネットワーク有効化されている場合に `true` を、それ以外（シングルサイトを含む）では `false` を返します。レジストリはページの `setNetwork()` を呼び出しますが、効果があるのは scope が `Auto` の場合だけです。第 2 引数を省略すると `false` になります。
 
-### Parent Menu Auto-Adjustment
+### 親メニューの自動調整
 
-When a page is registered in network admin mode, the parent menu slug `options-general.php` is automatically adjusted to `settings.php`, because the network admin uses `settings.php` instead of `options-general.php`. This adjustment happens transparently in `addMenuPage()`, so page classes do not need to handle this difference.
+ネットワーク管理画面は `options-general.php` の代わりに `settings.php` を使用するため、ページをネットワーク管理画面に登録するときは、親メニュースラッグ `options-general.php` が自動的に `settings.php` に置き換えられます。この調整は `addMenuPage()` が行うため、ページクラスで違いを意識する必要はありません。
 
-### Hook Selection
+### フックの選択
 
-Based on the resolved network flag, `AdminPageRegistry` hooks the page into the appropriate menu action:
+決定した登録先に応じて、`AdminPageRegistry` は対応するメニューアクションにページを登録します。
 
-| Mode | Hook |
+| 登録先 | フック |
 |------|------|
-| Site admin | `admin_menu` |
-| Network admin | `network_admin_menu` |
+| サイト管理画面 | `admin_menu` |
+| ネットワーク管理画面 | `network_admin_menu` |
 
 ## Named Hook アトリビュート
 
@@ -374,7 +411,12 @@ src/
 
 ## 依存関係
 
+### 必須
+- **Role コンポーネント** (`wppack/role`) - `#[IsGranted]` による権限の指定
+- **HttpFoundation コンポーネント** (`wppack/http-foundation`)
+
 ### 推奨
+- **Templating コンポーネント** (`wppack/templating`) - `render()` によるテンプレートレンダリング
 - **Setting コンポーネント** (`wppack/setting`) - 設定ページ（Settings API 統合）
 - **DashboardWidget コンポーネント** (`wppack/dashboard-widget`) - ダッシュボードウィジェット
 - **DependencyInjection コンポーネント** (`wppack/dependency-injection`) - サービスコンテナ

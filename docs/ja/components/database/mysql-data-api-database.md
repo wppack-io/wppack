@@ -1,5 +1,7 @@
 # Aurora MySQL Data API Database Bridge
 
+[English](../../../components/database/mysql-data-api-database.md) | 日本語
+
 **パッケージ:** `wppack/mysql-data-api-database`
 **名前空間:** `WPPack\Component\Database\Bridge\MySQLDataApi\`
 **Category:** Data
@@ -12,11 +14,7 @@ Aurora MySQL Data API (HTTP ベース) 経由で DB 接続する Bridge。ネイ
 composer require wppack/mysql-data-api-database
 ```
 
-AWS SDK 依存:
-
-```bash
-composer require async-aws/rds-data-service
-```
+AWS のクライアント（`async-aws/rds-data-service`）も一緒にインストールされます。
 
 ## DSN 設定
 
@@ -36,14 +34,14 @@ define('DATABASE_DSN',
 mysql+dataapi://<cluster-arn>/<database>?secret_arn=<arn>[&region=<region>]
 ```
 
-必須パラメータ:
+パラメータ（`region` 以外は必須）:
 
 | 場所 | 値 | 説明 |
 |------|-----|------|
 | host | Cluster ARN | `arn:aws:rds:{region}:{account}:cluster:{name}` |
 | path | database name | Aurora MySQL の database 名 |
 | `secret_arn` | Secrets Manager ARN | DB 認証情報を保存した Secrets Manager シークレット |
-| `region` | AWS region | ARN から自動抽出されるが明示も可 |
+| `region` | AWS region | 省略可。省略すると ARN から抽出し、ARN にもなければ `us-east-1` |
 
 > [!IMPORTANT]
 > `secret_arn` 省略時は `ConnectionException` で即 fail します (silent fallback は認証情報漏洩につながるため)。
@@ -56,9 +54,9 @@ mysql+dataapi://<cluster-arn>/<database>?secret_arn=<arn>[&region=<region>]
 
 ## 制限 / 注意点
 
-- **1 MB response cap**: Data API は 1 レスポンスあたり約 1 MB が上限 (pagination なし)。大きな SELECT は `LIMIT` / keyset pagination で分割する。5000 行超のレスポンスは logger warning
-- **Error classification**: AWS exception は `DriverThrottledException` / `DriverTimeoutException` / `CredentialsExpiredException` にマップされる (`DataApiErrorClassificationTest` 参照)
-- **Transaction**: Data API のトランザクション API 経由で透過対応。`beginTransaction()` だけでなく、SQL の `START TRANSACTION` / `BEGIN`・`COMMIT`・`ROLLBACK`（`$wpdb->query()` など）もトランザクション API に置き換える。`SAVEPOINT` はトランザクションの中で SQL のまま実行する
+- **1 MB response cap**: Data API は 1 レスポンスあたり約 1 MB が上限 (pagination なし)。大きな SELECT は `LIMIT` / keyset pagination で分割する
+- **Error classification**: AWS exception は `DriverThrottledException` / `DriverTimeoutException` / `CredentialsExpiredException` にマップされる。`Connection` 経由では `QueryException::getPrevious()` で取り出す (`DataApiErrorClassificationTest` 参照)
+- **Transaction**: Data API のトランザクション API 経由で透過対応。`beginTransaction()` だけでなく、SQL の `START TRANSACTION` / `BEGIN`・`COMMIT`・`ROLLBACK`（`$wpdb->query()` など）も、単独の文ならトランザクション API に置き換える。`SAVEPOINT` はトランザクションの中で SQL のまま実行する
 
 ## 関連ドキュメント
 

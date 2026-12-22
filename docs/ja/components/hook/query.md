@@ -1,12 +1,14 @@
-## Named Hook アトリビュート
+# Query Named Hook アトリビュート
+
+[English](../../../components/hook/query.md) | 日本語
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Query/Subscriber/`
 
-Query コンポーネントは、WordPress のクエリ機能に対する Named Hook アトリビュートを提供します。すべての Named Hook アトリビュートはオプションの `priority` パラメータ（デフォルト: `10`）を受け取ります。
+Hook コンポーネントは、WordPress のクエリ機能に対する Named Hook アトリビュートを提供します。すべての Named Hook アトリビュートはオプションの `priority` パラメータ（デフォルト: `10`）を受け取ります。
 
-### クエリ変更フック
+## クエリ変更フック
 
-#### #[PreGetPostsAction(priority?: int = 10)]
+### #[PreGetPostsAction(priority?: int = 10)]
 
 **WordPress フック:** `pre_get_posts`
 クエリ実行前にクエリパラメータを変更します。
@@ -30,7 +32,7 @@ class QueryManager
 }
 ```
 
-#### #[PostsWhereFilter(priority?: int = 10)]
+### #[PostsWhereFilter(priority?: int = 10)]
 
 **WordPress フック:** `posts_where`
 クエリの WHERE 句を変更します。
@@ -80,10 +82,13 @@ class QueryWhereModifier
 // 検索・フィルタリング
 #[PostsSearchFilter(priority?: int = 10)]             // 検索 SQL
 #[PostsSearchOrderbyFilter(priority?: int = 10)]      // 検索並び順
-#[PostsSearchColumnsFilter(priority?: int = 10)]      // 検索カラム
+#[PostsSearchColumnsFilter(priority?: int = 10)]      // 検索カラム（コアは発火しない）
 
 // パフォーマンス・キャッシュ
-#[UpdatePostMetaCacheFilter(priority?: int = 10)]     // メタキャッシュ更新
-#[UpdatePostTermCacheFilter(priority?: int = 10)]     // タームキャッシュ更新
-#[PostsCacheResultsFilter(priority?: int = 10)]       // キャッシュ結果
+#[UpdatePostMetaCacheFilter(priority?: int = 10)]     // メタキャッシュ更新（コアは発火しない）
+#[UpdatePostTermCacheFilter(priority?: int = 10)]     // タームキャッシュ更新（コアは発火しない）
+#[PostsCacheResultsFilter(priority?: int = 10)]       // キャッシュ結果（コアは発火しない）
 ```
+
+> [!NOTE]
+> `posts_search_columns`、`update_post_meta_cache`、`update_post_term_cache`、`posts_cache_results` は WordPress コアが発火しないフックです。対応するアトリビュートを付けたメソッドは、ほかのコードがこれらのフックを発火した場合にだけ実行されます。検索カラムを変更するコアのフックは `post_search_columns` で、汎用の `#[Filter('post_search_columns')]` で登録できます。

@@ -1,10 +1,12 @@
 # Templating コンポーネント
 
+[English](../../../components/templating/README.md) | 日本語
+
 **パッケージ:** `wppack/templating`
 **名前空間:** `WPPack\Component\Templating\`
 **Category:** Presentation
 
-Templating コンポーネントは、PHP テンプレートをレンダリングするためのエンジンです。レイアウト継承、セクション、自動エスケープ、パーシャルインクルードを提供し、Plates / Symfony PhpEngine のパターンに倣った設計です。将来の Twig 対応を念頭に、エンジン非依存のインターフェース（`TemplateRendererInterface`）で抽象化されています。
+Templating コンポーネントは、PHP テンプレートをレンダリングするためのエンジンです。レイアウト継承、セクション、エスケープヘルパー、パーシャルインクルードを提供し、Plates / Symfony PhpEngine のパターンに倣った設計です。エンジン非依存のインターフェース（`TemplateRendererInterface`）で抽象化されており、[Twig ブリッジ](twig-templating.md)と組み合わせられます。
 
 ## インストール
 
@@ -15,14 +17,14 @@ composer require wppack/templating
 ## このコンポーネントの機能
 
 - **PHP テンプレートエンジン** — `PhpRenderer` による `include` + `ob_start()` ベースのレンダリング
-- **自動エスケープ** — テンプレート内で `\$view->e()` による安全な出力（`wppack/escaper` に委譲）
-- **レイアウト継承** — Plates パターンの `\$view->layout()` / `\$view->section()` でテンプレート構造を定義
-- **セクション定義** — `\$view->start()` / `\$view->stop()` でコンテンツブロックをキャプチャ
-- **パーシャルインクルード** — `\$view->include()` で部品テンプレートを再利用
+- **エスケープ** — テンプレート内で `$view->e()` による安全な出力（`wppack/escaper` に委譲）。`<?= $title ?>` のような直接の出力は自動ではエスケープされません
+- **レイアウト継承** — Plates パターンの `$view->layout()` / `$view->section()` でテンプレート構造を定義
+- **セクション定義** — `$view->start()` / `$view->stop()` でコンテンツブロックをキャプチャ
+- **パーシャルインクルード** — `$view->include()` で部品テンプレートを再利用
 - **テンプレート検索** — `TemplateLocator` が WordPress テーマディレクトリ + カスタムパスを検索
 - **WordPress 完全互換** — テンプレート内で `get_header()` / `the_content()` 等をそのまま呼べる
-- **複数エンジン対応** — `ChainRenderer` で PhpRenderer + 将来の TwigRenderer を共存可能
-- **DI 統合** — `TemplatingServiceProvider` で自動登録
+- **複数エンジン対応** — `ChainRenderer` で `PhpRenderer` と `TwigRenderer` を共存可能
+- **DI 統合** — `TemplatingServiceProvider` で登録
 
 ## 基本コンセプト
 
@@ -61,13 +63,13 @@ echo $renderer->render('content/single', [
 テンプレートファイル（`content/single.php`）:
 
 ```php
-<?php \$view->layout('layouts/base'); ?>
+<?php $view->layout('layouts/base'); ?>
 <article>
-    <h1><?= \$view->e($title) ?></h1>
+    <h1><?= $view->e($title) ?></h1>
     <div class="meta">
-        By <?= \$view->e($author) ?> on <?= \$view->e($date) ?>
+        By <?= $view->e($author) ?> on <?= $view->e($date) ?>
     </div>
-    <div class="content"><?= \$view->raw($content) ?></div>
+    <div class="content"><?= $view->raw($content) ?></div>
 </article>
 ```
 
@@ -100,25 +102,30 @@ if ($renderer->exists('partials/card')) {
 
 ## テンプレート変数とエスケープ
 
-テンプレート内では `$view` が `TemplateContext` インスタンスを参照します。コンテキスト配列のキーがそのまま変数として展開されます。
+テンプレート内では `$view` が `TemplateContext` インスタンスを参照します。コンテキスト配列のキーがそのまま変数として展開されます。`view` というキーは `$view` を上書きせず、無視されます。
 
-### エスケープ出力 `\$view->e()`
+### エスケープ出力 `$view->e()`
 
 ```php
 <!-- HTML エスケープ（デフォルト） -->
-<h1><?= \$view->e($title) ?></h1>
+<h1><?= $view->e($title) ?></h1>
 
 <!-- 属性エスケープ -->
-<input value="<?= \$view->e($value, 'attr') ?>">
+<input value="<?= $view->e($value, 'attr') ?>">
 
 <!-- URL エスケープ -->
-<a href="<?= \$view->e($url, 'url') ?>">Link</a>
+<a href="<?= $view->e($url, 'url') ?>">Link</a>
 
 <!-- JavaScript エスケープ -->
-<script>var name = '<?= \$view->e($name, 'js') ?>';</script>
+<script>var name = '<?= $view->e($name, 'js') ?>';</script>
+
+<!-- textarea エスケープ -->
+<textarea><?= $view->e($text, 'textarea') ?></textarea>
 ```
 
-`\$view->e()` は `mixed` 型を受け付けます:
+上記以外の戦略名を渡すと `\InvalidArgumentException` がスローされます。
+
+`$view->e()` は `mixed` 型を受け付けます:
 
 | 型 | 変換 |
 |---|---|
@@ -129,27 +136,27 @@ if ($renderer->exists('partials/card')) {
 | `Stringable` | `(string)` キャスト |
 | `array` / 非Stringableオブジェクト | `RenderingException` |
 
-### 非エスケープ出力 `\$view->raw()`
+### 非エスケープ出力 `$view->raw()`
 
-事前にエスケープ済み、または信頼済みコンテンツの出力に使用します:
+事前にエスケープ済み、または信頼済みコンテンツの出力に使用します。受け付ける型は `$view->e()` と同じです:
 
 ```php
-<div class="content"><?= \$view->raw($trustedHtml) ?></div>
+<div class="content"><?= $view->raw($trustedHtml) ?></div>
 ```
 
 ## レイアウト継承
 
-Plates パターンの `\$view->layout()` でレイアウトを宣言し、子テンプレートの出力を `content` セクションとして注入します。
+Plates パターンの `$view->layout()` でレイアウトを宣言し、子テンプレートの出力を `content` セクションとして注入します。レイアウトには子テンプレートと同じコンテキスト変数が渡されます。
 
 ### レイアウトテンプレート（`layouts/base.php`）
 
 ```php
 <html>
 <head>
-    <title><?= \$view->e($title ?? 'My Site') ?></title>
+    <title><?= $view->e($title ?? 'My Site') ?></title>
 </head>
 <body>
-    <?= \$view->section('content') ?>
+    <?= $view->section('content') ?>
 </body>
 </html>
 ```
@@ -157,10 +164,10 @@ Plates パターンの `\$view->layout()` でレイアウトを宣言し、子�
 ### 子テンプレート（`pages/about.php`）
 
 ```php
-<?php \$view->layout('layouts/base'); ?>
+<?php $view->layout('layouts/base'); ?>
 <article>
-    <h1><?= \$view->e($title) ?></h1>
-    <p><?= \$view->e($description) ?></p>
+    <h1><?= $view->e($title) ?></h1>
+    <p><?= $view->e($description) ?></p>
 </article>
 ```
 
@@ -186,30 +193,30 @@ Plates パターンの `\$view->layout()` でレイアウトを宣言し、子�
 
 ```php
 <!-- layouts/two-column.php -->
-<?php \$view->layout('layouts/base'); ?>
-<div class="main"><?= \$view->section('content') ?></div>
-<div class="sidebar"><?= \$view->section('sidebar', 'Default sidebar') ?></div>
+<?php $view->layout('layouts/base'); ?>
+<div class="main"><?= $view->section('content') ?></div>
+<div class="sidebar"><?= $view->section('sidebar', 'Default sidebar') ?></div>
 ```
 
 ## セクション定義
 
-`\$view->start()` / `\$view->stop()` で名前付きセクションをキャプチャし、レイアウトの任意の場所に挿入します。
+`$view->start()` / `$view->stop()` で名前付きセクションをキャプチャし、レイアウトの任意の場所に挿入します。セクションは入れ子にできません（開いたまま `start()` を呼ぶと `RenderingException`）。
 
 ```php
-<?php \$view->layout('layouts/two-column'); ?>
+<?php $view->layout('layouts/two-column'); ?>
 
-<?php \$view->start('sidebar'); ?>
+<?php $view->start('sidebar'); ?>
 <nav>
     <ul>
         <li><a href="/">Home</a></li>
         <li><a href="/about">About</a></li>
     </ul>
 </nav>
-<?php \$view->stop(); ?>
+<?php $view->stop(); ?>
 
 <article>
-    <h1><?= \$view->e($title) ?></h1>
-    <p><?= \$view->e($content) ?></p>
+    <h1><?= $view->e($title) ?></h1>
+    <p><?= $view->e($content) ?></p>
 </article>
 ```
 
@@ -217,18 +224,18 @@ Plates パターンの `\$view->layout()` でレイアウトを宣言し、子�
 
 ```php
 <!-- セクションが定義されていない場合のフォールバック -->
-<?= \$view->section('sidebar', '<p>No sidebar content.</p>') ?>
+<?= $view->section('sidebar', '<p>No sidebar content.</p>') ?>
 ```
 
 ## パーシャルインクルード
 
-`\$view->include()` で別のテンプレートをインクルードします。インクルードされたテンプレートは独自の `TemplateContext` を持ち、渡されたコンテキスト変数のみアクセスできます。
+`$view->include()` で別のテンプレートをインクルードします。インクルードされたテンプレートは独自の `TemplateContext` を持ち、渡されたコンテキスト変数のみアクセスできます。第 3 引数で variant を指定できます（`$view->layout()` は第 2 引数）。
 
 ```php
 <!-- 記事一覧ページ -->
 <div class="cards">
     <?php foreach ($posts as $post): ?>
-        <?= \$view->include('partials/card', [
+        <?= $view->include('partials/card', [
             'title' => $post->title,
             'body' => $post->excerpt,
         ]) ?>
@@ -240,19 +247,21 @@ Plates パターンの `\$view->layout()` でレイアウトを宣言し、子�
 
 ```php
 <div class="card">
-    <h3><?= \$view->e($title) ?></h3>
-    <p><?= \$view->e($body) ?></p>
+    <h3><?= $view->e($title) ?></h3>
+    <p><?= $view->e($body) ?></p>
 </div>
 ```
 
 ## テンプレート検索（TemplateLocator）
 
-`TemplateLocator` はテンプレート名からファイルパスを解決します。エンジン非依存で、PhpRenderer でも将来の TwigRenderer でも再利用可能です。
+`TemplateLocator` はテンプレート名から `.php` ファイルのパスを解決します。`PhpRenderer` が内部で使用します。
 
 ### 検索順序
 
-1. **WordPress `locate_template()`**（利用可能な場合） — 子テーマ → 親テーマ
+1. **WordPress `locate_template()`** — 子テーマ → 親テーマ → `wp-includes/theme-compat/`
 2. **カスタムパス** — 登録順に検索
+
+候補ファイルはまず 1 ですべて試し、見つからない場合だけ 2 に進みます。そのため、テーマにある `partials/card.php` はカスタムパスの `partials/card-featured.php` より優先されます。
 
 ### テンプレート名の解決
 
@@ -277,6 +286,8 @@ $file = $locator->locate('partials/card', 'featured'); // variant 付き
 // パスの追加
 $locator->addPath('/additional/path');
 ```
+
+テンプレート名または variant に `..` か NULL バイトが含まれると `\InvalidArgumentException` がスローされます。
 
 ## TemplatePart（get_template_part ラッパー）
 
@@ -308,7 +319,7 @@ PhpRenderer は `include` + `ob_start()` を使用するため、テンプレー
 
 <?php if (have_posts()): while (have_posts()): the_post(); ?>
     <article>
-        <h2><?= \$view->e(get_the_title()) ?></h2>
+        <h2><?= $view->e(get_the_title()) ?></h2>
         <?php the_content(); ?>
     </article>
 <?php endwhile; endif; ?>
@@ -321,8 +332,8 @@ PhpRenderer は `include` + `ob_start()` を使用するため、テンプレー
 
 | WordPress 関数 | WPPack 対応 | 備考 |
 |---|---|---|
-| `get_header()` / `get_footer()` | `\$view->layout()` | レイアウト継承で置換可能。直接呼び出しも可 |
-| `get_template_part()` | `\$view->include()` | PhpRenderer パイプライン経由で `$view` 利用可能 |
+| `get_header()` / `get_footer()` | `$view->layout()` | レイアウト継承で置換可能。直接呼び出しも可 |
+| `get_template_part()` | `$view->include()` | PhpRenderer パイプライン経由で `$view` 利用可能 |
 | `get_sidebar()` / `dynamic_sidebar()` | そのまま呼び出し | output buffering でキャプチャ |
 | `the_content()` / `the_title()` | そのまま呼び出し | 直接出力は ob でキャプチャ |
 | `have_posts()` / `the_post()` | そのまま呼び出し | WordPress ループはそのまま |
@@ -334,15 +345,15 @@ PhpRenderer は `include` + `ob_start()` を使用するため、テンプレー
 
 ```php
 <?php get_header(); ?>
-<article><?= \$view->e($title) ?></article>
+<article><?= $view->e($title) ?></article>
 <?php get_footer(); ?>
 ```
 
 **スタイル B: レイアウト継承**（モダン設計向け）
 
 ```php
-<?php \$view->layout('layouts/base'); ?>
-<article><?= \$view->e($title) ?></article>
+<?php $view->layout('layouts/base'); ?>
+<article><?= $view->e($title) ?></article>
 ```
 
 どちらも PhpRenderer 内で動作します。段階的な移行が可能です。
@@ -352,19 +363,22 @@ PhpRenderer は `include` + `ob_start()` を使用するため、テンプレー
 `ChainRenderer` は `supports()` メソッドで振り分けを行い、複数のテンプレートエンジンを統合します。
 
 ```php
+use WPPack\Component\Templating\Bridge\Twig\TwigRenderer;
 use WPPack\Component\Templating\ChainRenderer;
 use WPPack\Component\Templating\PhpRenderer;
 
 $chain = new ChainRenderer([
     new PhpRenderer(['/templates']),
-    // 将来: new TwigRenderer($twig),
+    new TwigRenderer($twig), // $twig は Twig\Environment
 ]);
 
 // supports() が true を返す最初のレンダラーに委譲
 $html = $chain->render('pages/about', ['title' => 'About']);
 ```
 
-現時点では `PhpRenderer` のみ。将来 `wppack/twig-templating` パッケージで `TwigRenderer` を追加する際に活用します。
+どのレンダラーも対応しない場合は `TemplateNotFoundException` がスローされます。`addRenderer()` で後からレンダラーを追加できます。
+
+`TwigRenderer` は `wppack/twig-templating` パッケージが提供します。詳細は [TwigTemplating ブリッジ](twig-templating.md)を参照してください。
 
 ## DI 統合
 
@@ -372,6 +386,8 @@ $html = $chain->render('pages/about', ['title' => 'About']);
 
 ```php
 use WPPack\Component\Templating\DependencyInjection\TemplatingServiceProvider;
+use WPPack\Component\Templating\PhpRenderer;
+use WPPack\Component\Templating\TemplateRendererInterface;
 
 $builder->addServiceProvider(new TemplatingServiceProvider(
     paths: [
@@ -395,9 +411,9 @@ $renderer = $container->get(TemplateRendererInterface::class);
 | `PhpRenderer` | PHP テンプレートエンジン（autowire） |
 | `TemplateRendererInterface` | PhpRenderer へのエイリアス |
 
-### 将来の Twig 拡張
+### Twig の追加
 
-Twig を追加する場合は `TwigTemplatingServiceProvider` が `TwigRenderer` を登録し、`ChainRenderer` でラップするか、`TemplateRendererInterface` のエイリアスを切り替えます。既存コードの変更は不要です。
+`TemplatingServiceProvider` の後に `TwigTemplatingServiceProvider` を登録すると、`TwigRenderer` が登録され、`TemplateRendererInterface` のエイリアスが `ChainRenderer`（`PhpRenderer` + `TwigRenderer`）に切り替わります。`TemplateRendererInterface` を注入しているコードの変更は不要です。
 
 ## テスト
 
@@ -411,23 +427,23 @@ final class TemplateTest extends TestCase
 
     protected function setUp(): void
     {
-        \$this->renderer = new PhpRenderer([
+        $this->renderer = new PhpRenderer([
             __DIR__ . '/Fixtures/templates',
         ]);
     }
 
     public function testRendersTemplateWithData(): void
     {
-        $html = \$this->renderer->render('simple', [
+        $html = $this->renderer->render('simple', [
             'title' => 'Test Title',
         ]);
 
         self::assertStringContainsString('Test Title', $html);
     }
 
-    public function testAutoEscapesOutput(): void
+    public function testEscapesOutput(): void
     {
-        $html = \$this->renderer->render('simple', [
+        $html = $this->renderer->render('simple', [
             'title' => '<script>alert("xss")</script>',
         ]);
 
@@ -436,7 +452,7 @@ final class TemplateTest extends TestCase
 
     public function testRendersWithLayout(): void
     {
-        $html = \$this->renderer->render('with-layout', [
+        $html = $this->renderer->render('with-layout', [
             'title' => 'Page Title',
         ]);
 
@@ -452,10 +468,10 @@ final class TemplateTest extends TestCase
 TemplateRendererInterface         ← エンジン非依存の契約
 ├── PhpRenderer                   ← PHP テンプレートエンジン
 │   ├── TemplateLocator           ← テンプレート検索（locate_template + カスタムパス）
-│   ├── TemplateContext           ← テンプレート内の $view（e, raw, layout, section, include）
+│   ├── TemplateContext           ← テンプレート内の $view（e, raw, layout, section, start, stop, include）
 │   └── Escaper                   ← 出力エスケープ（wppack/escaper）
 ├── ChainRenderer                 ← 複数エンジンへのデリゲート
-└── [将来] TwigRenderer           ← Twig ブリッジ（wppack/twig-templating）
+└── TwigRenderer                  ← Twig ブリッジ（wppack/twig-templating）
 
 TemplatePart                      ← WordPress get_template_part() ラッパー
 ```
@@ -482,7 +498,9 @@ PhpRenderer::render()
 | 例外 | 説明 |
 |-----|------|
 | `TemplateNotFoundException` | テンプレートファイルが見つからない |
-| `RenderingException` | レンダリング中のエラー（循環レイアウト検出、型変換エラー等） |
+| `RenderingException` | レンダリング中のエラー（循環レイアウト検出、20 階層を超えるネスト、型変換エラー等） |
+
+どちらも `WPPack\Component\Templating\Exception\` 名前空間にあり、`\RuntimeException` を継承し `ExceptionInterface` を実装します。
 
 ## 依存関係
 
@@ -491,4 +509,5 @@ PhpRenderer::render()
 
 ### 推奨
 - **wppack/dependency-injection** — DI コンテナ統合
-- **wppack/hook** — Named Hook 属性（dev 依存）
+- **wppack/hook** — Named Hook アトリビュート
+- **wppack/twig-templating** — Twig テンプレート

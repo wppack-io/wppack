@@ -1,5 +1,7 @@
 # HttpClient コンポーネント
 
+[English](../../../components/http-client/README.md) | 日本語
+
 **パッケージ:** `wppack/http-client`
 **名前空間:** `WPPack\Component\HttpClient\`
 **Category:** HTTP
@@ -91,6 +93,10 @@ class ExternalApiService
 }
 ```
 
+`sendRequest()` は 4xx / 5xx のレスポンスでも例外をスローしません。例外になるのはネットワークエラー（`ConnectionException`）だけです。
+
+`HttpClientServiceProvider` は `HttpClient`、`SafeHttpClient` と、`ClientInterface` から `HttpClient` へのエイリアスを登録します。`RequestFactoryInterface` は登録しないので、注入するには `RequestFactory` へのエイリアスを自分で登録してください。
+
 ### PSR インターフェースの実装
 
 | PSR | インターフェース | WPPack 実装 |
@@ -98,7 +104,8 @@ class ExternalApiService
 | PSR-7 | `RequestInterface` | `Request` |
 | PSR-7 | `ResponseInterface` | `Response` |
 | PSR-7 | `UriInterface` | `Uri` |
-| PSR-17 | `RequestFactoryInterface` | `RequestFactory` |
+| PSR-7 | `StreamInterface` | `Stream` |
+| PSR-17 | `RequestFactoryInterface` / `StreamFactoryInterface` / `UriFactoryInterface` | `RequestFactory` |
 | PSR-18 | `ClientInterface` | `HttpClient` |
 
 内部トランスポートは `wp_remote_request()` を使用するため、WordPress のフィルターフック（`pre_http_request` 等）がそのまま利用できます。
@@ -116,22 +123,58 @@ use WPPack\Component\HttpClient\HttpClient;
 $response = $http
     ->withHeaders(['Accept' => 'application/json'])
     ->timeout(30)
-    ->get('https://api.example.com/users', [
-        'query' => ['page' => 1, 'limit' => 20],
-    ]);
+    ->query(['page' => '1', 'limit' => '20'])
+    ->get('https://api.example.com/users');
 
 // JSON POST リクエスト
-$response = $http->asJson()->post('/api/users', [
-    'name' => 'John Doe',
-    'email' => 'john@example.com',
+$response = $http->asJson()->post('https://api.example.com/users', [
+    'json' => [
+        'name' => 'John Doe',
+        'email' => 'john@example.com',
+    ],
 ]);
 
 // フォーム POST リクエスト
-$response = $http->asForm()->post('/api/login', [
-    'username' => 'john',
-    'password' => 'secret',
+$response = $http->asForm()->post('https://api.example.com/login', [
+    'form_params' => [
+        'username' => 'john',
+        'password' => 'secret',
+    ],
 ]);
 ```
+
+`get()` / `post()` などの第 2 引数で使えるキーは次の 4 つです。ほかのキーは無視されます。
+
+| キー | 説明 |
+|-----|------|
+| `headers` | このリクエストだけに追加するヘッダー |
+| `json` | JSON にエンコードして送るデータ |
+| `form_params` | フォーム形式にエンコードして送るデータ |
+| `body` | そのまま送る文字列。`asJson()` / `asForm()` のあとでは、それぞれの形式にエンコードするデータ |
+
+クエリパラメータは `query()`、タイムアウトは `timeout()` で指定します。
+
+### ベース URI
+
+```php
+$api = $http->baseUri('https://api.example.com/v1');
+
+$api->get('/users'); // https://api.example.com/v1/users
+```
+
+`://` を含む URL にはベース URI は付きません。
+
+### WordPress HTTP API の引数を渡す
+
+`withOptions()` に渡した配列は、`wp_remote_request()` の引数（`redirection`、`sslverify`、`user-agent` など）としてそのまま渡されます。
+
+```php
+$response = $http
+    ->withOptions(['redirection' => 0, 'sslverify' => true])
+    ->get('https://api.example.com/data');
+```
+
+`withOptions()` の値は最後に適用され、同じキーの値を置き換えます。`headers` を渡すと `withHeaders()` や `asJson()` で設定したヘッダーもすべて置き換わるため、ヘッダーは `withHeaders()` で指定してください。
 
 ### レスポンスの処理
 
@@ -151,7 +194,7 @@ if ($response->successful()) {
 $status = $response->status();          // int
 $headers = $response->headers();        // array
 $body = $response->body();              // string
-$json = $response->json();              // array
+$json = $response->json();              // array（配列にデコードできない場合は []）
 
 // PSR-7 互換メソッド
 $statusCode = $response->getStatusCode();
@@ -195,23 +238,20 @@ class BlogApiClient
 {
     public function __construct(private HttpClient $http)
     {
-        $this->http = $this->http->withOptions([
-            'base_uri' => 'https://jsonplaceholder.typicode.com',
-            'timeout' => 30,
-            'headers' => [
-                'Accept' => 'application/json',
-            ],
-        ]);
+        $this->http = $this->http
+            ->baseUri('https://jsonplaceholder.typicode.com')
+            ->timeout(30)
+            ->withHeaders(['Accept' => 'application/json']);
     }
 
     public function getPosts(int $page = 1, int $limit = 10): array
     {
-        $response = $this->http->get('/posts', [
-            'query' => [
-                '_page' => $page,
-                '_limit' => $limit,
-            ],
-        ]);
+        $response = $this->http
+            ->query([
+                '_page' => (string) $page,
+                '_limit' => (string) $limit,
+            ])
+            ->get('/posts');
 
         if ($response->failed()) {
             throw new \RuntimeException('Failed to fetch posts');
@@ -235,7 +275,7 @@ class BlogApiClient
     {
         return $this->http
             ->asJson()
-            ->post('/posts', $data)
+            ->post('/posts', ['json' => $data])
             ->throw()
             ->json();
     }
@@ -301,7 +341,7 @@ SSRF とは、攻撃者が URL パラメータを操作して、サーバーか�
 
 `HttpClient` はデフォルトでは URL のバリデーションを行わず、`wp_remote_request()` にそのまま渡します。`safe()` メソッドまたは `SafeHttpClient` を使用すると、WordPress の `wp_http_validate_url()` によるバリデーションが有効になります（WordPress の `wp_safe_remote_request()` と同じ仕組み）。
 
-バリデーションはリクエスト送信前に実行され、**URL のホスト名を DNS 解決してから IP アドレスを検査**します。これにより、`http://evil.example.com/`（内部 IP に解決されるドメイン）のような DNS リバインディング攻撃も防止できます。
+バリデーションはリクエスト送信前に実行され、**URL のホスト名を DNS 解決してから IP アドレスを検査**します。これにより、`http://evil.example.com/`（内部 IP に解決されるドメイン）のような URL もブロックされます。検査するのは IPv4 アドレスだけで、接続時には改めて名前解決が行われます。検査と接続の間に DNS の応答を変える攻撃（DNS リバインディング）は防げないため、必要な場合はネットワーク側でも内部宛ての通信を制限してください。
 
 #### ブロックされるリクエスト
 
@@ -320,7 +360,9 @@ SSRF とは、攻撃者が URL パラメータを操作して、サーバーか�
 |---------|-----|
 | 外部ドメイン（パブリック IP） | `https://api.example.com/webhook` |
 | 標準ポート（80, 443, 8080） | `https://api.example.com:443/` |
-| 自サイトの URL | `https://mysite.example.com/wp-json/...`（ポート制限なし） |
+| 自サイトの URL | `https://mysite.example.com/wp-json/...`（IP アドレスは検査しない。サイト URL のポートも許可） |
+
+内部ホストを許可するには `http_request_host_is_external` フィルター、許可するポートを変えるには `http_allowed_safe_ports` フィルターを使います。
 
 #### ブロック時の挙動
 
@@ -411,7 +453,7 @@ $configured = $client->timeout(30)->asJson();
 
 ### DI で SafeHttpClient を注入
 
-`SafeHttpClient` は DI コンテナに登録済みです。コンストラクタの型ヒントで注入するだけで、そのサービスが扱う URL が安全に処理されることが型レベルで保証されます。
+`SafeHttpClient` は `HttpClientServiceProvider` が DI コンテナに登録します。コンストラクタの型ヒントで注入するだけで、そのサービスが扱う URL が安全に処理されることが型レベルで保証されます。
 
 ```php
 use WPPack\Component\HttpClient\SafeHttpClient;
@@ -451,9 +493,11 @@ $http->head($url, $options);
 $http->withHeaders(['X-Custom' => 'value'])
      ->withBasicAuth($user, $pass)
      ->timeout(30)
-     ->asJson()
-     ->asForm()
-     ->query(['param' => 'value']);
+     ->baseUri('https://api.example.com')
+     ->query(['param' => 'value'])
+     ->asJson()                                // または asForm()
+     ->safe()                                  // SSRF 防止を有効化
+     ->withOptions(['redirection' => 0]);      // wp_remote_request() の引数
 ```
 
 ### レスポンスメソッド
@@ -467,6 +511,8 @@ $response->headers();       // 全ヘッダー
 $response->header('name');  // 単一ヘッダー
 $response->successful();    // 2xx かどうか
 $response->failed();        // 4xx または 5xx かどうか
+$response->clientError();   // 4xx かどうか
+$response->serverError();   // 5xx かどうか
 $response->throw();         // エラー時に例外をスロー
 
 // PSR-7 互換
@@ -484,9 +530,13 @@ $response->getHeaders();
 | `SafeHttpClient` | SSRF 防止を強制する HttpClient サブクラス |
 | `Request` | PSR-7 `RequestInterface` 実装 |
 | `Response` | PSR-7 `ResponseInterface` 実装 + Fluent ヘルパー |
-| `RequestFactory` | PSR-17 `RequestFactoryInterface` 実装 |
-| `RequestException` | HTTP エラー例外 |
-| `ConnectionException` | ネットワークエラー例外 |
+| `Uri` | PSR-7 `UriInterface` 実装 |
+| `Stream` | PSR-7 `StreamInterface` 実装 |
+| `RequestFactory` | PSR-17 のリクエスト・ストリーム・URI ファクトリー実装 |
+| `Exception\ExceptionInterface` | このコンポーネントの例外の共通インターフェース |
+| `Exception\RequestException` | HTTP エラー例外 |
+| `Exception\ConnectionException` | ネットワークエラー例外 |
+| `DependencyInjection\HttpClientServiceProvider` | DI コンテナへの登録 |
 
 ## 利用シーン
 

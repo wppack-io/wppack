@@ -1,12 +1,14 @@
-## Named Hook アトリビュート
+# Option Named Hook アトリビュート
+
+[English](../../../components/hook/option.md) | 日本語
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Option/Subscriber/`
 
-Option コンポーネントは WordPress のオプションフックに対応する Named Hook Attributes を提供します。
+Hook コンポーネントは WordPress のオプションフックに対応する Named Hook Attributes を提供します。
 
-### オプション読み取りフック
+## オプション読み取りフック
 
-#### #[PreOptionFilter]
+### #[PreOptionFilter]
 
 データベースから読み取る前にオプション値をインターセプトします。
 
@@ -31,7 +33,7 @@ class OptionInterceptor
 }
 ```
 
-#### #[OptionFilter]
+### #[OptionFilter]
 
 データベースから読み取った後にオプション値をフィルタリングします。
 
@@ -54,7 +56,7 @@ class OptionProcessor
 }
 ```
 
-#### #[DefaultOptionFilter]
+### #[DefaultOptionFilter]
 
 データベースに存在しないオプションのデフォルト値を提供します。
 
@@ -81,9 +83,9 @@ class OptionDefaults
 }
 ```
 
-### オプション書き込みフック
+## オプション書き込みフック
 
-#### #[PreUpdateOptionFilter]
+### #[PreUpdateOptionFilter]
 
 保存前にオプション値を検証または変更します。
 
@@ -108,17 +110,22 @@ class OptionValidator
 }
 ```
 
-#### #[UpdateOptionAction]
+### #[UpdateOptionAction]
 
 オプション更新後にアクションを実行します。
 
 **WordPress Hook:** `update_option_{$option}`
 
 ```php
+use Psr\Log\LoggerInterface;
 use WPPack\Component\Hook\Attribute\Option\Action\UpdateOptionAction;
 
 class OptionChangeHandler
 {
+    public function __construct(
+        private readonly LoggerInterface $logger,
+    ) {}
+
     #[UpdateOptionAction('my_plugin_settings', priority: 10)]
     public function onSettingsUpdated(mixed $oldValue, mixed $newValue, string $option): void
     {
@@ -134,17 +141,22 @@ class OptionChangeHandler
 }
 ```
 
-#### #[AddOptionAction]
+### #[AddOptionAction]
 
 オプションが初めて作成されたときにアクションを実行します。
 
 **WordPress Hook:** `add_option_{$option}`
 
 ```php
+use Psr\Log\LoggerInterface;
 use WPPack\Component\Hook\Attribute\Option\Action\AddOptionAction;
 
 class OptionCreationHandler
 {
+    public function __construct(
+        private readonly LoggerInterface $logger,
+    ) {}
+
     #[AddOptionAction('my_plugin_settings', priority: 10)]
     public function onSettingsCreated(string $option, mixed $value): void
     {
@@ -155,17 +167,22 @@ class OptionCreationHandler
 }
 ```
 
-#### #[DeleteOptionAction]
+### #[DeleteOptionAction]
 
 オプションが削除されたときにアクションを実行します。
 
 **WordPress Hook:** `delete_option_{$option}`
 
 ```php
+use Psr\Log\LoggerInterface;
 use WPPack\Component\Hook\Attribute\Option\Action\DeleteOptionAction;
 
 class OptionDeletionHandler
 {
+    public function __construct(
+        private readonly LoggerInterface $logger,
+    ) {}
+
     #[DeleteOptionAction('my_plugin_settings', priority: 10)]
     public function onSettingsDeleted(string $option): void
     {
@@ -176,7 +193,7 @@ class OptionDeletionHandler
 }
 ```
 
-### サイトオプションフック（マルチサイト）
+## サイトオプションフック（マルチサイト）
 
 ```php
 use WPPack\Component\Hook\Attribute\Option\Filter\PreSiteOptionFilter;
@@ -199,7 +216,7 @@ class NetworkOptionHandler
     }
 
     #[UpdateSiteOptionAction('network_settings', priority: 10)]
-    public function onNetworkSettingsUpdated(mixed $oldValue, mixed $newValue): void
+    public function onNetworkSettingsUpdated(string $option, mixed $newValue, mixed $oldValue, int $networkId): void
     {
         // ネットワーク内の全サイトに反映
     }

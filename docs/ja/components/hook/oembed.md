@@ -1,8 +1,10 @@
-## Named Hook アトリビュート
+# OEmbed Named Hook アトリビュート
+
+[English](../../../components/hook/oembed.md) | 日本語
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/OEmbed/Subscriber/`
 
-### #[OembedProvidersFilter(priority?: int = 10)]
+## #[OembedProvidersFilter(priority?: int = 10)]
 
 **WordPress フック:** `oembed_providers`
 
@@ -30,7 +32,7 @@ final class CustomProviderRegistrar
 }
 ```
 
-### #[OembedFetchUrlFilter(priority?: int = 10)]
+## #[OembedFetchUrlFilter(priority?: int = 10)]
 
 **WordPress フック:** `oembed_fetch_url`
 
@@ -53,7 +55,7 @@ final class OEmbedRequestCustomizer
 }
 ```
 
-### #[OembedResultFilter(priority?: int = 10)]
+## #[OembedResultFilter(priority?: int = 10)]
 
 **WordPress フック:** `oembed_result`
 
@@ -65,7 +67,7 @@ use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedResultFilter;
 final class OEmbedResponseProcessor
 {
     #[OembedResultFilter]
-    public function addLazyLoading(string|false $html, string $url, array $args, int $postId): string|false
+    public function addLazyLoading(string|false $html, string $url, array $args): string|false
     {
         if (!$html) {
             return $html;
@@ -77,7 +79,7 @@ final class OEmbedResponseProcessor
 }
 ```
 
-### #[EmbedOembedHtmlFilter(priority?: int = 10)]
+## #[EmbedOembedHtmlFilter(priority?: int = 10)]
 
 **WordPress フック:** `embed_oembed_html`
 
@@ -89,7 +91,7 @@ use WPPack\Component\Hook\Attribute\OEmbed\Filter\EmbedOembedHtmlFilter;
 final class EmbedDisplayFilter
 {
     #[EmbedOembedHtmlFilter]
-    public function wrapWithContainer(string $html, string $url, array $attr, int $postId): string
+    public function wrapWithContainer(string $html, string $url, array $attr, ?int $postId): string
     {
         $provider = match (true) {
             str_contains($url, 'youtube.com') => 'youtube',
@@ -102,7 +104,7 @@ final class EmbedDisplayFilter
 }
 ```
 
-### #[OembedDiscoveryLinksFilter(priority?: int = 10)]
+## #[OembedDiscoveryLinksFilter(priority?: int = 10)]
 
 **WordPress フック:** `oembed_discovery_links`
 
@@ -144,5 +146,11 @@ final class DiscoveryLinksCustomizer
 
 // 表示
 #[EmbedDefaultsFilter(priority?: int = 10)]
-#[EmbedHandlersFilter(priority?: int = 10)]
+#[EmbedHandlersFilter(priority?: int = 10)]    // embed_handlers（コアは発火しない）
+
+// その他
+#[OembedWhitelistFilter(priority?: int = 10)]  // oembed_whitelist（コアは発火しない）
 ```
+
+> [!NOTE]
+> `embed_handlers` と `oembed_whitelist` は WordPress コアが発火しないフックです。`EmbedHandlersFilter` と `OembedWhitelistFilter` を付けたメソッドは、ほかのコードがこれらのフックを発火した場合にだけ実行されます。

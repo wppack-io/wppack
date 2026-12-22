@@ -1,5 +1,7 @@
 # Named Hook 連携規約
 
+[English](../../../components/hook/named-hook-conventions.md) | 日本語
+
 Named Hook アトリビュートは、WordPress フック名を文字列で指定する代わりに、型安全なクラスとして提供する仕組みです。本ドキュメントでは、各コンポーネントが named hook を定義する際の規約を定めます。
 
 ## Hook コンポーネントによる一元管理
@@ -147,10 +149,10 @@ public function onSaveProduct(int $postId): void { /* ... */ }
 Named hook アトリビュートは `ReflectionAttribute::IS_INSTANCEOF` により自動検出されます。
 
 ```php
-// HookDiscovery は Action / Filter の子クラスを自動検出
+// HookDiscovery は public メソッドから Hook（Action / Filter の基底クラス）の子クラスを自動検出
 $attributes = $method->getAttributes(
-    Action::class,
-    ReflectionAttribute::IS_INSTANCEOF
+    Hook::class,
+    \ReflectionAttribute::IS_INSTANCEOF,
 );
 ```
 
@@ -172,6 +174,40 @@ composer require wppack/hook
 ## コンポーネント別 Named Hook 一覧
 
 全ての Named Hook アトリビュートは `priority?: int = 10` パラメータを持ちます（Hook 基底クラスから継承）。
+
+### WordPress コアが発火しないフック
+
+次のアトリビュートは表のフック名で登録されますが、WordPress 7.2 のコアはその名前のフックを発火しません。プラグインやテーマが同名のフックを発火しない限り、コールバックは実行されません。代わりのフックがある場合は、`#[Filter('clean_url')]` のように汎用アトリビュートで指定してください。
+
+| Attribute | WordPress コアの対応するフック |
+|-----------|-----------------|
+| `#[RestPreInsertBlockFilter]` | `rest_pre_insert_wp_block`（同期パターン） |
+| `#[RestPrepareBlockFilter]` | `rest_prepare_wp_block`（同期パターン） |
+| `#[PostsSearchColumnsFilter]` | `post_search_columns` |
+| `#[PostsCacheResultsFilter]`, `#[UpdatePostMetaCacheFilter]`, `#[UpdatePostTermCacheFilter]` | -（`WP_Query` の引数） |
+| `#[WpCronAction]`, `#[PreDoEventFilter]` | - |
+| `#[DbprepareFilter]` | - |
+| `#[HttpRequestRedirectCountFilter]` | `http_request_redirection_count` |
+| `#[HttpLocalRequestFilter]` | - |
+| `#[WpMkdirModeFilter]`, `#[WpFilesystemInitAction]` | - |
+| `#[EscAttrFilter]` | `attribute_escape` |
+| `#[EscUrlFilter]` | `clean_url` |
+| `#[EscJsFilter]` | `js_escape` |
+| `#[NetworkPluginsLoadedAction]` | - |
+| `#[RssChannelAction]` | `rss_head` |
+| `#[CommentFeedRssAction]` | `commentsrss2_head`, `commentrss2_item` |
+| `#[FeedLinksExtraFilter]` | `feed_links_extra_args` |
+| `#[OembedWhitelistFilter]` | `oembed_providers` |
+| `#[EmbedHandlersFilter]` | - |
+| `#[SiteHealthTestsFilter]` | `site_status_tests` |
+| `#[SiteHealthDebugInfoFilter]` | `debug_information` |
+| `#[SiteHealthScheduledCheckAction]` | `wp_site_health_scheduled_check` |
+| `#[SiteHealthStatusFilter]`, `#[SiteHealthCheckCompleteAction]`, `#[PreSiteHealthCheckFilter]`, `#[SiteHealthCronScheduleFilter]` | - |
+| `#[SiteHealthPhpVersionTestFilter]`, `#[SiteHealthSqlServerTestFilter]`, `#[SiteHealthHttpsStatusTestFilter]` | - |
+| `#[UpdateUserOptionAction]` | - |
+| `#[SettingsErrorsAction]` | - |
+| `#[StripShortcodesTagNamesFilter]` | `strip_shortcodes_tagnames` |
+| `#[WidgetContentFilter]`, `#[WidgetsPrefetchingFilter]`, `#[WidgetAreaPreviewFilter]` | - |
 
 ### Hook コンポーネント（ライフサイクル）
 
@@ -360,6 +396,8 @@ composer require wppack/hook
 | `#[PasswordResetAction]` | `password_reset` |
 | `#[RetrievePasswordAction]` | `retrieve_password` |
 | `#[CheckPasswordFilter]` | `check_password` |
+| `#[UserHasCapFilter]` | `user_has_cap` |
+| `#[MapMetaCapFilter]` | `map_meta_cap` |
 
 ### Nonce（`Hook\Attribute\Nonce\`）
 
@@ -588,7 +626,12 @@ composer require wppack/hook
 | `#[WpNavMenuItemCustomFieldsAction]` | `wp_nav_menu_item_custom_fields` |
 | `#[WpUpdateNavMenuItemAction]` | `wp_update_nav_menu_item` |
 | `#[NavMenuCssClassFilter]` | `nav_menu_css_class` |
-| `#[WpNavMenuLinkAttributesFilter]` | `nav_menu_link_attributes` |
+| `#[NavMenuLinkAttributesFilter]` | `nav_menu_link_attributes` |
+| `#[NavMenuItemIdFilter]` | `nav_menu_item_id` |
+| `#[WpSetupNavMenuItemFilter]` | `wp_setup_nav_menu_item` |
+| `#[WpCreateNavMenuAction]` | `wp_create_nav_menu` |
+| `#[WpUpdateNavMenuAction]` | `wp_update_nav_menu` |
+| `#[WpDeleteNavMenuAction]` | `wp_delete_nav_menu` |
 
 ### Feed（`Hook\Attribute\Feed\`）
 
@@ -606,10 +649,10 @@ composer require wppack/hook
 | `#[FeedLinksExtraFilter]` | `feed_links_extra` |
 | `#[CommentFeedRssAction]` | `comment_feed_rss` |
 | `#[AtomEntryAction]` | `atom_entry` |
-| `#[AtomNsFilter]` | `atom_ns` |
-| `#[RssEnclosureFilter]` | `rss_enclosure` |
-| `#[Rss2NsFilter]` | `rss2_ns` |
-| `#[RssTagFilter]` | `rss_tag` |
+| `#[Rss2NsAction]` | `rss2_ns` |
+| `#[BloginfoRssFilter]` | `bloginfo_rss` |
+| `#[FeedLinkFilter]` | `feed_link` |
+| `#[SelfLinkFilter]` | `self_link` |
 
 ### OEmbed（`Hook\Attribute\OEmbed\`）
 
@@ -686,8 +729,8 @@ composer require wppack/hook
 
 | Attribute | WordPress フック |
 |-----------|-----------------|
-| `#[LoadTextDomainAction]` | `load_textdomain` |
-| `#[LoadedTextDomainAction]` | `loaded_textdomain` |
+| `#[LoadTextdomainAction]` | `load_textdomain` |
+| `#[UnloadTextdomainAction]` | `unload_textdomain` |
 | `#[GettextFilter]` | `gettext` |
-| `#[GettextWithContextFilter]` | `gettext_with_context` |
-| `#[NgetTextFilter]` | `ngettext` |
+| `#[LocaleFilter]` | `locale` |
+| `#[DetermineLocaleFilter]` | `determine_locale` |

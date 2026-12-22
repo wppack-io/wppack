@@ -1,19 +1,20 @@
 # User コンポーネント
 
+[English](../../../components/user/README.md) | 日本語
+
 **パッケージ:** `wppack/user`
 **名前空間:** `WPPack\Component\User\`
 **Category:** Identity & Security
 
-WordPress ユーザー関連フックを Named Hook アトリビュートで型安全に利用するためのコンポーネントです。
-
-> [!NOTE]
-> このコンポーネントは設計段階です。Repository（`UserRepository`）は実装済みです。Hook アトリビュート等の機能は設計仕様として参照してください。
+WordPress ユーザーの CRUD 操作とメタデータ操作を `UserRepository` で提供するコンポーネントです。ユーザー関連フックは、[Hook コンポーネント](../hook/README.md)の Named Hook アトリビュートで型安全に利用できます。
 
 ## インストール
 
 ```bash
 composer require wppack/user
 ```
+
+Named Hook アトリビュートを使う場合は `wppack/hook` もインストールします。
 
 ## 基本コンセプト
 
@@ -42,9 +43,9 @@ function add_custom_fields(WP_User $user): void {
 ### After（WPPack）
 
 ```php
-use WPPack\Component\User\Attribute\UserRegisterAction;
-use WPPack\Component\User\Attribute\RegistrationErrorsFilter;
-use WPPack\Component\User\Attribute\ShowUserProfileAction;
+use WPPack\Component\Hook\Attribute\User\Action\ShowUserProfileAction;
+use WPPack\Component\Hook\Attribute\User\Action\UserRegisterAction;
+use WPPack\Component\Hook\Attribute\User\Filter\RegistrationErrorsFilter;
 
 class UserHandler
 {
@@ -55,7 +56,7 @@ class UserHandler
     }
 
     #[RegistrationErrorsFilter]
-    public function validateRegistration(WP_Error $errors, string $login, string $email): WP_Error
+    public function validateRegistration(\WP_Error $errors, string $login, string $email): \WP_Error
     {
         if (strlen($login) < 3) {
             $errors->add('username_too_short', 'Username must be at least 3 characters.');
@@ -64,7 +65,7 @@ class UserHandler
     }
 
     #[ShowUserProfileAction]
-    public function addCustomFields(WP_User $user): void
+    public function addCustomFields(\WP_User $user): void
     {
         // Display custom profile fields
     }
@@ -109,9 +110,34 @@ $repository->updateMeta($userId, 'custom_key', 'new_value');
 $repository->deleteMeta($userId, 'custom_key');
 ```
 
+引数と戻り値は、対応する WordPress 関数に合わせています。
+
+- `findAll()` は `get_users()` の引数を受け取ります。
+- `insert()` / `update()` は `wp_insert_user()` / `wp_update_user()` の引数を受け取り、ユーザー ID を返します。
+- `getMeta()` のキーを省略すると、すべてのメタデータを返します。
+- `addMeta()` はメタ ID を返し、追加できなければ `null` を返します。第 4 引数 `unique` を `true` にすると、キーが既にある場合は追加しません。
+- `deleteFromNetwork()` は、シングルサイトでは `delete()` と同じです。
+
+### 例外
+
+`insert()` と `update()` は、失敗すると `UserException` をスローします。`insert()` は `user_login` が空の場合にもスローします。
+
+```php
+use WPPack\Component\User\Exception\UserException;
+
+try {
+    $userId = $repository->insert($data);
+} catch (UserException $e) {
+    $e->getMessage();          // WP_Error の最初のメッセージ
+    $e->getWpErrorCodes();     // 例: ['existing_user_login']
+    $e->getWpErrorMessages();  // list<string>
+}
+```
+
 ## 依存関係
 
 ### 推奨
+- **Hook コンポーネント** - ユーザー関連フックの Named Hook アトリビュート
 - **Security コンポーネント** - 認証とバリデーション用
 - **Event Dispatcher コンポーネント** - ユーザーイベント用
 - **Mailer コンポーネント** - ユーザー通知用

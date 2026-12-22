@@ -1,5 +1,7 @@
 # SQLite Database Bridge
 
+[English](../../../components/database/sqlite-database.md) | 日本語
+
 **パッケージ:** `wppack/sqlite-database`
 **名前空間:** `WPPack\Component\Database\Bridge\Sqlite\`
 **Category:** Data
@@ -25,8 +27,8 @@ define('DATABASE_DSN', 'sqlite:///path/to/database.db');
 // In-memory（テスト用）
 define('DATABASE_DSN', 'sqlite:///:memory:');
 
-// 相対パス（wp-content/ 配下に保存）
-define('DATABASE_DSN', 'sqlite://./wp-content/database.db');
+// wp-content/ 配下に保存
+define('DATABASE_DSN', 'sqlite://' . __DIR__ . '/wp-content/database.db');
 ```
 
 ### DSN 書式
@@ -35,7 +37,7 @@ define('DATABASE_DSN', 'sqlite://./wp-content/database.db');
 sqlite://<path>
 ```
 
-パス部分は絶対パス (`/` 始まり) または相対パス。`:memory:` を指定すると in-memory database になります (プロセス終了で消える)。
+パス部分は絶対パス (`/` 始まり)。相対パスは使えません（`sqlite://./x/y.db` は `/x/y.db` になります）。`/:memory:` を指定すると in-memory database になります (プロセス終了で消える)。
 
 ## クエリ翻訳
 
@@ -56,7 +58,16 @@ sqlite://<path>
 
 ### User-Defined Functions
 
-15 個の MySQL 互換関数を SQLite UDF として登録します: `REGEXP`, `CONCAT`, `CONCAT_WS`, `CHAR_LENGTH`, `FIELD`, `MD5`, `LOG`, `UNHEX`, `FROM_BASE64`, `TO_BASE64`, `INET_ATON`, `INET_NTOA`, `GET_LOCK`, `RELEASE_LOCK`, `IS_FREE_LOCK`。
+MySQL 互換関数を SQLite UDF として登録します。
+
+- **文字列:** `CONCAT`, `CONCAT_WS`, `CHAR_LENGTH`, `FIELD`, `ELT`, `FORMAT`, `LOCATE`, `STRCMP`, `SUBSTRING_INDEX`, `FIND_IN_SET`, `REGEXP`
+- **日時:** `DATE_FORMAT`, `DATEDIFF`, `TIMESTAMPDIFF`, `WEEK`, `YEARWEEK`, `CONVERT_TZ`
+- **数値:** `LOG`, `LOG2`, `LOG10`, `LN`, `TRUNCATE`
+- **ハッシュ / 変換:** `MD5`, `SHA`, `SHA1`, `SHA2`, `UNHEX`, `FROM_BASE64`, `TO_BASE64`, `INET_ATON`, `INET_NTOA`
+- **JSON:** `JSON_CONTAINS`, `JSON_OBJECTAGG`（集約）
+- **ロック / セッション:** `GET_LOCK`, `RELEASE_LOCK`, `IS_FREE_LOCK`, `IS_USED_LOCK`, `CONNECTION_ID`, `LAST_INSERT_ID`
+
+このほか、`DATE_ADD` / `DATE_SUB`、`GROUP_CONCAT`、文字列関数の `INSERT()`、`CAST(... AS DATETIME)` などの変換に使う内部用の関数（名前が `_WPPACK_` で始まる）があります。`GROUP_CONCAT` には SQLite 3.44 以降が必要です。
 
 詳細は [src/Component/Database/Bridge/Sqlite/README.md](../../../../src/Component/Database/Bridge/Sqlite/README.md) と [query-translation.md](./query-translation.md) 参照。
 
@@ -67,13 +78,13 @@ sqlite://<path>
 - **小規模サイト**: ~1万 posts 程度までは実用的
 - **WP-CLI スクリプト**: in-memory DSN で fixture ベースのテスト
 
-MySQL / PostgreSQL との互換性には翻訳レイヤの制限あり (complex JOIN / window function など)。本番スケールでは Aurora / PostgreSQL を推奨。
+MySQL / PostgreSQL との互換性には翻訳レイヤの制限があります（[SQLite で変換できないもの](./query-translation.md#sqlite-で変換できないもの)）。本番スケールでは Aurora / PostgreSQL を推奨。
 
 ## 関連ドキュメント
 
 - [Database component](./README.md) — コア抽象化
 - [Query translation deep-dive](./query-translation.md)
-- [Plugin comparison](./plugin-comparison.md) — 既存 SQLite プラグイン (SQLite Object Cache 等) との比較
+- [Plugin comparison](./plugin-comparison.md) — 既存プラグイン (SQLite Database Integration 等) との比較
 
 ## License
 

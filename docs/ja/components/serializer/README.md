@@ -1,5 +1,7 @@
 # Serializer コンポーネント
 
+[English](../../../components/serializer/README.md) | 日本語
+
 **パッケージ:** `wppack/serializer`
 **名前空間:** `WPPack\Component\Serializer\`
 **Category:** Utility
@@ -130,7 +132,7 @@ interface DenormalizerInterface
 
 #### ObjectNormalizer
 
-Reflection ベースのオブジェクト正規化。パブリックプロパティを抽出し、コンストラクタ引数名で復元します。`NormalizerAwareInterface` / `DenormalizerAwareInterface` を実装し、ネストされたオブジェクトも再帰的に処理します。
+Reflection ベースのオブジェクト正規化。パブリックプロパティを抽出し、同じ名前のコンストラクタ引数に渡して復元します。`NormalizerAwareInterface` / `DenormalizerAwareInterface` を実装し、ネストされたオブジェクトも再帰的に処理します。
 
 ```php
 use WPPack\Component\Serializer\Normalizer\ObjectNormalizer;
@@ -144,6 +146,13 @@ $data = $normalizer->normalize(new MyMessage(content: 'hello', userId: 42));
 // 配列 → オブジェクト
 $message = $normalizer->denormalize(['content' => 'hello', 'userId' => 42], MyMessage::class);
 ```
+
+復元には次の制限があります。
+
+- コンストラクタの引数にないプロパティの値は復元されません。コンストラクタのないクラスは、初期状態のインスタンスになります。
+- 必須の引数に対応する値がない場合は `NotNormalizableValueException` をスローします。
+- 配列の中のオブジェクトは配列のまま渡されます。型が復元されるのは、引数の型宣言がクラスの場合だけです。
+- 引数の型が int-backed enum の場合は復元できず、`\TypeError` になります。string-backed enum は復元できます。
 
 #### DateTimeNormalizer
 
@@ -182,6 +191,8 @@ $normalizer->normalize(Status::Active);  // 'active'
 $normalizer->denormalize('active', Status::class);  // Status::Active
 ```
 
+enum に定義されていない値を渡すと、PHP の `\ValueError` がスローされます。
+
 ### Normalizer の順序
 
 `Serializer` コンストラクタに渡す順序が評価順序です。具体的な型を扱う Normalizer を先に配置します。
@@ -204,6 +215,7 @@ $serializer = new Serializer(
 ```php
 use WPPack\Component\Serializer\Normalizer\NormalizerAwareInterface;
 use WPPack\Component\Serializer\Normalizer\NormalizerAwareTrait;
+use WPPack\Component\Serializer\Normalizer\NormalizerInterface;
 
 final class MyNormalizer implements NormalizerInterface, NormalizerAwareInterface
 {
@@ -215,6 +227,11 @@ final class MyNormalizer implements NormalizerInterface, NormalizerAwareInterfac
         return [
             'child' => $this->normalizer->normalize($data->child, $format, $context),
         ];
+    }
+
+    public function supportsNormalization(mixed $data, ?string $format = null, array $context = []): bool
+    {
+        return $data instanceof MyParent;
     }
 }
 ```
@@ -243,7 +260,7 @@ interface DecoderInterface
 
 ### JsonEncoder
 
-`json_encode` / `json_decode` ラッパー。`JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE` を使用。
+`wp_json_encode()` / `json_decode()` ラッパー。エンコードには `JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE` を使用。
 
 ```php
 use WPPack\Component\Serializer\Encoder\JsonEncoder;
@@ -291,7 +308,7 @@ $message = $serializer->denormalize($data, MyMessage::class);
 ```php
 use WPPack\Component\Messenger\Serializer\JsonSerializer;
 
-// デフォルトで Serializer を内部生成（ObjectNormalizer + JsonEncoder）
+// デフォルトで Serializer を内部生成（組み込みの Normalizer 3 つ + JsonEncoder）
 $jsonSerializer = new JsonSerializer();
 
 // カスタム Serializer を注入可能
@@ -336,12 +353,15 @@ $factory = new SqsPayloadFactory($customSerializer);
 | `Encoder\EncoderInterface` | エンコードインターフェース |
 | `Encoder\DecoderInterface` | デコードインターフェース |
 | `Encoder\JsonEncoder` | JSON エンコーダー/デコーダー |
+| `Exception\ExceptionInterface` | このコンポーネントの例外の共通インターフェース |
 
 ## 依存関係
 
 ### 必須
 - **php ^8.2**
+- **WordPress** — `wp_json_encode()` を使用
 
 ### 利用コンポーネント
 - **wppack/messenger** — `JsonSerializer` が `wppack/serializer` に依存
 - **wppack/eventbridge-scheduler** — `SqsPayloadFactory` が `wppack/serializer` に依存
+- **wppack/sqs-messenger** / **wppack/azure-mailer** / **wppack/sendgrid-mailer** — `JsonEncoder` を利用

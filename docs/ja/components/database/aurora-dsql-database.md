@@ -1,5 +1,7 @@
 # Aurora DSQL Database Bridge
 
+[English](../../../components/database/aurora-dsql-database.md) | 日本語
+
 **パッケージ:** `wppack/aurora-dsql-database`
 **名前空間:** `WPPack\Component\Database\Bridge\AuroraDSQL\`
 **Category:** Data
@@ -12,6 +14,8 @@ Aurora DSQL (Distributed SQL) 接続 Bridge。PostgreSQL wire protocol を使用
 composer require wppack/aurora-dsql-database
 composer require async-aws/core   # IAM トークン自動生成用
 ```
+
+PHP の `ext-pgsql` 拡張が必要です。
 
 ## DSN 設定
 
@@ -33,6 +37,18 @@ define('DATABASE_DSN', 'dsql://admin@host/postgres?tokenDurationSecs=600&occMaxR
 リージョンはエンドポイント (`abc123.dsql.us-east-1.on.aws`) から自動抽出されます。AWS PrivateLink のエンドポイント (`abc123.dsql-fnh4.us-east-1.on.aws`) も同じです。
 
 それ以外のホスト名では `?region=`、環境変数 `AWS_REGION`、`AWS_DEFAULT_REGION` の順に使います。どれもなければ、トークンを埋め込んだ DSN を除いて `ConnectionException` を投げます。`?region=` はエンドポイントのリージョンより優先されます。
+
+### 対応オプション
+
+| オプション | デフォルト | 説明 |
+|-----------|-----------|------|
+| `region` | エンドポイントから抽出 | 署名に使う AWS リージョン |
+| `tokenDurationSecs` | `900` | IAM トークンの寿命（秒） |
+| `occMaxRetries` | `3` | 競合したときの再試行の上限。`0` で再試行しない |
+| `identityCache` | `1` | `AUTO_INCREMENT` のカラムの `CACHE` |
+| `search_path` / `schema` | サーバーの設定 | 使うスキーマ |
+
+AWS 資格情報の取得方法やロガーを変えるには、`Driver::fromDsn()` の第 2 引数に `credentialProvider`（`async-aws/core` の `CredentialProvider`）、`logger`（PSR-3）、`region` を渡します。
 
 ## 主要機能
 

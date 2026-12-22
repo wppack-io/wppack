@@ -1,41 +1,10 @@
+# Comment Named Hook アトリビュート
+
+[English](../../../components/hook/comment.md) | 日本語
+
 ## Named Hook アトリビュート
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Comment/Subscriber/`
-
-### コメント表示フック
-
-#### #[CommentTextFilter]
-
-**WordPress フック:** `comment_text`
-
-コメント本文の表示時にテキストを加工するフィルターです。
-
-```php
-use WPPack\Component\Hook\Attribute\Comment\CommentTextFilter;
-
-class CommentFormatter
-{
-    #[CommentTextFilter]
-    public function formatCommentText(string $commentText, ?\WP_Comment $comment): string
-    {
-        // メンション（@username）をリンクに変換
-        $commentText = preg_replace(
-            '/@([a-zA-Z0-9_]+)/',
-            '<a href="/author/$1" class="mention">@$1</a>',
-            $commentText
-        );
-
-        // インラインコードをハイライト
-        $commentText = preg_replace(
-            '/`([^`]+)`/',
-            '<code>$1</code>',
-            $commentText
-        );
-
-        return $commentText;
-    }
-}
-```
 
 ### コメント承認フック
 
@@ -46,7 +15,7 @@ class CommentFormatter
 コメントの承認状態を決定するフィルターです。スパム判定や自動承認のロジックを実装できます。
 
 ```php
-use WPPack\Component\Hook\Attribute\Comment\PreCommentApprovedFilter;
+use WPPack\Component\Hook\Attribute\Comment\Filter\PreCommentApprovedFilter;
 
 class CommentModerator
 {
@@ -79,103 +48,6 @@ class CommentModerator
 }
 ```
 
-### コメントフォームフック
-
-#### #[CommentFormDefaultFieldsFilter]
-
-**WordPress フック:** `comment_form_default_fields`
-
-コメントフォームのデフォルトフィールド（名前・メール・URL）をカスタマイズするフィルターです。
-
-```php
-use WPPack\Component\Hook\Attribute\Comment\CommentFormDefaultFieldsFilter;
-
-class CommentFormCustomizer
-{
-    #[CommentFormDefaultFieldsFilter]
-    public function customizeFormFields(array $fields): array
-    {
-        // URL フィールドを削除
-        unset($fields['url']);
-
-        // 電話番号フィールドを追加
-        $fields['phone'] = sprintf(
-            '<p class="comment-form-phone"><label for="phone">%s</label>' .
-            '<input id="phone" name="phone" type="tel" value="" size="30" /></p>',
-            __('Phone (optional)', 'wppack')
-        );
-
-        return $fields;
-    }
-}
-```
-
-#### #[CommentFormFieldCommentFilter]
-
-**WordPress フック:** `comment_form_field_comment`
-
-コメント本文のテキストエリアフィールドをカスタマイズするフィルターです。
-
-```php
-use WPPack\Component\Hook\Attribute\Comment\CommentFormFieldCommentFilter;
-
-class CommentFieldCustomizer
-{
-    #[CommentFormFieldCommentFilter]
-    public function customizeCommentField(string $field): string
-    {
-        // プレースホルダーを追加
-        $field = str_replace(
-            '<textarea ',
-            '<textarea placeholder="' . esc_attr__('Write your comment here...', 'wppack') . '" ',
-            $field
-        );
-
-        // 最大文字数を設定
-        $field = str_replace(
-            '<textarea ',
-            '<textarea maxlength="2000" ',
-            $field
-        );
-
-        return $field;
-    }
-}
-```
-
-### コメント前処理フック
-
-#### #[PreCommentOnPostAction]
-
-**WordPress フック:** `pre_comment_on_post`
-
-コメントが投稿に紐付けられる前に実行されるアクションです。投稿のコメント可否チェックなどに利用できます。
-
-```php
-use WPPack\Component\Hook\Attribute\Comment\PreCommentOnPostAction;
-
-class CommentPreCheck
-{
-    #[PreCommentOnPostAction]
-    public function checkBeforeComment(int $postId): void
-    {
-        $post = get_post($postId);
-
-        // 公開から90日以上経過した投稿へのコメントを禁止
-        $publishedDate = strtotime($post->post_date);
-        $daysOld = (time() - $publishedDate) / DAY_IN_SECONDS;
-
-        if ($daysOld > 90) {
-            wp_die(
-                __('This post is too old to accept new comments.', 'wppack'),
-                __('Comments Closed', 'wppack'),
-                ['response' => 403]
-            );
-        }
-    }
-}
-```
-
 ### コメント投稿フック
 
 #### #[CommentPostAction]
@@ -185,7 +57,7 @@ class CommentPreCheck
 コメントがデータベースに保存された直後に実行されるアクションです。通知送信やメタデータの追加に利用できます。
 
 ```php
-use WPPack\Component\Hook\Attribute\Comment\CommentPostAction;
+use WPPack\Component\Hook\Attribute\Comment\Action\CommentPostAction;
 
 class CommentNotifier
 {
@@ -230,7 +102,7 @@ class CommentNotifier
 `wp_insert_comment()` でコメントが挿入されたときに実行されるアクションです。コメントオブジェクトが引数として渡されます。
 
 ```php
-use WPPack\Component\Hook\Attribute\Comment\WpInsertCommentAction;
+use WPPack\Component\Hook\Attribute\Comment\Action\WpInsertCommentAction;
 
 class CommentStatisticsUpdater
 {
@@ -257,7 +129,7 @@ class CommentStatisticsUpdater
 コメントのステータスが変更されたときに実行されるアクションです。承認・スパム判定・ゴミ箱移動などの状態遷移を追跡できます。
 
 ```php
-use WPPack\Component\Hook\Attribute\Comment\TransitionCommentStatusAction;
+use WPPack\Component\Hook\Attribute\Comment\Action\TransitionCommentStatusAction;
 
 class CommentStatusHandler
 {
@@ -294,15 +166,15 @@ class CommentStatusHandler
 
 **WordPress フック:** `edit_comment`
 
-管理画面でコメントが編集されたときに実行されるアクションです。編集履歴の追跡などに利用できます。
+コメントが更新されたときに実行されるアクションです。編集履歴の追跡などに利用できます。
 
 ```php
-use WPPack\Component\Hook\Attribute\Comment\EditCommentAction;
+use WPPack\Component\Hook\Attribute\Comment\Action\EditCommentAction;
 
 class CommentEditTracker
 {
     #[EditCommentAction]
-    public function onEditComment(int $commentId, array $data): void
+    public function onEditComment(int|string $commentId, array $data): void
     {
         // 編集履歴を記録
         $editHistory = get_comment_meta($commentId, '_edit_history', true) ?: [];
@@ -319,19 +191,37 @@ class CommentEditTracker
 }
 ```
 
+### コメント削除フック
+
+#### #[DeleteCommentAction]
+
+**WordPress フック:** `delete_comment`
+
+コメントがデータベースから削除される直前に実行されるアクションです。コメント ID は文字列で渡されます。
+
+```php
+use WPPack\Component\Hook\Attribute\Comment\Action\DeleteCommentAction;
+
+class CommentDeletionHandler
+{
+    #[DeleteCommentAction]
+    public function onDeleteComment(string $commentId, \WP_Comment $comment): void
+    {
+        // 削除日時を投稿に記録
+        update_post_meta($comment->comment_post_ID, '_last_comment_deleted_at', current_time('mysql'));
+    }
+}
+```
+
 ## クイックリファレンス
 
 | アトリビュート | WordPress フック | 種別 | 説明 |
 |---|---|---|---|
-| `#[CommentTextFilter]` | `comment_text` | Filter | コメントテキストの表示を変更 |
 | `#[PreCommentApprovedFilter]` | `pre_comment_approved` | Filter | コメントの承認状態を判定 |
-| `#[CommentFormDefaultFieldsFilter]` | `comment_form_default_fields` | Filter | フォームのデフォルトフィールドをカスタマイズ |
-| `#[CommentFormFieldCommentFilter]` | `comment_form_field_comment` | Filter | コメント本文フィールドをカスタマイズ |
-| `#[PreCommentOnPostAction]` | `pre_comment_on_post` | Action | コメント投稿前の検証処理 |
 | `#[CommentPostAction]` | `comment_post` | Action | コメント投稿後の処理 |
 | `#[WpInsertCommentAction]` | `wp_insert_comment` | Action | コメント挿入後の処理 |
 | `#[TransitionCommentStatusAction]` | `transition_comment_status` | Action | コメントステータス変更時の処理 |
 | `#[EditCommentAction]` | `edit_comment` | Action | コメント編集後の処理 |
+| `#[DeleteCommentAction]` | `delete_comment` | Action | コメント削除前の処理 |
 
-すべてのアトリビュートは `priority` パラメータ（デフォルト: `10`）をサポートします。
-```
+すべてのアトリビュートは `priority` パラメータ（デフォルト: `10`）をサポートします。`comment_text` や `comment_form_default_fields` など、専用のアトリビュートがないフックには汎用の `#[Filter]` / `#[Action]` を使います。

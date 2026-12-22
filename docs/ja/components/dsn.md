@@ -1,5 +1,7 @@
 # Dsn コンポーネント
 
+[English](../../components/dsn.md) | 日本語
+
 **パッケージ:** `wppack/dsn`
 **名前空間:** `WPPack\Component\Dsn\`
 **Category:** Data
@@ -22,7 +24,7 @@ WPPack では **DSN 文字列のパースは必ず `WPPack\Component\Dsn\Dsn` �
 
 - PDO 形式の DSN (`mysql:host=...;dbname=...`) — 独自形式のため外部
 - HTTP URL 全般 — `parse_url` を使ってください
-- JDBC 形式 (`jdbc:mysql://...`) — スキーム欄に `jdbc` のみ入り、内側のパースは別途必要
+- JDBC 形式 (`jdbc:mysql://...`) — `InvalidDsnException` になる
 
 ## インストール
 
@@ -46,7 +48,7 @@ $dsn->getPath();            // '/dbname'
 $dsn->getOption('charset'); // 'utf8mb4'
 ```
 
-パース失敗時は `WPPack\Component\Dsn\Exception\InvalidDsnException` (PHP 標準の `InvalidArgumentException` 継承) を throw します。
+パース失敗時は `WPPack\Component\Dsn\Exception\InvalidDsnException` (PHP 標準の `InvalidArgumentException` 継承) を throw します。DSN にはパスワードが含まれることがあるため、メッセージに DSN は入りません。
 
 ## グラマー
 
@@ -55,11 +57,11 @@ DSN       = scheme ":" ( authority-form | query-form | path-form )
 
 scheme    = 1*( ALPHA / DIGIT / "+" / "-" / "." )
 
-authority-form = "//" [ userinfo "@" ] host [ ":" port ] [ path ] [ "?" query ]
+authority-form = "//" [ userinfo "@" ] [ host ] [ ":" port ] [ path ] [ "?" query ]
 query-form     = "?" query
-path-form      = "///" path [ "?" query ]
+path-form      = "//" path [ "?" query ]    ; "///path" のように "/" が 3 つ並ぶ
 
-userinfo  = user [ ":" password ]       ; URL エンコード可
+userinfo  = user [ ":" password ]       ; URL エンコード可（"@"、"?"、"%"、"+" と、user の ":" は必須）
 host      = IP-literal / reg-name       ; IPv6 は `[::1]` 形式
 port      = 1*DIGIT
 path      = "/" segment *( "/" segment )
@@ -93,7 +95,7 @@ DSN 文字列をパースして `Dsn` インスタンスを返します。無効
 
 ### `getHost(): ?string`
 
-ホスト名。`scheme:?query` 形式や `scheme:///path` 形式では `null`。
+ホスト名。IPv6 アドレスは `[::1]` のように角括弧ごと返します。`scheme:?query` 形式や `scheme:///path` 形式では `null`。
 
 ### `getUser(): ?string`
 
@@ -105,19 +107,19 @@ DSN 文字列をパースして `Dsn` インスタンスを返します。無効
 
 ### `getPort(): ?int`
 
-ポート番号。数値でない場合や省略時は `null`。
+ポート番号。省略時は `null`。数値でない場合も `null` で、その部分はホスト名に含まれたままになります。
 
 ### `getPath(): ?string`
 
-パス (先頭 `/` を含む)。Unix ソケット / SQLite DB ファイルパスを取得する用途。
+パス (先頭 `/` を含む)。URL デコードはしません。省略時は `null`。Unix ソケット / SQLite DB ファイルパスを取得する用途。
 
 ### `getOption(string $key, ?string $default = null): ?string`
 
-クエリパラメータの値 (単一値)。配列として指定されたキーには `$default` を返します。
+クエリパラメータの値 (単一値、URL デコード済み)。配列として指定されたキーには `$default` を返します。
 
 ### `getArrayOption(string $key): list<string>`
 
-配列として指定されたクエリパラメータの全要素。`key[]=a&key[]=b` / `key[a]&key[b]` の両方に対応。
+配列として指定されたクエリパラメータの全要素。`key[]=a&key[]=b` / `key[a]&key[b]` の両方に対応。単一値のキーは 1 要素のリスト、存在しないキーは空のリストになります。
 
 ### `getOptions(): array<string, string|list<string>>`
 
@@ -180,7 +182,7 @@ $masked .= $dsn->getHost();
 
 `InvalidDsnException` が throw される条件:
 
-- コロン (`:`) が含まれない — `DATABASE_DSN=foo` のような誤設定
+- コロン (`:`) が含まれない — `foo` のような誤設定
 - スキームが空文字列 — `://`、`:?query` など
 - `scheme:` の後ろが `//`、`///`、`?` のいずれでも始まらない — `mysql:garbage` など
 

@@ -1,5 +1,7 @@
 # Wpress コンポーネント
 
+[English](../../../components/wpress/README.md) | 日本語
+
 **パッケージ:** `wppack/wpress`
 **名前空間:** `WPPack\Component\Wpress\`
 **Category:** Utility
@@ -15,7 +17,7 @@ All-in-One WP Migration が使用する `.wpress` アーカイブ形式を操作
 composer require wppack/wpress
 ```
 
-外部依存なし。PHP 8.2+ の標準関数のみで動作します（暗号化利用時は `ext-openssl`、bzip2 圧縮利用時は `ext-bz2` が必要）。
+PHP 8.2 以上と WordPress 7.2 以上（`wordpress/core-implementation: ^7.2`）が必要です。ほかのライブラリは使いません。暗号化には `ext-openssl`、gzip 圧縮には `ext-zlib`、bzip2 圧縮には `ext-bz2` が必要です。
 
 ## 基本コンセプト
 
@@ -26,7 +28,7 @@ composer require wppack/wpress
 $handle = fopen('backup.wpress', 'rb');
 while (!feof($handle)) {
     $data = fread($handle, 4377);
-    $header = unpack('a255name/a14size/a12mtime/a4096prefix', $data);
+    $header = unpack('a255name/a14size/a12mtime/a4088prefix/a8crc32', $data);
     $header = array_map('trim', $header);
     if ($header['name'] === '') break;
 
@@ -70,7 +72,7 @@ AI1WM は 500 万以上のアクティブインストールを持つ、最も広
 `.wpress` は共有ホスティング等の制約されたPHP環境で大規模サイトをストリーミング処理できるよう設計されています：
 
 - **シーケンシャル構造**: tar ライクな「ヘッダー + コンテンツ」の繰り返しで、先頭から順次読み取りだけで処理が完結する（ZIP のようにセントラルディレクトリを末尾に持たない）
-- **チャンク単位の暗号化・圧縮**: 512KB チャンクで AES-256-CBC 暗号化 / gzip・bzip2 圧縮を行うため、大ファイルでもメモリ消費が一定
+- **チャンク単位の暗号化・圧縮**: 512KB チャンクで AES-256-CBC 暗号化 / gzip・bzip2 圧縮を行うため、大ファイルでもチャンクごとに処理できる形式になっている
 - **WordPress 専用メタデータ**: `package.json` にサイト URL、WordPress バージョン、データベース情報等を格納し、マイグレーションに必要な情報を一箇所に集約
 
 ## `.wpress` ファイル形式
@@ -79,13 +81,15 @@ AI1WM は 500 万以上のアクティブインストールを持つ、最も広
 
 ```
 archive.wpress
-├── package.json          ← メタデータ（サイト情報、暗号化設定）
-├── database.sql          ← データベースダンプ
-├── wp-content/uploads/   ← メディアファイル
-├── wp-content/plugins/   ← プラグインファイル
-├── wp-content/themes/    ← テーマファイル
-└── [EOF Block]           ← 4377 bytes の NUL
+├── package.json    ← メタデータ（サイト情報、暗号化設定）
+├── uploads/        ← メディアファイル
+├── plugins/        ← プラグインファイル
+├── themes/         ← テーマファイル
+├── database.sql    ← データベースダンプ
+└── [EOF Block]     ← 4377 bytes の NUL
 ```
+
+ファイルのパスは `wp-content/` からの相対パスです（`wp-content/uploads/a.jpg` は `uploads/a.jpg`）。
 
 ### ヘッダー構造
 
@@ -94,7 +98,10 @@ archive.wpress
 | `name` | 255 bytes | ファイル名（ベース名のみ） |
 | `size` | 14 bytes | ファイルサイズ（10進ASCII） |
 | `mtime` | 12 bytes | Unix タイムスタンプ（10進ASCII） |
-| `prefix` | 4096 bytes | ディレクトリパス（ルートは `.`） |
+| `prefix` | 4088 bytes | ディレクトリパス（ルートは `.`） |
+| `crc32` | 8 bytes | CRC32 チェックサム（省略可） |
+
+このコンポーネントは `crc32` を検証せず、書き込むときは空のままにします。
 
 > [!NOTE]
 > 詳細なバイナリフォーマット仕様は [.wpress ファイルフォーマット仕様](../../../specifications/wpress-format.md) を参照してください。
@@ -124,6 +131,9 @@ $archive = new WpressArchive('/path/to/encrypted.wpress', password: 'secret');
 | `$flags` | `int` | `0` | `WpressArchive::CREATE` で新規作成 |
 | `$password` | `?string` | `null` | 暗号化パスワード |
 
+- `WpressArchive::CREATE` は、同じパスに既存のファイルがあれば中身を消して作り直します。
+- `CREATE` を付けない場合、ファイルがなければ `ArchiveException` になります。読み取りだけのときもファイルを読み書きモードで開くため、書き込み権限が必要です。
+
 ### エントリの読み取り
 
 #### エントリ一覧（ジェネレータ）
@@ -134,9 +144,9 @@ $archive = new WpressArchive('/path/to/encrypted.wpress', password: 'secret');
 $archive = new WpressArchive('/path/to/backup.wpress');
 
 foreach ($archive->getEntries() as $entry) {
-    echo $entry->getPath();     // wp-content/uploads/2024/01/image.jpg
+    echo $entry->getPath();     // uploads/2024/01/image.jpg
     echo $entry->getName();     // image.jpg
-    echo $entry->getPrefix();   // wp-content/uploads/2024/01
+    echo $entry->getPrefix();   // uploads/2024/01
     echo $entry->getSize();     // 102400
     echo $entry->getMTime();    // 1706140800
 }
@@ -182,7 +192,7 @@ $entry->getMTime();   // Unix タイムスタンプ
 // コンテンツ読み取り（アクセス時にファイルハンドルから読み取り）
 $contents = $entry->getContents();  // 文字列として取得（自動復号・伸張）
 
-// ストリームとして取得（大きなファイルの処理に有用）
+// ストリームとして取得
 $stream = $entry->getStream();      // php://temp ストリームリソース
 while (!feof($stream)) {
     $chunk = fread($stream, 8192);
@@ -192,7 +202,7 @@ fclose($stream);
 ```
 
 > [!NOTE]
-> `getContents()` は同じエントリに対して複数回呼び出し可能です。毎回ファイルハンドルを seek して読み取ります。暗号化/圧縮されたアーカイブの場合、`package.json` と `multisite.json` は常に平文で読み取られます。
+> `getContents()` は同じエントリに対して複数回呼び出し可能です。毎回ファイルハンドルを seek して読み取ります。`getStream()` も内部で `getContents()` を呼ぶため、どちらの方法でもエントリ全体がメモリに載ります。
 
 ### エントリの展開
 
@@ -203,18 +213,22 @@ $archive = new WpressArchive('/path/to/backup.wpress');
 $archive->extractTo('/path/to/destination');
 
 // 特定のパス配下のみ展開（プレフィックスマッチ）
-$archive->extractTo('/path/to/destination', filter: 'wp-content/uploads/');
+$archive->extractTo('/path/to/destination', filter: 'uploads/');
 
-// テーマだけ展開
-$archive->extractTo('/path/to/themes', filter: 'wp-content/themes/');
+// テーマだけ展開（/path/to/wp-content/themes/ 以下に書き出される）
+$archive->extractTo('/path/to/wp-content', filter: 'themes/');
 ```
 
 展開時の動作:
 
 - ディレクトリ構造を自動作成（`mkdir` recursive）
-- `stream_copy_to_stream()` でチャンクコピー（ファイル全体をメモリに載せない）
+- フィルターを指定しても、アーカイブ内のパス全体を展開先の下に再現
+- 1 エントリずつ、全体をメモリに読み込んでから書き出し
 - 元の更新日時（mtime）を復元
 - 暗号化/圧縮されたエントリは自動的に復号・伸張
+
+> [!WARNING]
+> `extractTo()` はエントリのパスに含まれる `..` を検査しません。信頼できないアーカイブは、展開する前に `getEntries()` でパスを確認してください。
 
 ### エントリの追加
 
@@ -222,16 +236,25 @@ $archive->extractTo('/path/to/themes', filter: 'wp-content/themes/');
 $archive = new WpressArchive('/path/to/backup.wpress');
 
 // ファイルを追加
-$archive->addFile('/absolute/path/to/image.jpg', 'wp-content/uploads/2024/01/image.jpg');
+$archive->addFile('/absolute/path/to/image.jpg', 'uploads/2024/01/image.jpg');
 
 // ディレクトリを一括追加（再帰的に走査）
-$archive->addDirectory('/var/www/html/wp-content/uploads/', 'wp-content/uploads');
+$archive->addDirectory('/var/www/html/wp-content/uploads/', 'uploads');
 
 // 文字列からエントリを追加（package.json 等の小さなデータ向け）
 $archive->addFromString('package.json', json_encode($meta));
 
 // 保存（close() を呼ぶまで変更は確定しない）
 $archive->close();
+```
+
+追加したファイルは `close()` のときに読み込まれます。それまで元のファイルを消さないでください。`getEntries()`、`getEntry()`、`count()` に追加分は含まれません。
+
+同じパスのエントリがすでにあっても置き換えず、もう 1 つ追加します。置き換えるときは、先に `deleteEntry()` を呼びます:
+
+```php
+$archive->deleteEntry('package.json');
+$archive->addFromString('package.json', json_encode($meta));
 ```
 
 #### 追記の最適化
@@ -244,21 +267,23 @@ $archive->close();
 $archive = new WpressArchive('/path/to/backup.wpress');
 
 // 特定のエントリを削除
-$archive->deleteEntry('wp-content/debug.log');
+$archive->deleteEntry('debug.log');
 
 // パターンで一括削除（fnmatch 形式）
-$archive->deleteEntries('wp-content/cache/*');
+$archive->deleteEntries('cache/*');
 
 // 複数パターンの削除
 $archive->deleteEntries('*.log');
-$archive->deleteEntries('wp-content/upgrade/*');
+$archive->deleteEntries('upgrade/*');
 
 $archive->close();
 ```
 
+`deleteEntries()` の `*` は `/` にも一致します。`*.log` はすべてのディレクトリの `.log` ファイルに、`cache/*` はサブディレクトリの中のファイルにも一致します。
+
 削除は遅延リライト方式で実装されています。`deleteEntry()` / `deleteEntries()` は削除対象をマークするだけで、実際のリライトは `close()` 時に行われます:
 
-1. 一時ファイルに削除対象以外のエントリをコピー
+1. 一時ファイル（`<アーカイブのパス>.tmp`）に削除対象以外のエントリをコピー
 2. 新規追加エントリがあればそれも書き込み
 3. `rename()` でアトミックに置換
 
@@ -274,7 +299,7 @@ $archive->close();
 ```
 
 > [!IMPORTANT]
-> `close()` を呼ばないと、追加・削除の変更がファイルに反映されません。
+> `close()` を呼ばないと、追加・削除の変更がファイルに反映されません。`close()` の後は同じインスタンスを使えません。続けて操作するときは開き直してください。
 
 ## 暗号化・圧縮
 
@@ -295,6 +320,17 @@ $archive2 = new WpressArchive('encrypted-backup.wpress');
 $meta = $archive2->getEntry('package.json')->getContents(); // OK
 ```
 
+パスワードを指定しないと `package.json` の設定は読まれません。暗号化されたエントリの `getContents()` は例外を投げず、暗号化されたままのデータを返します。
+
+### 圧縮だけのアーカイブの読み取り
+
+暗号化されていない圧縮アーカイブも、`password` が `null` のままだと伸張されません。空文字列を渡すと `package.json` の設定に従って伸張されます:
+
+```php
+$archive = new WpressArchive('compressed-backup.wpress', password: '');
+$sql = $archive->getEntry('database.sql')->getContents(); // 伸張済みの SQL
+```
+
 ### 暗号化されたアーカイブの作成
 
 ```php
@@ -312,9 +348,26 @@ $archive->addFile('/path/to/dump.sql', 'database.sql');
 $archive->close();
 ```
 
+`CREATE` とパスワードの組み合わせは常に暗号化だけになります。圧縮するかどうかはアーカイブを開いたときの `package.json` で決まるため、圧縮アーカイブを作るには、先に `package.json` だけを保存してから開き直します:
+
+```php
+$archive = new WpressArchive('compressed.wpress', WpressArchive::CREATE);
+$archive->addFromString('package.json', json_encode([
+    'SiteURL' => 'https://example.com',
+    'HomeURL' => 'https://example.com',
+    'Encrypted' => true,
+    'Compression' => ['Enabled' => true, 'Type' => 'gzip'],
+]));
+$archive->close();
+
+$archive = new WpressArchive('compressed.wpress', password: 'secret');
+$archive->addFile('/path/to/dump.sql', 'database.sql');
+$archive->close();
+```
+
 ### 暗号化/圧縮の4パターン
 
-`package.json` の `Encrypted` と `Compression` フィールドに基づいて、自動的に適切な ContentProcessor が選択されます：
+`password` を指定して開くと、`package.json` の `Encrypted` と `Compression` フィールドに基づいて ContentProcessor が選択されます：
 
 | `Encrypted` | `Compression.Enabled` | 処理 | チャンクフォーマット |
 |-------------|----------------------|------|------------------|
@@ -326,11 +379,11 @@ $archive->close();
 - **暗号化**: AES-256-CBC、鍵は `substr(sha1($password, true), 0, 16)`、チャンクごとにランダム IV
 - **圧縮**: `gzcompress()` / `bzcompress()` レベル 9
 - **チャンクサイズ**: 512KB（524,288 bytes）単位で処理
-- **対象外**: `package.json` と `multisite.json` は常に平文
+- **対象外**: ファイル名が `package.json` または `multisite.json` のエントリは、ディレクトリにかかわらず常に平文
 
 ## Metadata 値オブジェクト
 
-`package.json` と `multisite.json` の構造を型安全に扱うための値オブジェクト群です。すべて immutable で `\JsonSerializable` を実装しています。JSON のキーは PascalCase（AI1WM 互換）です。
+`package.json` と `multisite.json` の構造を型安全に扱うための値オブジェクト群です。すべて immutable で `\JsonSerializable` を実装しています。JSON のキーは PascalCase（AI1WM 互換。`ServerInfo` だけは `.htaccess` と `web.config`）です。`fromArray()` で配列から作れます。`PackageMetadata` と `MultisiteMetadata` には `fromJson()` もあり、JSON が不正なら `\JsonException` を投げます。
 
 ### PackageMetadata（package.json）
 
@@ -338,10 +391,7 @@ $archive->close();
 
 ```php
 use WPPack\Component\Wpress\Metadata\PackageMetadata;
-use WPPack\Component\Wpress\Metadata\WordPressInfo;
-use WPPack\Component\Wpress\Metadata\DatabaseInfo;
-use WPPack\Component\Wpress\Metadata\PhpInfo;
-use WPPack\Component\Wpress\Metadata\PluginInfo;
+use WPPack\Component\Wpress\WpressArchive;
 
 // アーカイブから読み取り
 $archive = new WpressArchive('backup.wpress');
@@ -456,7 +506,7 @@ $archive->addFromString('package.json', $json);
 | `compression` | `?CompressionInfo` | `Compression` | 圧縮設定 |
 
 > [!NOTE]
-> `null` のフィールドは `json_encode()` 時に省略されます。AI1WM のフォーマットと互換性を維持するための仕様です。
+> `PackageMetadata` の `null` のフィールドは `json_encode()` 時に省略されます。AI1WM のフォーマットと互換性を維持するための仕様です。
 
 #### サブオブジェクト
 
@@ -491,6 +541,19 @@ $archive->addFromString('package.json', $json);
 | `system` | `System` | OS 名（`PHP_OS`） |
 | `integer` | `Integer` | 整数サイズ（`PHP_INT_SIZE`） |
 
+**PluginInfo**:
+
+| プロパティ | JSON キー | 説明 |
+|-----------|----------|------|
+| `version` | `Version` | AI1WM プラグインのバージョン |
+
+**ServerInfo**:
+
+| プロパティ | JSON キー | 説明 |
+|-----------|----------|------|
+| `htaccess` | `.htaccess` | `.htaccess` の内容（base64） |
+| `webConfig` | `web.config` | `web.config` の内容（base64） |
+
 **ReplaceInfo**:
 
 | プロパティ | JSON キー | 説明 |
@@ -511,6 +574,7 @@ $archive->addFromString('package.json', $json);
 
 ```php
 use WPPack\Component\Wpress\Metadata\MultisiteMetadata;
+use WPPack\Component\Wpress\WpressArchive;
 
 // アーカイブから読み取り
 $archive = new WpressArchive('multisite-backup.wpress');
@@ -588,6 +652,16 @@ $json = json_encode($multisite, JSON_PRETTY_PRINT);
 $archive->addFromString('multisite.json', $json);
 ```
 
+#### MultisiteMetadata フィールド一覧
+
+| プロパティ | 型 | JSON キー | 説明 |
+|-----------|------|----------|------|
+| `network` | `bool` | `Network` | `true` = ネットワーク全体、`false` = 選んだサブサイトのエクスポート |
+| `networks` | `list<array>` | `Networks` | ネットワークの一覧（配列のまま） |
+| `sites` | `list<SiteInfo>` | `Sites` | サイトの一覧 |
+| `plugins` | `list<string>` | `Plugins` | ネットワーク有効化プラグイン |
+| `admins` | `list<string>` | `Admins` | スーパー管理者のユーザー名 |
+
 #### SiteInfo フィールド一覧
 
 | プロパティ | JSON キー | 説明 |
@@ -657,7 +731,7 @@ use WPPack\Component\Wpress\WpressArchive;
 $archive = new WpressArchive('backup.wpress');
 
 // テーマだけ復元
-$archive->extractTo(WP_CONTENT_DIR, filter: 'wp-content/themes/');
+$archive->extractTo(WP_CONTENT_DIR, filter: 'themes/');
 
 // データベースダンプだけ取得
 $sql = $archive->getEntry('database.sql')->getContents();
@@ -674,9 +748,9 @@ use WPPack\Component\Wpress\WpressArchive;
 $archive = new WpressArchive('backup.wpress');
 
 // キャッシュやログを除去してアーカイブを軽量化
-$archive->deleteEntries('wp-content/cache/*');
+$archive->deleteEntries('cache/*');
 $archive->deleteEntries('*.log');
-$archive->deleteEntry('wp-content/debug.log');
+$archive->deleteEntry('debug.log');
 
 $archive->close();
 ```
@@ -716,9 +790,9 @@ $archive = new WpressArchive('/tmp/export.wpress', WpressArchive::CREATE);
 $archive->addFromString('package.json', json_encode($meta, JSON_PRETTY_PRINT));
 
 // 4. wp-content 配下を追加
-$archive->addDirectory(WP_CONTENT_DIR . '/uploads/', 'wp-content/uploads');
-$archive->addDirectory(WP_CONTENT_DIR . '/plugins/', 'wp-content/plugins');
-$archive->addDirectory(WP_CONTENT_DIR . '/themes/', 'wp-content/themes');
+$archive->addDirectory(WP_CONTENT_DIR . '/uploads/', 'uploads');
+$archive->addDirectory(WP_CONTENT_DIR . '/plugins/', 'plugins');
+$archive->addDirectory(WP_CONTENT_DIR . '/themes/', 'themes');
 
 // 5. データベースダンプを追加
 $archive->addFile('/tmp/database.sql', 'database.sql');
@@ -737,6 +811,7 @@ use WPPack\Component\Wpress\Exception\ArchiveException;
 use WPPack\Component\Wpress\Exception\EntryNotFoundException;
 use WPPack\Component\Wpress\Exception\EncryptionException;
 use WPPack\Component\Wpress\Exception\InvalidArgumentException;
+use WPPack\Component\Wpress\WpressArchive;
 
 try {
     $archive = new WpressArchive('backup.wpress', password: 'wrong-password');
@@ -755,25 +830,25 @@ try {
 
 | 例外 | 発生条件 |
 |------|---------|
-| `ArchiveException` | ファイルが開けない、書き込み失敗、フォーマット不正 |
+| `ArchiveException` | アーカイブや追加元のファイルが見つからない・開けない、圧縮データの不正、伸張の失敗、未対応の圧縮形式 |
 | `EntryNotFoundException` | `getEntry()` で指定パスが見つからない |
 | `EncryptionException` | 復号失敗（パスワード不正）、暗号化失敗 |
-| `InvalidArgumentException` | ファイル名やパスが制限を超えている |
+| `InvalidArgumentException` | 追加するエントリのファイル名（255 bytes）やディレクトリパス（4088 bytes）が長すぎる。`close()` のときに投げられる。暗号化/圧縮するアーカイブへの `addFile()` では検査されない |
 
 ## 設計上の特徴
 
 ### メモリ効率
 
-典型的な WordPress サイトのアーカイブには数千〜数万ファイルが含まれます。共有ホスティング等の低メモリ環境でも動作するよう、以下の設計を採用しています：
+典型的な WordPress サイトのアーカイブには数千〜数万ファイルが含まれます。アーカイブ全体をメモリに載せることはありませんが、操作によっては 1 エントリ全体がメモリに載ります：
 
 | 操作 | 方針 |
 |------|------|
 | `getEntries()` | **ジェネレータ**: エントリを1つずつ yield。全インデックスをメモリに保持しない |
 | `getEntry()` / `count()` | 遅延インデックス構築（ヘッダーのみ走査、コンテンツは読まない） |
-| `extractTo()` | `stream_copy_to_stream()` でチャンクコピー |
-| `addFile()` | 平文時は 8KB チャンクでストリーミング書き込み |
+| `getContents()` / `getStream()` / `extractTo()` | 1 エントリ全体をメモリに読み込む |
+| `addFile()` | 平文時は 8KB チャンクでストリーミング書き込み。暗号化/圧縮時はファイル全体をメモリに読み込む |
 | `addDirectory()` | `RecursiveDirectoryIterator` でイテレータのまま走査 |
-| 暗号化/圧縮 | 512KB チャンク単位で処理。チャンクごとに完結 |
+| 暗号化/圧縮 | 512KB チャンク単位で変換。変換前後のデータはエントリ全体をメモリに保持する |
 
 ### 書き込み最適化
 
@@ -844,8 +919,10 @@ try {
 ## 依存関係
 
 ### 必須
-なし（PHP 標準関数のみ）
+- PHP 8.2 以上
+- WordPress 7.2 以上（`wordpress/core-implementation: ^7.2`）
 
 ### オプション（暗号化/圧縮利用時）
 - `ext-openssl` — AES-256-CBC 暗号化
-- `ext-bz2` — bzip2 圧縮（gzip は標準で利用可能）
+- `ext-zlib` — gzip 圧縮
+- `ext-bz2` — bzip2 圧縮

@@ -1,10 +1,12 @@
-## Named Hook アトリビュート
+# Theme Named Hook アトリビュート
+
+[English](../../../components/hook/theme.md) | 日本語
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Theme/Subscriber/`
 
-### アセット管理フック
+## アセット管理フック
 
-#### #[WpEnqueueScriptsAction(priority?: int = 10)]
+### #[WpEnqueueScriptsAction(priority?: int = 10)]
 
 **WordPress フック:** `wp_enqueue_scripts`
 
@@ -23,7 +25,7 @@ class ThemeAssets
 }
 ```
 
-#### #[WpPrintStylesAction(priority?: int = 10)]
+### #[WpPrintStylesAction(priority?: int = 10)]
 
 **WordPress フック:** `wp_print_styles`
 
@@ -45,7 +47,7 @@ class ThemeInlineStyles
 }
 ```
 
-#### #[WpPrintScriptsAction(priority?: int = 10)]
+### #[WpPrintScriptsAction(priority?: int = 10)]
 
 **WordPress フック:** `wp_print_scripts`
 
@@ -67,9 +69,9 @@ class ThemeInlineScripts
 }
 ```
 
-### テンプレートと出力フック
+## テンプレートと出力フック
 
-#### #[WpHeadAction(priority?: int = 10)] / #[WpFooterAction(priority?: int = 10)] / #[WpBodyOpenAction(priority?: int = 10)]
+### #[WpHeadAction(priority?: int = 10)] / #[WpFooterAction(priority?: int = 10)] / #[WpBodyOpenAction(priority?: int = 10)]
 
 ```php
 use WPPack\Component\Hook\Attribute\Theme\Action\WpHeadAction;
@@ -98,9 +100,9 @@ class ThemeOutput
 }
 ```
 
-### カスタマイザーフック
+## カスタマイザーフック
 
-#### #[CustomizeRegisterAction(priority?: int = 10)]
+### #[CustomizeRegisterAction(priority?: int = 10)]
 
 **WordPress フック:** `customize_register`
 
@@ -135,7 +137,7 @@ class ThemeCustomizer
 }
 ```
 
-#### #[CustomizePreviewInitAction(priority?: int = 10)]
+### #[CustomizePreviewInitAction(priority?: int = 10)]
 
 **WordPress フック:** `customize_preview_init`
 
@@ -160,9 +162,9 @@ class ThemeCustomizer
 }
 ```
 
-### フィルターフック
+## フィルターフック
 
-#### #[BodyClassFilter(priority?: int = 10)] / #[PostClassFilter(priority?: int = 10)]
+### #[BodyClassFilter(priority?: int = 10)] / #[PostClassFilter(priority?: int = 10)]
 
 ```php
 use WPPack\Component\Hook\Attribute\Theme\Filter\BodyClassFilter;
@@ -186,7 +188,7 @@ class ThemeBodyClass
 }
 ```
 
-#### #[ScriptLoaderTagFilter(priority?: int = 10)] / #[StyleLoaderTagFilter(priority?: int = 10)]
+### #[ScriptLoaderTagFilter(priority?: int = 10)] / #[StyleLoaderTagFilter(priority?: int = 10)]
 
 ```php
 use WPPack\Component\Hook\Attribute\Theme\Filter\ScriptLoaderTagFilter;
@@ -237,5 +239,4 @@ class ThemePerformance
 
 > [!NOTE]
 > `after_setup_theme` フックは Hook コンポーネントの [`AfterSetupThemeAction`](../hook/README.md) を使用してください。
-> `widgets_init` フックの Named Hook は現在実装されていません。汎用の `#[Action('widgets_init')]` を使用してください。
-```
+> `widgets_init` フックは [`WidgetsInitAction`](./widget.md) を使用してください。

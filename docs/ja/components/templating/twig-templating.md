@@ -1,5 +1,7 @@
 # TwigTemplating ブリッジ
 
+[English](../../../components/templating/twig-templating.md) | 日本語
+
 **パッケージ:** `wppack/twig-templating`
 **名前空間:** `WPPack\Component\Templating\Bridge\Twig\`
 **Category:** Presentation
@@ -68,6 +70,7 @@ $html = $chain->render('pages/about', ['title' => 'About']);
 `Twig\Environment` を適切な設定で生成するファクトリです。
 
 ```php
+use WPPack\Component\Templating\Bridge\Twig\Extension\WordPressExtension;
 use WPPack\Component\Templating\Bridge\Twig\TwigEnvironmentFactory;
 
 $factory = new TwigEnvironmentFactory(
@@ -89,13 +92,17 @@ $twig = $factory->create();
 | `autoescape` | `'html'` | 自動エスケープ戦略 |
 | `strict_variables` | `true` | 未定義変数で例外を投げる |
 
+`options` には `Twig\Environment` のオプションを渡せます。同じキーはデフォルトを上書きします。
+
 ### テンプレート検索パス
 
-WordPress 環境では、以下の順序でテンプレートを検索します:
+以下の順序でテンプレートを検索します:
 
 1. 子テーマディレクトリ（`get_stylesheet_directory()`）
 2. 親テーマディレクトリ（`get_template_directory()`）
 3. `$paths` で指定したカスタムパス
+
+`$paths` に存在しないディレクトリを指定すると、`create()` で `Twig\Error\LoaderError` がスローされます。
 
 ## WordPressExtension
 
@@ -109,9 +116,10 @@ WordPress のエスケープ関数やテンプレート関数を Twig フィル�
 | `esc_attr` | `Escaper::attr()` | `{{ value\|esc_attr }}` |
 | `esc_url` | `Escaper::url()` | `{{ url\|esc_url }}` |
 | `esc_js` | `Escaper::js()` | `{{ name\|esc_js }}` |
-| `wp_kses_post` | `wp_kses_post()` | `{{ content\|wp_kses_post }}` |
+| `esc_textarea` | `Escaper::textarea()` | `{{ text\|esc_textarea }}` |
+| `wp_kses_post` | `Sanitizer::ksesPost()` | `{{ content\|wp_kses_post }}` |
 
-`Escaper` が注入されている場合はそちらに委譲し、未注入時は WordPress 関数に直接委譲します。
+`Escaper`（`wppack/escaper`）と `Sanitizer`（`wppack/sanitizer`）はコンストラクタで差し替えられます。省略時はデフォルトのインスタンスが使われます。
 
 ### 関数
 
@@ -159,6 +167,14 @@ $builder->addServiceProvider(new TwigTemplatingServiceProvider(
 ));
 ```
 
+`TwigTemplatingServiceProvider` は登録時に `PhpRenderer` の有無を調べるため、`TemplatingServiceProvider` の後に登録してください。
+
+| パラメータ | デフォルト | 説明 |
+|---|---|---|
+| `paths` | `[]` | テンプレート検索パス |
+| `twigOptions` | `[]` | `TwigEnvironmentFactory` に渡す Twig オプション |
+| `useChainRenderer` | `true` | `PhpRenderer` が登録済みの場合に `ChainRenderer` で統合する |
+
 ### 登録されるサービス
 
 | サービス | 説明 |
@@ -167,7 +183,7 @@ $builder->addServiceProvider(new TwigTemplatingServiceProvider(
 | `TwigEnvironmentFactory` | `Twig\Environment` ファクトリ |
 | `Twig\Environment` | Twig 環境（factory 経由で生成） |
 | `TwigRenderer` | Twig テンプレートレンダラー |
-| `ChainRenderer` | PhpRenderer + TwigRenderer 統合（PhpRenderer 登録済みの場合） |
+| `ChainRenderer` | PhpRenderer + TwigRenderer 統合（PhpRenderer 登録済みで `useChainRenderer: true` の場合） |
 | `TemplateRendererInterface` | ChainRenderer or TwigRenderer へのエイリアス |
 
 ### 動作パターン
@@ -191,7 +207,8 @@ $builder->addServiceProvider(new TwigTemplatingServiceProvider(
 ### 必須
 - **wppack/templating** ^1.0 — テンプレートレンダラーインターフェース
 - **twig/twig** ^3.0 — Twig テンプレートエンジン
+- **wppack/escaper** ^1.0 — WordPress エスケープ関数ラッパー（WordPressExtension で利用）
+- **wppack/sanitizer** ^1.0 — `wp_kses_post` フィルタの委譲先（WordPressExtension で利用）
 
 ### 推奨
-- **wppack/escaper** — WordPress エスケープ関数ラッパー（WordPressExtension で利用）
 - **wppack/dependency-injection** — DI コンテナ統合

@@ -1,5 +1,7 @@
 # MonologLogger コンポーネント
 
+[English](../../../components/logger/monolog-logger.md) | 日本語
+
 **パッケージ:** `wppack/monolog-logger`
 **名前空間:** `WPPack\Component\Logger\Bridge\Monolog\`
 **Category:** Substrate (Observability)
@@ -76,14 +78,19 @@ public function __construct(
 ### チャンネルベースロギング
 
 ```php
+use Monolog\Handler\ErrorLogHandler as MonologErrorLogHandler;
+use WPPack\Component\Logger\Bridge\Monolog\MonologLoggerFactory;
+
 $factory = new MonologLoggerFactory(
     defaultHandlers: [new MonologErrorLogHandler()],
 );
 
-// MonologHandler を通じてチャンネルが自動的に伝播
+// チャンネル名ごとに Monolog\Logger を生成（同じ名前なら同じインスタンスを返す）
 $appLogger = $factory->create('app');
 $securityLogger = $factory->create('security');
 ```
+
+`MonologHandler` を使う場合は、WPPack の `LoggerFactory` で指定したチャンネル名がそのまま Monolog のチャンネル名になります。
 
 ## DI コンテナ統合
 
@@ -118,6 +125,8 @@ $logger = $container->get(\Psr\Log\LoggerInterface::class);
 $logger->info('Hello World');
 ```
 
+`LoggerFactory` が登録されていない状態で `MonologLoggerServiceProvider` を登録すると `\LogicException` が発生します。
+
 ### ServiceProvider コンストラクタ
 
 ```php
@@ -143,6 +152,7 @@ use Monolog\Handler\ErrorLogHandler as MonologErrorLogHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\RotatingFileHandler;
 use Monolog\Level;
+use WPPack\Component\Logger\Bridge\Monolog\DependencyInjection\MonologLoggerServiceProvider;
 
 // PHP error_log() に出力
 $provider = new MonologLoggerServiceProvider(
@@ -174,4 +184,4 @@ $provider = new MonologLoggerServiceProvider(
 |-------|------|
 | `MonologHandler` | WPPack `HandlerInterface` 実装。Monolog へのブリッジ |
 | `MonologLoggerFactory` | Monolog ロガーインスタンスの生成ファクトリ |
-| `MonologLoggerServiceProvider` | DI コンテナ統合用サービスプロバイダ |
+| `DependencyInjection\MonologLoggerServiceProvider` | DI コンテナ統合用サービスプロバイダ |

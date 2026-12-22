@@ -679,7 +679,7 @@ $headers->add('X-Custom', "value\r\nBcc: attacker@evil.com");
 
 **TLS by default** — `smtp://` uses port 587 (STARTTLS) and `smtps://` uses port 465 (SSL/TLS) by default.
 
-> Details: [Mailer security guide](../ja/components/mailer/security.md) (Japanese)
+> Details: [Mailer security guide](../components/mailer/security.md)
 
 ### ⚠ Developer Responsibilities
 
@@ -808,7 +808,7 @@ Signatures, InResponseTo and the rest are always validated, whatever the setting
 
 **CrossSiteRedirector** (multisite SSO) redirects only to the domains of sites in the network and to the hosts given in `allowedHosts`. It never sends from an HTTPS site to HTTP. For OAuth, it passes a single-use token with an HMAC signature that is valid for 120 seconds, and also checks that it comes from the browser that started the login. For SAML, it passes the received Response to the ACS of the target site, which validates it again.
 
-> Details: [OAuth Security](../ja/components/security/oauth-security.md) (Japanese) / [SAML Security](../ja/components/security/saml-security.md) (Japanese)
+> Details: [OAuth Security](../components/security/oauth-security.md) / [SAML Security](../components/security/saml-security.md)
 
 ### ⚠ Developer Responsibilities
 

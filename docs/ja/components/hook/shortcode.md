@@ -1,10 +1,12 @@
-## Named Hook アトリビュート
+# Shortcode Named Hook アトリビュート
+
+[English](../../../components/hook/shortcode.md) | 日本語
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Shortcode/Subscriber/`
 
 ショートコード関連の WordPress フックに対応する Named Hook Attributes を提供します。
 
-### フィルター
+## フィルター
 
 | Attribute | 追加パラメータ | WordPress フック |
 |-----------|--------------|-----------------|
@@ -14,7 +16,9 @@
 | `#[NoTexturizeShortcodesFilter]` | - | `no_texturize_shortcodes` |
 | `#[StripShortcodesTagNamesFilter]` | - | `strip_shortcodes_tag_names` |
 
-### 使用例
+> [!NOTE]
+> `strip_shortcodes_tag_names` は WordPress コアが発火しないフックです。`strip_shortcodes()` が発火するフックは `strip_shortcodes_tagnames` で、汎用の `#[Filter('strip_shortcodes_tagnames')]` で登録できます。
+## 使用例
 
 ```php
 use WPPack\Component\Hook\Attribute\Shortcode\Filter\ShortcodeAttsFilter;

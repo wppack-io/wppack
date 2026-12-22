@@ -171,7 +171,7 @@ define('CACHE_DSN', 'redis:?host[node1:6379]&host[node2:6379]&redis_cluster=1');
 define('CACHE_DSN', 'redis:?host[sentinel1:26379]&host[sentinel2:26379]&redis_sentinel=mymaster');
 ```
 
-For the other options, see [Redis Cache Bridge](../ja/components/cache/redis-cache.md#dsn-オプション) (Japanese).
+For the other options, see [Redis Cache Bridge](../components/cache/redis-cache.md#dsn-options).
 
 ### ElastiCache IAM authentication
 
@@ -312,10 +312,11 @@ If the extension does not support the specified algorithm, or if you use Predis,
 With `WPPACK_CACHE_HASH_ALLOPTIONS=true`, the `alloptions` of WordPress (all autoloaded options) are managed as the Redis HASH data type. The caches of `notoptions` and of the network options on multisite are covered as well:
 
 - **Benefit**: Options can be updated one at a time, which improves memory efficiency and write performance
+- **Limit**: The HASH is written when an autoloaded option is updated or deleted. On an empty cache WordPress stores `alloptions` with `wp_cache_add()`, which writes an ordinary string, so the strategy has no effect until then. With Predis, reading that string as a HASH throws an exception; use ext-redis or Relay with this option
 - **Requirement**: The adapter implements `HashableAdapterInterface` (all Redis adapters do)
 
 ## Related documentation
 
-- [Cache component](../ja/components/cache/README.md) (Japanese)
-- [Redis Cache Bridge](../ja/components/cache/redis-cache.md) (Japanese)
-- [ElastiCache authentication](../ja/components/cache/elasticache-auth.md) (Japanese)
+- [Cache component](../components/cache/README.md)
+- [Redis Cache Bridge](../components/cache/redis-cache.md)
+- [ElastiCache authentication](../components/cache/elasticache-auth.md)

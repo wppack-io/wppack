@@ -105,7 +105,7 @@ commit.
 ### Named Hook Conventions
 
 All Named Hook attributes are centralized in the Hook component.
-Details: [docs/ja/components/hook/named-hook-conventions.md](docs/ja/components/hook/named-hook-conventions.md).
+Details: [docs/components/hook/named-hook-conventions.md](docs/components/hook/named-hook-conventions.md).
 
 - Namespace: `WPPack\Component\Hook\Attribute\{ComponentName}\Action\` / `Filter\`
 - Directory: `src/Component/Hook/src/Attribute/{ComponentName}/Action/` / `Filter/`
@@ -168,6 +168,9 @@ time. Apply pre-emptively when touching the listed surface:
 
 ### Consistency Checks for Documentation & Component Updates
 
+- **When changing code**: the docs always match the current code. Search
+  `docs/` and the package README for what you changed, and update both
+  languages in the same commit, without being asked.
 - **When updating documentation**: English is `docs/`, Japanese is
   `docs/ja/` at the same path; change both together
   ([coding-standards § Documentation Languages](coding-standards.md#documentation-languages)).

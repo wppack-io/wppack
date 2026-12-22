@@ -1,10 +1,12 @@
 # Setting コンポーネント
 
+[English](../../../components/setting/README.md) | 日本語
+
 **パッケージ:** `wppack/setting`
 **名前空間:** `WPPack\Component\Setting\`
 **Category:** Admin
 
-WordPress Settings API をモダンな PHP で扱うためのコンポーネントです。クラス定義だけで設定ページ・セクション・フィールドが自動登録されます。
+WordPress Settings API をモダンな PHP で扱うためのコンポーネントです。設定ページ・セクション・フィールドをクラスで定義し、`SettingsRegistry` で登録します。
 
 ## インストール
 
@@ -23,7 +25,7 @@ composer require wppack/setting
 | `FieldDefinition` | フィールド定義（値オブジェクト） |
 | `SettingsRenderer` | ページ・フィールドテンプレートの統合レンダラー |
 | `ValidationContext` | バリデーションエラー・警告・情報の通知 |
-| `SettingsRegistry` | 設定ページの自動登録レジストリ |
+| `SettingsRegistry` | 設定ページの登録レジストリ |
 
 ## 基本コンセプト
 
@@ -98,6 +100,10 @@ class MyPluginSettings extends AbstractSettingsPage
 クラスレベルのアトリビュートで設定ページのメタデータを定義します。
 
 ```php
+use WPPack\Component\Admin\Attribute\AdminScope;
+use WPPack\Component\Setting\AbstractSettingsPage;
+use WPPack\Component\Setting\Attribute\AsSettingsPage;
+
 #[AsSettingsPage(
     slug: 'my-plugin',            // ページスラグ（必須）
     label: 'My Plugin Settings',  // ページタイトル（必須）
@@ -109,12 +115,17 @@ class MyPluginSettings extends AbstractSettingsPage
     position: null,               // メニュー位置
     scope: AdminScope::Site,      // 登録先スコープ（Site / Network / Auto）
 )]
-// 権限チェック: #[IsGranted('manage_options')]（デフォルト）
+class MyPluginSettings extends AbstractSettingsPage { /* ... */ }
 ```
+
+ページの表示に必要な権限は `#[IsGranted]`（`WPPack\Component\Role\Attribute\IsGranted`）で指定します。デフォルトは `'manage_options'` です。
+
+> [!NOTE]
+> `#[IsGranted]` はページの表示だけに適用されます。保存先の `options.php` は `manage_options` を要求するため、ほかの権限で保存を許可するには WordPress の `option_page_capability_{optionGroup}` フィルターで同じ権限を返します。
 
 ### AbstractSettingsPage
 
-設定ページの基底クラスです。`configure()` メソッドでセクション・フィールドを定義します。
+設定ページの基底クラスです。`configure()` メソッドでセクション・フィールドを定義します。コンストラクタがアトリビュートを読み取るため、サブクラスでコンストラクタを定義する場合は `parent::__construct()` を呼び出してください。
 
 #### 必須メソッド
 
@@ -122,15 +133,16 @@ class MyPluginSettings extends AbstractSettingsPage
 
 #### オプションメソッド
 
-- `__invoke(): string` — ページレンダリング（デフォルトは `SettingsRenderer` に委譲して出力をキャプチャ）
+- `__invoke(): string` — ページレンダリング。定義すると戻り値がページとして出力されます（定義しない場合は `SettingsRenderer::renderPage()` が出力）
 - `sanitize(array $input): array` — サニタイズ（型変換・正規化）
 - `validate(array $input, ValidationContext $context): array` — バリデーション（エラー通知）
 - `createRenderer(): SettingsRenderer` — レンダラーの生成（サブクラスでオーバーライド可能）
 
 #### ヘルパーメソッド
 
-- `getOption(string $key, mixed $default = null): mixed` — 保存されたオプション値の取得
+- `getOption(string $key, mixed $default = null): mixed` — 保存されたオプション値の取得（`OptionManager` が必要）
 - `getRenderer(): SettingsRenderer` — レンダラーインスタンスの取得（遅延初期化）
+- `render(string $template, array $context = []): string` — テンプレートのレンダリング（[Templating 連携](#templating-連携)）
 
 ### SettingsConfigurator
 
@@ -145,7 +157,7 @@ protected function configure(SettingsConfigurator $settings): void
         ->number('cache_ttl', 'Cache TTL', min: 0, step: 60, description: 'Seconds')
         ->select('log_level', 'Log Level', choices: ['debug' => 'Debug', 'info' => 'Info']);
 
-    $settings->section('advanced', 'Advanced', fn () => echo '<p>Description</p>')
+    $settings->section('advanced', 'Advanced', fn() => print('<p>Description</p>'))
         ->textarea('bio', 'Bio', rows: 5)
         ->field('special', 'Special', fn(array $args) => printf('<div>Custom</div>'));
 }
@@ -178,9 +190,14 @@ $settings->section('general', 'General')
     // クロージャ → そのまま使用（レンダラーを通さない）
     ->field('special', 'Special', fn(array $args) => printf('Custom HTML'))
     // 文字列 → レンダラーの同名メソッドに委譲
-    ->field('content', 'Content', 'wysiwyg')    // → renderer->wysiwyg(context)
-    ->field('color', 'Theme Color', 'color');    // → renderer->color(context)
+    ->field('content', 'Content', 'wysiwyg', [  // → renderer->wysiwyg(context)
+        'id' => 'content',
+        'name' => $this->optionName . '[content]',
+        'default' => '',
+    ]);
 ```
+
+文字列を渡す場合、第 4 引数の配列がレンダラーメソッドの `$context` になり、保存済みの値が `value` キーに追加されます。値は `id` キーで検索し、保存されていなければ `default` を使います。`id` と `name` は自動では設定されません。レンダラーに同名のメソッドがない場合は `\LogicException` がスローされます。
 
 ### 2段階サニタイズ/バリデーション パイプライン
 
@@ -245,10 +262,13 @@ protected function validate(array $input, ValidationContext $context): array
 
 ### SettingsRegistry
 
-設定ページを WordPress に自動登録します。`admin_menu` と `admin_init` フックに自動的にバインドします。
+設定ページを WordPress に登録します。`admin_menu`（ネットワーク管理画面では `network_admin_menu`）と `admin_init` フックにバインドします。組み込みフィールドタイプ、`getOption()`、`validate()` は `OptionManager` を必要とし、渡していない場合は `\LogicException` がスローされます。
 
 ```php
-$registry = new SettingsRegistry();
+use WPPack\Component\Option\OptionManager;
+use WPPack\Component\Setting\SettingsRegistry;
+
+$registry = new SettingsRegistry(new OptionManager());
 $registry->register(new MyPluginSettings());
 // admin_menu → addMenuPage() が自動呼び出し
 // admin_init → initSettings() が自動呼び出し
@@ -269,13 +289,16 @@ $registry->register(new MyPluginSettings());
 class MyPluginSettings extends AbstractSettingsPage { /* ... */ }
 ```
 
+WordPress が保存完了やバリデーションの通知を自動で表示するのは、親メニューが `options-general.php` のページだけです。それ以外のページでは、カスタムレンダラーの `renderHeader()` で `settings_errors()` を呼び出してください。
+
 ### SettingsRenderer
 
-ページとフィールドのテンプレートを一つのクラスに集約するレンダラーです。`AbstractSettingsPage::__invoke()` はデフォルトで `SettingsRenderer::renderPage()` の出力をキャプチャして返します。
+ページとフィールドのテンプレートを一つのクラスに集約するレンダラーです。ページクラスが `__invoke()` を定義していない場合、`SettingsRenderer::renderPage()` がページを出力します。`renderPage()` は `renderHeader()`、`renderForm()`、`renderFooter()` を順に呼び出します。
 
 デフォルトの `SettingsRenderer` は WordPress Admin 標準のHTMLを出力します。サブクラス化してプラグインごとにカスタマイズできます。
 
 ```php
+use WPPack\Component\Setting\AbstractSettingsPage;
 use WPPack\Component\Setting\SettingsRenderer;
 
 class MyPluginRenderer extends SettingsRenderer
@@ -327,21 +350,25 @@ class MyPluginSettings extends AbstractSettingsPage
         $settings->section('general', 'General')
             ->text('api_key', 'API Key')               // MyPluginRenderer::text()
             ->checkbox('debug', 'Debug Mode')            // SettingsRenderer::checkbox()（デフォルト）
-            ->field('content', 'Content', 'wysiwyg');    // MyPluginRenderer::wysiwyg()
+            ->field('content', 'Content', 'wysiwyg', [   // MyPluginRenderer::wysiwyg()
+                'id' => 'content',
+                'name' => $this->optionName . '[content]',
+                'default' => '',
+            ]);
     }
 }
 ```
 
 ### Templating 連携
 
-`SettingsRegistry` に `TemplateRendererInterface` を渡すと、登録時に各ページへ自動注入されます。`render()` ショートカットメソッドで `__invoke()` をオーバーライドし、テンプレートベースのレンダリングに切り替えることができます。
+`SettingsRegistry` に `TemplateRendererInterface` を渡すと、登録時に各ページへ自動注入されます。`__invoke()` を定義して `render()` ショートカットメソッドを呼び出すと、テンプレートベースのレンダリングに切り替えることができます。レンダラーが注入されていない状態で `render()` を呼ぶと `\LogicException` がスローされます。
 
 ```php
+use WPPack\Component\Option\OptionManager;
 use WPPack\Component\Setting\SettingsRegistry;
-use WPPack\Component\Templating\TemplateRendererInterface;
 
 // Registry に TemplateRendererInterface を渡す
-$registry = new SettingsRegistry($renderer);
+$registry = new SettingsRegistry(new OptionManager(), $renderer);
 $registry->register(new MyPluginSettings());
 ```
 
@@ -365,14 +392,16 @@ class MyPluginSettings extends AbstractSettingsPage
 }
 ```
 
-> デフォルトの `__invoke()` は `SettingsRenderer::renderPage()` の出力を `ob_start()` でキャプチャして返します。`render()` ショートカットを使う場合は `__invoke()` をオーバーライドして Templating ベースのレンダリングに置き換えます。
+> `__invoke()` を定義すると `SettingsRenderer::renderPage()` は呼ばれません。テンプレート側で `settings_fields()`、`do_settings_sections()`、`submit_button()` を含むフォームを出力してください。
 
-## Network Admin Support
+## ネットワーク管理画面のサポート
 
-`AsSettingsPage` also accepts the `scope` parameter using `AdminScope` from the Admin component:
+`AsSettingsPage` も、Admin コンポーネントの `AdminScope` を使った `scope` パラメータを受け付けます。
 
 ```php
 use WPPack\Component\Admin\Attribute\AdminScope;
+use WPPack\Component\Setting\AbstractSettingsPage;
+use WPPack\Component\Setting\Attribute\AsSettingsPage;
 
 #[AsSettingsPage(
     slug: 'my-plugin',
@@ -383,9 +412,12 @@ use WPPack\Component\Admin\Attribute\AdminScope;
 class MyPluginSettings extends AbstractSettingsPage { /* ... */ }
 ```
 
-When `AdminScope::Auto` is used, the settings page is automatically registered in either the site admin or network admin based on the plugin's network activation status. The parent menu auto-adjustment (`options-general.php` to `settings.php`) also applies.
+`AdminScope::Auto` の場合、`SettingsRegistry::register()` の第 2 引数で登録先が決まります。プラグインの `boot()` で `$registry->register($page, $this->isNetworkActivated())` のように呼び出します。親メニューの自動調整（`options-general.php` から `settings.php`）も適用されます。
 
-For details on `AdminScope`, auto-detection via `isNetworkActivated()`, and parent menu adjustment, see the [Admin component documentation](../admin/).
+> [!NOTE]
+> ネットワーク管理画面では、標準のフォームで値を保存できません。フォームの送信先 `options.php` がネットワーク管理画面には存在しないためです。`SettingsRenderer::renderForm()` をオーバーライドし、送信先と保存処理を用意してください。`getOption()` と `ValidationContext::oldValue()` はネットワークオプションではなく現在のサイトのオプションを読み取ります。
+
+`AdminScope`、`isNetworkActivated()` による判定、親メニューの調整の詳細は [Admin コンポーネントのドキュメント](../admin/README.md)を参照してください。
 
 ## Named Hook アトリビュート
 
@@ -395,7 +427,7 @@ For details on `AdminScope`, auto-detection via `isNetworkActivated()`, and pare
 
 - 設定は通常の WordPress 管理画面ページとして表示
 - **WordPress のユーザーロールと権限**と互換性あり
-- **マルチサイトネットワーク**でのネットワーク全体の設定に対応
+- **マルチサイトネットワーク**のネットワーク管理画面へのページ登録に対応
 - **WordPress Settings API**との互換性を維持
 - **WordPress 管理画面のカラースキーム**とレスポンシブデザインに対応
 
@@ -416,6 +448,13 @@ src/
 
 ## 依存関係
 
+### 必須
+- **Admin コンポーネント** (`wppack/admin`) - `AdminScope`
+- **Option コンポーネント** (`wppack/option`) - `OptionManager` によるオプションの読み取り
+- **Role コンポーネント** (`wppack/role`) - `#[IsGranted]` による権限の指定
+- **HttpFoundation コンポーネント** (`wppack/http-foundation`)
+
 ### 推奨
-- **Hook コンポーネント** - Named Hook アトリビュートの利用
-- **Option コンポーネント** - 拡張された設定ストレージ
+- **Templating コンポーネント** (`wppack/templating`) - `render()` によるテンプレートレンダリング
+- **Escaper コンポーネント** (`wppack/escaper`) - `SettingsRenderer` のコンストラクタに渡すと、エスケープを委譲
+- **Hook コンポーネント** (`wppack/hook`) - Named Hook アトリビュートの利用

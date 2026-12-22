@@ -1,16 +1,20 @@
 # NavigationMenu コンポーネント
 
+[English](../../../components/navigation-menu/README.md) | 日本語
+
 **パッケージ:** `wppack/navigation-menu`
 **名前空間:** `WPPack\Component\NavigationMenu\`
 **Category:** Content
 
-WordPress のメニュー関数 `register_nav_menus()` / `wp_nav_menu()` をモダンな PHP でラップし、メニューロケーション自動登録とメニュー関連の Named Hook アトリビュートを提供するコンポーネントです。
+WordPress のメニュー関数 `register_nav_menus()` / `unregister_nav_menu()` をモダンな PHP でラップし、メニューロケーションをまとめて登録・管理するコンポーネントです。メニュー関連の WordPress フックは、Hook コンポーネントの Named Hook アトリビュートで利用します。
 
 ## インストール
 
 ```bash
 composer require wppack/navigation-menu
 ```
+
+Named Hook アトリビュートを使う場合は、`wppack/hook` も必要です。
 
 ## 基本コンセプト
 
@@ -47,10 +51,12 @@ wp_nav_menu([
 ### After（WPPack）
 
 ```php
-use WPPack\Component\Hook\Attribute\AfterSetupThemeAction;
+use WPPack\Component\Hook\Attribute\Action\AfterSetupThemeAction;
+use WPPack\Component\Hook\Attribute\AsHookSubscriber;
 use WPPack\Component\Hook\Attribute\NavigationMenu\Filter\WpNavMenuItemsFilter;
 use WPPack\Component\NavigationMenu\MenuRegistry;
 
+#[AsHookSubscriber]
 class NavigationManager
 {
     public function __construct(
@@ -77,6 +83,8 @@ class NavigationManager
 }
 ```
 
+テンプレートでのメニューの出力には、WordPress の `wp_nav_menu()` をそのまま使います。
+
 ## 主要クラス
 
 | クラス | 説明 |
@@ -86,7 +94,7 @@ class NavigationManager
 
 ## MenuLocationProviderInterface
 
-DI コンテナで auto-tag し、`MenuRegistry` に自動収集されるパターンです。
+メニューロケーションの定義をクラスにまとめるためのインターフェースです。実装したクラスは `MenuRegistry::addProvider()` に渡します。DI コンテナによる自動収集は行われません。
 
 ```php
 use WPPack\Component\NavigationMenu\MenuLocationProviderInterface;
@@ -110,22 +118,25 @@ class ThemeMenuProvider implements MenuLocationProviderInterface
 
 ### プロバイダー経由の一括登録
 
-`addProvider()` でプロバイダーを収集し、`register()` で `after_setup_theme` のタイミングに一括登録します。
+`addProvider()` でプロバイダーを追加し、`register()` で一括登録します。`register()` は `after_setup_theme` フックで呼び出してください。
 
 ```php
 use WPPack\Component\NavigationMenu\MenuRegistry;
 
 $registry = new MenuRegistry();
 $registry->addProvider(new ThemeMenuProvider());
-$registry->register(); // register_nav_menus() が呼ばれる
+
+add_action('after_setup_theme', $registry->register(...)); // register_nav_menus() が呼ばれる
 ```
 
 ### 直接登録
 
 ```php
-use WPPack\Component\Hook\Attribute\AfterSetupThemeAction;
+use WPPack\Component\Hook\Attribute\Action\AfterSetupThemeAction;
+use WPPack\Component\Hook\Attribute\AsHookSubscriber;
 use WPPack\Component\NavigationMenu\MenuRegistry;
 
+#[AsHookSubscriber]
 class MenuManager
 {
     public function __construct(
@@ -156,11 +167,17 @@ $registry->hasLocation(string $location): bool
 $registry->all(): array           // ['location' => 'description']
 ```
 
+`hasLocation()` と `all()` が返すのは、この `MenuRegistry` で登録したロケーションだけです。プロバイダーのロケーションは、`register()` を呼んだ後に含まれます。
+
 ## Hook アトリビュート
 
 → 詳細は [Hook コンポーネント — NavigationMenu](../hook/navigation-menu.md) を参照してください。
 
 ## 依存関係
 
+### 必須
+- なし（WordPress のメニュー API のみで動作）
+
 ### 推奨
+- **Hook コンポーネント** - Named Hook アトリビュート用
 - **Theme コンポーネント** - テーマ統合

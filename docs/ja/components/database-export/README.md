@@ -1,5 +1,7 @@
 # DatabaseExport コンポーネント
 
+[English](../../../components/database-export/README.md) | 日本語
+
 **パッケージ:** `wppack/database-export`
 **名前空間:** `WPPack\Component\DatabaseExport\`
 **Category:** Data
@@ -39,7 +41,7 @@ TableFilter（WordPress テーブルフィルタ）
     ↓ 対象テーブル
 DatabaseExporter
     ↓ バッチ SELECT でデータ読み取り
-RowTransformer（WordPress 固有の変換）
+RowTransformer（WordPress 固有の変換、任意）
     ↓ 行データ
 ExportWriter（フォーマット別出力）
     └── WpressSqlWriter (MySQL SQL)
@@ -49,18 +51,18 @@ ExportWriter（フォーマット別出力）
 
 ## SchemaReader
 
-各エンジンのスキーマを MySQL 互換 CREATE TABLE SQL に変換する。
+各エンジンのスキーマを MySQL 互換 CREATE TABLE SQL に変換する。SQLite と PostgreSQL では、カラムの型、`NOT NULL`、`AUTO_INCREMENT`、主キーだけを出力する。`DEFAULT` と、主キー以外のインデックスは含まれない。
 
 | SchemaReader | エンジン | スキーマ取得方法 |
 |-------------|--------|---------------|
 | `MySQLSchemaReader` | MySQL / MariaDB | `SHOW CREATE TABLE`（Database コア） |
-| `MariadbSchemaReader` | MariaDB | `MySQLSchemaReader` 継承（Database コア） |
-| `SqliteSchemaReader` | SQLite | `PRAGMA table_info` + `_mysql_data_types_cache`（Bridge/Sqlite） |
-| `PostgreSQLSchemaReader` | PostgreSQL / DSQL | `information_schema.columns` + `pg_index`（Bridge/PostgreSQL） |
+| `MariadbSchemaReader` | MariaDB | `MySQLSchemaReader` 継承。`VECTOR` をバイナリとして扱う（Database コア） |
+| `SqliteSchemaReader` | SQLite | `PRAGMA table_info`（Bridge/Sqlite） |
+| `PostgreSQLSchemaReader` | PostgreSQL / DSQL | `information_schema`（Bridge/PostgreSQL） |
 
 ### SQLite → MySQL 型変換
 
-SQLite の `_mysql_data_types_cache` テーブル（クエリ変換時に自動作成）から元の MySQL 型を復元。キャッシュがない場合はアフィニティベースで変換:
+SQLite のカラムの型（アフィニティ）から変換する。元の MySQL の型（`varchar(191)` など）は復元しない。
 
 | SQLite | MySQL |
 |--------|-------|
@@ -73,8 +75,9 @@ SQLite の `_mysql_data_types_cache` テーブル（クエリ変換時に自動�
 
 | PostgreSQL | MySQL |
 |-----------|-------|
-| `bigint` / `bigserial` | `bigint(20)` / `bigint(20) unsigned` |
-| `integer` / `serial` | `int(11)` / `int(11) unsigned` |
+| `bigint` | `bigint(20)` |
+| `integer` | `int(11)` |
+| `smallint` | `smallint(6)` |
 | `text` | `longtext` |
 | `character varying(N)` | `varchar(N)` |
 | `timestamp` | `datetime` |
@@ -90,8 +93,8 @@ MySQL 互換の SQL ダンプを生成。wpress / All-in-One WP Migration と互
 
 - `DROP TABLE IF EXISTS` + `CREATE TABLE` + `INSERT` 文
 - `START TRANSACTION` / `COMMIT` でバッチラップ
-- テーブルプレフィックスをプレースホルダ (`WPPACK_PREFIX_`) に置換
-- MySQL エスケープ（`\'`, `\n`, `\r`, `\0`, `\Z`）
+- テーブルプレフィックスをプレースホルダ (`WPPACK_PREFIX_`) に置換。All-in-One WP Migration で読み込むには `tablePrefix: 'SERVMASK_PREFIX_'` を指定する
+- MySQL エスケープ（`\'`, `\"`, `\\`, `\n`, `\r`, `\0`, `\Z`）
 - バイナリデータは `0x...` hex リテラル
 
 ### JsonWriter
@@ -101,18 +104,22 @@ MySQL 互換の SQL ダンプを生成。wpress / All-in-One WP Migration と互
 {"tables": {"wp_posts": {"columns": [...], "rows": [[...], ...]}}}
 ```
 
+バイナリデータは Base64 になる。
+
 ### CsvWriter
 
 RFC 4180 CSV:
 ```
 --- wp_posts ---
 ID,post_title,post_status
-1,"Hello World","publish"
+1,"Hello World",publish
 ```
+
+`NULL` は空欄、バイナリデータは Base64 になる。
 
 ## マルチサイト対応
 
-`ExportConfiguration::$blogIds` で対象サイトを制御できます。
+`PrefixTableFilter` を使うと、`ExportConfiguration::$blogIds` で対象サイトを制御できます。`users` や `usermeta`、`site` などのネットワーク共通のテーブルは、`$blogIds` に関係なく含まれます。
 
 | blogIds | 動作 |
 |---------|------|
@@ -122,7 +129,9 @@ ID,post_title,post_status
 
 ## セキュリティデフォルト
 
-- トランジェント（`_transient_*`）はデフォルトで除外
+`WpOptionsTransformer` と `WpUserMetaTransformer` を `DatabaseExporter` に渡したときに適用されます。渡さなければ、行はそのまま出力されます。
+
+- トランジェント（`_transient_*`、`_site_transient_*`）と WooCommerce のセッション（`_wc_session_*`）はデフォルトで除外
 - セッショントークン（`session_tokens`）はデフォルトで除外
 - `active_plugins` は空配列 `a:0:{}` にリセット
 - `template` / `stylesheet` は空文字にリセット
@@ -131,31 +140,69 @@ ID,post_title,post_status
 
 | オプション | デフォルト | 説明 |
 |----------|----------|------|
-| `excludeTables` | `[]` | 除外テーブル名リスト |
-| `includeTables` | `[]` | 含めるテーブル名リスト（空 = 全テーブル） |
+| `dbPrefix` | `''` | 実際のテーブルプレフィックス（`wp_` など） |
+| `tablePrefix` | `'WPPACK_PREFIX_'` | 出力に使うプレフィックスのプレースホルダ |
+| `excludeTables` | `[]` | 除外テーブル名リスト（プレフィックスなし） |
+| `includeTables` | `[]` | 含めるテーブル名リスト（プレフィックスなし。空 = 全テーブル） |
+| `additionalPrefixes` | `[]` | `dbPrefix` 以外で対象に含めるテーブルのプレフィックス |
+| `blogIds` | `[]` | 対象サイトの ID（空 = 全サイト） |
 | `batchSize` | `1000` | SELECT バッチサイズ |
-| `transactionSize` | `500` | SQL 出力のトランザクションサイズ |
-| `excludeOptionPrefixes` | `['_transient_', ...]` | wp_options から除外するプレフィックス |
+| `transactionSize` | `1000` | SQL 出力の 1 トランザクションの行数 |
+| `excludeOptionPrefixes` | `['_transient_', '_site_transient_', '_wc_session_']` | wp_options から除外するプレフィックス |
+| `excludeUserMetaKeys` | `['session_tokens']` | wp_usermeta から除外するメタキー |
 | `resetActivePlugins` | `true` | active_plugins を空にリセット |
-| `resetTheme` | `false` | テーマをリセット |
-| `replacePrefixInValues` | `true` | 値中のテーブルプレフィックスをプレースホルダに置換 |
+| `resetTheme` | `true` | `template` / `stylesheet` を空文字にリセット |
+| `replacePrefixInValues` | `true` | `option_name` と `meta_key` の先頭のテーブルプレフィックスをプレースホルダに置換 |
 
 ## 使用例
 
 ```php
 use WPPack\Component\Database\DatabaseManager;
-use WPPack\Component\Database\Bridge\Sqlite\SchemaReader\SqliteSchemaReader;
+use WPPack\Component\Database\SchemaReader\MySQLSchemaReader;
 use WPPack\Component\DatabaseExport\DatabaseExporter;
 use WPPack\Component\DatabaseExport\ExportConfiguration;
+use WPPack\Component\DatabaseExport\RowTransformer\WpOptionsTransformer;
+use WPPack\Component\DatabaseExport\RowTransformer\WpUserMetaTransformer;
+use WPPack\Component\DatabaseExport\TableFilter\PrefixTableFilter;
 use WPPack\Component\DatabaseExport\Writer\WpressSqlWriter;
 
-$db = new DatabaseManager(); // 接続先は db.php の DSN で決定
-$reader = new SqliteSchemaReader();
-$config = new ExportConfiguration(dbPrefix: 'wp_');
-$writer = new WpressSqlWriter($outputStream);
+$db = new DatabaseManager();
+$config = new ExportConfiguration(dbPrefix: $db->basePrefix());
 
-$exporter = new DatabaseExporter($db, $reader, $config);
-$exporter->export($writer);
+$exporter = new DatabaseExporter(
+    db: $db,
+    schemaReader: new MySQLSchemaReader(),
+    writer: new WpressSqlWriter(),
+    tableFilter: new PrefixTableFilter($config),
+    rowTransformers: [
+        new WpOptionsTransformer($config),
+        new WpUserMetaTransformer($config),
+    ],
+);
+
+$outputStream = fopen('/path/to/database.sql', 'wb');
+$exporter->export($outputStream, $config);
+fclose($outputStream);
+
+// 文字列で受け取る場合
+$sql = $exporter->exportToString($config);
+```
+
+対象のテーブルが 1 つもなければ、`WPPack\Component\DatabaseExport\Exception\ExportException` を投げます。
+
+### SQLite / PostgreSQL から読み取る
+
+SQLite と PostgreSQL の SchemaReader は、そのエンジンの SQL をそのまま実行します。db.php ドロップインを使っているときは、トランスレータのない `Connection` を `DatabaseManager` に渡してください。`new DatabaseManager()` では、これらの SQL も MySQL の SQL として変換されてしまい、エクスポートできません。
+
+```php
+use WPPack\Component\Database\Bridge\Sqlite\SchemaReader\SqliteSchemaReader;
+use WPPack\Component\Database\Connection;
+use WPPack\Component\Database\DatabaseManager;
+
+global $wpdb; // WPPackWpdb
+
+$db = new DatabaseManager(new Connection($wpdb->getWriter()));
+$reader = new SqliteSchemaReader(); // PostgreSQL / Aurora DSQL では PostgreSQLSchemaReader
 ```
 
 ## 依存関係
@@ -164,8 +211,9 @@ $exporter->export($writer);
 wppack/database-export
     ↓ requires
 wppack/database
-    + wppack/wpress (suggest — wpress アーカイブ操作)
 ```
+
+SQLite / PostgreSQL の SchemaReader は `wppack/sqlite-database` / `wppack/postgresql-database` にあります。wpress アーカイブを作るには `wppack/wpress` を使います。
 
 ## 関連ドキュメント
 

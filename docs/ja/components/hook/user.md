@@ -1,15 +1,17 @@
-## Named Hook アトリビュート
+# User Named Hook アトリビュート
+
+[English](../../../components/hook/user.md) | 日本語
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/User/Subscriber/`
 
-### ユーザー登録フック
+## ユーザー登録フック
 
-#### #[UserRegisterAction]
+### #[UserRegisterAction]
 
 **WordPress フック:** `user_register`
 
 ```php
-use WPPack\Component\Hook\Attribute\User\UserRegisterAction;
+use WPPack\Component\Hook\Attribute\User\Action\UserRegisterAction;
 
 class UserRegistration
 {
@@ -34,12 +36,12 @@ class UserRegistration
 }
 ```
 
-#### #[RegistrationErrorsFilter]
+### #[RegistrationErrorsFilter]
 
 **WordPress フック:** `registration_errors`
 
 ```php
-use WPPack\Component\Hook\Attribute\User\RegistrationErrorsFilter;
+use WPPack\Component\Hook\Attribute\User\Filter\RegistrationErrorsFilter;
 use WP_Error;
 
 class RegistrationValidation
@@ -56,7 +58,7 @@ class RegistrationValidation
             $errors->add('username_blocked', __('This username is not allowed.', 'wppack'));
         }
 
-        $email_domain = substr(strrchr($user_email, '@'), 1);
+        $email_domain = substr((string) strrchr($user_email, '@'), 1);
         if ($this->isBlockedDomain($email_domain)) {
             $errors->add('email_domain_blocked', __('Registration from this email domain is not allowed.', 'wppack'));
         }
@@ -66,16 +68,18 @@ class RegistrationValidation
 }
 ```
 
-#### #[RegisterFormAction]
+### #[Action('register_form')]
 
 **WordPress フック:** `register_form`
 
+専用のアトリビュートはないため、汎用の `#[Action]` を使用します。
+
 ```php
-use WPPack\Component\Hook\Attribute\User\RegisterFormAction;
+use WPPack\Component\Hook\Attribute\Action;
 
 class RegistrationForm
 {
-    #[RegisterFormAction]
+    #[Action('register_form')]
     public function addCustomRegistrationFields(): void
     {
         ?>
@@ -89,14 +93,14 @@ class RegistrationForm
 }
 ```
 
-### ユーザープロフィールフック
+## ユーザープロフィールフック
 
-#### #[ProfileUpdateAction]
+### #[ProfileUpdateAction]
 
 **WordPress フック:** `profile_update`
 
 ```php
-use WPPack\Component\Hook\Attribute\User\ProfileUpdateAction;
+use WPPack\Component\Hook\Attribute\User\Action\ProfileUpdateAction;
 use WP_User;
 
 class UserProfile
@@ -115,14 +119,14 @@ class UserProfile
 }
 ```
 
-#### #[ShowUserProfileAction]
+### #[ShowUserProfileAction]
 
 **WordPress フック:** `show_user_profile`
 
 自分のプロフィール編集画面にカスタムフィールドを表示します。
 
 ```php
-use WPPack\Component\Hook\Attribute\User\ShowUserProfileAction;
+use WPPack\Component\Hook\Attribute\User\Action\ShowUserProfileAction;
 use WP_User;
 
 class UserProfileFields
@@ -159,14 +163,14 @@ class UserProfileFields
 }
 ```
 
-#### #[EditUserProfileAction]
+### #[EditUserProfileAction]
 
 **WordPress フック:** `edit_user_profile`
 
 他のユーザーのプロフィール編集画面にカスタムフィールドを表示します。
 
 ```php
-use WPPack\Component\Hook\Attribute\User\EditUserProfileAction;
+use WPPack\Component\Hook\Attribute\User\Action\EditUserProfileAction;
 use WP_User;
 
 class AdminUserProfileFields
@@ -191,14 +195,14 @@ class AdminUserProfileFields
 }
 ```
 
-#### #[PersonalOptionsUpdateAction]
+### #[PersonalOptionsUpdateAction]
 
 **WordPress フック:** `personal_options_update`
 
 自分のプロフィールのカスタムフィールドを保存します。
 
 ```php
-use WPPack\Component\Hook\Attribute\User\PersonalOptionsUpdateAction;
+use WPPack\Component\Hook\Attribute\User\Action\PersonalOptionsUpdateAction;
 
 class SaveProfileFields
 {
@@ -221,14 +225,14 @@ class SaveProfileFields
 }
 ```
 
-#### #[EditUserProfileUpdateAction]
+### #[EditUserProfileUpdateAction]
 
 **WordPress フック:** `edit_user_profile_update`
 
 他のユーザーのプロフィールのカスタムフィールドを保存します。
 
 ```php
-use WPPack\Component\Hook\Attribute\User\EditUserProfileUpdateAction;
+use WPPack\Component\Hook\Attribute\User\Action\EditUserProfileUpdateAction;
 
 class SaveAdminProfileFields
 {
@@ -246,14 +250,14 @@ class SaveAdminProfileFields
 }
 ```
 
-### ユーザー削除フック
+## ユーザー削除フック
 
-#### #[DeleteUserAction]
+### #[DeleteUserAction]
 
 **WordPress フック:** `delete_user`
 
 ```php
-use WPPack\Component\Hook\Attribute\User\DeleteUserAction;
+use WPPack\Component\Hook\Attribute\User\Action\DeleteUserAction;
 
 class UserDeletion
 {
@@ -272,12 +276,12 @@ class UserDeletion
 }
 ```
 
-#### #[DeletedUserAction]
+### #[DeletedUserAction]
 
 **WordPress フック:** `deleted_user`
 
 ```php
-use WPPack\Component\Hook\Attribute\User\DeletedUserAction;
+use WPPack\Component\Hook\Attribute\User\Action\DeletedUserAction;
 
 class PostUserDeletion
 {
@@ -292,14 +296,14 @@ class PostUserDeletion
 }
 ```
 
-### マルチサイトフック
+## マルチサイトフック
 
-#### #[RemoveUserFromBlogAction]
+### #[RemoveUserFromBlogAction]
 
 **WordPress フック:** `remove_user_from_blog`
 
 ```php
-use WPPack\Component\Hook\Attribute\User\RemoveUserFromBlogAction;
+use WPPack\Component\Hook\Attribute\User\Action\RemoveUserFromBlogAction;
 
 class MultiSiteUserHandler
 {
@@ -318,7 +322,6 @@ class MultiSiteUserHandler
 // 登録
 #[UserRegisterAction(priority?: int = 10)]         // ユーザー登録後
 #[RegistrationErrorsFilter(priority?: int = 10)]   // 登録バリデーション
-#[RegisterFormAction(priority?: int = 10)]          // 登録フォームの変更
 
 // プロフィール管理
 #[ProfileUpdateAction(priority?: int = 10)]        // プロフィール更新後

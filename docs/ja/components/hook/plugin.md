@@ -1,15 +1,17 @@
-## Named Hook アトリビュート
+# Plugin Named Hook アトリビュート
+
+[English](../../../components/hook/plugin.md) | 日本語
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Plugin/Subscriber/`
 
-Plugin コンポーネントは、WordPress プラグイン関連フックのための Named Hook アトリビュートを提供します。
+Hook コンポーネントは、WordPress プラグイン関連フックのための Named Hook アトリビュートを提供します。
 
 > [!NOTE]
 > プラグイン自身の初期化は `PluginInterface::boot()`、有効化/無効化は `PluginInterface::onActivate()` / `onDeactivate()` で行います。ここで紹介するフックは、他プラグインのイベントへの反応やプラグイン管理画面の拡張に使用します。
 
-### プラグインライフサイクルフック
+## プラグインライフサイクルフック
 
-#### #[ActivatedPluginAction(priority?: int = 10)]
+### #[ActivatedPluginAction(priority?: int = 10)]
 
 **WordPress フック:** `activated_plugin`
 
@@ -30,7 +32,7 @@ class PluginCompatibility
 }
 ```
 
-#### #[DeactivatedPluginAction(priority?: int = 10)]
+### #[DeactivatedPluginAction(priority?: int = 10)]
 
 **WordPress フック:** `deactivated_plugin`
 
@@ -51,9 +53,9 @@ class PluginCompatibility
 }
 ```
 
-### プラグイン管理フック
+## プラグイン管理フック
 
-#### #[PluginActionLinksFilter(plugin: string, priority?: int = 10)]
+### #[PluginActionLinksFilter(plugin: string, priority?: int = 10)]
 
 **WordPress フック:** `plugin_action_links_{plugin}`
 
@@ -77,7 +79,7 @@ class PluginActionLinks
 }
 ```
 
-#### #[NetworkPluginActionLinksFilter(plugin: string, priority?: int = 10)]
+### #[NetworkPluginActionLinksFilter(plugin: string, priority?: int = 10)]
 
 **WordPress フック:** `network_admin_plugin_action_links_{plugin}`
 
@@ -103,7 +105,7 @@ class NetworkPluginActionLinks
 }
 ```
 
-#### #[PluginRowMetaFilter(priority?: int = 10)]
+### #[PluginRowMetaFilter(priority?: int = 10)]
 
 **WordPress フック:** `plugin_row_meta`
 
@@ -130,7 +132,7 @@ class PluginRowMeta
 }
 ```
 
-#### #[AfterPluginRowAction(priority?: int = 10)]
+### #[AfterPluginRowAction(priority?: int = 10)]
 
 **WordPress フック:** `after_plugin_row`
 
@@ -156,9 +158,9 @@ class PluginRowInfo
 }
 ```
 
-### プラグイン更新フック
+## プラグイン更新フック
 
-#### #[UpgraderProcessCompleteAction(priority?: int = 10)]
+### #[UpgraderProcessCompleteAction(priority?: int = 10)]
 
 **WordPress フック:** `upgrader_process_complete`
 
@@ -183,7 +185,7 @@ class PluginUpdater
 }
 ```
 
-#### #[PreSetSiteTransientUpdatePluginsFilter(priority?: int = 10)]
+### #[PreSetSiteTransientUpdatePluginsFilter(priority?: int = 10)]
 
 **WordPress フック:** `pre_set_site_transient_update_plugins`
 
@@ -212,7 +214,7 @@ class CustomUpdateChecker
 }
 ```
 
-#### #[PluginsApiFilter(priority?: int = 10)]
+### #[PluginsApiFilter(priority?: int = 10)]
 
 **WordPress フック:** `plugins_api`
 
@@ -236,9 +238,9 @@ class CustomPluginInfo
 }
 ```
 
-### プラグイン読み込みフック
+## プラグイン読み込みフック
 
-#### #[PluginLoadedAction(priority?: int = 10)]
+### #[PluginLoadedAction(priority?: int = 10)]
 
 **WordPress フック:** `plugin_loaded`
 
@@ -259,11 +261,11 @@ class PluginLoadTracker
 }
 ```
 
-#### #[NetworkPluginsLoadedAction(priority?: int = 10)]
+### #[NetworkPluginsLoadedAction(priority?: int = 10)]
 
 **WordPress フック:** `network_plugins_loaded`
 
-マルチサイトのネットワークプラグインが読み込まれた際に実行されます。
+WordPress コアはこのフックを発火しません。ほかのコードが `network_plugins_loaded` を発火した場合にだけ実行されます。コアがネットワークプラグインを 1 つ読み込むたびに発火するフックは `network_plugin_loaded` で、汎用の `#[Action('network_plugin_loaded')]` で購読できます。
 
 ```php
 use WPPack\Component\Hook\Attribute\Plugin\Action\NetworkPluginsLoadedAction;
@@ -273,12 +275,12 @@ class NetworkSetup
     #[NetworkPluginsLoadedAction]
     public function onNetworkPluginsLoaded(): void
     {
-        // ネットワークプラグインの読み込み後に実行する処理
+        // network_plugins_loaded の発火時に実行する処理
     }
 }
 ```
 
-#### #[MuPluginsLoadedAction(priority?: int = 10)]
+### #[MuPluginsLoadedAction(priority?: int = 10)]
 
 **WordPress フック:** `muplugins_loaded`
 
@@ -315,10 +317,9 @@ class EarlySetup
 
 // プラグイン読み込み
 #[PluginLoadedAction(priority?: int = 10)]           // 個別プラグイン読み込み完了
-#[NetworkPluginsLoadedAction(priority?: int = 10)]   // ネットワークプラグイン読み込み完了
+#[NetworkPluginsLoadedAction(priority?: int = 10)]   // network_plugins_loaded（コアは発火しない）
 #[MuPluginsLoadedAction(priority?: int = 10)]        // Must-Use プラグイン読み込み完了
 ```
 
 > [!NOTE]
 > `plugins_loaded` フックは Hook コンポーネントの [`PluginsLoadedAction`](../hook/README.md) を使用してください。
-```

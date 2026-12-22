@@ -1,10 +1,12 @@
 # Escaper コンポーネント
 
+[English](../../../components/escaper/README.md) | 日本語
+
 **パッケージ:** `wppack/escaper`
 **名前空間:** `WPPack\Component\Escaper\`
 **Category:** Presentation
 
-WordPress の出力エスケープ関数を型安全にラップし、エスケープ関連の WordPress フックを Named Hook アトリビュートとして提供するコンポーネントです。
+WordPress の出力エスケープ関数を型安全にラップするコンポーネントです。エスケープ関連の WordPress フックは、Hook コンポーネントの Named Hook アトリビュートで扱えます。
 
 出力のエスケープを担当します。入力のサニタイズについては [Sanitizer コンポーネント](../sanitizer/README.md) を参照してください。
 
@@ -64,7 +66,14 @@ $escaper->url('http://example.com/?a=1&b=2');
 
 // JavaScript - esc_js() をラップ
 $escaper->js("He said \"hello\"");
-// "He said \\&quot;hello\\&quot;"
+// "He said &quot;hello&quot;"
+
+// textarea - esc_textarea() をラップ
+$escaper->textarea('&lt;b&gt; <b>');
+// "&amp;lt;b&amp;gt; &lt;b&gt;"
+
+// 種類を文字列で指定
+$escaper->escape($value, 'attr');
 ```
 
 ### Escaper メソッド一覧
@@ -74,7 +83,9 @@ $escaper->js("He said \"hello\"");
 | `html(string): string` | `esc_html()` | `&`, `<`, `>`, `"`, `'` を HTML エンティティに変換。HTML テキストコンテンツの出力に使用 |
 | `attr(string): string` | `esc_attr()` | `&`, `<`, `>`, `"`, `'` を HTML エンティティに変換。HTML 属性値の出力に使用 |
 | `url(string): string` | `esc_url()` | URL スキーム検証 + HTML エンティティ変換（`&` → `&#038;`）。`href`, `src` 属性の出力に使用 |
-| `js(string): string` | `esc_js()` | クォート、バックスラッシュ等をエスケープ。インライン JavaScript の文字列リテラルに使用 |
+| `js(string): string` | `esc_js()` | シングルクォート、バックスラッシュ、改行をエスケープし、`&`, `<`, `>`, `"` を HTML エンティティに変換。インライン JavaScript の文字列リテラルに使用 |
+| `textarea(string): string` | `esc_textarea()` | `html()` と同様だが、すでにある HTML エンティティも再度変換する。`<textarea>` の中身の出力に使用 |
+| `escape(string, string): string` | — | 第2引数で指定した種類（`html`, `attr`, `url`, `js`, `textarea`。デフォルトは `html`）のメソッドを呼ぶ。それ以外の値では `\InvalidArgumentException` をスロー |
 
 ### `Escaper::url()` と `Sanitizer::url()` の違い
 

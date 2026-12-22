@@ -5,7 +5,7 @@ English | [日本語](../ja/plugins/eventbridge-scheduler-plugin.md)
 > [!WARNING]
 > **This plugin is not implemented yet.** `wppack/eventbridge-scheduler-plugin` is a package definition (`composer.json`) only and contains no PHP code. Installing it does not give you a working WordPress plugin, and there is no admin page, no WP-CLI command and no configuration by environment variables.
 >
-> You can use EventBridge Scheduler today by assembling the bridge package [`wppack/eventbridge-scheduler`](../ja/components/scheduler/eventbridge-scheduler.md) (Japanese) in your own code. This page explains how.
+> You can use EventBridge Scheduler today by assembling the bridge package [`wppack/eventbridge-scheduler`](../components/scheduler/eventbridge-scheduler.md) in your own code. This page explains how.
 
 ## Overview
 
@@ -41,7 +41,7 @@ composer require wppack/eventbridge-scheduler wppack/sqs-messenger
 
 1. Create an SQS queue and make it a trigger of the consumer Lambda function. Enable `ReportBatchItemFailures`, because the handler reports partial failures
 2. Create the EventBridge Scheduler schedule groups. By default, `MultisiteScheduleGroupResolver` names them `wppack` for the main site and `wppack_{blog ID}` for the other sites. The groups are not created automatically
-3. Prepare an IAM role that lets EventBridge send to SQS, and an IAM policy that lets WordPress manage the schedules. See [AWS IAM policies](../ja/components/scheduler/eventbridge-scheduler.md#aws-iam-ポリシー) (Japanese) for their content
+3. Prepare an IAM role that lets EventBridge send to SQS, and an IAM policy that lets WordPress manage the schedules. See [AWS IAM policies](../components/scheduler/eventbridge-scheduler.md#aws-iam-policies) for their content
 
 ## Usage
 
@@ -162,6 +162,6 @@ final class CleanupMessageHandler
 
 ## Related documentation
 
-- [EventBridgeScheduler component](../ja/components/scheduler/eventbridge-scheduler.md) (Japanese)
-- [Scheduler component](../ja/components/scheduler/README.md) (Japanese)
-- [SqsMessenger component](../ja/components/messenger/sqs-messenger.md) (Japanese)
+- [EventBridgeScheduler component](../components/scheduler/eventbridge-scheduler.md)
+- [Scheduler component](../components/scheduler/README.md)
+- [SqsMessenger component](../components/messenger/sqs-messenger.md)

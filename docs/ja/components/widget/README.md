@@ -1,10 +1,12 @@
 # Widget コンポーネント
 
+[English](../../../components/widget/README.md) | 日本語
+
 **パッケージ:** `wppack/widget`
 **名前空間:** `WPPack\Component\Widget\`
 **Category:** Presentation
 
-WordPress ウィジェット API のアクション・フィルターフックを Named Hook アトリビュートで型安全に登録するためのコンポーネントです。`AbstractWidget` と `#[AsWidget]` アトリビュートによるウィジェット登録も提供します。
+`AbstractWidget` と `#[AsWidget]` アトリビュートで WordPress のウィジェットを定義し、`WidgetRegistry` で登録するためのコンポーネントです。ウィジェット API のフック用の Named Hook アトリビュートは Hook コンポーネントが提供します。
 
 ## インストール
 
@@ -65,7 +67,7 @@ class RecentPostsWidget extends AbstractWidget
 
         $html .= '<ul>';
         foreach ($posts as $post) {
-            $html .= sprintf('<li><a href="%s">%s</a></li>', get_permalink($post), esc_html($post->post_title));
+            $html .= sprintf('<li><a href="%s">%s</a></li>', esc_url(get_permalink($post)), esc_html($post->post_title));
         }
         $html .= '</ul>';
 
@@ -95,7 +97,7 @@ class SocialLinksWidget extends AbstractWidget
         return $args['before_widget'] . '<ul class="social-links">...</ul>' . $args['after_widget'];
     }
 
-    // update() はオプション — デフォルト実装あり
+    // update() はオプション — デフォルト実装は $newInstance をそのまま返す
     public function update($newInstance, $oldInstance): array
     {
         return ['title' => sanitize_text_field($newInstance['title'] ?? '')];
@@ -107,7 +109,7 @@ class SocialLinksWidget extends AbstractWidget
 
 ### configure() パターン（フォーム設定）
 
-サブクラスでオプショナルな `configure(array $instance): string` メソッドを定義すると、`form()` がその戻り値を自動的に echo します。`configure()` を定義しない場合、`form()` は何も出力しません。
+サブクラスでオプショナルな `configure(array $instance): string` メソッドを定義すると、`form()` がその戻り値を自動的に echo します。`configure()` を定義しない場合は `WP_Widget::form()` に委譲し、「設定オプションがない」旨のメッセージが表示され、保存ボタンは表示されません。
 
 ```php
 #[AsWidget(id: 'social_links', label: 'Social Links', description: 'Social media links')]
@@ -153,26 +155,25 @@ class RecentPostsWidget extends AbstractWidget
 }
 ```
 
-`TemplateRendererInterface` が設定されていない状態で `render()` を呼ぶと `LogicException` がスローされます。
+`.html.twig` テンプレートには [Twig ブリッジ](../templating/twig-templating.md)の `TwigRenderer` が必要です。`TemplateRendererInterface` が設定されていない状態で `render()` を呼ぶと `LogicException` がスローされます。
 
 ### WidgetRegistry
 
-WordPress のウィジェット・サイドバー登録関数をラップするサービスクラスです。DI コンテナから注入できます。`register()` は `AbstractWidget` インスタンスを受け取り、`TemplateRendererInterface` を自動注入します。
+WordPress のウィジェット・サイドバー登録関数をラップするサービスクラスです。DI コンテナから注入できます。`register()` は `AbstractWidget` インスタンスを受け取り、`TemplateRendererInterface` を自動注入します。登録は `widgets_init` フックで行います。
 
 ```php
-use WPPack\Component\Templating\TemplateRendererInterface;
 use WPPack\Component\Widget\WidgetRegistry;
 
 $registry = new WidgetRegistry(
-    renderer: $templateRenderer,      // optional
+    renderer: $templateRenderer,      // TemplateRendererInterface（省略可）
 );
 
 // ウィジェット登録（インスタンス）
 $registry->register(new RecentPostsWidget());
 $registry->register(new SocialLinksWidget());
 
-// ウィジェット登録解除（クラス名）
-$registry->unregister(SocialLinksWidget::class);
+// クラス名で登録されたウィジェット（コアのウィジェットなど）の登録解除
+$registry->unregister(\WP_Widget_Calendar::class);
 
 // サイドバー登録
 $registry->registerSidebar([
@@ -185,6 +186,8 @@ $registry->registerSidebar([
     'after_title' => '</h3>',
 ]);
 ```
+
+`unregister()` はクラス名で `unregister_widget()` を呼び出します。WordPress はインスタンスで登録されたウィジェットをクラス名では管理しないため、`WidgetRegistry::register()` で登録したウィジェットは解除できません。
 
 ## Hook アトリビュート
 
@@ -225,5 +228,6 @@ src/
 - **wppack/templating** — `render()` によるテンプレートレンダリング
 
 ### その他
+- **Hook コンポーネント** — Named Hook アトリビュート用
 - **Cache コンポーネント** — パフォーマンス最適化用
 - **Option コンポーネント** — 拡張設定ストレージ用

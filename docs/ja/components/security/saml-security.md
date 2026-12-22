@@ -1,5 +1,7 @@
 # SamlSecurity
 
+[English](../../../components/security/saml-security.md) | 日本語
+
 SAML 2.0 SP（Service Provider）認証ブリッジ
 
 ## 概要
@@ -9,7 +11,7 @@ SAML 2.0 SP（Service Provider）認証ブリッジ
 | パッケージ名 | `wppack/saml-security` |
 | 名前空間 | `WPPack\Component\Security\Bridge\SAML\` |
 | レイヤー | Abstraction（Bridge） |
-| 依存 | `wppack/security`, `litesaml/lightsaml` |
+| 主な依存 | `wppack/security`, `litesaml/lightsaml` |
 
 外部 IdP（Okta, Azure AD, Google Workspace 等）による SAML 2.0 SSO 認証を WPPack Security コンポーネントに統合する Bridge パッケージです。`litesaml/lightsaml` をラップし、WordPress の認証フローに組み込みます。
 
@@ -41,7 +43,7 @@ $idpSettings = new IdpSettings(
 | `entityId` | `string` | IdP のエンティティ ID |
 | `ssoUrl` | `string` | SSO エンドポイント URL |
 | `sloUrl` | `?string` | SLO エンドポイント URL |
-| `x509Cert` | `string` | IdP の X.509 証明書。PEM でも、その Base64 本体だけでも渡せます |
+| `x509Cert` | `string` | IdP の X.509 証明書。PEM でも、その Base64 本体だけでも渡せます。PEM の改行は文字どおりの `\n` でも、失われていてもかまいません。証明書チェーンでは先頭のものを使います |
 
 ### SP 設定 (SpSettings)
 
@@ -63,7 +65,7 @@ $spSettings = new SpSettings(
 | `entityId` | `string` | — | SP のエンティティ ID |
 | `acsUrl` | `string` | — | Assertion Consumer Service URL |
 | `sloUrl` | `?string` | `null` | Single Logout URL |
-| `nameIdFormat` | `string` | `unspecified` | NameID フォーマット |
+| `nameIdFormat` | `string` | `urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified` | SP メタデータに出力する NameID フォーマット |
 
 ### SAML 設定 (SamlConfiguration)
 
@@ -105,12 +107,13 @@ $idpSettings = $parser->parseRemoteUrl('https://idp.example.com/metadata');
 | メタデータ要素 | マッピング先 |
 |---------------|-------------|
 | `entityID` | `IdpSettings::$entityId` |
-| `SingleSignOnService[Redirect] Location` | `IdpSettings::$ssoUrl` |
-| `SingleLogoutService[Redirect] Location` | `IdpSettings::$sloUrl`（なければ `null`） |
-| `KeyDescriptor[signing] X509Certificate` | `IdpSettings::$x509Cert` |
-| 複数証明書の場合 | `x509certMulti.signing[0]` を使用 |
+| `SingleSignOnService[Redirect] Location` | `IdpSettings::$ssoUrl`（HTTP-Redirect がなければ先頭の要素） |
+| `SingleLogoutService[Redirect] Location` | `IdpSettings::$sloUrl`（HTTP-Redirect がなければ先頭の要素、要素がなければ `null`） |
+| `KeyDescriptor[signing] X509Certificate` | `IdpSettings::$x509Cert`（`signing` がなければ先頭の `KeyDescriptor`） |
 
-パース失敗時やメタデータに必須要素が欠けている場合は `InvalidArgumentException` がスローされます。
+署名用の証明書が複数ある場合は、最初のものだけを使います。
+
+取得やパースに失敗したとき、またはメタデータに必須要素が欠けている場合は `InvalidArgumentException` がスローされます。
 
 ## SP メタデータの出力
 
@@ -142,28 +145,32 @@ $exporter->exportToFile('/path/to/sp-metadata.xml');
 [ユーザーがログインボタンをクリック]
     ↓
 SamlEntryPoint::start()
+    ↓ AuthnRequest の ID とブラウザの Cookie のハッシュを保存
     ↓ IdP に AuthnRequest を送信（HTTP-Redirect）
 [IdP でユーザー認証]
     ↓ SAMLResponse を ACS URL に POST
 SamlAuthenticator::supports() → true
     ↓
 SamlAuthenticator::authenticate()
-    ↓ litesaml/lightsaml で検証
+    ↓ 署名、宛先、Issuer、有効期限、Audience、InResponseTo、リプレイを検証
     ↓ SamlResponseReceivedEvent ディスパッチ
-    ↓ SamlUserResolver でユーザー解決
 SelfValidatingPassport を返却
     ↓
 SamlAuthenticator::createToken()
+    ↓ SamlUserResolver でユーザー解決
     ↓
 SamlAuthenticator::onAuthenticationSuccess()
+    ↓ SLO 用に NameID と SessionIndex を保存
+    ↓ RelayState（同一オリジンのみ）への RedirectResponse を返す
+AuthenticationManager
     ↓ wp_clear_auth_cookie() で既存セッションクリア
-    ↓ wp_set_auth_cookie() でセッション確立
-    ↓ RelayState（同一オリジンのみ）にリダイレクト
+    ↓ wp_set_auth_cookie() でセッション確立、wp_login を発火
+    ↓ リダイレクトを送信
 ```
 
 ### IdP-Initiated SSO
 
-IdP 側からログインが開始される場合も、ACS URL に SAMLResponse が POST されるため、SP-Initiated と同じ `SamlAuthenticator` で処理されます。`RelayState` が設定されていない場合は `admin_url()` にリダイレクトします。
+IdP 側からログインが開始される場合も、ACS URL に SAMLResponse が POST され、同じ `SamlAuthenticator` で検証します。ただし、この Response ではログインせず、SP 起点のログインを始め直します。`RelayState` がこのサイトの URL でない場合の戻り先は `admin_url()` です。詳しくは「[ブラウザ結び付けと IdP 起点ログイン](#ブラウザ結び付けと-idp-起点ログイン)」を参照してください。
 
 ## コンポーネント
 
@@ -181,16 +188,24 @@ $authenticator = new SamlAuthenticator(
     authFactory: $factory,
     userResolver: $userResolver,
     dispatcher: $eventDispatcher,
-    acsPath: '/saml/acs',           // ACS パス（デフォルト: /saml/acs）
+    blogContext: $blogContext,         // BlogContextInterface
+    messageStore: $messageStore,       // SamlMessageStore
+    sessionManager: $sessionManager,   // SamlSessionManager（SLO 用。省略可）
+    acsPath: '/saml/acs',              // ACS パス（デフォルト: /saml/acs）
     crossSiteRedirector: null,         // マルチサイト用（後述）
+    entryPoint: $entryPoint,           // IdP 起点ログインの始め直し用（後述。省略可）
 );
 ```
 
-- `supports()`: POST リクエストかつ `SAMLResponse` パラメータが存在し、パスが `acsPath` に一致する場合に `true`
+- `supports()`: POST リクエストかつ `SAMLResponse` パラメータが存在し、パスが `acsPath` に一致する場合に `true`。比較にはサイトのディレクトリを除いたパス（`SitePath`）を使うので、`https://example.com/blog` のようなサブディレクトリのサイトでも `/saml/acs` と書きます
 - `authenticate()`: `litesaml/lightsaml` で SAMLResponse を検証し、`SelfValidatingPassport` を返却
-- `createToken()`: `PostAuthenticationToken` を生成（マルチサイトではブログ ID を付与）
-- `onAuthenticationSuccess()`: 既存セッションクリア後に `wp_set_auth_cookie()` でセッションを確立し、同一オリジンの `RelayState` にリダイレクト
-- `onAuthenticationFailure()`: `wp-login.php?saml_error=true` にリダイレクト（エラー詳細はフック経由でのみ通知）
+- `createToken()`: `PostAuthenticationToken` を生成（マルチサイトで `crossSiteRedirector` があるときはブログ ID を付与）
+- `onAuthenticationSuccess()`: SLO 用に NameID と SessionIndex を保存し、同一オリジンの `RelayState`（なければ `admin_url()`）へのリダイレクトを返す（セッションは `AuthenticationManager` が確立）
+- `onAuthenticationFailure()`: `wp-login.php?saml_error=true` にリダイレクト（エラー詳細はフック経由でのみ通知）。紐付けの失敗では、戻り先に `saml_link_error=1` を付ける
+
+`SamlMessageStore` は、送信した AuthnRequest（10 分間）と使用済みの Assertion を、ネットワーク共有のサイトトランジェントに保存します。`SamlSessionManager` は、SLO に使う NameID と SessionIndex をユーザーメタに保存します。
+
+ACS のルートには `SamlAcsController` を割り当てます。リクエストを `AuthenticationManager` に渡し、`SamlAuthenticator` に処理させます。
 
 ### SamlEntryPoint
 
@@ -199,7 +214,12 @@ SP-Initiated SSO のエントリポイントです:
 ```php
 use WPPack\Component\Security\Bridge\SAML\SamlEntryPoint;
 
-$entryPoint = new SamlEntryPoint($factory);
+$entryPoint = new SamlEntryPoint(
+    authFactory: $factory,
+    authSession: $authSession,       // AuthenticationSession
+    request: $request,
+    messageStore: $messageStore,     // SamlMessageStore（SamlAuthenticator と同じもの）
+);
 
 // IdP にリダイレクト（処理は戻らない）
 $entryPoint->start(returnTo: admin_url());
@@ -245,7 +265,7 @@ final class SsoOnlyLogin
 
 `login_url` フィルターは登録しません。ログイン画面のリンクを描画するたびに AuthnRequest を発行すると、ページを描画するだけで多数のリクエスト ID が保存され、どのリクエストへの応答かを追えなくなるためです。ログインリンクは `wp-login.php` を指したままで、アクセス時に `login_init` で IdP にリダイレクトします。
 
-`logout`・`postpass` 以外の `action` パラメータ（`lostpassword`, `register` 等）は IdP にリダイレクトされます。`?loggedout=true` は SLO 未構成時の再認証ループを防ぐため `home_url()` にリダイレクトします。
+`logout`・`postpass`・`confirmaction`（個人データのリクエストの確認）以外の `action` パラメータ（`lostpassword`, `register` 等）は IdP にリダイレクトされます。`?interim-login`（セッション切れのモーダル）ではリダイレクトしません。ログイン中のユーザーは、`?reauth` がなければ IdP ではなく `redirect_to`（既定は `admin_url()`）に移動します。`?saml_error` では、ログインフォームの代わりにエラーページ（403）を表示します。`?loggedout=true` は SLO 未構成時の再認証ループを防ぐため `home_url()` にリダイレクトします。
 
 ### SamlMetadataController
 
@@ -268,9 +288,9 @@ XML 文字列の直接取得やファイルへの書き出しが必要な場合�
 
 ### SamlLogoutHandler
 
-SAML Single Logout（SLO）を処理します。ログアウト自体は `SamlSloController` が行います。`/saml/slo` に届いた LogoutRequest が検証を通り、その NameID が現在のユーザーに保存された NameID と一致したときだけ、SAML セッション情報を消してログアウトします。`SAMLResponse`（この SP が送った LogoutRequest への応答）ではログアウトせず、リダイレクトだけを行います。ログアウトはリクエストを送る前に済んでおり、任意のページから訪問者をログアウトさせる経路にもなるためです。
+SAML Single Logout（SLO）を処理します。ログアウト自体は `SamlSloController` が行います。`/saml/slo` に届いた LogoutRequest が検証を通り、その NameID が現在のユーザーに保存された NameID と一致したときだけ、SAML セッション情報を消してログアウトします。`SAMLResponse`（この SP が送った LogoutRequest への応答）ではログアウトせず、リダイレクトだけを行います。ログアウトはリクエストを送る前に済んでおり、任意のページから訪問者をログアウトさせる経路にもなるためです。受け付けるのは HTTP-Redirect バインディング（GET）のメッセージです。
 
-
+WordPress 側のログアウトから SLO を始めるのは `SamlLogoutListener` です。`wp_logout` の最後に、保存された NameID のあるユーザーについて `initiateLogout()` を呼びます。
 
 ```php
 use WPPack\Component\Security\Bridge\SAML\SamlLogoutHandler;
@@ -280,7 +300,7 @@ $logoutHandler = new SamlLogoutHandler(
     redirectAfterLogout: home_url(),
 );
 
-// SP-Initiated Logout: IdP に LogoutRequest を送信
+// SP-Initiated Logout: IdP に LogoutRequest を送信（送信すると処理は戻らない）
 $logoutHandler->initiateLogout(
     nameId: $nameId,
     sessionIndex: $sessionIndex,
@@ -294,11 +314,11 @@ $url = $logoutHandler->logoutResponseUrl($logoutRequest, $relayState);
 
 | メソッド | 説明 |
 |---------|------|
-| `initiateLogout()` | IdP に LogoutRequest を送信（`never` 返却） |
+| `initiateLogout()` | IdP に LogoutRequest を送信して終了する。IdP の SLO URL がなければ何もせずに戻る |
 | `receiveLogoutRequest()` | IdP からの LogoutRequest を検証して返す。Issuer が IdP の EntityID であること、署名があり IdP の証明書で検証できること、`NotOnOrAfter` を過ぎていないことを確認し、満たさなければ `AuthenticationException` |
 | `logoutResponseUrl()` | LogoutRequest に答える LogoutResponse（`InResponseTo` 付き、Status Success）を IdP の SLO URL へ送る URL。IdP に SLO URL がなければ `null` |
-| `isLogoutRequest()` | `$_GET['SAMLRequest']` の存在チェック |
-| `isLogoutResponse()` | `$_GET['SAMLResponse']` の存在チェック |
+| `isLogoutRequest($request)` | クエリの `SAMLRequest` の存在チェック |
+| `isLogoutResponse($request)` | クエリの `SAMLResponse` の存在チェック |
 
 ### SamlAttributesBadge
 
@@ -343,14 +363,19 @@ final class SamlAuditListener
 SAML の NameID と属性から WordPress ユーザーを解決するインターフェースです:
 
 ```php
-use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlUserResolverInterface;
-
 interface SamlUserResolverInterface
 {
     /**
      * @param array<string, list<string>> $attributes
      */
     public function resolveUser(string $nameId, array $attributes): \WP_User;
+
+    /**
+     * ログイン中のユーザーが始めた紐付け
+     *
+     * @param array<string, list<string>> $attributes
+     */
+    public function linkUser(\WP_User $user, string $nameId, array $attributes): \WP_User;
 }
 ```
 
@@ -359,28 +384,29 @@ interface SamlUserResolverInterface
 デフォルトのユーザー解決ロジックを提供します:
 
 ```php
+use WPPack\Component\Security\Authentication\ExistingUserLinking;
+use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlAttributeMapping;
 use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlUserResolver;
 
 $userResolver = new SamlUserResolver(
-    autoProvision: true,               // ユーザーが存在しない場合に自動作成
-    defaultRole: 'subscriber',         // 新規ユーザーのデフォルトロール
-    emailAttribute: 'email',           // メールアドレス属性名
-    firstNameAttribute: 'firstName',   // 名属性名
-    lastNameAttribute: 'lastName',     // 姓属性名
+    userRepository: $userRepository,     // UserRepositoryInterface
+    sanitizer: $sanitizer,               // Sanitizer
+    autoProvision: true,                 // ユーザーが存在しない場合に自動作成（デフォルト: false）
+    emailAttribute: 'email',             // メールアドレス属性名
+    firstNameAttribute: 'firstName',     // 名属性名
+    lastNameAttribute: 'lastName',       // 姓属性名
     displayNameAttribute: 'displayName', // 表示名属性名
-    roleMapping: [                     // ロールマッピング
-        'Admin' => 'administrator',
-        'Editor' => 'editor',
-        'Author' => 'author',
-    ],
-    roleAttribute: 'groups',          // ロール属性名
-    customMappings: [                  // カスタム属性マッピング
+    customMappings: [                    // カスタム属性マッピング
         new SamlAttributeMapping('department', 'department'),
         new SamlAttributeMapping('employeeNumber', 'employee_number'),
     ],
-    dispatcher: $eventDispatcher,      // EventDispatcher（マッピングイベント用）
+    dispatcher: $eventDispatcher,        // EventDispatcher（マッピングイベント用）
+    existingUserLinking: ExistingUserLinking::Never,
+    linkProvisionedUsers: true,          // SCIM で作られたユーザーの紐付け（後述）
 );
 ```
+
+`firstNameAttribute`、`lastNameAttribute`、`displayNameAttribute` に `null` を渡すと、その項目を保存・同期しません。
 
 ### JIT プロビジョニング
 
@@ -424,37 +450,27 @@ NameID による検索はネットワーク全体が対象です。マルチサ�
 
 #### 属性サニタイズ
 
-すべての SAML 属性は WordPress 関数でサニタイズされてからデータベースに保存されます:
+WordPress のユーザー項目とカスタムマッピングのメタは、WordPress 関数でサニタイズしてから保存します:
 
 - NameID: `sanitize_user($nameId, true)` — 空文字になる場合は認証エラー
 - メールアドレス: `sanitize_email()`
-- 名前系フィールド（first_name, last_name, display_name）: `sanitize_text_field()`
+- 名前系フィールド（first_name, last_name, display_name）とカスタムマッピング: `sanitize_text_field()`
 
-既存ユーザーの場合は、SAML 属性に基づいてプロフィール情報（メールアドレス、名前、表示名）を同期更新します。
+既存ユーザーの場合は、SAML 属性に基づいてプロフィール情報（メールアドレス、名前、表示名）を同期更新します。同期するメールアドレスをほかのユーザーが使っている場合など、更新に失敗すると認証エラーになります。
 
-### ロールマッピング
+すべての SAML 属性は、ログインのたびにユーザーメタ `_wppack_saml_attributes` に JSON でも保存します。
 
-`roleMapping` と `roleAttribute` を設定すると、SAML 属性からの WordPress ロール自動マッピングが有効になります:
+### ロールの割り当て
 
-```php
-$userResolver = new SamlUserResolver(
-    roleMapping: [
-        'IdP-Admins' => 'administrator',
-        'IdP-Editors' => 'editor',
-        'IdP-Authors' => 'author',
-        'IdP-Members' => 'subscriber',
-    ],
-    roleAttribute: 'memberOf',
-);
-```
+`SamlUserResolver` は、SAML 属性から WordPress のロールを設定しません。新規ユーザーのロールは WordPress の「新規ユーザーのデフォルト権限グループ」（`default_role`）です。
 
-`roleAttribute` で指定した SAML 属性の値が `roleMapping` のキーと一致する場合、対応する WordPress ロールが設定されます。最初にマッチしたロールが適用されます。
+グループなどの属性に応じてロールを割り当てるには、保存された `_wppack_saml_attributes` を使う [Role Provisioning プラグイン](../../plugins/role-provisioning-plugin.md)か、`SamlUserAttributesMappedEvent` のリスナー（`$userdata['role']` を設定）を使ってください。
 
 ### 属性マッピングのカスタマイズ
 
 #### カスタムマッピング定義 (SamlAttributeMapping)
 
-SAML 属性を WordPress ユーザーメタにマッピングするカスタム定義です。`SamlAttributeMapping` で SAML 属性名とメタキーの対応を定義します:
+SAML 属性を WordPress ユーザーメタにマッピングするカスタム定義です。値が複数ある属性では、最初の値を保存します。`SamlAttributeMapping` で SAML 属性名とメタキーの対応を定義します:
 
 ```php
 use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlAttributeMapping;
@@ -476,6 +492,8 @@ $builder->findDefinition(SamlUserResolver::class)
         new SamlAttributeMapping('title', 'job_title'),
     ]);
 ```
+
+SAML Login プラグインは `SamlUserResolver` をファクトリーで作るため、この方法は使えません。次の `SamlUserAttributesMappedEvent` のリスナーを使ってください。
 
 #### マッピングイベント (SamlUserAttributesMappedEvent)
 
@@ -523,14 +541,25 @@ final class CustomSamlAttributeListener
 独自のユーザー解決ロジックが必要な場合は `SamlUserResolverInterface` を実装します:
 
 ```php
-final class LdapSamlUserResolver implements SamlUserResolverInterface
+use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlUserResolverInterface;
+use WPPack\Component\Security\Exception\AuthenticationException;
+
+final class EmployeeNumberUserResolver implements SamlUserResolverInterface
 {
     public function resolveUser(string $nameId, array $attributes): \WP_User
     {
-        // LDAP 連携によるユーザー解決
-        $employeeId = $attributes['employeeNumber'][0] ?? null;
+        // 社員番号のユーザーメタでユーザーを探す
+        $employeeNumber = $attributes['employeeNumber'][0] ?? '';
+        $users = $employeeNumber !== ''
+            ? get_users(['meta_key' => 'employee_number', 'meta_value' => $employeeNumber, 'number' => 1])
+            : [];
 
-        // カスタムロジック...
+        return $users[0] ?? throw new AuthenticationException('Unknown employee.');
+    }
+
+    public function linkUser(\WP_User $user, string $nameId, array $attributes): \WP_User
+    {
+        throw new AuthenticationException('Linking is not supported.');
     }
 }
 ```
@@ -539,20 +568,20 @@ final class LdapSamlUserResolver implements SamlUserResolverInterface
 
 ### 基本的なマルチサイト認証
 
-シングルサイトまたはマルチサイトの同一サイトでの認証は、追加設定なしで動作します。`SamlAuthenticator` はマルチサイト環境を検出すると、`PostAuthenticationToken` にブログ ID を自動設定します。
+シングルサイトまたはマルチサイトの同一サイトでの認証は、追加設定なしで動作します。`crossSiteRedirector` を渡した `SamlAuthenticator` は、`PostAuthenticationToken` にブログ ID を設定します。
 
-ログインしたユーザーを現在のブログのメンバーに追加するのは、[Role Provisioning プラグイン](../../plugins/role-provisioning-plugin.md)（`addUserToBlog`）の役目です。
+ログインした既存ユーザーを、現在のブログのメンバーに追加することはありません。サイトへの追加は、[Role Provisioning プラグイン](../../plugins/role-provisioning-plugin.md)のルールで行います。
 
 ### SP 設定（マルチサイト）
 
-マルチサイト環境では、SP の EntityID・ACS URL・SLO URL はメインサイトの URL が自動的に使用されます。IdP には単一の SP 設定を登録するだけで、すべてのサブサイトの認証を処理できます。
+マルチサイト環境では、SP の EntityID・ACS URL・SLO URL にメインサイトの URL を使います。SAML Login プラグインは自動でそうします。IdP には単一の SP 設定を登録するだけで、すべてのサブサイトの認証を処理できます。
 
 ```
 シングルサイト: home_url()          → https://example.com
 マルチサイト:   get_home_url(main)  → https://main.example.com
 ```
 
-明示的に `SAML_SP_ENTITY_ID`、`SAML_SP_ACS_URL`、`SAML_SP_SLO_URL` を設定している場合は、その値が優先されます。
+SAML Login プラグインでは、EntityID を `SAML_SP_ENTITY_ID` で、ACS と SLO のパスを `SAML_ACS_PATH`、`SAML_SLO_PATH` で変えられます（[SAML Login プラグイン](../../plugins/saml-login-plugin.md)）。
 
 ### クロスサイト SSO (CrossSiteRedirector)
 
@@ -572,6 +601,8 @@ $authenticator = new SamlAuthenticator(
     authFactory: $factory,
     userResolver: $userResolver,
     dispatcher: $eventDispatcher,
+    blogContext: $blogContext,
+    messageStore: $messageStore,
     acsPath: '/saml/acs',
     crossSiteRedirector: $redirector,
 );
@@ -590,8 +621,8 @@ SamlAuthenticator（main.example.com）
     ↓ CrossSiteRedirector::needsRedirect() → true
     ↓ auto-submit フォームで sub.example.com/saml/acs に再 POST
 SamlAuthenticator（sub.example.com）
-    ↓ 通常の認証フロー
-    ↓ wp_set_auth_cookie()
+    ↓ 通常の認証フロー（ブラウザの Cookie はこのサイトで照合）
+    ↓ AuthenticationManager が wp_set_auth_cookie() でセッション確立
     ↓ sub.example.com/wp-admin/ にリダイレクト
 ```
 
@@ -621,7 +652,7 @@ SamlSloController
 - いずれにも該当しない場合は `home_url()` にフォールバック
 
 > [!NOTE]
-> リダイレクト先の ACS URL は常に HTTPS が強制されます。
+> リダイレクト先の ACS URL は HTTPS にします。http を使うのは、RelayState が http で、現在のサイトも HTTPS でないときだけです。
 
 ## IdP 設定ガイド
 
@@ -700,12 +731,12 @@ Google Admin での設定:
 | オープンリダイレクト | 同一オリジンチェック + `wp_validate_redirect()` で RelayState を検証 | `SamlAuthenticator` |
 | アカウント乗っ取り | NameID バインディング。メールアドレスで見つかった既存ユーザーはデフォルトで紐付けず、ログイン名の一致では紐付けない。ログイン後の紐付けは開始したブラウザでだけ完了 | `SamlUserResolver`（`existingUserLinking`）、`SamlAuthenticator` |
 | XSS / プロフィール改ざん | SAML 属性を `sanitize_text_field()` / `sanitize_email()` でサニタイズ | `SamlUserResolver` |
-| セッション固定 | 認証成功時に既存セッションをクリアしてから再発行 | `SamlAuthenticator` |
+| セッション固定 | 認証成功時に既存セッションをクリアしてから再発行 | `AuthenticationManager` |
 | 情報漏洩 | エラーメッセージを汎用化、詳細はフック経由で通知 | `SamlAuthenticator` |
-| クロスサイト攻撃 | `allowedHosts` でリダイレクト先を制限、HTTPS 強制 | `CrossSiteRedirector` |
+| クロスサイト攻撃 | リダイレクト先を `allowedHosts` とマルチサイトのドメインに制限。HTTPS のサイトからは HTTPS だけに送信 | `CrossSiteRedirector` |
 | プロビジョニング失敗時の情報漏洩防止 | `wp_insert_user()` のエラー詳細を例外に含めず、`SamlUserProvisionFailedEvent` で通知 | `SamlUserResolver` |
 | ユーザー列挙 | 認証失敗時の一律エラーページ | `onAuthenticationFailure()` |
-| 権限昇格 | JIT プロビジョニング時のデフォルトロール制限 | `SamlUserResolver` |
+| 権限昇格 | SAML 属性からロールを設定しない。新規ユーザーは `default_role` | `SamlUserResolver` |
 
 署名・宛先・Audience・有効期限・リプレイの検証は、`wantAssertionsSigned` の値にかかわらず常に行います。`wantAssertionsSigned` は SP メタデータで IdP に Assertion の署名を求めるかどうかだけを決めます。
 
@@ -717,14 +748,19 @@ Google Admin での設定:
 
 | フック名 | 発火タイミング | パラメータ |
 |---------|-------------|-----------|
-| `wppack_saml_authenticated` | SAML 認証成功時（紐付けでは発火しない） | `$nameId`, `$attributes` |
-| `wppack_saml_authentication_failed` | 認証失敗時 | `$exception` |
-| `wppack_saml_authentication_error` | SAML レスポンス検証エラー時 | `$errors`, `$lastErrorReason` |
+| `wppack_saml_authenticated` | SAMLResponse の検証成功時、ユーザー解決の前（紐付けでは発火しない） | `$nameId`, `$attributes` |
+| `wppack_saml_authentication_failed` | 認証失敗時（IdP 起点ログインの始め直しでは発火しない） | `$exception` |
+| `wppack_saml_authentication_error` | SAML メッセージを読み取れないとき、IdP が失敗のステータスを返したとき | `$errors`, `$lastErrorReason` |
+| `wppack_saml_cross_site_redirect` | クロスサイトリダイレクト実行時 | `$targetUrl` |
+
+ユーザーの作成と同期では、EventDispatcher イベント（`WPPack\Component\Security\Bridge\SAML\Event\`）が発行されます:
+
+| イベント | タイミング | データ |
+|---------|-------------|-----------|
 | `SamlUserProvisionedEvent` | JIT プロビジョニングでユーザー作成後 | `$user`, `$nameId`, `$attributes` |
 | `SamlUserUpdatedEvent` | 既存ユーザーの属性同期更新後 | `$user`, `$attributes` |
 | `SamlUserProvisionFailedEvent` | JIT ユーザー作成失敗時 | `$nameId`, `$error` |
 | `SamlUserAttributesMappedEvent` | 属性マッピング後（永続化前） | `$userdata`, `$userMeta`, `$attributes`, `$nameId`, `$isNewUser` |
-| `wppack_saml_cross_site_redirect` | クロスサイトリダイレクト実行時 | `$targetUrl` |
 
 ```php
 use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
@@ -756,11 +792,11 @@ final class SamlAuditListener
 // WordPress フック（認証フロー全体のログ）
 add_action('wppack_saml_authenticated', function (string $nameId, array $attributes) use ($logger): void {
     $logger->info('SAML login', ['nameId' => $nameId]);
-});
+}, 10, 2);
 
 add_action('wppack_saml_authentication_error', function (array $errors, ?string $reason) use ($logger): void {
     $logger->error('SAML error', ['errors' => $errors, 'reason' => $reason]);
-});
+}, 10, 2);
 ```
 
 ## 依存関係
@@ -768,8 +804,12 @@ add_action('wppack_saml_authentication_error', function (array $errors, ?string 
 ### 必須
 - **wppack/security** — Security コンポーネント（`AuthenticatorInterface`, `Passport`, `Badge` 等）
 - **litesaml/lightsaml** ^4.0 — SAML 2.0 プロトコル処理
-
-### 推奨
 - **wppack/event-dispatcher** — `SamlResponseReceivedEvent` のディスパッチ
 - **wppack/http-foundation** — `Request` オブジェクト
+- **wppack/sanitizer** — 属性のサニタイズ
+- **wppack/site** — ブログコンテキスト、クロスサイト SSO のサイト検索
+- **wppack/transient** — AuthnRequest と使用済み Assertion の記録
+- **wppack/user** — ユーザーの検索・作成・更新、SLO 用のメタデータ
+
+### 推奨
 - **wppack/dependency-injection** — DI コンテナ統合

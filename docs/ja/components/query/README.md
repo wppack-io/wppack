@@ -1,5 +1,7 @@
 # Query Component
 
+[English](../../../components/query/README.md) | 日本語
+
 **Package:** `wppack/query`
 **Namespace:** `WPPack\Component\Query\`
 **Category:** Data
@@ -80,6 +82,7 @@ wp_reset_postdata();
 ### After（WPPack）
 
 ```php
+use WPPack\Component\Query\Enum\Order;
 use WPPack\Component\Query\QueryFactory;
 
 public function __construct(private readonly QueryFactory $query) {}
@@ -108,6 +111,7 @@ foreach ($result as $post) {
 
 ```php
 use WPPack\Component\Query\QueryFactory;
+use WPPack\Component\Query\Result\PostQueryResult;
 
 class ProductService
 {
@@ -157,11 +161,14 @@ Doctrine DQL ライクな式文字列で標準フィールド・meta_query・tax
 
 | 要素 | 説明 | 例 |
 |------|------|-----|
-| prefix | `p` / `post` = 標準投稿フィールド, `u` / `user` = 標準ユーザーフィールド, `t` / `term` = 標準タームフィールド, `m` / `meta` = meta_query, `t` / `tax` / `taxonomy` = tax_query（投稿クエリ時） | `p.status`, `u.role`, `t.slug`, `m.price`, `t.category`（税） |
+| prefix | `p` / `post` = 標準投稿フィールド, `u` / `user` = 標準ユーザーフィールド, `t` / `term` = 標準タームフィールド, `m` / `meta` = meta_query, `t` / `tax` / `taxonomy` = tax_query（投稿クエリ時） | `p.status`, `u.role`, `t.slug`, `m.price`, `t.category`（tax_query） |
 | key | フィールド名、meta キー、またはタクソノミー名 | `status`, `role`, `price`, `category` |
 | hint | meta → type (numeric, date 等), tax → field (slug, name 等) | `m.price:numeric`, `t.category:slug` |
 | operator | 比較演算子 | `=`, `!=`, `>`, `>=`, `<`, `<=`, `LIKE`, `NOT LIKE`, `IN`, `NOT IN`, `BETWEEN`, `NOT BETWEEN`, `EXISTS`, `NOT EXISTS`, `REGEXP`, `NOT REGEXP`, `AND` |
 | placeholder | `:name` で値を参照 | `:price`, `:cats` |
+
+> [!NOTE]
+> 式のパーサーはどの演算子もすべてのプレフィックスで受け付け、meta_query と tax_query へそのまま渡します。tax_query で WordPress が解釈するのは `IN`、`NOT IN`、`AND`、`EXISTS`、`NOT EXISTS` だけです。ターム 1 つを指定するときも `=` ではなく `IN` を使ってください。`AND` は tax_query 専用です。
 
 ### 標準フィールドプレフィックス
 
@@ -194,7 +201,9 @@ Doctrine DQL ライクな式文字列で標準フィールド・meta_query・tax
 | `t.parent` | `=` | `parent` |
 
 > [!NOTE]
-> 投稿クエリでは `t.` プレフィックスはコンテキストに応じて「標準タームフィールド」または「tax_query」のいずれかに解釈されます。`t.category:slug IN :cats` のようにタクソノミー名を指定した場合は tax_query として処理されます。
+> `t.` の意味はビルダーで決まります。投稿クエリでは常に tax_query（`t.category:slug IN :cats` の `category` はタクソノミー名）、タームクエリでは常に標準タームフィールドです。
+
+表にないフィールドや演算子を使うと、実行メソッドか `toArray()` を呼んだときに `\InvalidArgumentException` になります。
 
 ### ヒントのデフォルト値
 
@@ -219,7 +228,7 @@ Doctrine DQL ライクな式文字列で標準フィールド・meta_query・tax
 ### AND 条件
 
 ```php
-// where() と andWhere() は同等
+// where() と andWhere() は同じ条件リストに追加する（where() は前の条件を置き換えない）
 $this->query->posts('product')
     ->where('p.status = :status')
     ->andWhere('m.featured = :feat')
@@ -246,26 +255,36 @@ $this->query->posts('product')
 // → meta_query: ['relation' => 'OR', {featured=1}, {on_sale=1}]
 ```
 
-### 複合条件（WQL 式）
-
-単一の式文字列で AND / OR / 括弧を使った複合条件を表現できます:
+OR でまとまるのは `orWhere()` で追加した条件どうしだけです。`where()` / `andWhere()` で追加した条件とは AND で結ばれます:
 
 ```php
-// 括弧で優先順位を制御
 $this->query->posts('product')
-    ->where('(m.featured = :feat OR m.on_sale = :sale) AND m.status = :status')
-    ->setParameter('feat', true)
-    ->setParameter('sale', true)
-    ->setParameter('status', 'active')
+    ->where('m.status = :status')
+    ->orWhere('m.featured = :feat')
+    ->orWhere('m.on_sale = :sale')
+    ->setParameters(['status' => 'active', 'feat' => true, 'sale' => true])
     ->get();
 
-// AND は OR より優先（SQL 準拠）
-// m.a OR m.b AND m.c → m.a OR (m.b AND m.c)
+// → status = 'active' AND (featured = 1 OR on_sale = 1)
+```
+
+meta_query と tax_query は別々に組み立てられ、WordPress が両者を AND で結びます。`orWhere('m.…')` と `orWhere('t.…')` を並べても、メタとタクソノミーの間は OR になりません。
+
+### 複合条件（WQL 式）
+
+単一の式文字列に複数の条件を書けます:
+
+```php
 $this->query->posts('product')
-    ->where('m.a = :a OR m.b = :b AND m.c = :c')
-    ->setParameter('a', 1)->setParameter('b', 2)->setParameter('c', 3)
+    ->where('m.status = :status AND m.price:numeric <= :price AND t.category IN :cats')
+    ->setParameter('status', 'active')
+    ->setParameter('price', 100)
+    ->setParameter('cats', [1, 2])
     ->get();
 ```
+
+> [!WARNING]
+> パーサーは `OR` と括弧も受け付けますが、`OR` でつないだ条件のうち先頭のものは残りと AND で結ばれます。`where('m.a = :a OR m.b = :b')` は `m.a` と `m.b` の両方を満たす投稿だけを返します。OR 条件には `orWhere()` か、次の Closure ネストを使ってください。
 
 #### WQL 式の文法
 
@@ -276,6 +295,8 @@ and_expr   = primary ( 'AND' primary )*
 primary    = '(' expression ')' | condition
 condition  = <prefix>.<key>[:<hint>] <operator> [:<placeholder>]
 ```
+
+`AND` は `OR` より優先されます。
 
 #### プレフィックス混在ルール
 
@@ -291,7 +312,7 @@ condition  = <prefix>.<key>[:<hint>] <operator> [:<placeholder>]
 
 ### 複合条件（Closure ネスト）
 
-Closure ベースのネストも引き続き使用可能です:
+`andWhere()` と `orWhere()` には Closure も渡せます（`where()` は文字列だけ）。OR のグループは、Closure の中のすべての条件を `orWhere()` で追加して作ります:
 
 ```php
 use WPPack\Component\Query\Condition\ConditionGroup;
@@ -300,7 +321,7 @@ use WPPack\Component\Query\Condition\ConditionGroup;
 $this->query->posts('product')
     ->where('m.status = :status')
     ->andWhere(function (ConditionGroup $group): void {
-        $group->where('m.featured = :feat')
+        $group->orWhere('m.featured = :feat')
               ->orWhere('m.on_sale = :sale');
     })
     ->setParameter('status', 'active')
@@ -346,7 +367,7 @@ $this->query->posts('product')
 // ネスト
 ->where('t.category IN :cats')
 ->andWhere(function (ConditionGroup $group): void {
-    $group->where('t.post_tag:slug IN :sale_tags')
+    $group->orWhere('t.post_tag:slug IN :sale_tags')
           ->orWhere('t.post_tag:slug IN :clearance_tags');
 })
 ->setParameter('cats', [1])
@@ -400,9 +421,10 @@ $this->query->posts('product')
 ```php
 $this->query->posts('product')
     ->search('keyword')                   // s = 'keyword'
-    ->orderBy('date', 'desc')             // orderby + order
+    ->orderBy('date', 'DESC')             // orderby + order
     ->after('2024-01-01')                 // date_query
     ->before('2024-12-31')                // date_query
+    ->date(['year' => 2024])              // date_query の条件を配列で追加
     ->setMaxResults(10)                   // posts_per_page = 10
     ->setFirstResult(5)                   // offset = 5
 ```
@@ -434,7 +456,10 @@ use WPPack\Component\Query\Enum\Order;
 ->orderBy('title', 'ASC')                        // 文字列でも指定可
 ->orderBy('m.price:numeric', Order::Asc)         // メタ値でソート（プレフィックス + ヒント）
 ->addOrderBy('m.rating:numeric', Order::Desc)    // 複数ソート条件を追加
+->orderBy(['date' => 'DESC', 'title' => 'ASC'])  // 配列は WP_Query の orderby にそのまま渡す（投稿クエリのみ）
 ```
+
+文字列で方向を指定するときは大文字の `'ASC'` / `'DESC'` を使います。それ以外は `\ValueError` になります。方向を省略すると、投稿クエリは `DESC`、ユーザークエリとタームクエリは `ASC` です。
 
 ### パフォーマンスフラグ
 
@@ -471,6 +496,9 @@ $exists = $builder->exists();    // bool（存在チェック、最速）
 $args   = $builder->toArray();   // array（WP_Query args をデバッグ用に出力）
 ```
 
+> [!NOTE]
+> 上の例は各メソッドの戻り値を並べたものです。`first()`、`getIds()`、`count()`、`exists()` は `fields` や `posts_per_page` などの引数をビルダーに書き込むため、1 つのビルダーで続けて呼ぶと後の結果が変わります（たとえば `first()` の後の `getIds()` は 1 件しか返しません）。実行ごとに新しいビルダーを作ってください。
+
 ### PostQueryResult
 
 ```php
@@ -489,6 +517,8 @@ $result->wpQuery();      // WP_Query（エスケープハッチ）
 foreach ($result as $post) { ... }  // IteratorAggregate
 ```
 
+`currentPage` は `paged` 引数の値です。`setFirstResult()` では変わりません。ページ番号で取得するときは `->arg('paged', 2)` を使います。
+
 ## ユーザークエリ（UserQueryBuilder）
 
 ```php
@@ -502,6 +532,10 @@ $result = $this->query->users()
     ->setMaxResults(10)
     ->get();
 
+// その他のメソッド
+$builder->search('tanaka');              // search = '*tanaka*'
+$builder->hasPublishedPosts('product');  // 指定した投稿タイプの公開投稿があるユーザー
+
 // 実行メソッド
 $result = $builder->get();       // UserQueryResult
 $user   = $builder->first();     // ?WP_User
@@ -509,6 +543,8 @@ $ids    = $builder->getIds();    // list<int>
 $count  = $builder->count();     // int
 $exists = $builder->exists();    // bool
 ```
+
+`UserQueryResult` のメソッドとプロパティは `PostQueryResult` と同じです（要素は `WP_User`、`wpQuery()` の代わりに `wpUserQuery()`）。
 
 > [!NOTE]
 > UserQueryBuilder では `u.`（標準ユーザーフィールド）と `m.`（meta）プレフィックスのみ使用可能です。`t.`（tax）プレフィックスは使用できません。
@@ -524,6 +560,10 @@ $result = $this->query->terms('category')
     ->setMaxResults(10)
     ->get();
 
+// その他のメソッド
+$builder->search('news');        // search = 'news'
+$builder->childOf(10);           // child_of = 10
+
 // 実行メソッド
 $result = $builder->get();       // TermQueryResult
 $term   = $builder->first();     // ?WP_Term
@@ -531,6 +571,8 @@ $ids    = $builder->getIds();    // list<int>
 $count  = $builder->count();     // int
 $exists = $builder->exists();    // bool
 ```
+
+`TermQueryResult` には `all()`、`first()`、`isEmpty()`、`count()`、`ids()`、`total`、`wpTermQuery()` があります。`totalPages`、`currentPage`、`hasNextPage()` はありません。
 
 > [!NOTE]
 > TermQueryBuilder では `t.`（標準タームフィールド）と `m.`（meta）プレフィックスのみ使用可能です。`t.` プレフィックスはタームの標準フィールド（`t.slug`、`t.parent` 等）を指定するもので、投稿クエリにおける tax_query とは別概念です。検索対象のタクソノミーは `QueryFactory::terms('category')` で指定します。
@@ -542,7 +584,9 @@ $exists = $builder->exists();    // bool
 ```php
 <?php
 
+use WPPack\Component\Query\Enum\Order;
 use WPPack\Component\Query\QueryFactory;
+use WPPack\Component\Query\Result\PostQueryResult;
 
 class BlogService
 {
@@ -605,6 +649,7 @@ class BlogService
 
 use WPPack\Component\Query\Condition\ConditionGroup;
 use WPPack\Component\Query\QueryFactory;
+use WPPack\Component\Query\Result\PostQueryResult;
 
 class ProductService
 {
@@ -641,7 +686,7 @@ class ProductService
         }
 
         return $builder
-            ->orderBy($filters['sort_by'] ?? 'date', $filters['order'] ?? 'desc')
+            ->orderBy($filters['sort_by'] ?? 'date', $filters['order'] ?? 'DESC')
             ->setMaxResults($filters['limit'] ?? 24)
             ->get();
     }
@@ -653,7 +698,7 @@ class ProductService
             ->where('p.status = :status')
             ->andWhere('m.status = :meta_status')
             ->andWhere(function (ConditionGroup $group): void {
-                $group->where('m.featured = :feat')
+                $group->orWhere('m.featured = :feat')
                       ->orWhere('m.on_sale = :sale');
             })
             ->setParameter('status', 'publish')
@@ -672,6 +717,7 @@ class ProductService
 <?php
 
 use WPPack\Component\Query\QueryFactory;
+use WPPack\Component\Query\Result\UserQueryResult;
 
 class UserService
 {
@@ -697,7 +743,9 @@ class UserService
 ```php
 <?php
 
+use WPPack\Component\Query\Enum\Order;
 use WPPack\Component\Query\QueryFactory;
+use WPPack\Component\Query\Result\TermQueryResult;
 
 class CategoryService
 {
@@ -720,15 +768,33 @@ class CategoryService
 
 → [Hook コンポーネントのドキュメント](../hook/query.md) を参照してください。
 
-## 2層設計（PostType との関係）
+## Enum
 
+`WPPack\Component\Query\Enum\` 名前空間にあります。`Order` は `orderBy()` / `addOrderBy()` に直接渡せます。ほかの Enum は `->value` で文字列にして使います。
+
+| Enum | 値 |
+|------|-----|
+| `Order` | `ASC`, `DESC` |
+| `PostStatus` | `publish`, `draft`, `pending`, `private`, `trash`, `auto-draft`, `inherit`, `future`, `any` |
+| `MetaCompare` | meta_query の比較演算子 |
+| `MetaType` | meta_query の型（`NUMERIC`, `DATE` 等） |
+| `TaxField` | `term_id`, `name`, `slug`, `term_taxonomy_id` |
+| `TaxOperator` | `IN`, `NOT IN`, `AND`, `EXISTS`, `NOT EXISTS` |
+
+```php
+use WPPack\Component\Query\Enum\PostStatus;
+
+->where('p.status = :status')
+->setParameter('status', PostStatus::Publish->value)
 ```
-PostType (高レベル)  : Product::query()->where('m.price:numeric <= :price')->setParameter('price', 50)->get()
-                       #[Meta] フィールドを知っているので where() = meta condition
-                       ↓ 内部で PostQueryBuilder を利用
-Query    (低レベル)  : $this->query->posts('product')->where('m.price:numeric <= :price')->setParameter('price', 50)->get()
-                       where/andWhere/orWhere = 式パース + setParameter で標準フィールド / meta_query / tax_query を統一構築
-```
+
+## エラー
+
+| 例外 | 発生条件 | 発生するタイミング |
+|------|---------|------------------|
+| `\InvalidArgumentException` | 式の構文、プレフィックス、演算子の誤り。OR での標準フィールドの使用 | `where()` / `andWhere()` / `orWhere()` / `orderBy()` / `addOrderBy()` |
+| `\InvalidArgumentException` | プレースホルダーの値が未設定。標準フィールドの名前や演算子が未対応 | 実行メソッド / `toArray()` |
+| `\ValueError` | ソート方向の文字列が `ASC` / `DESC` でない | `orderBy()` / `addOrderBy()` |
 
 ## このコンポーネントの使用場面
 
@@ -741,13 +807,13 @@ Query    (低レベル)  : $this->query->posts('product')->where('m.price:numeri
 **別の方法を検討:**
 - 基本的な `WP_Query` で十分なシンプルなクエリ
 - カスタムテーブルへのクエリ（→ Database コンポーネントを使用）
-- 型付きオブジェクトが必要な場合（→ PostType コンポーネントと組み合わせ）
+- 投稿を ID で取得・保存する場合（→ PostType コンポーネントの `PostRepository`）
 
 ## 依存関係
 
 ### 必須
-- **なし** — WordPress コアクエリで動作
+- PHP 8.2 以上
+- WordPress 7.2 以上（`wordpress/core-implementation: ^7.2`）
 
 ### 推奨
-- **PostType Component** — 高レベルの型付きクエリ
 - **Hook Component** — Named Hook アトリビュート

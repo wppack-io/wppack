@@ -1,10 +1,15 @@
 # Hook Component
 
+[English](../../../components/hook/README.md) | 日本語
+
 **パッケージ:** `wppack/hook`
 **名前空間:** `WPPack\Component\Hook\`
 **Category:** Substrate (Runtime)
 
-アトリビュートベースのWordPressフック（アクション/フィルター）管理コンポーネント。PHP 8アトリビュートを使用して、型安全で宣言的なフック登録を実現します。自動ディスカバリ、条件付き登録、一般的なWordPressフック用の名前付きフックアトリビュートを提供します。
+アトリビュートベースのWordPressフック（アクション/フィルター）管理コンポーネント。PHP 8アトリビュートを使用して、型安全で宣言的なフック登録を実現します。自動ディスカバリ、条件付き実行、一般的なWordPressフック用の名前付きフックアトリビュートを提供します。
+
+> [!NOTE]
+> 新規実装では [EventDispatcher](../event-dispatcher/README.md) コンポーネントの使用を推奨します。Hook コンポーネントは、既存コードと Named Hook アトリビュートによるフック定義のために利用できます。
 
 ## インストール
 
@@ -151,6 +156,8 @@ public function filterTitle(string $title, int $postId): string
 
 > 規約の詳細は [Named Hook 連携規約](./named-hook-conventions.md) を参照してください。
 
+Named Hook アトリビュートがないフックには、汎用の `#[Action]` / `#[Filter]` を使います。
+
 #### Hook コンポーネント所有のアクション（ライフサイクル）
 
 ```php
@@ -254,10 +261,12 @@ public function addBodyClass(array $classes): array
 #[PostsWhereFilter]
 public function filterPostsWhere(string $where, \WP_Query $query): string
 {
+    global $wpdb;
+
     if ($query->get('featured_only')) {
-        $where .= $this->db->prepare(
-            " AND {$this->db->posts}.ID IN (
-                SELECT post_id FROM {$this->db->postmeta}
+        $where .= $wpdb->prepare(
+            " AND {$wpdb->posts}.ID IN (
+                SELECT post_id FROM {$wpdb->postmeta}
                 WHERE meta_key = 'featured' AND meta_value = %s
             )",
             '1',
@@ -287,11 +296,12 @@ use WPPack\Component\HttpFoundation\Request;
 class AjaxHandler
 {
     #[WpAjaxAction('load_more_posts')]
-    public function handleLoadMore(Request $request): void
+    public function handleLoadMore(): void
     {
         check_ajax_referer('load_more_nonce', 'nonce');
 
-        $page = $request->request->getInt('page', 1);
+        $request = Request::createFromGlobals();
+        $page = $request->post->getInt('page', 1);
         $query = new \WP_Query([
             'post_type' => 'post',
             'posts_per_page' => 10,
@@ -318,13 +328,15 @@ class AjaxHandler
     }
 
     #[WpAjaxNoprivAction('submit_contact')]
-    public function handleContact(Request $request): void
+    public function handleContact(): void
     {
         check_ajax_referer('contact_nonce', 'nonce');
 
-        $name = sanitize_text_field($request->request->get('name', ''));
-        $email = sanitize_email($request->request->get('email', ''));
-        $message = sanitize_textarea_field($request->request->get('message', ''));
+        $request = Request::createFromGlobals();
+
+        $name = sanitize_text_field($request->post->getString('name'));
+        $email = sanitize_email($request->post->getString('email'));
+        $message = sanitize_textarea_field($request->post->getString('message'));
 
         wp_mail(get_option('admin_email'), 'Contact Form', "{$name}\n{$email}\n\n{$message}");
         wp_send_json_success(['message' => 'Thank you!']);
@@ -332,9 +344,17 @@ class AjaxHandler
 }
 ```
 
+`wp_ajax_*` アクションはコールバックに値を渡しません。リクエストはメソッドの引数ではなく `Request::createFromGlobals()` などから取得します。この例の `Request` には `wppack/http-foundation` が必要です。
+
+### コールバックの引数
+
+WordPress に登録する引数の数（`accepted_args`）は、メソッドの引数の数から自動的に決まります。必要な引数だけを先頭から順に宣言できます。
+
+コールバックは `strict_types=1` のコードから呼び出されるため、スカラー型は暗黙に変換されません。引数の型は WordPress が実際に渡す値に合わせてください。たとえば `delete_comment` はコメント ID を文字列で渡すので、`int $commentId` と宣言すると `TypeError` になります。
+
 ## 自動ディスカバリ
 
-`HookDiscovery` はクラスをスキャンしてフックアトリビュートを検出し、自動的に登録します。
+`HookDiscovery` は渡されたオブジェクトの public メソッドからフックアトリビュートを検出し、`HookRegistry` に追加します。`HookRegistry::register()` を呼ぶと WordPress に登録されます。
 
 ```php
 use WPPack\Component\Hook\HookDiscovery;
@@ -350,6 +370,8 @@ $discovery->register(new AdminHooks());
 // 検出されたすべてのフックをWordPressに登録
 $registry->register();
 ```
+
+最後の `$registry->register()` は `$discovery->apply()` と書いても同じです。
 
 ### DIコンテナ連携
 
@@ -372,7 +394,63 @@ final class ContentHooks
 }
 ```
 
-`#[AsHookSubscriber]` を付与したクラスは、DIコンテナによって自動的に検出・登録されます。
+`#[AsHookSubscriber]` を付与したクラスのサービスは、`RegisterHookSubscribersPass` が検出します。`HookServiceProvider` でサービスを登録し、コンパイラーパスを追加してください（`wppack/dependency-injection` が必要です）。
+
+```php
+use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\Hook\DependencyInjection\HookServiceProvider;
+use WPPack\Component\Hook\DependencyInjection\RegisterHookSubscribersPass;
+use WPPack\Component\Hook\HookDiscovery;
+
+$builder = new ContainerBuilder();
+(new HookServiceProvider())->register($builder);
+$builder->addCompilerPass(new RegisterHookSubscribersPass());
+
+$builder->register(PostRepository::class);
+$builder->register(ContentHooks::class)->autowire();
+
+$container = $builder->compile();
+
+// HookDiscovery の取得時に、すべてのサブスクライバーのフックがWordPressに登録される
+$container->get(HookDiscovery::class);
+```
+
+- `#[AsHookSubscriber]` の代わりに、サービスに `hook.subscriber` タグ（`RegisterHookSubscribersPass::TAG`）を付けても検出されます。
+- `HookDiscovery` を取得するまでフックは登録されません。プラグインでは `boot()` で取得します。
+- `HookDiscovery` を取得すると、サブスクライバーもすべてインスタンス化されます。
+- 複数のプラグインが同じコンテナにコンパイラーパスを追加しても、フックの登録は1回だけです。
+
+## 条件付き実行
+
+`ConditionInterface` を実装したアトリビュートをメソッドに付けると、`isSatisfied()` が `true` を返すときだけコールバックを実行します。条件はフックの登録時ではなく、発火するたびに評価されます。
+
+```php
+use WPPack\Component\Hook\Attribute\Condition\ConditionInterface;
+use WPPack\Component\Hook\Attribute\Templating\Filter\TheContentFilter;
+
+#[\Attribute(\Attribute::TARGET_METHOD)]
+final class IsSingularCondition implements ConditionInterface
+{
+    public function isSatisfied(): bool
+    {
+        return is_singular();
+    }
+}
+
+final class ArticleHooks
+{
+    #[TheContentFilter]
+    #[IsSingularCondition]
+    public function appendNotice(string $content): string
+    {
+        return $content . '<p>Additional content</p>';
+    }
+}
+```
+
+- 複数の条件を付けた場合は、すべてを満たす必要があります。条件はそのメソッドのすべてのフックアトリビュートに適用されます。
+- 条件を満たさない場合、フィルターは最初の引数をそのまま返し、アクションは何もしません。
+- 条件アトリビュートの実装は同梱されていません。必要なものを作成してください。
 
 ## 単一メソッドへの複数フック適用
 
@@ -472,40 +550,10 @@ $registry->register();
 // 登録済みフックの確認
 $actions = $registry->getActions();
 $filters = $registry->getFilters();
+$hooks = $registry->all();
 ```
 
-## パフォーマンス機能
-
-### コンパイル済みフック登録
-
-フックはコンテナビルド時にディスカバリされ、本番環境用にコンパイルされます。
-
-```php
-// 開発環境: 動的フックディスカバリ
-$hookManager->discoverHooks(); // クラスをスキャンしてフックアトリビュートを検出
-
-// 本番環境: コンパイル済みフック登録
-$hookManager->registerCompiledHooks(); // キャッシュされたフック定義を使用
-```
-
-### 遅延フック読み込み
-
-フックハンドラーはフックが発火した時にのみインスタンス化されます。
-
-```php
-use WPPack\Component\Hook\Attribute\PostType\Action\SavePostAction;
-
-#[AsHookSubscriber]
-final class ExpensiveHookHandler
-{
-    #[SavePostAction(postType: 'product')]
-    public function handleProductSave(int $postId): void
-    {
-        // product が保存された時のみサービスがインスタンス化される
-        $this->performExpensiveOperation($postId);
-    }
-}
-```
+`register()` は2回目以降の呼び出しでは何もしません。`register()` の後にフックを追加すると `WPPack\Component\Hook\Exception\LogicException` がスローされます。
 
 ## 主要クラス
 
@@ -523,9 +571,14 @@ final class ExpensiveHookHandler
 | `Attribute\Ajax\Action\WpAjaxNoprivAction` | `wp_ajax_nopriv_{action}` アクションアトリビュート |
 | `Attribute\{Name}\Action\*` | コンポーネント別ドメイン固有アクションアトリビュート |
 | `Attribute\{Name}\Filter\*` | コンポーネント別ドメイン固有フィルターアトリビュート |
-| `Attribute\Condition\ConditionInterface` | フック登録条件の契約 |
+| `Attribute\Condition\ConditionInterface` | コールバックの実行条件の契約 |
 | `HookRegistry` | フック登録管理 |
 | `HookDiscovery` | アトリビュートベースのフック自動ディスカバリ |
+| `Hook` | `Action` / `Filter` の抽象基底クラス |
+| `HookType` | フックの種別を表す enum（`Action` / `Filter`） |
+| `DependencyInjection\HookServiceProvider` | `HookRegistry` と `HookDiscovery` のサービス登録 |
+| `DependencyInjection\RegisterHookSubscribersPass` | サブスクライバーを検出するコンパイラーパス |
+| `Exception\LogicException` | `register()` 後にフックを追加したときの例外 |
 
 ## プラグイン / テーマでの配置
 

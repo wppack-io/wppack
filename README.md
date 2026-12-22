@@ -115,8 +115,7 @@ plugins.
 - [Guides](docs/guides/) — plugin development, theme development, and security.
 
 The documentation is available in English under `docs/` and in Japanese under
-[`docs/ja/`](docs/ja/). The detailed component references are in Japanese only
-for now.
+[`docs/ja/`](docs/ja/).
 
 ## Requirements
 

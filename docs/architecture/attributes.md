@@ -68,7 +68,7 @@ Generic attributes that work with any WordPress hook.
 
 ## 4. Named Hook Attributes (by Component)
 
-→ See [Named Hook Conventions](../ja/components/hook/named-hook-conventions.md) (Japanese) for the complete list.
+→ See [Named Hook Conventions](../components/hook/named-hook-conventions.md) for the complete list.
 
 Named attributes that correspond directly to WordPress hooks. All of them take a `priority?: int = 10` parameter and live in the `WPPack\Component\Hook\Attribute\` namespace.
 
@@ -147,7 +147,7 @@ Attributes that define URL routes and REST API endpoints.
 
 ### AJAX (Ajax Component)
 
-For the named hook attributes (`WpAjaxAction`, `WpAjaxNoprivAction`, `CheckAjaxRefererAction`), see [Named Hook Conventions](../ja/components/hook/named-hook-conventions.md) (Japanese).
+For the named hook attributes (`WpAjaxAction`, `WpAjaxNoprivAction`, `CheckAjaxRefererAction`), see [Named Hook Conventions](../components/hook/named-hook-conventions.md).
 
 | Attribute | Parameters | WordPress API |
 |-----------|-----------|--------------|

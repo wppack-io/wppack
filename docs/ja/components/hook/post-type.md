@@ -1,10 +1,12 @@
-## Named Hook アトリビュート
+# PostType Named Hook アトリビュート
+
+[English](../../../components/hook/post-type.md) | 日本語
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/PostType/Subscriber/`
 
-### 投稿保存フック
+## 投稿保存フック
 
-#### #[SavePostAction]
+### #[SavePostAction]
 
 **WordPress Hook:** `save_post` / `save_post_{post_type}`
 
@@ -41,9 +43,9 @@ class PostSaveHandler
 }
 ```
 
-### 投稿削除フック
+## 投稿削除フック
 
-#### #[DeletePostAction]
+### #[DeletePostAction]
 
 **WordPress Hook:** `delete_post`
 
@@ -61,9 +63,9 @@ class PostDeleteHandler
 }
 ```
 
-### 投稿ステータス変更フック
+## 投稿ステータス変更フック
 
-#### #[TransitionPostStatusAction]
+### #[TransitionPostStatusAction]
 
 **WordPress Hook:** `transition_post_status`
 

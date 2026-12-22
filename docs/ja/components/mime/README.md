@@ -1,6 +1,8 @@
 # Mime コンポーネント
 
-MIME 型の判定・拡張子マッピングを統一的に提供するコンポーネント。WordPress の MIME 関連関数をフル統合し、WordPress なしでも静的マップ＋finfo で動作するグレースフルフォールバックを備える。
+[English](../../../components/mime/README.md) | 日本語
+
+MIME 型の判定・拡張子マッピングを統一的に提供するコンポーネント。WordPress の MIME 関連関数を使い、WordPress が知らない型は静的マップと finfo で補う。
 
 ## インストール
 
@@ -10,7 +12,7 @@ composer require wppack/mime
 
 ## 概要
 
-- ファイル内容からの MIME 型判定（finfo / WordPress）
+- ファイル名と内容からの MIME 型判定（WordPress / finfo）
 - 拡張子 ↔ MIME 型の双方向マッピング
 - WordPress `upload_mimes` フィルター対応のアップロード許可リスト
 - ファイルタイプカテゴリ判定（image, audio, video, document 等）
@@ -26,10 +28,12 @@ use WPPack\Component\Mime\MimeTypes;
 
 $mimeTypes = MimeTypes::getDefault();
 
-// ファイル内容から MIME 型を判定
+// ファイルの MIME 型を判定
 $mimeType = $mimeTypes->guessMimeType('/path/to/image.png');
 // => 'image/png'
 ```
+
+WordPress が許可している拡張子のファイルは、内容を読まずに拡張子から判定する。内容と拡張子が一致するかを確かめるには `validateFile()` を使う。
 
 ### 拡張子 ↔ MIME 型の変換
 
@@ -68,30 +72,36 @@ if ($info->isValid()) {
 ### アップロード許可 MIME 型
 
 ```php
-// WordPress 環境: get_allowed_mime_types() を使用
-// 非 WordPress 環境: 全 MIME 型を返す
+// get_allowed_mime_types() を使用（upload_mimes フィルター適用済み）
 $allowed = $mimeTypes->getAllowedMimeTypes();
+// => ['jpg|jpeg|jpe' => 'image/jpeg', ...]
+
+// ユーザーを指定
+$allowed = $mimeTypes->getAllowedMimeTypes($userId);
 ```
 
 ### MIME 型のサニタイズ
 
 ```php
-$clean = $mimeTypes->sanitize('image/jpeg; charset=utf-8');
+$clean = $mimeTypes->sanitize('image/<jpeg>');
 // => 'image/jpeg'
 ```
 
+使えない文字を取り除くだけなので、`; charset=utf-8` のようなパラメータは事前に取り除くこと。
+
 ## Guesser チェーン
 
-`MimeTypes::getDefault()` は以下の順序で guesser を登録する（後ろが高優先）:
+`MimeTypes` は以下の順序で guesser を登録する（後ろが高優先）:
 
 1. **`ExtensionMimeTypeGuesser`** — ファイル拡張子から静的マップを参照（フォールバック）
 2. **`FileinfoMimeTypeGuesser`** — PHP `finfo` でファイル内容から判定
-3. **`WordPressMimeTypeGuesser`** — `wp_check_filetype()` を使用（WordPress ロード時のみ）
+3. **`WordPressMimeTypeGuesser`** — `wp_check_filetype()` でファイル名の拡張子から判定（WordPress が許可している型のみ）
 
 ### カスタム guesser の追加
 
 ```php
 use WPPack\Component\Mime\MimeTypeGuesserInterface;
+use WPPack\Component\Mime\MimeTypes;
 
 class CustomGuesser implements MimeTypeGuesserInterface
 {
@@ -111,16 +121,31 @@ $mimeTypes = MimeTypes::getDefault();
 $mimeTypes->registerGuesser(new CustomGuesser());
 ```
 
+最後に登録した guesser が最初に呼ばれる。`null` を返すと次の guesser に進む。`new MimeTypes([new CustomGuesser()])` のようにコンストラクタで渡すこともできる。
+
+## DI コンテナとの統合
+
+`MimeServiceProvider` は `MimeTypes` と、`MimeTypesInterface` / `MimeTypeGuesserInterface` から `MimeTypes` へのエイリアスを登録する。コンテナが作った `MimeTypes` は `MimeTypes::getDefault()` が返すインスタンスにもなる。`RegisterMimeTypeGuessersPass` を追加すると、`mime.mime_type_guesser` タグを付けたサービスが guesser として登録される。
+
+```php
+use WPPack\Component\Mime\DependencyInjection\MimeServiceProvider;
+use WPPack\Component\Mime\DependencyInjection\RegisterMimeTypeGuessersPass;
+
+$builder->addServiceProvider(new MimeServiceProvider());
+$builder->addCompilerPass(new RegisterMimeTypeGuessersPass());
+$builder->register(CustomGuesser::class)->addTag('mime.mime_type_guesser');
+```
+
 ## WordPress 統合
 
-WordPress がロードされている場合、以下の関数を優先的に使用する:
+このコンポーネントは WordPress がロードされていることを前提とし、以下の関数を使用する:
 
-| メソッド | WordPress 関数 | フォールバック |
+| メソッド | WordPress 関数 | WordPress で決まらない場合 |
 |----------|---------------|---------------|
 | `guessMimeType()` | `wp_check_filetype()` | finfo + 拡張子マップ |
 | `getExtensions()` | `wp_get_mime_types()` | 静的マップ |
 | `getMimeTypes()` | `wp_get_mime_types()` | 静的マップ |
-| `getAllowedMimeTypes()` | `get_allowed_mime_types()` | 全 MIME 型 |
-| `getExtensionType()` | `wp_ext2type()` | 静的マップ |
-| `validateFile()` | `wp_check_filetype_and_ext()` | finfo + 拡張子マッチング |
-| `sanitize()` | `sanitize_mime_type()` | 正規表現 |
+| `getAllowedMimeTypes()` | `get_allowed_mime_types()` | — |
+| `getExtensionType()` | `wp_ext2type()` | `null` を返す |
+| `validateFile()` | `wp_check_filetype_and_ext()` | `isValid()` が `false` になる |
+| `sanitize()` | `sanitize_mime_type()` | — |

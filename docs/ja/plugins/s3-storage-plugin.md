@@ -439,7 +439,10 @@ S3 オブジェクト削除イベントを処理し、`AttachmentRegistrar::unre
 
 #### GenerateThumbnailsHandler
 
-サムネイル画像を生成する。`get_attached_file()` → stream wrapper 経由で S3 からダウンロード、`StorageImageEditor` でリサイズ、stream wrapper 経由で S3 に書き戻します。
+サムネイル画像を生成する。`get_attached_file()` → stream wrapper 経由で S3 からダウンロードし、`StorageImageEditor` でリサイズします。
+
+> [!WARNING]
+> `StorageImageEditor` は、リサイズした画像を S3 ではなく、ローカルの一時ファイルと同じ場所に書き込みます。
 
 ```php
 namespace WPPack\Plugin\S3StoragePlugin\Handler;

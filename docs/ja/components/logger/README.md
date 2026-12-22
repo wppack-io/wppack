@@ -1,5 +1,7 @@
 # Logger Component
 
+[English](../../../components/logger/README.md) | 日本語
+
 **Package:** `wppack/logger`
 **Namespace:** `WPPack\Component\Logger\`
 **Category:** Substrate (Observability)
@@ -33,6 +35,7 @@ use Psr\Log\LoggerInterface;
 final class PaymentService
 {
     public function __construct(
+        private readonly PaymentGateway $gateway,
         private readonly LoggerInterface $logger,
     ) {}
 
@@ -98,6 +101,10 @@ $logger->info('User {username} logged in from {ip}', [
     'ip' => $_SERVER['REMOTE_ADDR'],
 ]);
 ```
+
+プレースホルダーに置き換わるのは文字列と `Stringable` の値だけです。整数などは文字列に変換して渡してください。置き換えに使った値もコンテキストに残ります。
+
+上記以外のレベルを `log()` に渡すと `WPPack\Component\Logger\Exception\InvalidArgumentException` が発生します。
 
 ## チャンネルベースロギング
 
@@ -176,65 +183,50 @@ $logger->error('This will be logged');       // 出力される
 
 ### WP_DEBUG 設定との連携
 
-`WP_DEBUG` および `WP_DEBUG_LOG` の設定に応じて、自動的にログ出力先と最小レベルを決定します：
+`Logger` は `WP_DEBUG` を自動では参照しません。設定に応じて最小レベルを変えるには、ハンドラーを作るときに選びます（`Logger` は `final` なので継承できません）:
 
 ```php
-use WPPack\Component\Logger\Logger;
 use WPPack\Component\Logger\Handler\ErrorLogHandler;
+use WPPack\Component\Logger\LoggerFactory;
 
-final class WordPressLogger extends Logger
-{
-    public function __construct(string $name = 'wordpress')
-    {
-        parent::__construct($name);
+// デバッグモード有効時は全レベル、それ以外は warning 以上のみ出力
+$level = defined('WP_DEBUG') && WP_DEBUG ? 'debug' : 'warning';
 
-        if (defined('WP_DEBUG') && WP_DEBUG) {
-            // デバッグモード有効時は全レベルを出力
-            $this->pushHandler(new ErrorLogHandler(level: 'debug'));
-        } else {
-            // 本番環境では warning 以上のみ
-            $this->pushHandler(new ErrorLogHandler(level: 'warning'));
-        }
-    }
-}
+$factory = new LoggerFactory([new ErrorLogHandler(level: $level)]);
+$logger = $factory->create('app');
 ```
+
+`ErrorLogHandler` は `error_log()` を呼ぶだけなので、`WP_DEBUG` と `WP_DEBUG_LOG` を有効にしていれば `wp-content/debug.log` に出力されます。
 
 ### 環境別の設定
 
 ```php
-use WPPack\Component\Logger\Logger;
 use WPPack\Component\Logger\Handler\ErrorLogHandler;
+use WPPack\Component\Logger\LoggerFactory;
 
-final class EnvironmentAwareLogger extends Logger
-{
-    public function __construct(string $name = 'app')
-    {
-        parent::__construct($name);
+$level = match (wp_get_environment_type()) {
+    'local', 'development' => 'debug',
+    'staging' => 'info',
+    default => 'warning', // production
+};
 
-        match (wp_get_environment_type()) {
-            'local', 'development' => $this->pushHandler(
-                new ErrorLogHandler(level: 'debug')
-            ),
-            'staging' => $this->pushHandler(
-                new ErrorLogHandler(level: 'info')
-            ),
-            'production' => $this->pushHandler(
-                new ErrorLogHandler(level: 'warning')
-            ),
-        };
-    }
-}
+$factory = new LoggerFactory([new ErrorLogHandler(level: $level)]);
 ```
 
 ## コンテキスト付きロギング
 
-ログエントリに永続的なコンテキストを追加します：
+ログエントリに永続的なコンテキストを追加します。`withContext()` は PSR-3 の `LoggerInterface` にはない、`Logger` のメソッドです：
 
 ```php
 use WPPack\Component\Logger\Context\LoggerContext;
+use WPPack\Component\Logger\Logger;
 
 final class OrderService
 {
+    public function __construct(
+        private readonly Logger $logger,
+    ) {}
+
     public function processOrder(Order $order): void
     {
         $context = new LoggerContext([
@@ -253,6 +245,8 @@ final class OrderService
     }
 }
 ```
+
+`withContext()` は新しいロガーを返さず、そのロガー自身にコンテキストを追加します。`LoggerFactory` は同じチャンネル名に同じインスタンスを返すため、追加したコンテキストはそのチャンネルを使うほかのコードのログにも含まれます。
 
 ## 条件付きロギング
 
@@ -283,7 +277,14 @@ class PaymentServiceTest extends TestCase
         $this->testHandler = new TestHandler();
         $logger->pushHandler($this->testHandler);
 
-        $this->service = new PaymentService($logger);
+        $gateway = $this->createStub(PaymentGateway::class);
+        $gateway->method('charge')->willReturnCallback(
+            fn (array $data): object => $data['amount'] > 0
+                ? (object) ['id' => 'tx_1']
+                : throw new \RuntimeException('Invalid amount'),
+        );
+
+        $this->service = new PaymentService($gateway, $logger);
     }
 
     public function testLogsPaymentSuccess(): void
@@ -291,6 +292,7 @@ class PaymentServiceTest extends TestCase
         $this->service->processPayment([
             'amount' => 100,
             'currency' => 'USD',
+            'customer_id' => 1,
         ]);
 
         $this->assertTrue($this->testHandler->hasInfo('Payment successful'));
@@ -305,12 +307,15 @@ class PaymentServiceTest extends TestCase
         $this->service->processPayment([
             'amount' => -1,
             'currency' => 'USD',
+            'customer_id' => 1,
         ]);
 
         $this->assertTrue($this->testHandler->hasError('Payment failed'));
     }
 }
 ```
+
+`TestHandler` は各レベルに `has{Level}()`（メッセージの完全一致）と `has{Level}ThatContains()`（部分一致とコンテキスト）を持ち、`getRecords()` で全レコードを取得、`reset()` で消去できます。
 
 ## DI コンテナ統合
 
@@ -339,6 +344,18 @@ $builder->register(LoggerInterface::class)
 
 // #[LoggerChannel] アトリビュートの自動解決
 $builder->addCompilerPass(new RegisterLoggerPass());
+```
+
+`LoggerServiceProvider` を使うと、`LoggerFactory`、`LoggerInterface`、`ErrorLogHandler`、`WordPressChannelResolver`、`ErrorHandler`、`ErrorLogInterceptor` をまとめて登録できます。`RegisterLoggerPass` は別に追加します:
+
+```php
+use WPPack\Component\Logger\DependencyInjection\LoggerServiceProvider;
+
+$builder->addServiceProvider(new LoggerServiceProvider(
+    defaultChannel: 'app',   // LoggerInterface のチャンネル
+    level: 'debug',          // ErrorLogHandler の最小レベル
+    captureAllErrors: true,  // ErrorHandler に渡す
+));
 ```
 
 ### チャンネル注入
@@ -449,11 +466,13 @@ $errorHandler->register();
 // E_RECOVERABLE_ERROR → error
 ```
 
+`LoggerServiceProvider` は `ErrorHandler` をサービスとして登録するだけで、`register()` は呼びません。使うときは `$container->get(ErrorHandler::class)->register()` を呼びます。
+
 ### 特徴
 
 - **`captureAllErrors` モード** — `true`（デフォルト）で全 PHP エラーをキャプチャ。`error_reporting()` を無視し、`@` 抑制も含めて Logger に送る。Monolog の `handleOnlyReportedErrors: false` と同等
 - **PHP 標準ハンドラーの停止** — `return true` で PHP 組み込みのエラー処理を停止。二重出力を防ぎ、Logger が唯一のロギングパイプラインとして動作
-- **再入防止** — `$handling` フラグでログ出力中のエラーが無限ループを起こさない
+- **再入防止** — ログ出力中に起きたエラーは Logger に送らず PHP 標準ハンドラーに任せるため、無限ループを起こさない
 - **前のハンドラーチェーン** — `register()` 前に設定されていたハンドラーも呼び出す
 - **冪等性** — `register()` / `restore()` は複数回呼んでも安全
 
@@ -465,6 +484,9 @@ $errorHandler->register();
 | `E_NOTICE`, `E_USER_NOTICE` | `notice` | — |
 | `E_WARNING`, `E_USER_WARNING` | `warning` | — |
 | `E_RECOVERABLE_ERROR` | `error` | — |
+| その他（`E_USER_ERROR` 等） | `warning` | — |
+
+`E_USER_ERROR` も PHP 標準ハンドラーを停止するため、`register()` 後の `trigger_error('...', E_USER_ERROR)` はスクリプトを終了させません。`E_ERROR` や `E_PARSE` などの致命的エラーは `set_error_handler()` の対象外で、キャプチャされません。
 
 ### コンテキスト
 
@@ -474,14 +496,14 @@ ErrorHandler が生成するログエントリには以下のコンテキスト�
 |------|------|
 | `_file` | エラー発生ファイルパス |
 | `_line` | エラー発生行番号 |
-| `_error_type` | PHP エラー定数名（`E_WARNING` 等） |
+| `_error_type` | PHP エラー定数名（`E_WARNING` 等。上の表の「その他」は `E_UNKNOWN`） |
 | `_type` | `deprecation`（非推奨エラーのみ） |
 
 ## WordPress でのログ収集
 
 ### WordPress の PHP エラー設定の仕組み
 
-WordPress core（`wp-settings.php`）は `WP_DEBUG` の値に応じて PHP のエラー関連設定を変更します:
+WordPress core（`wp-includes/load.php` の `wp_debug_mode()`）は `WP_DEBUG` の値に応じて PHP のエラー関連設定を変更します（要点の抜粋）:
 
 ```php
 if ( WP_DEBUG ) {
@@ -496,7 +518,9 @@ if ( WP_DEBUG ) {
             ? WP_DEBUG_LOG : WP_CONTENT_DIR . '/debug.log' );
     }
 } else {
-    error_reporting( E_ALL & ~E_DEPRECATED & ~E_STRICT );
+    // 通知（E_NOTICE）と非推奨（E_DEPRECATED）を除く
+    error_reporting( E_CORE_ERROR | E_CORE_WARNING | E_COMPILE_ERROR | E_ERROR | E_WARNING
+        | E_PARSE | E_USER_ERROR | E_USER_WARNING | E_RECOVERABLE_ERROR );
 }
 ```
 
@@ -504,7 +528,7 @@ if ( WP_DEBUG ) {
 
 | 定数 | デフォルト | WP_DEBUG=false 時 | WP_DEBUG=true 時 |
 |------|----------|------------------|-----------------|
-| `error_reporting` | — | `E_ALL & ~E_DEPRECATED & ~E_STRICT` | `E_ALL` |
+| `error_reporting` | — | エラーと警告のみ（`E_NOTICE`・`E_DEPRECATED` を除く） | `E_ALL` |
 | `WP_DEBUG_LOG` | `false` | **無効**（if ブロック外） | `true`: `debug.log`、文字列: 指定パス |
 | `WP_DEBUG_DISPLAY` | `true` | **無効**（if ブロック外） | `display_errors` を制御 |
 
@@ -541,7 +565,7 @@ PHP Error
 ```
 PHP Error
   ├── PHP 標準: error_reporting() でフィルタ → error_log() / display_errors
-  │   └── WP_DEBUG=false → E_DEPRECATED は記録されない
+  │   └── WP_DEBUG=false → E_NOTICE / E_DEPRECATED は記録されない
   │   └── フィルタリングは error_reporting 単位（環境別の出力先制御は不可）
   │
   └── Logger ErrorHandler: 全エラーをキャプチャ → Handler chain
@@ -564,8 +588,8 @@ PHP Error
 
 **`captureAllErrors: false`:**
 
-- `error_reporting()` マスクを尊重する従来動作
-- `return true` のため、`error_reporting()` で除外されたエラーは Logger にも PHP にも記録されず消失する点に注意
+- `error_reporting()` マスクを尊重する
+- `error_reporting()` で除外されたエラーと `@` で抑制されたエラーは Logger に送らず、PHP 標準ハンドラーに渡す。PHP 側も同じマスクで除外するため、どこにも記録されない点に注意
 
 ### `error_log` — 関数と INI 設定の区別
 
@@ -609,8 +633,8 @@ wp_trigger_error(
 
 | | `trigger_error()` | `wp_trigger_error()` |
 |---|---|---|
-| `WP_DEBUG=false` 時 | エラー発生する | **何もしない** |
-| `WP_DEBUG=true` 時 | エラー発生する | `trigger_error()` を呼ぶ |
+| `WP_DEBUG=false` 時 | エラー発生する | **エラーを発生させない**（`wp_trigger_error_always_run` アクションは発火する） |
+| `WP_DEBUG=true` 時 | エラー発生する | `trigger_error()` を呼ぶ（`E_USER_ERROR` のときは `WP_Exception` を投げる） |
 | エラーレベル | 任意 | `E_USER_*` のみ |
 
 **重要**: `wp_trigger_error()` は `WP_DEBUG=false` 時に `trigger_error()` 自体を呼ばないため、ErrorHandler の `captureAllErrors: true` でもキャプチャできません。これは `error_reporting()` のフィルタリングとは異なる問題です:
@@ -622,7 +646,7 @@ wp_trigger_error(
 | `wp_trigger_error('...', '...', E_USER_DEPRECATED)` | **キャプチャされない**（`trigger_error()` 自体が呼ばれない） |
 | WordPress `_deprecated_function()` 等 | `wp_trigger_error()` 経由 → **キャプチャされない** |
 
-WordPress の非推奨警告（`_deprecated_function()` 等）は `wp_trigger_error()` 経由で発生するため、`WP_DEBUG=false` の production 環境では ErrorHandler ではキャプチャできません。代わりに Debug コンポーネントの `LoggerDataCollector` が WordPress の deprecation hooks（`deprecated_function_run` 等）を直接リッスンしてキャプチャします。
+WordPress の非推奨警告（`_deprecated_function()` 等）は `wp_trigger_error()` 経由で発生するため、`WP_DEBUG=false` の production 環境では ErrorHandler ではキャプチャできません。deprecation hooks（`deprecated_function_run` 等）は `WP_DEBUG` に関係なく発火するので、production でも記録したい場合は、これらのアクションにフックして Logger に書き出してください。開発環境では Debug コンポーネントの `LoggerDataCollector` がこのフックを直接リッスンし、ツールバーに表示します（DebugPlugin は `WP_DEBUG=false` ではロードされません）。
 
 ### 自動キャプチャ vs 手動ログ
 
@@ -631,18 +655,21 @@ WordPress の非推奨警告（`_deprecated_function()` 等）は `wp_trigger_er
 | ErrorHandler（自動） | PHP ネイティブエラー: `E_WARNING`, `E_DEPRECATED` 等 | `captureAllErrors: true` でキャプチャ可 | `WordPressChannelResolver` で自動解決 |
 | ErrorHandler（自動） | `trigger_error()` によるユーザーエラー | `captureAllErrors: true` でキャプチャ可 | 同上 |
 | ErrorHandler（自動） | `wp_trigger_error()` によるエラー | **キャプチャ不可**（関数が発火しない） | — |
-| LoggerDataCollector（自動） | WordPress deprecation hooks（`deprecated_function_run` 等） | **キャプチャ可**（hooks は WP_DEBUG 不問で発火） | `wordpress` |
+| LoggerDataCollector（自動、ツールバーのみ） | WordPress deprecation hooks（`deprecated_function_run` 等） | **キャプチャ不可**（DebugPlugin がロードされない） | `wordpress` |
 | 手動ログ | アプリケーションイベント | 常に可 | `$logger->info(...)` で任意 |
 
 ### 環境別推奨設定
 
 ```php
+use WPPack\Component\Logger\DependencyInjection\LoggerServiceProvider;
+
 // === Development ===
 new LoggerServiceProvider(
     level: 'debug',              // ErrorLogHandler: 全レベルを error_log()
     captureAllErrors: true,      // 全 PHP エラーをキャプチャ
 );
 // wp-config.php: WP_DEBUG=true, WP_DEBUG_LOG=true, WP_DEBUG_DISPLAY=false
+// Debug コンポーネントを使う場合は WP_DEBUG_LOG=false（後述の「WP_DEBUG_LOG との関係」を参照）
 
 // === Staging ===
 new LoggerServiceProvider(
@@ -675,13 +702,13 @@ new LoggerServiceProvider(
 
 **Logger なし（`WP_DEBUG` のみ）:**
 
-- `WP_DEBUG=false` → `E_DEPRECATED` は記録されない、error/warning は php.ini 次第
+- `WP_DEBUG=false` → `E_NOTICE` と `E_DEPRECATED` は記録されない、error/warning は php.ini 次第
 - `WP_DEBUG=true` + `WP_DEBUG_LOG=true` → 全レベルが `debug.log` に出力（フィルタリング不可）
 - テキスト形式の非構造化出力
 
 **Logger あり:**
 
-- `captureAllErrors: true` → `WP_DEBUG` に関係なく全 PHP エラーが Logger に到達
+- `ErrorHandler`（`captureAllErrors: true`） → `WP_DEBUG` に関係なく、致命的エラーを除く PHP エラーが Logger に到達
 - Handler の `level` で環境ごとに記録レベルを制御
 - チャンネルベースの分類（`plugin:akismet`, `theme:mytheme` 等）
 - 構造化コンテキスト（JSON）
@@ -717,7 +744,7 @@ $resolver->resolve('/any/path');  // 'custom'
 
 ### WordPressChannelResolver
 
-WordPress 環境対応の実装。エラー発生元のファイルパスからプラグイン/テーマ名を自動解決します。WordPress 定数が未定義の環境でも安全に動作し、フォールバック値 `php` を返します。
+WordPress 環境対応の実装。エラー発生元のファイルパスからプラグイン/テーマ名を自動解決します。WordPress の定数（`WP_PLUGIN_DIR`、`WPMU_PLUGIN_DIR`、`ABSPATH`）を参照するため、WordPress の外では `DefaultChannelResolver` を使ってください。
 
 ```php
 use WPPack\Component\Logger\ChannelResolver\WordPressChannelResolver;
@@ -747,7 +774,12 @@ WordPress コアやサードパーティプラグインが `error_log()` を直�
 3. `collect()` — 仮ファイルを読み取り、エントリをパースしてリスナーに通知
 4. `restore()` — 元の `error_log` 設定に復元し、仮ファイルを削除
 
+`register()` は、リクエスト終了時に `collect()` と `restore()` を呼ぶシャットダウン関数も登録します。
+
 リクエストごとに独立した仮ファイルを使用するため、同時リクエスト間でのログ混在が発生しません。
+
+> [!WARNING]
+> キャプチャ中の `error_log()` の出力は仮ファイルにだけ書かれ、リクエストの終わりに削除されます。`debug.log` やサーバーのエラーログには残りません。`ErrorLogHandler` も `error_log()` を使うため、同じく残りません。ログをファイルに残すには、`error_log()` を使わないハンドラー（[MonologHandler](./monolog-logger.md) と `StreamHandler` など）を追加してください。
 
 ### シングルトンパターン
 
@@ -767,6 +799,8 @@ $interceptor->addListener(function (string $level, string $message): void {
 $interceptor->collect(); // エントリを読み取り、リスナーに通知
 ```
 
+`setLoggerFactory(LoggerFactory $loggerFactory)` を呼ぶと、キャプチャしたエントリを `error_log` チャンネルの Logger に流すリスナーが追加されます。このとき `ErrorLogHandler` を使っていると、`ErrorLogHandler` が書いた行も再びキャプチャされるため、同じログが元のチャンネルと `error_log` チャンネルの両方に現れます。
+
 ### ログレベルの自動判定
 
 PHP エラーフォーマット（`[timestamp] PHP Warning: ...`）を自動的にパースし、適切なログレベルに変換します:
@@ -783,7 +817,7 @@ PHP エラーフォーマット（`[timestamp] PHP Warning: ...`）を自動的�
 
 ### WP_DEBUG_LOG との関係
 
-WordPress は `WP_DEBUG_LOG = true` の場合、`wp_debug_mode()` で `ini_set('error_log', 'wp-content/debug.log')` を実行します。これは `ErrorLogInterceptor` の `ini_set` を上書きするため、**`WP_DEBUG_LOG = false` を推奨**します:
+WordPress は `WP_DEBUG_LOG = true` の場合、`wp_debug_mode()` で `ini_set('error_log', 'wp-content/debug.log')` を実行します。drop-in で先に登録した `ErrorLogInterceptor` の `ini_set` が上書きされ、`muplugins_loaded` で再登録されるまでの出力は `debug.log` に書かれます。最初からキャプチャするには、**`WP_DEBUG_LOG = false` を推奨**します:
 
 ```php
 // wp-config.php（推奨設定）
@@ -792,11 +826,11 @@ define('WP_DEBUG_LOG', false);    // ErrorLogInterceptor が error_log を管理
 define('WP_DEBUG_DISPLAY', false);
 ```
 
-`WP_DEBUG_LOG = false` でも `ErrorLogHandler` が `error_log()` 関数経由で PHP の error_log INI 設定先に出力するため、Logger パイプラインのログは失われません。
+どちらの設定でも、再登録の後は `debug.log` には出力されません。
 
 ### drop-in との連携
 
-Debug コンポーネントの `fatal-error-handler.php` drop-in は、WordPress のブートプロセスの最初期に `ErrorLogInterceptor` を登録します。さらに `muplugins_loaded` フックで再登録し、`wp_debug_mode()` による `ini_set` の上書きに対応します:
+Debug コンポーネントの `fatal-error-handler.php` drop-in は、WordPress のブートプロセスの最初期に `ErrorLogInterceptor` を登録します。さらに `muplugins_loaded`・`network_plugin_loaded`・`plugins_loaded` フックで再登録し、`wp_debug_mode()` による `ini_set` の上書きに対応します:
 
 ```
 fatal-error-handler.php → ErrorLogInterceptor::register()
@@ -805,7 +839,7 @@ fatal-error-handler.php → ErrorLogInterceptor::register()
       → 通常プラグイン読み込み → error_log() は仮ファイルへ
 ```
 
-drop-in が未インストールの場合は、`DebugServiceProvider` が DI ブート時（`init` フック）にフォールバック登録します。
+drop-in が未インストールの場合は、`LoggerServiceProvider` が登録した `ErrorLogInterceptor` サービスがコンテナから生成されたときに `register()` が呼ばれます。Debug コンポーネントのツールバーを使うと、このサービスが生成されます。
 
 ## LoggerFactory::pushHandler()
 
@@ -820,17 +854,17 @@ Debug コンポーネントはこのメソッドを使って `DebugHandler` を 
 
 ## Debug コンポーネント統合
 
-Logger と Debug の両方がインストールされている場合、3つのソースからログがツールバーに集約されます:
+Logger と Debug の両方のサービスプロバイダーを登録している場合、次の4つのソースからログがツールバーに集約されます:
 
 1. **アプリケーションコード**（`$logger->info(...)`）→ `DebugHandler` → `LoggerDataCollector` → ツールバー
-2. **PHP エラー**（`E_WARNING` 等）→ `ErrorHandler` → Logger → `DebugHandler` → ツールバー
-3. **`error_log()` 呼び出し** → 仮ファイル → `ErrorLogInterceptor::collect()` → `LoggerDataCollector` → ツールバー
+2. **PHP エラー**（`E_WARNING` 等）→ `ErrorHandler`（登録している場合）→ Logger → `DebugHandler` → ツールバー
+3. **`error_log()` 呼び出し** → 仮ファイル → `ErrorLogInterceptor::collect()` → Logger（`error_log` チャンネル）→ `DebugHandler` → ツールバー
 4. **WordPress deprecation** フック → `LoggerDataCollector` が直接キャプチャ → ツールバー
 
 ```
 $logger->info()     → Logger::log() → DebugHandler → LoggerDataCollector
 PHP Error           → ErrorHandler  → Logger::log() → DebugHandler → LoggerDataCollector
-error_log('...')    → 仮ファイル    → ErrorLogInterceptor::collect() → LoggerDataCollector
+error_log('...')    → 仮ファイル    → ErrorLogInterceptor::collect() → Logger::log() → DebugHandler → LoggerDataCollector
 WP deprecation hook →                                                  LoggerDataCollector
 ```
 
@@ -850,4 +884,6 @@ WP deprecation hook →                                                  LoggerD
 | `ErrorLogInterceptor` | `error_log()` 出力キャプチャ（仮ファイル方式、シングルトン） |
 | `Test\TestHandler` | テスト用ハンドラー |
 | `Attribute\LoggerChannel` | DI チャンネル指定アトリビュート |
+| `DependencyInjection\LoggerServiceProvider` | Logger のサービスをまとめて登録 |
 | `DependencyInjection\RegisterLoggerPass` | チャンネルロガー自動登録コンパイラーパス |
+| `Exception\InvalidArgumentException` | 不正なログレベルを渡したときの例外 |

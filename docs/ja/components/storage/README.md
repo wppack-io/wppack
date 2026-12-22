@@ -1,5 +1,7 @@
 # Storage コンポーネント
 
+[English](../../../components/storage/README.md) | 日本語
+
 **パッケージ:** `wppack/storage`
 **名前空間:** `WPPack\Component\Storage\`
 **Category:** Data
@@ -12,7 +14,7 @@ WordPress のアップロードストレージ（`wp-content/uploads/`）を S3�
 |---|---------|------------|
 | **対象** | オブジェクトストレージ（S3, GCS, Azure Blob 等） | ローカルファイルシステム |
 | **概念モデル** | 汎用ストレージ抽象化 | ディレクトリ階層・パーミッション |
-| **API** | `write` / `read` / `delete` / `publicUrl` / `temporaryUrl` / `temporaryUploadUrl` | `get_contents` / `put_contents` / `mkdir` / `chmod` |
+| **API** | `write` / `read` / `delete` / `publicUrl` / `temporaryUrl` / `temporaryUploadUrl` / `setVisibility` | `get_contents` / `put_contents` / `mkdir` / `chmod` |
 | **WordPress API** | なし（独自抽象化） | `WP_Filesystem_Base` ラッパー |
 | **ユースケース** | メディアファイル、アップロード、アセット配信 | ローカル設定ファイル、テンプレート、ログ |
 
@@ -102,6 +104,9 @@ interface StorageAdapterInterface
     public function temporaryUrl(string $path, \DateTimeInterface $expiration): string;  // UnsupportedOperationException
     public function temporaryUploadUrl(string $path, \DateTimeInterface $expiration, array $options = []): string;  // UnsupportedOperationException
 
+    // 公開範囲
+    public function setVisibility(string $path, Visibility $visibility): void;  // UnsupportedOperationException
+
     // 一覧
     /** @return iterable<ObjectMetadata> */
     public function listContents(string $path = '', bool $deep = false): iterable;
@@ -147,9 +152,11 @@ if ($adapter->fileExists('images/photo.jpg')) {
     $metadata = $adapter->metadata('images/photo.jpg');
     echo $metadata->size;         // バイト数
     echo $metadata->mimeType;     // 'image/jpeg'
-    echo $metadata->lastModified; // DateTimeImmutable
+    echo $metadata->lastModified?->format(\DATE_ATOM); // DateTimeImmutable
 }
 ```
+
+`ObjectMetadata` のプロパティは `path`、`size`、`lastModified`、`mimeType`、`isDirectory` です。`size`、`lastModified`、`mimeType` は `null` のことがあります。
 
 ### URL 生成
 
@@ -167,6 +174,24 @@ $uploadUrl = $adapter->temporaryUploadUrl('uploads/photo.jpg', new \DateTimeImmu
 ]);
 ```
 
+`temporaryUploadUrl()` の `$options` の扱いはアダプタによって異なります。どの値が実際に検証されるかは、各 Bridge のページを参照してください。
+
+### 公開範囲
+
+```php
+use WPPack\Component\Storage\Visibility;
+
+$adapter->setVisibility('images/photo.jpg', Visibility::PRIVATE);
+$adapter->setVisibility('images/photo.jpg', Visibility::PUBLIC);
+```
+
+| アダプタ | 動作 |
+|---------|------|
+| S3 | オブジェクトの ACL を `public-read` / `private` に変更 |
+| GCS | 定義済み ACL `publicRead` / `private` を適用 |
+| Azure | 非対応（`UnsupportedOperationException`） |
+| ローカル | 何もしない |
+
 ### コピー・移動・削除
 
 ```php
@@ -175,6 +200,8 @@ $adapter->move('temp/upload.jpg', 'images/photo.jpg');
 $adapter->delete('temp/upload.jpg');
 $adapter->deleteMultiple(['old-1.txt', 'old-2.txt', 'old-3.txt']);
 ```
+
+存在しないオブジェクトを `delete()` した場合、S3 とローカルでは何も起きません。Azure と GCS では `StorageException` になります。
 
 ### ディレクトリ操作
 
@@ -199,15 +226,26 @@ $adapter->deleteDirectory('uploads/old');
 ```php
 // 直下のオブジェクトのみ（非再帰）
 foreach ($adapter->listContents('uploads/2024/') as $object) {
-    echo $object->path;     // 'uploads/2024/01/photo.jpg'
+    if ($object->isDirectory) {
+        continue;           // 例: 'uploads/2024/01/'
+    }
+
+    echo $object->path;     // 'uploads/2024/photo.jpg'
     echo $object->size;     // 1234567
 }
 
 // 再帰的に全オブジェクトを列挙
 foreach ($adapter->listContents('uploads/2024/', deep: true) as $object) {
-    echo $object->path;
+    echo $object->path;     // 'uploads/2024/01/photo.jpg'
 }
 ```
+
+ディレクトリを指定するときは、パスの末尾に `/` を付けます。S3・Azure・GCS のアダプタはパスをそのままプレフィックスとして検索するため、`uploads/2024` は `uploads/2024-old/` にも一致します。
+
+非再帰の一覧では、サブディレクトリが `isDirectory` が `true` の項目として返ります。ただし GCS アダプタはサブディレクトリを返しません。
+
+> [!NOTE]
+> 一覧は遅延評価です。S3・Azure・GCS では、`foreach` の途中で起きたエラーは `StorageException` に変換されず、プロバイダの SDK の例外のまま投げられます。
 
 ## アダプタアーキテクチャ
 
@@ -221,21 +259,29 @@ wppack/storage（コア）
 │   ├── StorageAdapterInterface      ← ストレージコントラクト
 │   ├── AbstractStorageAdapter       ← テンプレートメソッド基底クラス
 │   ├── StorageAdapterFactoryInterface ← ファクトリコントラクト
+│   ├── StorageAdapterDefinition     ← アダプタの設定項目の定義
+│   ├── StorageAdapterField          ← 設定項目 1 つの定義
 │   ├── LocalStorageAdapter           ← ローカルファイルシステムアダプタ
 │   ├── LocalStorageAdapterFactory   ← ローカルファクトリ
-│   ├── Storage                      ← ファクトリレジストリ（DSN → アダプタ）
-│   └── Dsn                          ← DSN パーサー
+│   └── Storage                      ← ファクトリレジストリ（DSN → アダプタ）
 ├── ObjectMetadata                   ← メタデータ VO
+├── Visibility                       ← 公開範囲の enum
 ├── Exception/
+├── StreamWrapper/
+│   ├── StorageStreamWrapper         ← PHP stream wrapper
+│   └── StatCache                    ← stat キャッシュ
 └── Test/
     └── InMemoryStorageAdapter       ← テスト用アダプタ
 
 wppack/s3-storage（Bridge）
 ├── S3StorageAdapter                 ← AbstractStorageAdapter 実装
+├── S3PresignedPost                  ← 署名付きアップロードフォーム
 └── S3StorageAdapterFactory          ← StorageAdapterFactoryInterface 実装
 
 wppack/azure-storage（Bridge）
 ├── AzureStorageAdapter              ← AbstractStorageAdapter 実装
+├── AzureBlobClientInterface         ← Azure Blob クライアントのコントラクト
+├── AzureBlobClient                  ← Azure SDK を使うクライアント
 └── AzureStorageAdapterFactory       ← StorageAdapterFactoryInterface 実装
 
 wppack/gcs-storage（Bridge）
@@ -245,14 +291,16 @@ wppack/gcs-storage（Bridge）
 
 ### AbstractStorageAdapter
 
-テンプレートメソッドパターンの基底クラス。`execute()` ラッパーでプロバイダ固有の例外を `StorageException` に変換します。
+テンプレートメソッドパターンの基底クラス。`execute()` ラッパーで、`StorageException` と `UnsupportedOperationException` 以外の例外を `StorageException` に変換します。元の例外は `getPrevious()` で取得できます。
 
 ```php
 abstract class AbstractStorageAdapter implements StorageAdapterInterface
 {
     // サブクラスはこれらを実装
     abstract protected function doWrite(string $path, string $contents, array $metadata = []): void;
+    abstract protected function doWriteStream(string $path, mixed $resource, array $metadata = []): void;
     abstract protected function doRead(string $path): string;
+    abstract protected function doReadStream(string $path): mixed;
     abstract protected function doDelete(string $path): void;
     abstract protected function doFileExists(string $path): bool;
     abstract protected function doDirectoryExists(string $path): bool;
@@ -262,13 +310,13 @@ abstract class AbstractStorageAdapter implements StorageAdapterInterface
     abstract protected function doMetadata(string $path): ObjectMetadata;
     abstract protected function doPublicUrl(string $path): string;
     abstract protected function doListContents(string $path, bool $deep): iterable;
-    // ...
 
     // デフォルト実装あり（オーバーライド可）
     protected function doDeleteMultiple(array $paths): void { /* 各パスを doDelete */ }
     protected function doMove(string $source, string $destination): void { /* copy + delete */ }
     protected function doTemporaryUrl(...): string { throw UnsupportedOperationException; }
     protected function doTemporaryUploadUrl(...): string { throw UnsupportedOperationException; }
+    protected function doSetVisibility(...): void { throw UnsupportedOperationException; }
 }
 ```
 
@@ -279,7 +327,7 @@ abstract class AbstractStorageAdapter implements StorageAdapterInterface
 ```
 local:///path/to/storage
 s3://{bucket}.s3.{region}.amazonaws.com/{prefix}
-azure://{account}.blob.core.windows.net/{container}/{prefix}
+azure://{account}.blob.core.windows.net/{container}/{prefix}?connection_string={connection_string}
 gcs://{bucket}.storage.googleapis.com/{prefix}
 ```
 
@@ -291,15 +339,23 @@ gcs://{bucket}.storage.googleapis.com/{prefix}
 's3://my-bucket.s3.ap-northeast-1.amazonaws.com/uploads'
 
 // Azure Blob Storage
-'azure://myaccount.blob.core.windows.net/mycontainer/uploads'
+'azure://myaccount.blob.core.windows.net/mycontainer/uploads?connection_string=...'
 
 // Google Cloud Storage
 'gcs://my-bucket.storage.googleapis.com/uploads'
 ```
 
+DSN のパースには [DSN コンポーネント](../dsn.md)の `Dsn` を使います。ユーザー名・パスワード・クエリの値は URL デコードされるため、`+`、`@`、`&` などを含む値は URL エンコードして書きます。
+
+`local://` は公開ベース URL をクエリ `public_url` で受け取ります。指定しない場合、`publicUrl()` はファイルシステムのパスを返します。`..` を含むパスは `StorageException` になります。
+
 ### Storage（レジストリ）
 
 ```php
+use WPPack\Component\Storage\Adapter\LocalStorageAdapterFactory;
+use WPPack\Component\Storage\Adapter\Storage;
+use WPPack\Component\Storage\Bridge\S3\S3StorageAdapterFactory;
+
 // 1. 静的メソッド（FACTORY_CLASSES から自動検出）
 $adapter = Storage::fromDsn('local:///var/www/uploads');
 $adapter = Storage::fromDsn('s3://my-bucket.s3.ap-northeast-1.amazonaws.com/uploads');
@@ -312,6 +368,26 @@ $storage = new Storage([
 ]);
 $adapter = $storage->fromString('custom://...');
 ```
+
+`fromDsn()` / `fromString()` の第 2 引数 `$options` には、DSN に書かない設定やクライアントのインスタンスを渡せます。使えるキーは各 Bridge のページを参照してください。
+
+### カスタムファクトリ
+
+`StorageAdapterFactoryInterface` を実装します。
+
+```php
+use WPPack\Component\Dsn\Dsn;
+
+interface StorageAdapterFactoryInterface
+{
+    /** @return list<StorageAdapterDefinition> */
+    public static function definitions(): array;
+    public function create(Dsn $dsn, array $options = []): StorageAdapterInterface;
+    public function supports(Dsn $dsn): bool;
+}
+```
+
+`definitions()` は、設定画面などで使うアダプタの設定項目を返します。`StorageAdapterDefinition` はスキーム、ラベル、`StorageAdapterField` のリストを持ち、`buildDsn()` で項目の値から DSN を組み立て、`parseDsn()` で DSN から値を読み戻します。
 
 ## テスト
 
@@ -333,7 +409,7 @@ assert($adapter->fileExists('test.txt') === false);
 ```
 
 > [!NOTE]
-> `InMemoryStorageAdapter` は `temporaryUrl()` / `temporaryUploadUrl()` をサポートしません（`UnsupportedOperationException` をスロー）。
+> `InMemoryStorageAdapter` は `temporaryUrl()` / `temporaryUploadUrl()` をサポートしません（`UnsupportedOperationException` をスロー）。`setVisibility()` で設定した値は `getVisibility()` で確認できます。
 
 ## 例外設計
 
@@ -350,9 +426,11 @@ ExceptionInterface                   extends \Throwable
 |------|---------|
 | `ObjectNotFoundException` | `read()` / `readStream()` / `metadata()` で対象が存在しない |
 | `StorageException` | プロバイダ固有のエラー（接続失敗、認証エラー等） |
-| `UnsupportedOperationException` | `temporaryUrl()` / `temporaryUploadUrl()` を非対応アダプタで呼び出した |
-| `InvalidArgumentException` | 不正な DSN や必須パラメータの欠落 |
+| `UnsupportedOperationException` | `temporaryUrl()` / `temporaryUploadUrl()` / `setVisibility()` を非対応アダプタで呼び出した |
+| `InvalidArgumentException` | DSN からバケット名などの必須の値を決められない |
 | `UnsupportedSchemeException` | DSN のスキームに対応するファクトリが見つからない |
+
+DSN の書式が不正な場合は、DSN コンポーネントの `WPPack\Component\Dsn\Exception\InvalidDsnException` が投げられます。
 
 ## 対応バックエンド
 
@@ -373,13 +451,18 @@ ExceptionInterface                   extends \Throwable
 | `Adapter\LocalStorageAdapter` | wppack/storage | ローカルファイルシステムアダプタ |
 | `Adapter\LocalStorageAdapterFactory` | wppack/storage | ローカルファクトリ |
 | `Adapter\Storage` | wppack/storage | ファクトリレジストリ（DSN → アダプタ） |
-| `Adapter\Dsn` | wppack/storage | DSN パーサー |
+| `Adapter\StorageAdapterDefinition` | wppack/storage | アダプタの設定項目の定義（DSN の組み立てと読み戻し） |
+| `Adapter\StorageAdapterField` | wppack/storage | 設定項目 1 つの定義 |
 | `ObjectMetadata` | wppack/storage | メタデータ Value Object |
+| `Visibility` | wppack/storage | 公開範囲の enum（`PUBLIC` / `PRIVATE`） |
 | `Test\InMemoryStorageAdapter` | wppack/storage | テスト用インメモリ実装 |
 | `Bridge\S3\S3StorageAdapter` | wppack/s3-storage | S3 アダプタ |
 | `Bridge\S3\S3StorageAdapterFactory` | wppack/s3-storage | S3 ファクトリ |
+| `Bridge\S3\S3PresignedPost` | wppack/s3-storage | 署名付きアップロードフォームの URL とフィールド |
 | `Bridge\Azure\AzureStorageAdapter` | wppack/azure-storage | Azure Blob アダプタ |
 | `Bridge\Azure\AzureStorageAdapterFactory` | wppack/azure-storage | Azure Blob ファクトリ |
+| `Bridge\Azure\AzureBlobClientInterface` | wppack/azure-storage | Azure Blob クライアントのコントラクト |
+| `Bridge\Azure\AzureBlobClient` | wppack/azure-storage | Azure SDK を使うクライアント |
 | `Bridge\Gcs\GcsStorageAdapter` | wppack/gcs-storage | GCS アダプタ |
 | `Bridge\Gcs\GcsStorageAdapterFactory` | wppack/gcs-storage | GCS ファクトリ |
 | `StreamWrapper\StorageStreamWrapper` | wppack/storage | PHP stream wrapper (`stream_wrapper_register`) |
@@ -390,6 +473,7 @@ ExceptionInterface                   extends \Throwable
 `StorageStreamWrapper` は PHP の `stream_wrapper_register` を使い、`StorageAdapterInterface` を介したオブジェクトストレージへのアクセスを PHP 標準ファイル関数（`file_exists`, `file_get_contents`, `fopen` 等）から透過的に行えるようにします。
 
 ```php
+use WPPack\Component\Storage\Adapter\Storage;
 use WPPack\Component\Storage\StreamWrapper\StorageStreamWrapper;
 
 $adapter = Storage::fromDsn('s3://my-bucket.s3.ap-northeast-1.amazonaws.com/uploads');
@@ -405,7 +489,8 @@ $contents = file_get_contents('s3://path/to/file.txt');
 ## 依存関係
 
 ### 必須
-- なし
+- `wppack/dsn` — DSN のパース
+- `wppack/mime` — ローカルアダプタの MIME タイプ判定
 
 ### Bridge パッケージ利用時
 - Amazon S3: `wppack/s3-storage`（`async-aws/s3` が必要。[詳細](s3-storage.md)）

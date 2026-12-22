@@ -1,5 +1,7 @@
 # DynamoDB Cache Bridge
 
+[English](../../../components/cache/dynamodb-cache.md) | 日本語
+
 **パッケージ:** `wppack/dynamodb-cache`
 **名前空間:** `WPPack\Component\Cache\Bridge\DynamoDb\`
 **Category:** Data
@@ -56,8 +58,11 @@ DynamoDB アダプタは **複合キー設計**（パーティションキー + 
 |------|-----|------|------|
 | `p` | String (S) | パーティションキー (HASH) | グループプレフィックス（例: `wp:1:posts`） |
 | `k` | String (S) | ソートキー (RANGE) | キャッシュキー（例: `my_cache_key`） |
-| `v` | String (S) | — | キャッシュ値（シリアライズ済み文字列） |
+| `v` | String (S) | — | キャッシュ値（シリアライズ済み文字列。UTF-8 のみ） |
 | `t` | Number (N) | — | TTL Unix タイムスタンプ（DynamoDB TTL 対象属性） |
+
+> [!IMPORTANT]
+> 値は文字列属性（S）に保存するため、UTF-8 として正しくないデータを保存すると `AdapterException` がスローされます。`WPPACK_CACHE_REDIS_SERIALIZER` に `igbinary` や `msgpack` を指定しないでください。
 
 ### 複合キーの利点
 
@@ -168,8 +173,8 @@ define('CACHE_DSN', 'dynamodb://ap-northeast-1');
 // DynamoDB Local（開発/テスト用）
 define('CACHE_DSN', 'dynamodb://us-east-1/cache?endpoint=http://localhost:8000');
 
-// key_prefix 指定（デフォルト "wp:"）
-define('CACHE_DSN', 'dynamodb://ap-northeast-1/cache?key_prefix=mysite:');
+// キープレフィックス（デフォルト "wp:"）
+define('WPPACK_CACHE_PREFIX', 'mysite:');
 ```
 
 ### DSN 書式
@@ -178,7 +183,7 @@ define('CACHE_DSN', 'dynamodb://ap-northeast-1/cache?key_prefix=mysite:');
 dynamodb://region[/table-name][?options]
 ```
 
-- **リージョン**: DSN のホスト部に AWS リージョンを指定（必須）
+- **リージョン**: DSN のホスト部に AWS リージョンを指定（必須。省略した場合は `region` オプションを使う）
 - **テーブル名**: DSN のパスに指定（省略時は `cache`）
 - **オプション**: クエリパラメータで指定
 
@@ -187,7 +192,9 @@ dynamodb://region[/table-name][?options]
 | オプション | 型 | デフォルト | 説明 |
 |-----------|-----|-----------|------|
 | `endpoint` | string | — | カスタムエンドポイント URL（DynamoDB Local 等） |
-| `key_prefix` | string | `wp:` | キープレフィックス（`WPPACK_CACHE_PREFIX` と合わせる） |
+| `key_prefix` | string | `wp:` | キープレフィックス。`ObjectCacheConfig` の `prefix` と同じ値にする |
+
+ドロップインは `key_prefix` に `WPPACK_CACHE_PREFIX` の値を渡すため、DSN の `key_prefix` は使われません。DSN で指定するのは、ドロップインを使わずにアダプタを作る場合だけです。
 
 ### オプション配列での上書き
 
@@ -195,15 +202,14 @@ DSN のクエリパラメータは `WPPACK_CACHE_OPTIONS` 定数で上書き / �
 
 ```php
 // wp-config.php
-define('CACHE_DSN', 'dynamodb://ap-northeast-1/cache');
+define('CACHE_DSN', 'dynamodb://ap-northeast-1');
 define('WPPACK_CACHE_OPTIONS', [
-    'table' => 'my_custom_table',       // テーブル名上書き
+    'table' => 'my_custom_table',          // テーブル名（DSN で省略した場合）
     'endpoint' => 'http://localhost:8000', // エンドポイント上書き
-    'key_prefix' => 'mysite:',           // プレフィックス上書き
 ]);
 ```
 
-`WPPACK_CACHE_OPTIONS` の値は DSN のクエリパラメータよりも優先されます。
+`WPPACK_CACHE_OPTIONS` の値は DSN のクエリパラメータよりも優先されます。ただし `region` と `table` は、DSN のホスト部とパスにない場合だけ使われます。
 
 ## AWS IAM ポリシー
 
@@ -273,9 +279,11 @@ define('WPPACK_CACHE_OPTIONS', [
 ```
 
 > [!TIP]
-> `dynamodb:Scan` を除外すると `wp_cache_flush()`（全キャッシュ削除）は `AccessDeniedException` で失敗しますが、`wp_cache_flush_group()`（グループ削除）は正常に動作します。大規模テーブルでの意図しない全削除を防げます。
+> `dynamodb:Scan` を除外するとアダプタの `flush('')`（全アイテム削除）は `AdapterException` で失敗しますが、`wp_cache_flush_group()`（グループ削除）は正常に動作します。大規模テーブルでの意図しない全削除を防げます。
 
 ### 読み取り専用ポリシー
+
+テーブルの内容を調べるためのポリシーです。書き込みは `AdapterException` になるため、WordPress の実行ロールには使えません。
 
 ```json
 {
@@ -308,7 +316,9 @@ define('WPPACK_CACHE_OPTIONS', [
                 "dynamodb:GetItem",
                 "dynamodb:PutItem",
                 "dynamodb:DeleteItem",
-                "dynamodb:Query"
+                "dynamodb:BatchWriteItem",
+                "dynamodb:Query",
+                "dynamodb:DescribeTable"
             ],
             "Resource": "arn:aws:dynamodb:ap-northeast-1:123456789012:table/cache",
             "Condition": {
@@ -321,7 +331,9 @@ define('WPPACK_CACHE_OPTIONS', [
 }
 ```
 
-この例では、サイト1（`wp:1:*`）のキャッシュのみアクセスを許可します。マルチテナント環境でサイト間のアクセス分離に有用です。
+この例では、サイト1（`wp:1:*`）のキャッシュのみアクセスを許可します。マルチテナント環境でサイト間のアクセス分離に有用です。グローバルグループ（`users` など）を使う場合は `wp:0:*` も許可してください。
+
+`dynamodb:DescribeTable` はどのポリシーにも必要です。`isAvailable()` が失敗すると、ドロップインは DynamoDB を使わず、リクエスト内メモリだけで動作します。
 
 ## クレデンシャル解決
 
@@ -331,8 +343,8 @@ define('WPPACK_CACHE_OPTIONS', [
 |---------|--------|------|
 | 1 | 環境変数 (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) | すべて |
 | 2 | Web Identity Token (`AWS_WEB_IDENTITY_TOKEN_FILE`) | EKS（IRSA） |
-| 3 | SSO クレデンシャル | ローカル開発 |
-| 4 | 共有クレデンシャルファイル (`~/.aws/credentials`) | ローカル開発 |
+| 3 | 共有クレデンシャルファイル (`~/.aws/credentials`) | ローカル開発 |
+| 4 | SSO クレデンシャル（`async-aws/sso`、SSO セッションを使う場合は `async-aws/sso-oidc` も必要） | ローカル開発 |
 | 5 | ECS コンテナクレデンシャル (`AWS_CONTAINER_CREDENTIALS_*`) | ECS |
 | 6 | EC2 インスタンスメタデータ (IMDS) | EC2 |
 
@@ -420,6 +432,8 @@ aws configure --profile wordpress-dev
 - サイト2の options グループ: `wp:2:options:my_setting`
 - グローバルグループ（`users` 等）: `wp:0:users:user_1`
 
+シングルサイトの `blogId` は常に `0` です。
+
 ### DynamoDB テーブルでのマッピング
 
 アダプタの `splitKey()` メソッドがキーをパーティションキー（PK）とソートキー（SK）に分解します。
@@ -435,13 +449,18 @@ aws configure --profile wordpress-dev
 
 | 操作 | 対象 | DynamoDB API | コスト |
 |------|------|-------------|--------|
-| `flushGroup('posts')` | サイト固有の posts グループ | `Query(PK="wp:1:posts")` → `BatchWriteItem` | **低**（パーティション内のみ） |
-| `flush()` | 全アイテム | `Scan` → `BatchWriteItem` | **高**（テーブル全体） |
+| `wp_cache_flush_group('posts')` | サイト固有の posts グループ | `Query(PK="wp:1:posts")` → `BatchWriteItem` | **低**（パーティション内のみ） |
+| アダプタの `flush('')` | 全アイテム | `Scan` → `BatchWriteItem` | **高**（テーブル全体） |
 
 - **prefix あり（グループ flush）**: `rtrim(prefix, ':')` で PK を取得 → `Query` でソートキー一覧を取得 → `BatchWriteItem` で 25 件ずつ削除
 - **prefix なし（全 flush）**: `Scan` → `BatchWriteItem` ループ（ページネーション対応）
 
 グローバルグループは `blogId=0` で管理されるため、サイト固有の flush の影響を受けません。
+
+> [!WARNING]
+> `wp_cache_flush()` では DynamoDB のアイテムは削除されません（戻り値は `true`）。`ObjectCache` はプレフィックス（`wp:`）を渡しますが、アダプタはこれをパーティションキー `wp` の検索として扱い、一致するアイテムがないためです。全アイテムを削除するには、アダプタの `flush('')` を呼びます:
+>
+> `Adapter::fromDsn(CACHE_DSN)->flush('');`
 
 ## TTL の仕組み
 
@@ -449,7 +468,7 @@ DynamoDB アダプタは **二重の TTL チェック**を行います。
 
 ### 1. アプリケーションレベルチェック（即時）
 
-`get()` 時に `t` 属性を検査し、`time() > t` であれば即座に `false` を返します。ユーザーからは期限切れアイテムは見えません。
+`get()` 時に `t` 属性を検査し、`time() > t` であれば即座に `null` を返します。ユーザーからは期限切れアイテムは見えません。
 
 ### 2. DynamoDB TTL（バックグラウンド削除）
 
@@ -491,6 +510,8 @@ final class DynamoDbAdapter extends AbstractAdapter
 DSN から `DynamoDbAdapter` を生成するファクトリ。`dynamodb` スキームを処理し、リージョン / テーブル名 / エンドポイント / キープレフィックスを DSN とオプション配列から解決します。
 
 ```php
+use WPPack\Component\Cache\Adapter\Adapter;
+
 // 自動検出
 $adapter = Adapter::fromDsn('dynamodb://ap-northeast-1/cache');
 
@@ -524,9 +545,10 @@ $data = $cache->get('key', 'my_app');
 ```php
 use WPPack\Component\Cache\Adapter\Adapter;
 use WPPack\Component\Cache\ObjectCache;
+use WPPack\Component\Cache\ObjectCacheConfig;
 
 $adapter = Adapter::fromDsn('dynamodb://ap-northeast-1/cache');
-$cache = new ObjectCache($adapter, 'wp:');
+$cache = new ObjectCache($adapter, new ObjectCacheConfig(prefix: 'wp:'));
 
 $cache->set('key', 'value', 'my_group', 3600);
 $data = $cache->get('key', 'my_group');
@@ -607,7 +629,7 @@ DynamoDB 前段にインメモリキャッシュを追加する場合は [DAX](h
 
 | 操作 | 消費ユニット | 最適化のヒント |
 |------|------------|-------------|
-| `get()` | 0.5 RCU（結果整合性）/ 1 RCU（強整合性） | 現在は強整合性を使用 |
+| `get()` | 0.5 RCU（結果整合性）/ 1 RCU（強整合性） | アダプタは強整合性を使用 |
 | `set()` | 1 WCU（1KB 未満） | 大きな値はサイズに比例 |
 | `flush(prefix)` | Query RCU + Delete WCU | グループサイズに比例 |
 | `flush('')` | Scan RCU + Delete WCU | **テーブル全体に比例** |
@@ -629,7 +651,7 @@ DynamoDB は **保存時暗号化がデフォルトで有効**です。以下の
 
 ### 転送中暗号化
 
-DynamoDB への接続は HTTPS（TLS）がデフォルトです。`async-aws/dynamo-db` は常に HTTPS を使用します。
+DynamoDB への接続は HTTPS（TLS）がデフォルトです。`endpoint` を指定した場合は、その URL のスキームを使用します。
 
 ### VPC エンドポイント
 
@@ -650,6 +672,8 @@ VPC エンドポイントにより:
 - パブリックインターネットを経由しない
 
 ## トラブルシューティング
+
+リクエスト開始時の接続確認に失敗した場合、ドロップインはエラーを出さず、リクエスト内メモリだけで動作します。接続確認のあとの操作で起きたエラーは、`AdapterException` としてスローされます。
 
 ### 接続エラー
 
@@ -720,5 +744,6 @@ DynamoDB のアイテムサイズ上限は **400 KB** です。キャッシュ�
 ## 依存関係
 
 ### 必須
-- **wppack/cache** — アダプタ基盤（`AdapterInterface`, `AbstractAdapter`, `Dsn`）
+- **wppack/cache** — アダプタ基盤（`AdapterInterface`, `AbstractAdapter`）
+- **wppack/dsn** — DSN パーサー（`Dsn`）
 - **async-aws/dynamo-db** ^3.0 — DynamoDB クライアント

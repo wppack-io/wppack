@@ -15,7 +15,7 @@ DebugPlugin は `wppack/debug` の薄いラッパーです:
 - **リダイレクトハンドラ**: `RedirectHandler` が POST → redirect → GET フローでツールバー付き中間ページを表示
 - **致命的エラーハンドラ**: `FatalErrorHandler` が `fatal-error-handler.php` ドロップイン経由で致命的エラーを整形表示
 - **早期例外ハンドラ**: `ExceptionHandler`（軽量モード）が同ドロップイン経由で DI コンテナ起動前の未キャッチ例外を整形表示
-- **早期リダイレクトハンドラ**: `RedirectHandler`（軽量モード）が同ドロップイン経由で DI コンテナ起動前のリダイレクトもインターセプト
+- **早期リダイレクトハンドラ**: 同じドロップインが、DI コンテナ起動前のリダイレクト用に軽量モードの `RedirectHandler` も登録する。ただしドロップイン側の設定（ツールバー無効）では働かないため、起動前のリダイレクトはインターセプトされない
 - **DebugPlugin** はプラグインブートストラップ、`DebugConfig` のオーバーライド（`enabled: true`, `showToolbar: true`）、コンパイラーパス登録、ドロップイン管理を担当
 
 ## アーキテクチャ
@@ -75,7 +75,7 @@ define('WP_ENVIRONMENT_TYPE', 'local'); // または 'development' / 'staging'
 プラグイン有効化時に `fatal-error-handler.php` を `wp-content/` に設置します。シンボリックリンクを作り、作れない環境ではコピーします。このドロップインは 3 つのサービスを早期登録します:
 
 1. **`ExceptionHandler`** — ドロップインロード時に `set_exception_handler()` で登録（DI 依存なしの軽量モード）。プラグインロード中、DI コンテナコンパイル中、`Kernel::boot()` 内部等で発生する未キャッチ例外をキャッチ。`DebugPlugin::boot()` 後は DI 依存注入済みの `ExceptionHandler` が上書きし、早期インスタンスは previous handler として保持される
-2. **`RedirectHandler`** — `wp_redirect` フィルタでリダイレクトをインターセプト（DI 依存なしの軽量モード、ツールバーなし）。`DebugPlugin::boot()` 後は DI 依存注入済みの `RedirectHandler` が上書き
+2. **`RedirectHandler`** — `wp_redirect` フィルタでリダイレクトをインターセプト（DI 依存なしの軽量モード、ツールバーなし）。ドロップイン側の設定では働かない。`DebugPlugin::boot()` 後は DI 依存注入済みの `RedirectHandler` が上書き
 3. **`FatalErrorHandler`** — `WP_Fatal_Error_Handler` 実装として return。致命的な PHP エラー（`E_ERROR`, `E_PARSE` 等）をシャットダウン時にキャッチ
 
 `ExceptionHandler` と `FatalErrorHandler` は `ErrorRenderer` による詳細なエラーページを表示します。
@@ -228,7 +228,7 @@ final class DebugPluginServiceProvider implements ServiceProviderInterface
 | `translation` | 翻訳の読み込みと未翻訳の文字列 |
 | `feed` | フィード |
 | `environment` | PHP のバージョン・拡張・ini 設定、OPcache、サーバー、実行環境（Lambda、ECS、Docker など） |
-| `dump` | `dump()` の出力 |
+| `dump` | `DumpDataCollector::capture()` に渡した値 |
 | `debug_bar_panel` | Debug Bar プラグイン互換パネル（有効時のみ表示） |
 
 このほか、コレクターを持たない `performance` パネルが、ほかのパネルの結果をまとめて表示します。各コレクターの詳細は [データコレクター一覧](../components/debug/collectors.md) を参照してください。

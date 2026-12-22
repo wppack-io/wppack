@@ -1,5 +1,7 @@
 # GCS Storage
 
+[English](../../../components/storage/gcs-storage.md) | 日本語
+
 **パッケージ:** `wppack/gcs-storage`
 **名前空間:** `WPPack\Component\Storage\Bridge\Gcs\`
 **Category:** Data
@@ -49,6 +51,17 @@ gcs://{bucket}.storage.googleapis.com/{prefix}
 | `project` | GCP プロジェクト ID | `my-project-id` |
 | `key_file` | サービスアカウント JSON キーファイルパス | `/path/to/key.json` |
 
+### `$options`
+
+`Storage::fromDsn()` の第 2 引数では、次のキーを使えます。`public_url`、`project`、`key_file`、`prefix` は DSN に値がないときに使われます。
+
+| キー | 説明 |
+|------|------|
+| `bucket` | 使用する `Bucket` のインスタンス。DSN にホストがないときは、バケット名の文字列 |
+| `storage_client` | 使用する `StorageClient` のインスタンス |
+| `public_url` / `project` / `key_file` | クエリオプションと同じ |
+| `prefix` | パスプレフィックス（DSN にパスがないとき） |
+
 ## 使い方
 
 ### DSN 経由
@@ -86,6 +99,10 @@ $adapter = new GcsStorageAdapter(
 | `$prefix` | `string` | パスプレフィックス（デフォルト: `''`） |
 | `$publicUrl` | `?string` | 公開ベース URL（デフォルト: `null`） |
 
+## 書き込み時のメタデータ
+
+`write()` / `writeStream()` の `$metadata` の `Content-Type` は、オブジェクトの Content-Type になります。ほかのキーは、オブジェクトのカスタムメタデータとして保存されます。
+
 ## URL 生成
 
 ### 公開 URL
@@ -108,7 +125,7 @@ GCS の V4 署名付き URL を生成します。プライベートオブジェ�
 
 ```php
 $url = $adapter->temporaryUrl('private/document.pdf', new \DateTimeImmutable('+1 hour'));
-// => 'https://storage.googleapis.com/my-bucket/uploads/private/document.pdf?X-Goog-Signature=...'
+// => 'https://storage.googleapis.com/my-bucket/uploads/private/document.pdf?...&X-Goog-Signature=...'
 ```
 
 ### 署名付き一時アップロード URL（V4 PUT）
@@ -120,10 +137,16 @@ $url = $adapter->temporaryUploadUrl('uploads/photo.jpg', new \DateTimeImmutable(
     'Content-Type' => 'image/jpeg',
     'Content-Length' => 1024000,
 ]);
-// => 'https://storage.googleapis.com/my-bucket/uploads/uploads/photo.jpg?X-Goog-Signature=...'
+// => 'https://storage.googleapis.com/my-bucket/uploads/uploads/photo.jpg?...&X-Goog-Signature=...'
 ```
 
-`$options` に `Content-Type` や `Content-Length` を指定すると、アップロード時にその値が強制されます。
+`$options` に `Content-Type` を指定すると、署名の対象に `content-type` ヘッダーが含まれます。クライアントは同じ Content-Type を送る必要があります。`Content-Length` は使われません。
+
+URL の署名には、サービスアカウントのキーなど、署名できる認証情報が必要です。
+
+## 公開範囲
+
+`setVisibility()` は、定義済み ACL を適用します。`Visibility::PUBLIC` は `publicRead`、`Visibility::PRIVATE` は `private` です。
 
 ## パスプレフィックス
 
@@ -163,7 +186,10 @@ $adapter->listContents('2024/01/');
 | `publicUrl()` | URL 構築（API 呼び出しなし） |
 | `temporaryUrl()` | `StorageObject::signedUrl()` (V4, GET) |
 | `temporaryUploadUrl()` | `StorageObject::signedUrl()` (V4, PUT) |
+| `setVisibility()` | `StorageObject::update()`（`predefinedAcl`） |
 | `listContents()` | `Bucket::objects()` |
+
+非再帰の `listContents()` が返すのは直下のオブジェクトだけです。サブディレクトリは返しません。
 
 ## 内部メソッドマッピング
 
@@ -174,7 +200,7 @@ $adapter->listContents('2024/01/');
 
 ## 例外処理
 
-GCS 固有のエラーは `AbstractStorageAdapter` の `execute()` ラッパーにより `StorageException` に変換されます。ただし、404 系のエラーは `ObjectNotFoundException` として伝播します。
+GCS 固有のエラーは `AbstractStorageAdapter` の `execute()` ラッパーにより `StorageException` に変換されます。`read()` / `readStream()` / `metadata()` でオブジェクトが存在しない場合は、`ObjectNotFoundException` になります。存在しないオブジェクトの `delete()` は `StorageException` になります。
 
 ```php
 use WPPack\Component\Storage\Exception\ObjectNotFoundException;
@@ -192,4 +218,5 @@ try {
 ## 依存関係
 
 - `wppack/storage` — Storage コアパッケージ
+- `wppack/dsn` — DSN のパース
 - `google/cloud-storage` — Google Cloud Storage SDK

@@ -1,5 +1,7 @@
 # Block Named Hook アトリビュート
 
+[English](../../../components/hook/block.md) | 日本語
+
 Gutenberg ブロックエディターに関連するフック（ブロックアセットの読み込み、カテゴリ管理、レンダリングカスタマイズ、ブロック登録設定など）の Named Hook アトリビュートです。
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Block/Subscriber/`
@@ -25,6 +27,8 @@ Gutenberg ブロックエディターに関連するフック（ブロックア�
 | `#[RenderBlockDataFilter]` | `render_block_data` | ブロックのレンダリングデータを変更 |
 | `#[RestPreInsertBlockFilter]` | `rest_pre_insert_block` | REST API 経由のブロック挿入前にデータを変更 |
 | `#[RestPrepareBlockFilter]` | `rest_prepare_block` | REST API のブロックレスポンスを変更 |
+
+> WordPress コアは `rest_pre_insert_block` と `rest_prepare_block` を発火しません。同期パターン（投稿タイプ `wp_block`）の REST API を対象にするには、`#[Filter('rest_pre_insert_wp_block')]` / `#[Filter('rest_prepare_wp_block')]` を使います。
 
 ## コード例
 
@@ -166,7 +170,7 @@ final class BlockRegistrationSubscriber
     #[RegisterBlockTypeArgsFilter]
     public function modifyBlockTypeArgs(array $args, string $blockType): array
     {
-        // 特定のコアブロックを無効化
+        // 特定のコアブロックをインサーターに表示しない
         $disabledBlocks = ['core/latest-comments', 'core/rss'];
         if (in_array($blockType, $disabledBlocks, true)) {
             $args['supports'] = array_merge($args['supports'] ?? [], ['inserter' => false]);

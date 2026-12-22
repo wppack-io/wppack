@@ -1,5 +1,7 @@
 # Query Translation Architecture
 
+[English](../../../components/database/query-translation.md) | 日本語
+
 WordPress は MySQL SQL を生成するため、非 MySQL エンジン（SQLite、PostgreSQL）ではクエリ変換が必要になる。本ドキュメントでは、変換手法の比較と WPPack の設計判断を記録する。
 
 ## 変換手法の比較
@@ -77,22 +79,22 @@ while ($rw->hasMore()) {
 **概要:** SQL をパーサーで構文解析し、AST（抽象構文木）を構築。AST のノードを走査して変換を適用する。
 
 ```
-MySQL:   SELECT NOW(), DATE_ADD(d, INTERVAL 1 DAY) FROM posts WHERE id > 5 LIMIT 10, 20
+MySQL:   SELECT NOW(), LEFT(title, 3) FROM posts WHERE id > 5 LIMIT 10, 20
 
          ↓ Parser → AST
          SelectStatement:
-           expr: [Expression(function="NOW"), Expression(function="DATE_ADD")]
+           expr: [Expression(function="NOW"), Expression(function="LEFT")]
            from: [Expression(table="posts")]
            where: [Condition(expr="id > 5")]
            limit: Limit(offset=10, rowCount=20)
 
          ↓ AST ルーティング: SelectStatement → translateSelect()
          ↓ 各コンポーネントの変換:
-            expr[0]: NOW() → datetime('now')          ← QueryRewriter で変換
-            expr[1]: DATE_ADD → datetime(d, '+1 day') ← 構造変換
+            expr[0]: NOW() → datetime('now')               ← QueryRewriter で変換
+            expr[1]: LEFT(title, 3) → SUBSTR(title, 1, 3)  ← 構造変換
             limit: offset=10, rowCount=20 → LIMIT 20 OFFSET 10  ← AST から直接
 
-SQLite:  SELECT datetime('now'), datetime(d, '+1 day') FROM posts WHERE id > 5 LIMIT 20 OFFSET 10
+SQLite:  SELECT datetime('now'), SUBSTR(title, 1, 3) FROM posts WHERE id > 5 LIMIT 20 OFFSET 10
 ```
 
 **利点:**
@@ -131,20 +133,20 @@ SQL → Parser → AST（構造理解）+ TokensList（トークン列）
 | 文ルーティング | SELECT/INSERT/CREATE 等の判定 | AST (`$stmt instanceof SelectStatement`) |
 | 構造変換 | LIMIT, INSERT IGNORE, ON DUPLICATE KEY | AST 情報（`$stmt->limit`, `$stmt->options`） |
 | DDL 構築 | CREATE TABLE の型変換・制約処理 | AST `CreateDefinition[]` 直接走査 |
-| 式変換 | 関数リネーム、構造変換（DATE_ADD 等） | QueryRewriter トークン操作 |
+| 式変換 | 関数リネーム、構造変換（LEFT、IF 等） | QueryRewriter トークン操作 |
 | リテラル保護 | 文字列内の関数名を変換しない | `TokenType::String` 自動スキップ |
 | 識別子変換 | バッククォート → ダブルクォート | QueryRewriter 自動変換（consume 時） |
 
-### UDF を最小限に留める理由
+### UDF を使う範囲
 
-WPPack は UDF を14個に限定し、大半の関数は AST 変換でネイティブ関数に変換している。
+WPPack は、SQLite のネイティブ関数で表せる関数は AST 変換でネイティブ関数に置き換え、表せないものや MySQL と結果が変わるものだけを UDF（44 個）で補っている。
 
 | 判断基準 | UDF で実装 | AST で変換 |
 |---------|-----------|-----------|
 | SQLite に同等機能がない | REGEXP (`preg_match`) | — |
-| 可変引数で変換が複雑 | CONCAT (任意個数) | — |
+| MySQL と同じ結果にするのに計算が必要 | DATE_ADD（月末の丸め）、DATE_FORMAT、WEEK | — |
 | SQLite ネイティブ関数に1:1マップ可能 | — | NOW → `datetime('now')` |
-| 構文構造の変換が必要 | — | DATE_ADD → `datetime(d, '+n unit')` |
+| 構文構造の変換が必要 | — | IF → `CASE WHEN ... END` |
 | PostgreSQL でも使いたい | — | 全関数（UDF は SQLite 限定） |
 
 **パフォーマンス比較（概算）:**
@@ -171,25 +173,25 @@ SQLite Database Integration プラグインおよび PG4WP (PostgreSQL for WordP
 | `NOW()` | 日時 | `datetime('now')` | `DATE_TRUNC('second', LOCALTIMESTAMP)` |
 | `CURDATE()` | 日時 | `date('now')` | `CURRENT_DATE` |
 | `CURTIME()` | 日時 | `time('now')` | `DATE_TRUNC('second', LOCALTIMESTAMP)::time(0)` |
-| `UNIX_TIMESTAMP()` | 日時 | `strftime('%s','now')` | `FLOOR(EXTRACT(EPOCH FROM NOW()))::bigint` |
+| `UNIX_TIMESTAMP([d])` | 日時 | `strftime('%s','now')`。引数があれば `CAST(strftime('%s', d) AS INTEGER)` | `FLOOR(EXTRACT(EPOCH FROM NOW()))::bigint`。引数があれば `NOW()` の代わりに `d::timestamptz` |
 | `UTC_TIMESTAMP()` | 日時 | `datetime('now')` | `DATE_TRUNC('second', NOW() AT TIME ZONE 'UTC')` |
 | `UTC_DATE()` | 日時 | `date('now')` | `(NOW() AT TIME ZONE 'UTC')::date` |
 | `UTC_TIME()` | 日時 | `time('now')` | `DATE_TRUNC('second', NOW() AT TIME ZONE 'UTC')::time(0)` |
-| `FROM_UNIXTIME(t)` | 日時 | `datetime(CAST(t AS NUMERIC), 'unixepoch')`。書式があれば `DATE_FORMAT` の UDF | `TO_TIMESTAMP(t)::timestamp` |
+| `FROM_UNIXTIME(t [, fmt])` | 日時 | `datetime(CAST(t AS NUMERIC), 'unixepoch')`。書式があれば `DATE_FORMAT` の UDF | `TO_TIMESTAMP(t)::timestamp`。書式があれば `TO_CHAR` |
 | `DATE_ADD(d, INTERVAL n unit)`、`d + INTERVAL n unit` | 日時 | UDF `_WPPACK_DATE_ADD`（月末の丸め、日付だけの値は日付のまま） | `d + n * INTERVAL '1 unit'` |
 | `DATE_SUB(d, INTERVAL n unit)`、`ADDDATE` / `SUBDATE` | 日時 | UDF `_WPPACK_DATE_ADD` | `d - n * INTERVAL '1 unit'` |
 | `DATE_FORMAT(d, fmt)` | 日時 | UDF（MySQL の全書式） | `TO_CHAR(d, fmt)` |
 | `DATEDIFF(d1, d2)` | 日時 | UDF（日の差の整数） | `d1::date - d2::date` |
-| `MONTH(d)` | 抽出 | `strftime('%m', d)` | `EXTRACT(MONTH FROM d)` |
-| `YEAR(d)` | 抽出 | `strftime('%Y', d)` | `EXTRACT(YEAR FROM d)` |
-| `DAY(d)` | 抽出 | `strftime('%d', d)` | `EXTRACT(DAY FROM d)` |
-| `HOUR(d)` | 抽出 | `strftime('%H', d)` | `EXTRACT(HOUR FROM d)` |
-| `MINUTE(d)` | 抽出 | `strftime('%M', d)` | `EXTRACT(MINUTE FROM d)` |
-| `SECOND(d)` | 抽出 | `strftime('%S', d)` | `FLOOR(EXTRACT(SECOND FROM d))` |
-| `DAYOFWEEK(d)` | 抽出 | `strftime('%w', d) + 1` | `EXTRACT(DOW FROM d) + 1` |
-| `DAYOFYEAR(d)` | 抽出 | `strftime('%j', d)` | `EXTRACT(DOY FROM d)` |
-| `WEEKDAY(d)` | 抽出 | `(strftime('%w', d) + 6) % 7` | `EXTRACT(ISODOW FROM d) - 1` |
-| `RAND()` | 数学 | `random()` | `random()` |
+| `MONTH(d)` | 抽出 | `CAST(strftime('%m', d) AS INTEGER)` | `EXTRACT(MONTH FROM d)` |
+| `YEAR(d)` | 抽出 | `CAST(strftime('%Y', d) AS INTEGER)` | `EXTRACT(YEAR FROM d)` |
+| `DAY(d)` | 抽出 | `CAST(strftime('%d', d) AS INTEGER)` | `EXTRACT(DAY FROM d)` |
+| `HOUR(d)` | 抽出 | `CAST(strftime('%H', d) AS INTEGER)` | `EXTRACT(HOUR FROM d)` |
+| `MINUTE(d)` | 抽出 | `CAST(strftime('%M', d) AS INTEGER)` | `EXTRACT(MINUTE FROM d)` |
+| `SECOND(d)` | 抽出 | `CAST(strftime('%S', d) AS INTEGER)` | `FLOOR(EXTRACT(SECOND FROM d))` |
+| `DAYOFWEEK(d)` | 抽出 | `CAST(strftime('%w', d) AS INTEGER) + 1` | `EXTRACT(DOW FROM d) + 1` |
+| `DAYOFYEAR(d)` | 抽出 | `CAST(strftime('%j', d) AS INTEGER)` | `EXTRACT(DOY FROM d)` |
+| `WEEKDAY(d)` | 抽出 | `(CAST(strftime('%w', d) AS INTEGER) + 6) % 7` | `EXTRACT(ISODOW FROM d) - 1` |
+| `RAND()` | 数学 | `random()`（0〜1 の小数ではなく 64 ビットの整数。`ORDER BY RAND()` には使える） | `random()` |
 | `IFNULL(a, b)` | 比較 | そのまま | `COALESCE(a, b)` |
 | `IF(cond, t, f)` | 制御 | `CASE WHEN cond THEN t ELSE f END` | 同左 |
 | `CAST(x AS SIGNED)` | 型 | `CAST(x AS INTEGER)`。`DATETIME` / `DATE` / `TIME` は UDF `_WPPACK_DATETIME`、`DECIMAL(n, d)` は `d` 桁に丸めた数 | 先頭にある整数を取り出す（なければ 0） |
@@ -198,8 +200,8 @@ SQLite Database Integration プラグインおよび PG4WP (PostgreSQL for WordP
 | `LEFT(s, n)` | 文字列 | `SUBSTR(s, 1, n)` | `SUBSTRING(s::text FROM 1 FOR n)` |
 | `RIGHT(s, n)` | 文字列 | `SUBSTR(s, -n)` | `RIGHT(s::text, n)` |
 | `SUBSTRING(s, p, n)` | 文字列 | `SUBSTR(s, p, n)` | `SUBSTRING(s::text FROM p FOR n)`（`p` が負なら末尾から数える） |
-| `CHAR_LENGTH(s)` | 文字列 | UDF（文字数） | `LENGTH(s)` |
-| `MID(s, p, n)` | 文字列 | `SUBSTR(s, p, n)` | `SUBSTRING(s, p, n)` |
+| `CHAR_LENGTH(s)` | 文字列 | `LENGTH(s)`（文字数） | `LENGTH(s)` |
+| `MID(s, p, n)` | 文字列 | `SUBSTR(s, p, n)` | `SUBSTRING` と同じ |
 | `LOCATE(sub, str [, pos])` | 文字列 | UDF（大文字と小文字を区別しない） | `POSITION(sub IN str)` |
 | `LCASE(s)` / `UCASE(s)` | 文字列 | `lower(s)` / `upper(s)` | 同左 |
 | `GREATEST(a, b)` | 比較 | `MAX(a, b)` | `GREATEST(a, b)`（どれかが `NULL` なら `NULL`） |
@@ -214,25 +216,25 @@ SQLite Database Integration プラグインおよび PG4WP (PostgreSQL for WordP
 | `CAST(x AS CHAR)` | 型 | `CAST(x AS TEXT)` | 同左 |
 | `CAST(x AS BINARY)` | 型 | `CAST(x AS BLOB)` | `CAST(x AS TEXT)` |
 | `ISNULL(x)` | 比較 | `(x IS NULL)` | 同左 |
-| `WEEK(d [, mode])` / `YEARWEEK(d [, mode])` | 抽出 | UDF（MySQL の全モード） | モードごとの計算式（モード 3 は `EXTRACT(WEEK FROM d)`） |
-| `LOG(x)` / `LOG(b, x)` | 数学 | UDF | ネイティブ |
+| `WEEK(d [, mode])` / `YEARWEEK(d [, mode])` | 抽出 | UDF（MySQL の全モード） | モードごとの計算式（モード 3 は `EXTRACT(WEEK FROM d)`）。`WEEK` のモード 2・6・7 と `YEARWEEK` のモード 4〜7 は **UnsupportedFeatureException** |
+| `LOG(x)` / `LOG(b, x)` | 数学 | UDF の `LOG(x)` / `LOG(x) / LOG(b)` | `LN(x)` / `LOG(b::numeric, x::numeric)` |
 | `MD5(s)` | 暗号 | UDF | ネイティブ |
 | `UNHEX(hex)` | 変換 | UDF (`hex2bin`) | `decode(hex, 'hex')` |
 | `TO_BASE64(s)` / `FROM_BASE64(s)` | 変換 | UDF | `encode/decode(s, 'base64')` |
 | `INET_ATON(ip)` / `INET_NTOA(n)` | ネットワーク | UDF | `inet` 型演算 |
 | `GET_LOCK` / `RELEASE_LOCK` | ロック | UDF（`_wppack_locks` テーブル） | `pg_try_advisory_lock(hashtext(name)::bigint)` |
 | `IS_FREE_LOCK` | ロック | UDF（`_wppack_locks` テーブル） | advisory lock 取得試行+即解放 |
-| `LOCALTIME` / `LOCALTIMESTAMP` | 日時 | `datetime('now')` | `NOW()` と同じ |
+| `LOCALTIME()` / `LOCALTIMESTAMP()` | 日時 | `datetime('now')`（括弧なしも同じ） | `NOW()` と同じ。括弧なしの `LOCALTIME` は変換しないので、PostgreSQL では時刻だけになる |
 | `REGEXP` | 演算子 | そのまま（UDF） | `~*`（REGEXP BINARY → `~`） |
-| `STR_TO_DATE(s, fmt)` | 日時 | `date(s)` / `datetime(s)` (ISO) | `to_date(s, fmt)` / `to_timestamp(s, fmt)` |
-| `DAYNAME(d)` | 日時 | `CASE strftime('%w', d) ... END` | `to_char((d)::timestamp, 'FMDay')` |
-| `MONTHNAME(d)` | 日時 | `CASE strftime('%m', d) ... END` | `to_char((d)::timestamp, 'FMMonth')` |
-| `QUARTER(d)` | 日時 | `(strftime('%m', d) - 1) / 3 + 1` | `EXTRACT(QUARTER FROM d)` |
-| `LAST_DAY(d)` | 日時 | `date(d, 'start of month', '+1 month', '-1 day')` | `(date_trunc('month', d::date) + interval '1 month - 1 day')::date` |
-| `MAKEDATE(y, doy)` | 日時 | `date(y \|\| '-01-01', (doy - 1) \|\| ' days')` | `(make_date(y, 1, 1) + (doy - 1) * interval '1 day')::date` |
+| `STR_TO_DATE(s, fmt)` | 日時 | `date(s)` / `datetime(s)`（書式は使わない。`2024-01-31` のような ISO の形以外は `NULL`） | `to_date(s, fmt)` / `to_timestamp(s, fmt)::timestamp` |
+| `DAYNAME(d)` | 日時 | `CASE CAST(strftime('%w', d) AS INTEGER) ... END` | `TO_CHAR(d, 'FMDay')` |
+| `MONTHNAME(d)` | 日時 | `CASE CAST(strftime('%m', d) AS INTEGER) ... END` | `TO_CHAR(d, 'FMMonth')` |
+| `QUARTER(d)` | 日時 | `(CAST(strftime('%m', d) AS INTEGER) - 1) / 3 + 1` | `EXTRACT(QUARTER FROM d)` |
+| `LAST_DAY(d)` | 日時 | `date(d, 'start of month', '+1 month', '-1 day')` | `(DATE_TRUNC('month', d) + INTERVAL '1 month - 1 day')::date` |
+| `MAKEDATE(y, doy)` | 日時 | `date(y \|\| '-01-01', (doy - 1) \|\| ' days')` | `MAKE_DATE(y, 1, 1) + doy - 1` |
 | `PERIOD_ADD(p, n)` | 日時 | 整数月演算 | 整数月演算 |
 | `PERIOD_DIFF(p1, p2)` | 日時 | 整数月演算 | 整数月演算 |
-| `TIME_TO_SEC(t)` | 日時 | substring 分解 | `EXTRACT(EPOCH FROM t::interval)::INTEGER` |
+| `TIME_TO_SEC(t)` | 日時 | substring 分解 | `EXTRACT(EPOCH FROM t::interval)::int` |
 | `SEC_TO_TIME(n)` | 日時 | `printf('%02d:%02d:%02d', ...)` | `to_char(n * interval '1 second', 'HH24:MI:SS')` |
 | `SUBSTRING_INDEX(s, d, n)` | 文字列 | UDF（負の `n` にも対応） | `ARRAY_TO_STRING((STRING_TO_ARRAY(s, d))[1:n], d)`。負の `n` にも対応 |
 | `FIND_IN_SET(x, csv)` | 文字列 | UDF（大文字と小文字を区別しない） | `COALESCE(array_position(string_to_array(csv, ','), x::text), 0)` |
@@ -245,6 +247,10 @@ SQLite Database Integration プラグインおよび PG4WP (PostgreSQL for WordP
 | `a <=> b` | 演算子 | `a IS b` | `a IS NOT DISTINCT FROM b` |
 | `a / b` | 演算子 | `a * 1.0 / b`（整数でも小数になる） | `a * 1.0 / NULLIF(b, 0)`（整数でも小数になり、0 で割ると `NULL`） |
 | `FULLTEXT MATCH AGAINST` | 全文 | **UnsupportedFeatureException** | **UnsupportedFeatureException** |
+| `TIMESTAMPDIFF(unit, a, b)` | 日時 | UDF | `EXTRACT(EPOCH ...)` か `AGE()` の計算式 |
+| `CONVERT_TZ(d, from, to)` | 日時 | UDF | `d::timestamp AT TIME ZONE from AT TIME ZONE to` |
+| `SHA2(s, n)` | 暗号 | UDF | `ENCODE(SHA256(...), 'hex')` など |
+| `UUID()` | システム | — | `GEN_RANDOM_UUID()::text` |
 | `ST_*` / `GeomFromText` 等 | 空間 | **UnsupportedFeatureException** | pass-through (PostGIS が前提) |
 
 ### 文レベル変換
@@ -254,13 +260,13 @@ SQLite Database Integration プラグインおよび PG4WP (PostgreSQL for WordP
 | `INSERT IGNORE INTO` | `INSERT OR IGNORE INTO` | `INSERT ... ON CONFLICT DO NOTHING` |
 | `REPLACE INTO` | `INSERT OR REPLACE INTO`（`RETURNING` 付き） | `INSERT ... ON CONFLICT (ユニークキー) DO UPDATE SET`。指定のないカラムは `DEFAULT` に戻す |
 | `VALUES(col)` (ODKU 内) | `excluded.col` | 同左 |
-| `LIMIT offset, count` | `LIMIT count OFFSET offset` | 同左 |
+| `LIMIT offset, count` | `LIMIT count OFFSET offset` | `OFFSET offset LIMIT count` |
 | `FOR UPDATE` | 除去 | そのまま |
 | `START TRANSACTION` | `BEGIN` | `BEGIN` |
 | `SAVEPOINT` / `RELEASE SAVEPOINT` / `ROLLBACK TO` | そのまま | 名前を小文字にして引用符で囲む（MySQL は大文字と小文字を区別しない） |
 | `TRUNCATE TABLE t` | `DELETE FROM t` + sqlite_sequence リセット | `TRUNCATE ... RESTART IDENTITY` |
 | `SQL_CALC_FOUND_ROWS` | 除去（WPPackWpdb でカウント保存） | 同左 |
-| `UPDATE/DELETE ... [ORDER BY ...] LIMIT N` | `rowid IN (SELECT rowid ... ORDER BY ... LIMIT N)`。`LIMIT` のない `ORDER BY` は除去 | `主キー IN (SELECT 主キー ... LIMIT N)`（主キーが分からなければ `ctid`） |
+| `UPDATE/DELETE ... [ORDER BY ...] LIMIT N` | `rowid IN (SELECT rowid ... ORDER BY ... LIMIT N)`。`LIMIT` のない `ORDER BY` は除去 | `主キー IN (SELECT 主キー ... ORDER BY ... LIMIT N)`（主キーが分からなければ `ctid`）。`LIMIT` のない `ORDER BY` は除去 |
 | `LOW_PRIORITY` / `DELAYED` | 除去 | 除去 |
 | `ALTER TABLE ADD INDEX` | `CREATE INDEX` | `CREATE INDEX` |
 | `ALTER TABLE DROP INDEX` | `DROP INDEX IF EXISTS` | `DROP CONSTRAINT IF EXISTS` と `DROP INDEX IF EXISTS` |
@@ -274,17 +280,18 @@ SQLite Database Integration プラグインおよび PG4WP (PostgreSQL for WordP
 | `DELETE JOIN` | `rowid IN (SELECT ... 元の JOIN ...)`。同じテーブルの複数の別名は `WITH`、別のテーブルからの削除は一時テーブルに rowid を集めてから 1 テーブルずつ削除 | `主キー IN (SELECT ... 元の JOIN ...)`。複数テーブルからの削除は CTE |
 | `UPDATE JOIN` / `UPDATE a, b` | `UPDATE ... FROM (SELECT rowid, 値 ... 元の JOIN ...)`。更新できるのは 1 テーブル | `UPDATE ... FROM (SELECT ... 元の JOIN ...)`。更新できるのは 1 テーブル |
 | `CONVERT(val, type)` | `CAST(val AS type)` | 同左 |
-| `COLLATE clause` | 除去 | 除去 |
+| `COLLATE clause` | `_bin` / `_cs` は `COLLATE BINARY`、`_ci` は `COLLATE NOCASE`、ほかは除去 | 除去 |
 | `@@SESSION.sql_mode` 等 | 変数名に応じたデフォルト値 | 同左 |
 | `IN ()` (空) | `IN (NULL)` | 同左 |
 | `LIKE` | `LIKE ... ESCAPE` | `::text ILIKE` |
-| `LOG(x)` | UDF（`log()`） | `LN(x)`（MySQL LOG = 自然対数） |
-| `LOG(b, x)` | UDF（`log(b, x)`） | `LOG(b, x)` そのまま |
+| `LIKE BINARY` | `GLOB` | `::text LIKE` |
+| `LOG(x)` | UDF（`LOG(x)`） | `LN(x)`（MySQL LOG = 自然対数） |
+| `LOG(b, x)` | `LOG(x) / LOG(b)` | `LOG(b, x)` |
 | `ON DUPLICATE KEY UPDATE` | `ON CONFLICT DO UPDATE SET`。`INSERT ... SELECT` には `WHERE true` を付ける。行の別名（`AS new`）は `excluded` | `ON CONFLICT (ユニークキー) DO UPDATE SET` |
 | `SELECT DISTINCT a ... ORDER BY b` | — | `SELECT a ... GROUP BY 1 ORDER BY MIN(b)`（`DESC` なら `MAX(b)`） |
 | `GROUP BY` にないカラム | そのまま | `(ARRAY_AGG(col))[1]`。`ORDER BY` では `MIN` / `MAX` |
-| `GROUP BY` のない `HAVING` | そのまま | サブクエリの外側の `WHERE` |
-| `HAVING` と `ORDER BY` の式にある別名 | そのまま。`GROUP BY` の名前は MySQL と同じく別名を先に探す | 元の式に置き換える |
+| `GROUP BY` のない `HAVING` | `GROUP BY 1` を補う | サブクエリの外側の `WHERE` |
+| `HAVING` と `ORDER BY` の式にある別名 | そのまま。`GROUP BY` の名前は、同じ名前のカラムがあっても別名を優先する | 元の式に置き換える |
 | `col + 0`、`CAST(col AS SIGNED)` | そのまま | 文字列の先頭にある数値を取り出す（数値でなければ 0） |
 | `'0000-00-00 00:00:00'` | そのまま（TEXT） | `'0001-01-01 00:00:00'` |
 | `'datetime' ISO 8601` | `'datetime' 正規化` | そのまま |
@@ -295,22 +302,29 @@ SQLite Database Integration プラグインおよび PG4WP (PostgreSQL for WordP
 |-------|--------|------------|
 | `BIGINT(N) UNSIGNED` | `INTEGER` | `BIGINT` |
 | `INT(N)` / `INT UNSIGNED` | `INTEGER` | `INTEGER` / `BIGINT` |
-| `TINYINT(N)` / `BOOLEAN` / `YEAR` | `INTEGER` | `SMALLINT`（`TRUE` / `FALSE` は 1 / 0） |
-| `VARCHAR(N)` | `TEXT` | `VARCHAR(N)` |
+| `TINYINT(N)` / `BOOLEAN` | `INTEGER` | `SMALLINT`（`TRUE` / `FALSE` は 1 / 0） |
+| `YEAR` | `TEXT` | `SMALLINT` |
+| `VARCHAR(N)` | `TEXT COLLATE NOCASE`（`_bin` の照合順序なら `TEXT`） | `VARCHAR(N)` |
+| `TEXT` / `LONGTEXT` | `TEXT COLLATE NOCASE`（`_bin` の照合順序なら `TEXT`） | `TEXT` |
 | `DATETIME(n)` / `TIMESTAMP(n)` | `TEXT` | `TIMESTAMP(n)`（省略時は 0） |
 | `LONGBLOB` | `BLOB` | `BYTEA` |
 | `JSON` | `TEXT` | `JSONB` |
-| `ENUM(...)` | `TEXT` | `TEXT` |
+| `ENUM(...)` | `TEXT COLLATE NOCASE` | `TEXT` |
 | `FLOAT` / `DOUBLE` | `REAL` | `REAL` / `DOUBLE PRECISION` |
 | `DECIMAL(N,M)` | `REAL` | `DECIMAL(N,M)` |
 | `AUTO_INCREMENT` | `AUTOINCREMENT`。テーブルの `AUTO_INCREMENT=n` は `sqlite_sequence` に書く | `GENERATED BY DEFAULT AS IDENTITY` |
-| `UNIQUE KEY` / `FOREIGN KEY` / `CHECK` | — | 制約として残す |
-| `CREATE TEMPORARY TABLE` / `DROP TEMPORARY TABLE` | — | 一時テーブル / `DROP TABLE pg_temp."t"` |
-| `CREATE TABLE ... AS SELECT` / `LIKE` | — | `CREATE TABLE ... AS` / `(LIKE ... INCLUDING ALL)` |
+| `UNIQUE KEY` | `CREATE UNIQUE INDEX IF NOT EXISTS` に分離 | `UNIQUE` 制約 |
+| `FOREIGN KEY` | 制約は作らない。カラムのインデックスだけを作る | 制約として残し、カラムのインデックスも作る |
+| `CHECK` | 作らない | 制約として残す |
+| `FULLTEXT KEY` | 通常のインデックス | 作らない |
+| `CREATE TEMPORARY TABLE` / `DROP TEMPORARY TABLE` | 通常のテーブル（接続を閉じても残る） / `DROP TABLE` | 一時テーブル / `DROP TABLE pg_temp."t"` |
+| `CREATE TABLE ... AS SELECT` | そのまま | `CREATE TABLE ... AS` |
+| `CREATE TABLE ... LIKE` | 変換しない（SQL エラーになる） | `(LIKE ... INCLUDING ALL)` |
 | `ON UPDATE CURRENT_TIMESTAMP` | SQLite トリガー生成 | PgSQL トリガー関数 + トリガー生成 |
 | `ENGINE=...` / `CHARSET=...` / `COLLATE=...` | 除去 | 除去 |
 | `PRIMARY KEY (col)` + `AUTOINCREMENT` | 同一行にマージ | N/A |
-| `ALTER TABLE ADD COLUMN` | `NOT NULL` でデフォルトがなければ型ごとの値（`0`、`''`）をデフォルトにする | パススルー |
+| `ALTER TABLE ADD COLUMN` | `NOT NULL` でデフォルトがなければ型ごとの値（`0`、`''`）をデフォルトにする | そのまま。`NOT NULL` でデフォルトがなければ、型ごとの値で既存の行を埋めてからデフォルトを外す |
+| `ALTER TABLE ALTER COLUMN ... SET / DROP DEFAULT` | 無視 | そのまま |
 | `ALTER TABLE DROP COLUMN` | パススルー（SQLite 3.35.0+） | パススルー |
 | `ALTER TABLE MODIFY COLUMN` | 型のキャッシュだけを書き換える（動的型付け） | 型・`NOT NULL`・デフォルト値・identity のうち今と違うもの |
 | `ALTER TABLE CHANGE COLUMN`（リネーム）| `RENAME COLUMN`（3.25.0+）| 型・`NOT NULL`・デフォルト値・identity のうち今と違うもの + `RENAME COLUMN` |
@@ -320,7 +334,7 @@ SQLite Database Integration プラグインおよび PG4WP (PostgreSQL for WordP
 | 1 つの `ALTER TABLE` の複数の操作 | 操作ごとの文に分ける。SQLite にない操作は `UnsupportedFeatureException` | 同左 |
 | `IF NOT EXISTS` | 保持 | 保持 |
 | `DEFAULT '0000-00-00 ...'` (DDL) | そのまま（TEXT） | `'0001-01-01 00:00:00'` に変換 |
-| 識別子ケース | そのまま | 小文字に正規化 |
+| 識別子ケース | そのまま | そのまま（引用符で囲んで保持する） |
 | MySQL データ型キャッシュ | `_mysql_data_types_cache` テーブル | N/A |
 
 ### エンジン固有の重要な変換仕様
@@ -335,6 +349,7 @@ CREATE TABLE wp_posts (
   ID bigint(20) unsigned NOT NULL auto_increment,
   post_title text NOT NULL,
   post_status varchar(20) NOT NULL,
+  post_type varchar(20) NOT NULL,
   PRIMARY KEY (ID),
   KEY post_status (post_status),          -- ← MySQL 固有構文
   KEY type_status (post_type, post_status)
@@ -346,9 +361,9 @@ CREATE INDEX IF NOT EXISTS "wp_posts_post_status" ON "wp_posts" ("post_status");
 CREATE INDEX IF NOT EXISTS "wp_posts_type_status" ON "wp_posts" ("post_type", "post_status");
 ```
 
-`PRIMARY KEY` と `UNIQUE KEY` はインラインに残し、通常の `KEY`/`INDEX` のみ `CREATE INDEX` 文に分離する。
+`PRIMARY KEY` はインラインに残し、通常の `KEY`/`INDEX` は `CREATE INDEX` 文に分離する。`UNIQUE KEY` は、PostgreSQL ではインラインの制約、SQLite では `CREATE UNIQUE INDEX` 文になる。
 
-インデックス名は MySQL ではテーブルごと、PostgreSQL ではスキーマごとに一意でなければならない（WordPress では `meta_key` が 4 つのテーブルにある）。そのため PostgreSQL では `<テーブル名>_<キー名>`、SQLite では `<テーブル名>__<キー名>` という名前で作り、`SHOW INDEX` では接頭辞を外して返す。テーブル名を変えると、インデックス名も変える。SQLite は MySQL のキー名とインデックス名の対応を `_mysql_data_types_cache` に記録し、`DROP INDEX` と `SHOW INDEX` で使う。
+インデックス名は MySQL ではテーブルごと、PostgreSQL ではスキーマごとに一意でなければならない（WordPress では `meta_key` が 4 つのテーブルにある）。そのため PostgreSQL では `<テーブル名>_<キー名>`、SQLite では `<テーブル名>__<キー名>` という名前で作り、`SHOW INDEX` では接頭辞を外して返す。テーブル名を変えると、インデックス名も変える。SQLite は MySQL のキー名とインデックス名の対応を `_mysql_data_types_cache` に記録し、`ALTER TABLE ... DROP INDEX` と `SHOW INDEX` で使う。
 
 MySQL のプレフィックス長 `(col(191))` は SQLite では無視される。PostgreSQL では `TEXT` のカラムなら `left(col, 191)` のインデックスになり、`VARCHAR` ならカラム全体のインデックスになる。
 
@@ -375,7 +390,7 @@ SELECT * FROM wp_posts WHERE "ID" = 1;
 
 #### 文字列とエスケープ
 
-プラグインが組み立てる SQL は、エンジンによらず MySQL の書き方である。`esc_sql()`（`$wpdb->_real_escape()`）は `\` を `\\` に、`'` を `''` にする。トランスレータはリテラルを MySQL の規則で読み、値を変えずにエンジンの書き方に直す。
+プラグインが組み立てる SQL は、エンジンによらず MySQL の書き方である。`esc_sql()`（`$wpdb->_real_escape()`）は `\` を `\\` に、`'` を `\'` にする。トランスレータはリテラルを MySQL の規則で読み、値を変えずにエンジンの書き方に直す。
 
 ```sql
 -- MySQL（値は c:\dir\ と it's）
@@ -390,7 +405,13 @@ SELECT CAST(x'633a5c6469725c' AS TEXT), 'it''s'
 
 エンジン側の規則（`pg_escape_string()` など）で値をエスケープしてはならない。`\` で終わる値がそのまま残り、MySQL の規則ではそこで文字列が閉じないため、続く値が SQL として読まれる。
 
-`$wpdb->query()` は変換の前に、同じ規則で SQL を読んで値の文字列を `?` にする（`LiteralBinder`）。
+`$wpdb->prepare()` は WordPress の `wpdb` と同じ SQL の文字列を返す。`$wpdb->query()` は変換の前に同じ規則で SQL を読み、値になっている文字列（比較の相手、`IN` のリスト、代入、`VALUES`）を `?` に置き換え、ドライバのプリペアドステートメントにバインドする（`LiteralBinder`）。次のものは SQL の中に残る。
+
+- 数値（`%d` と `%f` の値を含む）、空文字列、関数の引数の文字列
+- `SELECT` の選択リストと、`GROUP BY`、`HAVING`、`ORDER BY` の中の文字列
+- `?` か変数（`@a`、`@@sql_mode`）を含む文のすべての値
+
+`$wpdb->insert()`、`update()`、`replace()`、`delete()` は値を直接バインドする。
 
 引用符か `?` を含むコメントと、MySQL にしかない `#` と `/*! ... */` のコメントは、変換時に空白になる。
 
@@ -406,12 +427,12 @@ MySQL の条件は数値であり、数値はそのまま条件になる。Postg
 
 | MySQL | PostgreSQL |
 |-------|------------|
-| `WHERE n`、`NOT n`、`IF(n, ...)` | `n <> 0` |
+| `WHERE n`、`NOT n`、`IF(n, ...)` | `n::text ~ '...'`（0 でない数値で始まるかを正規表現で調べる） |
 | `SUM(status = 'publish')` | `SUM((status = 'publish')::int)` |
 | `meta_value > 9`、`SUM(meta_value)` | 文字列の先頭にある数値（なければ 0）で計算する |
 | `posts.ID = meta.meta_value`、`ID IN (SELECT meta_value ...)` | `meta_value` を相手のカラムの型（整数、小数、日時）で読む |
 | `COALESCE(MAX(meta_value), 0)`、`IF(a = '', '', b - 1)` | 文字列と数値が混ざる選択は、どちらも文字列にする |
-| `DATE_FORMAT(d, '%H.%i') >= 9.3` | どちらも同じ書き方の文字列にそろえて比べる（`WP_Date_Query` の時刻） |
+| `DATE_FORMAT(d, '%H.%i') >= 9.3` | `TO_CHAR(d, 'HH24.MI')::numeric >= 9.3`（`WP_Date_Query` の時刻） |
 
 #### プラグインの SQL に合わせた変換
 
@@ -442,7 +463,7 @@ MySQL の条件は数値であり、数値はそのまま条件になる。Postg
 | `INSERT(s, pos, len, t)`、`SET a = (@i := @i + 1) ORDER BY b` | `OVERLAY(...)`、`ROW_NUMBER()` | Photo Gallery |
 | `IS_USED_LOCK(name)` | `pg_locks` を読む | MainWP、Duplicator |
 | サブクエリの中の `HAVING total > 0`（`total` は別名）、`GROUP BY` されないカラム | 外側の `SELECT` と同じように書き換える | WP ERP、Facebook for WooCommerce、Download Monitor |
-| `GROUP BY` した行の相関サブクエリが、グループにしていない外側のカラムを読む | `ANY_VALUE(...)` で包む | Dokan、WP ERP |
+| `GROUP BY` した行の相関サブクエリが、グループにしていない外側のカラムを読む | `(ARRAY_AGG(...))[1]` で包む | Dokan、WP ERP |
 | `GROUP BY form_id`（テーブルのカラムでもあり、別名でもある） | テーブルのカラムとしてグループにする。MySQL と PostgreSQL の解釈に合わせる | Formidable Forms |
 | `meta_value + 0.00`、`a.meta_value - b.meta_value`、`COALESCE(NULLIF(meta_value, ''), 0) + 0` | 先頭の数値を読んで計算 | WP-PostRatings、LifterLMS、WP Travel Engine |
 | `meta_value < NOW()`、`meta_value >= UNIX_TIMESTAMP(NOW() - INTERVAL 1 DAY)` | 日時の書式の文字列として比べる（日時でない値はゼロ日付）、または先頭の数値で比べる | Event Tickets、Defender |
@@ -498,13 +519,19 @@ MySQL の条件は数値であり、数値はそのまま条件になる。Postg
 
 #### SQLite で変換できないもの
 
-- `WITH ROLLUP` は `GROUP BY` の式が 1 つのときだけ変換する
+- `WITH ROLLUP` は `GROUP BY` の式が 1 つで、`HAVING`、`ORDER BY`、`LIMIT` がないときだけ変換する。それ以外は `UnsupportedFeatureException` になる
 - `GROUP_CONCAT(... ORDER BY ...)` は SQLite 3.44 以降、`RETURNING` は 3.35 以降、`DROP COLUMN` は 3.35 以降が必要
-- バインドした数値（`%d`）と文字列カラムの比較は、文字列としての比較になる。リテラルの数値との比較は数として比べる
+- `Connection` でバインドした数値と文字列カラムの比較は、文字列としての比較になる。`$wpdb->prepare()` の `%d` は SQL の中に数値として書かれるので、数として比べる
 - 数として比べるために `CAST` したカラムでは、インデックスを使わない
-- 別のテーブルからの `DELETE` の件数は、最初のテーブルの分だけになる
+- 文字列の `=` と `ORDER BY` が大文字と小文字を区別しないのは ASCII の文字だけ（`COLLATE NOCASE`）
 - 複数のテーブルを同時に更新する `UPDATE` は `UnsupportedFeatureException` になる
 - `NOW()` などの現在時刻は UTC
+- `RAND()` は 0〜1 の小数ではなく 64 ビットの整数を返す
+- `STR_TO_DATE()` は書式を使わず、ISO の形でない日付は `NULL` になる
+- `JSON_UNQUOTE()`、`EXTRACT(unit FROM d)`、`UUID()`、`CRC32()`、`TO_DAYS()`、`REGEXP_REPLACE()`、`SLEEP()` は変換せず、SQL エラーになる。`TIMEDIFF()` は SQLite の関数がそのまま動き、MySQL とは違う書式で返す
+- `LOCK IN SHARE MODE`、`CREATE TABLE ... LIKE`、`CREATE INDEX` のプレフィックス長（`a(10)`）、`DROP INDEX i ON t` は変換せず、SQL エラーになる。インデックスの操作には `ALTER TABLE ... ADD INDEX` / `DROP INDEX` を使う
+- `SELECT` の選択リストで `COLLATE` と別名を一緒に使うと（`SELECT a COLLATE utf8mb4_bin AS x`）、SQL エラーになる
+- `CREATE TEMPORARY TABLE` は通常のテーブルを作る
 - `JSON_EXTRACT()` は SQLite の `json_extract()` のままで、文字列は引用符なしで返す
 - `FULLTEXT` の `MATCH ... AGAINST` と空間関数は `UnsupportedFeatureException` になる
 
@@ -517,7 +544,7 @@ MySQL のゼロ日付 `'0000-00-00 00:00:00'` は PostgreSQL の `TIMESTAMP` 型
 post_date datetime NOT NULL DEFAULT '0000-00-00 00:00:00'
 
 -- PostgreSQL DDL（変換後）
-"post_date" TIMESTAMP NOT NULL DEFAULT '0001-01-01 00:00:00'
+"post_date" TIMESTAMP(0) NOT NULL DEFAULT '0001-01-01 00:00:00'
 ```
 
 DML のリテラルとバインドする値も同じように変換し、結果を読むときに `'0000-00-00 00:00:00'` へ戻す。Data API のドライバは結果を戻さない。
@@ -531,7 +558,7 @@ MySQL と PostgreSQL で `LOG()` の意味が異なる:
 | `LOG(x)` | 自然対数 (ln) | 常用対数 (log₁₀) |
 | `LOG(b, x)` | 底 b の対数 | 底 b の対数 |
 
-1引数の `LOG(x)` は `LN(x)` に変換し、2引数の `LOG(b, x)` はそのまま（同じ意味）。SQLite は UDF で MySQL 互換の LOG を提供。
+1引数の `LOG(x)` は `LN(x)` に変換し、2引数の `LOG(b, x)` は引数を `numeric` にするだけで、意味は同じ。SQLite では 1 引数の `LOG(x)` を UDF で自然対数にし、2 引数は `LOG(x) / LOG(b)` に変換する。
 
 #### ON DUPLICATE KEY UPDATE の conflict target
 
@@ -548,7 +575,7 @@ INSERT INTO wp_options (option_name, option_value) VALUES (...)
   RETURNING "wp_options"."option_id" AS "_wppack_insert_id"
 ```
 
-ドライバなしで作ったトランスレータは定義を読めないので、INSERT するカラムから更新するカラムを除いたものをキーとみなす。
+ドライバなしで作ったトランスレータは定義を読めないので、INSERT するカラムから更新するカラムを除いたものをキーとみなす。残るカラムがなければ `ON CONFLICT DO NOTHING` になる。
 
 定義はプロセスの間キャッシュし、トランスレータがスキーマ変更の文を変換するたびに捨てる。別のプロセスがスキーマを変えうる常駐プロセスでは `invalidateConstraintCache()` を呼ぶ。
 
@@ -567,7 +594,7 @@ INSERT INTO wp_options (option_name, option_value) VALUES (...)
 - ユーザー変数（`@a := 1`）は、行番号を数える使い方と木をたどる使い方だけを変換する
 - 行番号は `ORDER BY` の順に振る。MySQL は読んだ順に番号を振るので、インデックスを使わずに並べ替えると番号が違う
 - 木をたどる変数で、MySQL は親より先に読んだ子孫を見つけないが、変換したクエリはすべて見つける。開始の値をバインドすると、変数の列名は `@pv` になる。テーブルの側にプレースホルダがあると変換しない
-- `TIMEDIFF()` は変換しない
+- `TIMEDIFF()` と `SHA1()` は変換しない（`GET_LOCK()` などのロック名の `SHA1()` は外す）
 - `CRC32()` の値は MySQL と違う
 - `JSON_VALID()` は PostgreSQL 16 以降の `PG_INPUT_IS_VALID()` を使う。`LAST_INSERT_ID(expr)` はセッションの設定を使う。どちらも Aurora DSQL 本体では確認していない
 - `LAST_INSERT_ID(expr)` の値は、トランザクションをロールバックすると消える。MySQL では残る
@@ -575,7 +602,8 @@ INSERT INTO wp_options (option_name, option_value) VALUES (...)
 - `PROCESSLIST` は `pg_stat_activity` を読む。Aurora DSQL 本体では確認していない
 - JSON でない値への `JSON_SET()` は、MySQL では値を変えず、PostgreSQL ではエラーになる
 - `GET_LOCK()` は待ち時間を無視し、1 回だけ試す
-- バインドした数値（`%d`）と文字列カラムの比較は、文字列としての比較になる
+- `Connection` でバインドした数値と文字列カラムの比較は、文字列としての比較になる。`$wpdb->prepare()` の `%d` は SQL の中に数値として書かれるので、数として比べる
+- 日付・日時のカラムと数値の比較（`post_date > 20231231`）と `LOCK IN SHARE MODE` は変換しない。PostgreSQL ではエラーになる
 - 複数のテーブルを同時に更新する `UPDATE` と、`ON` と `SET` の両方にプレースホルダがあって順序を保てない `UPDATE` は `UnsupportedFeatureException` になる
 - 複数のテーブルから削除する `DELETE` の件数は、最後のテーブルの分だけになる
 - `CREATE TABLE ... LIKE` で写したインデックスには PostgreSQL が名前を付ける
@@ -588,7 +616,7 @@ MySQL の名前付きロック関数を各エンジンで実装:
 |---|--------|-----------|
 | GET_LOCK | `_wppack_locks` テーブルに INSERT（UDF 内で PDO 直接操作） | `pg_try_advisory_lock(hashtext(name)::bigint)` |
 | RELEASE_LOCK | `_wppack_locks` テーブルから DELETE | `pg_advisory_unlock(hashtext(name)::bigint)` |
-| IS_FREE_LOCK | `_wppack_locks` テーブルで COUNT チェック | advisory lock 取得試行 + 即解放 |
+| IS_FREE_LOCK | `_wppack_locks` テーブルに行があるか調べる | advisory lock 取得試行 + 即解放 |
 | 再入可能 | ✅（既存ロック検出で 1 を返す） | ✅（PostgreSQL ネイティブ動作） |
 
 **注:** WordPress 公式 SQLite Database Integration プラグインと PG4WP はいずれも GET_LOCK/RELEASE_LOCK をダミー（常に 1）で実装している。WPPack は実際のロック機構を提供する。
@@ -629,7 +657,7 @@ SQLite と PostgreSQL では `SHOW FIELDS`、`SHOW INDEXES` / `KEYS`、`DESC` �
 | `SELECT GET_LOCK(...)` | SQLite: `_wppack_locks` テーブル UDF / PgSQL: `pg_try_advisory_lock()` |
 | `SELECT RELEASE_LOCK(...)` | SQLite: `_wppack_locks` テーブル UDF / PgSQL: `pg_advisory_unlock()` |
 
-### DATE_FORMAT 変換マップ（MySQL 全31仕様対応）
+### DATE_FORMAT 変換マップ
 
 PostgreSQL は `TO_CHAR` の書式に変換する。SQLite は UDF が MySQL の書式をそのまま解釈する（`%U` / `%u` / `%V` / `%v` / `%X` / `%x` も `WEEK()` と同じ計算）。
 
@@ -648,8 +676,8 @@ PostgreSQL は `TO_CHAR` の書式に変換する。SQLite は UDF が MySQL の
 | `%i` | 分 | `MI` |
 | `%s` / `%S` | 秒 | `SS` |
 | `%j` | 年内日数 | `DDD` |
-| `%W` | 曜日名 | `Day` |
-| `%w` | 曜日番号 0-6 | `D` |
+| `%W` | 曜日名 | `FMDay` |
+| `%w` | 曜日番号 0-6 (0 = 日曜) | `EXTRACT(DOW FROM d)` |
 | `%p` | AM/PM | `AM` |
 | `%T` | HH:MM:SS | `HH24:MI:SS` |
 | `%r` | 12h HH:MM:SS AM | `HH12:MI:SS AM` |
@@ -657,10 +685,10 @@ PostgreSQL は `TO_CHAR` の書式に変換する。SQLite は UDF が MySQL の
 | `%b` | 月略称 | `Mon` |
 | `%M` | 月名 | `FMMonth` |
 | `%D` | 日+序数 | `FMDDth` |
-| `%U` / `%u` | 週番号 | `WW` / `IW` |
-| `%V` / `%v` | ISO 週番号 | `IW` |
-| `%X` | ISO 年 | `YYYY` |
-| `%x` | ISO 年 (2桁) | `YY` |
+| `%U` / `%u` | 週番号 (日曜始まり / 月曜始まり) | `WEEK(d, 0)` / `WEEK(d, 1)` と同じ計算式 |
+| `%v` | ISO 週番号 | `IW` |
+| `%x` | ISO 年 (`%v` と使う) | `IYYY` |
+| `%V` / `%X` | 日曜始まりの週番号 / その年 | **UnsupportedFeatureException** |
 | `%f` | マイクロ秒 | `US` |
 
 ### SQLite UDF 一覧
@@ -672,8 +700,8 @@ PostgreSQL は `TO_CHAR` の書式に変換する。SQLite は UDF が MySQL の
 | `REGEXP(pattern, value)` | 2 | `preg_match` による正規表現マッチ |
 | `CONCAT(a, b, ...)` | 可変 | 文字列連結（NULL → 空文字。トランスレータは `\|\|` に変換するので、直接呼んだときだけ使う） |
 | `CONCAT_WS(sep, a, b, ...)` | 可変 | セパレータ付き連結（`NULL` の値は飛ばし、`NULL` のセパレータなら `NULL`） |
-| `CHAR_LENGTH(value)` | 1 | `mb_strlen` によるマルチバイト文字数 |
-| `FIELD(search, val1, val2, ...)` | 可変 | 値リスト内の位置（1始まり、0=不一致） |
+| `CHAR_LENGTH(value)` | 1 | `mb_strlen` によるマルチバイト文字数（トランスレータは `LENGTH()` に変換するので、直接呼んだときだけ使う） |
+| `FIELD(search, val1, val2, ...)` | 可変 | 値リスト内の位置（1始まり、0=不一致）。トランスレータは `CASE` に変換するので、直接呼んだときだけ使う |
 | `MD5(value)` | 1 | `md5()` ハッシュ |
 | `LOG(x)` / `LOG(b, x)` | 可変 | 自然対数 / 底指定対数 |
 | `UNHEX(hex)` | 1 | 16進文字列 → バイナリ（`hex2bin`） |
@@ -717,15 +745,15 @@ PostgreSQL のサブセット。`AuroraDSQLQueryTranslator` はスキーマ操�
 
 | MySQL | Aurora DSQL |
 |-------|-------------|
-| `AUTO_INCREMENT` | `BIGINT GENERATED BY DEFAULT AS IDENTITY (CACHE 1)` |
+| `AUTO_INCREMENT` | `BIGINT GENERATED BY DEFAULT AS IDENTITY (CACHE 1)`。`CACHE` の値は DSN の `identityCache` で変えられる（1 か 65536 以上） |
 | `CREATE TABLE` の `UNIQUE KEY` | `UNIQUE` 制約 |
 | それ以外のインデックス | `CREATE [UNIQUE] INDEX ASYNC`（バックグラウンドで構築） |
 | `FULLTEXT` / `SPATIAL KEY` | 作らない |
-| `CREATE TABLE` の `FOREIGN KEY` | そのまま残す |
+| `CREATE TABLE` の `FOREIGN KEY` | そのまま残し、カラムのインデックスも作る |
 | `ADD CONSTRAINT … FOREIGN KEY` | `… NOT VALID` の後に `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` |
-| `ADD COLUMN c … NOT NULL DEFAULT d` | カラムとデフォルト値を追加し、既存行を `UPDATE`。`NOT NULL` は付かない |
+| `ADD COLUMN c … NOT NULL DEFAULT d` | カラムとデフォルト値を追加し、既存行を `UPDATE`。`NOT NULL` は付かない。デフォルトのない `NOT NULL` は型ごとの値（`0`、`''`、ゼロ日付）で埋める |
 | `DROP COLUMN`、`RENAME`、`ALTER COLUMN … SET / DROP DEFAULT` | そのまま |
-| `MODIFY` / `CHANGE COLUMN` | カラム名、デフォルト値、`AUTO_INCREMENT` の付け外しを適用。型の変更は拒否 |
+| `MODIFY` / `CHANGE COLUMN` | カラム名、デフォルト値、`NOT NULL` の解除、`AUTO_INCREMENT` の付け外しを適用。型の変更は拒否 |
 | `CREATE TABLE` の `CHECK` | 式を変換して残す。`NOT ENFORCED` のものは作らない |
 | `ADD … CHECK` | `… NOT VALID` の後に `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` |
 | `CREATE TABLE` の生成カラム | `GENERATED ALWAYS AS (…) STORED`（`VIRTUAL` も `STORED` になる） |
@@ -734,6 +762,7 @@ PostgreSQL のサブセット。`AuroraDSQLQueryTranslator` はスキーマ操�
 | `CREATE VIEW` の `ALGORITHM` / `DEFINER` | 外す。`SQL SECURITY INVOKER` は `WITH (security_invoker = true)` |
 | `ON UPDATE CURRENT_TIMESTAMP` | PostgreSQL と同じく PL/pgSQL のトリガーを作る（DSQL は 2026-12-18 からトリガーに対応） |
 | `TRUNCATE TABLE t` | `DELETE FROM "t"` の後、identity を 1 に戻す |
+| `DROP TEMPORARY TABLE IF EXISTS t` | 無視 |
 | `LOCK IN SHARE MODE` / `FOR SHARE` | `FOR UPDATE` |
 | `NOWAIT` / `SKIP LOCKED` | 外す。DSQL はロックを待たず、衝突は `COMMIT` で報告される |
 
@@ -747,7 +776,9 @@ PostgreSQL のサブセット。`AuroraDSQLQueryTranslator` はスキーマ操�
 ### 注意点
 
 - 1 トランザクションで変更できるのは 3,000 行まで。それより大きいテーブルでは
-  `TRUNCATE` と `ADD COLUMN … DEFAULT` が失敗するので、分割して実行する
+  `TRUNCATE` が失敗するので、分割して実行する。既存の行を埋める `ADD COLUMN`
+  （`DEFAULT` か `NOT NULL` 付き）は、カラムを追加する前に
+  `UnsupportedFeatureException` になる
 - `CREATE INDEX ASYNC` はインデックスの完成を待たずに戻る。UNIQUE インデックス
   は完成するまで重複を拒否しない。既存の行に重複があると作成に失敗し、
   無効なインデックスが残る。残っている間は重複する書き込みも拒否されるので、
@@ -815,7 +846,11 @@ DSN で `occMaxRetries=0` を指定するとリトライを無効化。
 
 ## 未対応機能
 
-全ての主要機能を実装済み。未対応項目なし。
+変換しないものと、`UnsupportedFeatureException` になるものは、次の節にまとめてある。
+
+- [SQLite で変換できないもの](#sqlite-で変換できないもの)
+- [変換できないもの（PostgreSQL）](#変換できないもの)
+- [UnsupportedFeatureException を投げるケース（Aurora DSQL）](#unsupportedfeatureexception-を投げるケース)
 
 ## 関連ドキュメント
 

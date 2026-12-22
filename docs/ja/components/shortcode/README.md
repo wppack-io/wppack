@@ -1,5 +1,7 @@
 # Shortcode コンポーネント
 
+[English](../../../components/shortcode/README.md) | 日本語
+
 **パッケージ:** `wppack/shortcode`
 **名前空間:** `WPPack\Component\Shortcode\`
 **Category:** HTTP
@@ -17,7 +19,7 @@ composer require wppack/shortcode
 - **オブジェクト指向のショートコード開発** - クラスベースの定義による優れた構造化
 - **アトリビュートベースの設定** - `#[AsShortcode]` によるメタデータ定義
 - **依存性注入のサポート** - サービスやリポジトリの注入
-- **Named Hook Attributes** - ショートコード関連フックの型安全なバインディング
+- **Named Hook Attributes** - ショートコード関連フックの型安全なバインディング（Hook コンポーネントが提供）
 
 ## 基本コンセプト
 
@@ -90,7 +92,7 @@ class GalleryShortcode extends AbstractShortcode
 
 ### 基本的なショートコード
 
-`configureAttributes()` をオーバーライドして、デフォルト値・バリデーションを宣言的に定義します。`render()` には解決済みのアトリビュートが渡されます。内部で `shortcode_atts()` も呼ばれるため、`shortcode_atts_{shortcode}` フィルターとの互換性も維持されます。
+`configureAttributes()` をオーバーライドして、デフォルト値・バリデーションを宣言的に定義します。`render()` には解決済みのアトリビュートが渡されます。`configureAttributes()` で定義していないアトリビュートは取り除かれます。オーバーライドしない場合は、記事に書かれたアトリビュートがそのまま渡されます。内部で `shortcode_atts()` も呼ばれるため、`shortcode_atts_{shortcode}` フィルターとの互換性も維持されます。
 
 ```php
 use WPPack\Component\OptionsResolver\OptionsResolver;
@@ -135,17 +137,40 @@ class ButtonShortcode extends AbstractShortcode
 [button url="https://example.com" style="primary" size="large" new_tab="true"]Click Me[/button]
 ```
 
+### 型の変換とバリデーション
+
+ショートコードのアトリビュートは文字列で渡されます。`setAllowedTypes()` に `'int'`、`'float'`、`'bool'` のいずれか 1 つを指定すると、文字列をその型に変換します。`'bool'` では `true`、`1`、`yes` が `true` になります。
+
+```php
+protected function configureAttributes(OptionsResolver $resolver): void
+{
+    $resolver->setDefaults([
+        'count' => 5,
+        'show_date' => false,
+    ]);
+    $resolver->setAllowedTypes('count', 'int');
+    $resolver->setAllowedTypes('show_date', 'bool');
+}
+```
+
+> [!WARNING]
+> `setAllowedValues()` で許可していない値が記事に書かれると、`Symfony\Component\OptionsResolver\Exception\InvalidOptionsException` がスローされます。`ShortcodeRegistry` はこの例外をキャッチしません。記事の入力ミスでページがエラーになるのを避けるには、`setAllowedValues()` の代わりに `setNormalizer()` で不正な値をデフォルト値に置き換えてください。`setRequired()` は使えません。デフォルト値を求めるために、内部でアトリビュートなしの解決を行うからです。
+
 ### 依存性注入を使用したショートコード
 
 ```php
 use WPPack\Component\OptionsResolver\OptionsResolver;
+use WPPack\Component\Shortcode\AbstractShortcode;
+use WPPack\Component\Shortcode\Attribute\AsShortcode;
 
 #[AsShortcode(name: 'recent_posts', description: 'Display recent posts')]
 class RecentPostsShortcode extends AbstractShortcode
 {
     public function __construct(
         private PostRepository $postRepository,
-    ) {}
+    ) {
+        parent::__construct();
+    }
 
     protected function configureAttributes(OptionsResolver $resolver): void
     {
@@ -176,6 +201,8 @@ class RecentPostsShortcode extends AbstractShortcode
     }
 }
 ```
+
+コンストラクタを定義する場合は、必ず `parent::__construct()` を呼んでください。ショートコード名は親クラスのコンストラクタで `#[AsShortcode]` から読み取ります。呼ばないと、登録時にエラーになります。
 
 ## ショートコード登録
 

@@ -219,6 +219,9 @@ define('OAUTH_PROVIDERS', [
 
 使える種別は `amazon`, `apple`, `auth0`, `cognito`, `d-account`, `discord`, `entra-id`, `facebook`, `github`, `google`, `keycloak`, `line`, `microsoft`（個人アカウント）, `oidc`, `okta`, `onelogin`, `slack`, `yahoo`, `yahoo-japan` です。
 
+> [!WARNING]
+> `d-account` ではログインを完了できません。プロバイダーに JWKS URI がなく、プラグインにも設定する項目がないため、ID トークンを検証できません。
+
 #### オプション
 
 | パラメータ | デフォルト | 説明 |

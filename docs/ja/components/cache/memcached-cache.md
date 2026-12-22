@@ -1,5 +1,7 @@
 # Memcached Cache Bridge
 
+[English](../../../components/cache/memcached-cache.md) | 日本語
+
 **パッケージ:** `wppack/memcached-cache`
 **名前空間:** `WPPack\Component\Cache\Bridge\Memcached\`
 
@@ -74,12 +76,12 @@ Symfony Cache 互換の DSN 形式をサポートします。
 
 | パラメータ | デフォルト | 説明 |
 |-----------|-----------|------|
-| `host` | `127.0.0.1` | サーバーホスト |
-| `port` | `11211` | サーバーポート |
-| `weight` | `0` | サーバーウェイト（分散時の重み付け） |
+| `host` | — | サーバーホスト。DSN で指定する（DSN にない場合のみ `WPPACK_CACHE_OPTIONS` の値を使う）。どちらにもない場合は `InvalidArgumentException` |
+| `port` | `11211` | サーバーポート（同上） |
+| `weight` | `0` | サーバーウェイト。すべてのサーバーに同じ値を設定する |
 | `persistent_id` | — | 永続接続 ID |
-| `username` | — | SASL 認証ユーザー名 |
-| `password` | — | SASL 認証パスワード |
+| `username` | — | SASL 認証ユーザー名（DSN の指定を優先） |
+| `password` | — | SASL 認証パスワード（DSN の指定を優先） |
 | `timeout` | — | 接続タイムアウト (ms) |
 | `retry_timeout` | — | リトライタイムアウト (秒) |
 | `tcp_nodelay` | `true` | Nagle アルゴリズム無効化 |
@@ -87,16 +89,17 @@ Symfony Cache 互換の DSN 形式をサポートします。
 | `binary_protocol` | `true` | バイナリプロトコル使用 |
 | `libketama_compatible` | `true` | 一貫性ハッシュ |
 
+`host`, `port`, `username`, `password` 以外は DSN のクエリパラメータと `WPPACK_CACHE_OPTIONS` のどちらでも指定でき、`WPPACK_CACHE_OPTIONS` が優先されます。DSN で真偽値を無効にするには `0` を指定します（例: `?binary_protocol=0`）。
+
 ### デフォルト Memcached オプション
 
-以下のオプションがデフォルトで設定されます（Symfony Cache と同じ）:
+以下のオプションがデフォルトで設定されます:
 
 ```php
 OPT_BINARY_PROTOCOL     => true   // バイナリプロトコル有効
 OPT_NO_BLOCK            => true   // 非同期 I/O
 OPT_TCP_NODELAY         => true   // Nagle 無効化
 OPT_LIBKETAMA_COMPATIBLE => true  // 一貫性ハッシュ
-OPT_SERIALIZER          => SERIALIZER_NONE  // WPPack は生文字列を扱う
 ```
 
 ## マルチサーバー構成
@@ -104,10 +107,6 @@ OPT_SERIALIZER          => SERIALIZER_NONE  // WPPack は生文字列を扱う
 ```php
 // DSN で複数サーバーを指定
 define('CACHE_DSN', 'memcached:?host[10.0.0.1:11211]&host[10.0.0.2:11211]&host[10.0.0.3:11211]');
-
-// weight を使った重み付け分散
-define('CACHE_DSN', 'memcached:?host[10.0.0.1:11211]&host[10.0.0.2:11211]');
-define('WPPACK_CACHE_OPTIONS', ['weight' => 100]);
 ```
 
 `libketama_compatible` がデフォルトで有効なため、サーバーの追加・削除時にキーの再分散が最小化されます。
@@ -125,7 +124,9 @@ define('CACHE_DSN', 'memcached://user:password@my-cluster.xxxxx.cfg.apne1.cache.
 
 ## マルチサイト対応
 
-マルチサイト環境では `WPPACK_CACHE_PREFIX` でサイトごとのプレフィックスを設定:
+キーには `blogId` が含まれるため、マルチサイトの各サイトのキャッシュは自動的に分離されます。
+
+複数の WordPress で同じ Memcached サーバーを使う場合は、インストールごとに異なるプレフィックスを設定します:
 
 ```php
 define('WPPACK_CACHE_PREFIX', 'site1:');
@@ -136,10 +137,12 @@ define('WPPACK_CACHE_PREFIX', 'site1:');
 Memcached には prefix-based deletion のネイティブサポートがありません。`flush($prefix)` は以下のフォールバック戦略を使用します:
 
 1. `getAllKeys()` でキー一覧を取得し、プレフィックスでフィルタして `deleteMulti()` で削除
-2. `getAllKeys()` が使えない場合（一部の Memcached 設定やクラスタ環境）は `flush()` にフォールバック
+2. `getAllKeys()` が使えない場合は `flush()` にフォールバックし、サーバーの全キーを削除
+
+`getAllKeys()` はバイナリプロトコルに対応していません。バイナリプロトコルはデフォルトで有効なため、デフォルトの設定では `wp_cache_flush_group()` と `wp_cache_flush()` は常に全キーを削除します。同じサーバーを使うほかのアプリケーションのデータも消えます。
 
 > [!WARNING]
-> prefix flush は完全性を保証しません。高負荷環境では一部のキーが削除されない可能性があります。完全なプレフィックス削除が必要な場合は Redis の使用を検討してください。
+> `binary_protocol` を無効にした場合も、prefix flush は完全性を保証しません。高負荷環境では一部のキーが削除されない可能性があります。完全なプレフィックス削除が必要な場合は Redis の使用を検討してください。
 
 ## パフォーマンス考慮事項
 
@@ -175,10 +178,10 @@ Memcached には prefix-based deletion のネイティブサポートがあり�
 ### ext-memcached がインストールされていない
 
 ```
-PHP Fatal error: Class 'Memcached' not found
+The "memcached" scheme is not supported.
 ```
 
-`ext-memcached` をインストールしてください。`ext-memcache`（末尾の d なし）は別の拡張です。
+`Adapter::fromDsn()` は、拡張がないとこのメッセージで始まる `UnsupportedSchemeException` をスローします。ドロップインはエラーを出さず、リクエスト内メモリだけで動作します。`ext-memcached` をインストールしてください。`ext-memcache`（末尾の d なし）は別の拡張です。
 
 ### SASL 認証が失敗する
 
@@ -199,4 +202,4 @@ define('WPPACK_CACHE_OPTIONS', ['timeout' => 5000]);
 
 ### サーバーが利用不可
 
-ドロップインはアダプタが `null` の場合ランタイム配列のみで動作するため、Memcached サーバーが停止してもサイトはダウンしません（グレースフルデグラデーション）。
+ドロップインはリクエストの開始時に接続を確認し、接続できなければランタイム配列のみで動作するため、Memcached サーバーが停止してもサイトはダウンしません（グレースフルデグラデーション）。

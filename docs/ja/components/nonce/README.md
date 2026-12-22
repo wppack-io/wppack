@@ -1,10 +1,12 @@
 # Nonce コンポーネント
 
+[English](../../../components/nonce/README.md) | 日本語
+
 **パッケージ:** `wppack/nonce`
 **名前空間:** `WPPack\Component\Nonce\`
 **Category:** Identity & Security
 
-WordPress の Nonce API（`wp_create_nonce()` / `wp_verify_nonce()` 等）をオブジェクト指向でラップするコンポーネントです。型安全な Nonce 操作と Attribute ベースの CSRF 保護を提供します。
+WordPress の Nonce API（`wp_create_nonce()` / `wp_verify_nonce()` 等）をオブジェクト指向でラップするコンポーネントです。型安全な Nonce 操作を提供します。
 
 ## インストール
 
@@ -33,7 +35,6 @@ $url = wp_nonce_url(admin_url('admin-post.php?action=delete&id=' . $id), 'delete
 
 ```php
 use WPPack\Component\Nonce\NonceManager;
-use WPPack\Component\Nonce\Attribute\IsNonceValid;
 
 class PostController
 {
@@ -41,10 +42,13 @@ class PostController
         private readonly NonceManager $nonce,
     ) {}
 
-    // Attribute で自動検証（Controller のみで有効）
-    #[IsNonceValid('delete-post')]
     public function deletePost(int $postId): void
     {
+        // wp_verify_nonce() のラッパー（bool を返す）
+        if (!$this->nonce->verify((string) ($_REQUEST['_wpnonce'] ?? ''), 'delete-post_' . $postId)) {
+            wp_die('Security check failed', 403);
+        }
+
         wp_delete_post($postId);
     }
 
@@ -53,7 +57,7 @@ class PostController
         // wp_nonce_url() のラッパー
         $url = $this->nonce->url(
             admin_url('admin-post.php?action=delete&id=' . $postId),
-            'delete-post',
+            'delete-post_' . $postId,
         );
 
         return sprintf('<a href="%s">Delete</a>', esc_url($url));
@@ -105,40 +109,7 @@ class MyService
 | `url(string $url, string $action): string` | `wp_nonce_url()` | nonce 付き URL を生成 |
 | `tick(): int` | `wp_nonce_tick()` | nonce 生成用の時間依存値を取得 |
 
-## Attribute
-
-### `#[IsNonceValid]`
-
-メソッド実行前に nonce を自動検証する Attribute です。検証失敗時は `wp_die()` を呼びます。
-
-> [!CAUTION]
-> この Attribute は Controller のみで有効です。Controller コンポーネント実装後に利用可能になります。
-
-```php
-use WPPack\Component\Nonce\Attribute\IsNonceValid;
-
-class SettingsController
-{
-    #[IsNonceValid('update-settings')]
-    public function updateSettings(array $settings): void
-    {
-        // nonce が有効な場合のみ実行される
-        update_option('my_settings', $settings);
-    }
-
-    #[IsNonceValid('delete-item', name: 'delete_nonce')]
-    public function deleteItem(int $id): void
-    {
-        // カスタムフィールド名で nonce を検証
-        wp_delete_post($id, true);
-    }
-}
-```
-
-| パラメータ | 型 | デフォルト | 説明 |
-|-----------|-----|----------|------|
-| `action` | `string` | _(必須)_ | nonce アクション名 |
-| `name` | `string` | `'_wpnonce'` | リクエストパラメータ名 |
+`field()` は `wp_nonce_field()` と同じく、リファラーの hidden input（`_wp_http_referer`）も含みます。`url()` のパラメータ名は `_wpnonce` 固定で、戻り値は `wp_nonce_url()` と同じく HTML エスケープ済みです。リダイレクト先など HTML 以外で使う URL には、`create()` の値を `add_query_arg()` で付けてください。
 
 ## クイックスタート
 
@@ -174,32 +145,34 @@ class ContactForm
 ### フォーム送信ハンドラー
 
 ```php
-use WPPack\Component\Nonce\Attribute\IsNonceValid;
 use WPPack\Component\Hook\Attribute\Action;
+use WPPack\Component\Nonce\NonceManager;
 
 class ContactFormHandler
 {
     public function __construct(
-        private readonly Mailer $mailer,
+        private readonly NonceManager $nonce,
     ) {}
 
     #[Action('admin_post_submit_contact')]
     #[Action('admin_post_nopriv_submit_contact')]
-    #[IsNonceValid('contact-form-submit')]
     public function handleSubmit(): void
     {
-        // nonce は Attribute で自動検証済み
-        $name = sanitize_text_field($_POST['name']);
-        $email = sanitize_email($_POST['email']);
-        $message = sanitize_textarea_field($_POST['message']);
+        if (!$this->nonce->verify((string) ($_POST['_wpnonce'] ?? ''), 'contact-form-submit')) {
+            wp_die('Security check failed', 403);
+        }
 
-        $this->mailer->send([
-            'to' => get_option('admin_email'),
-            'subject' => 'Contact Form',
-            'message' => sprintf("Name: %s\nEmail: %s\nMessage: %s", $name, $email, $message),
-        ]);
+        $name = sanitize_text_field(wp_unslash($_POST['name'] ?? ''));
+        $email = sanitize_email(wp_unslash($_POST['email'] ?? ''));
+        $message = sanitize_textarea_field(wp_unslash($_POST['message'] ?? ''));
 
-        wp_safe_redirect(add_query_arg('success', '1', wp_get_referer()));
+        wp_mail(
+            get_option('admin_email'),
+            'Contact Form',
+            sprintf("Name: %s\nEmail: %s\nMessage: %s", $name, $email, $message),
+        );
+
+        wp_safe_redirect(add_query_arg('success', '1', wp_get_referer() ?: home_url()));
         exit;
     }
 }
@@ -208,6 +181,9 @@ class ContactFormHandler
 ### 管理アクション URL
 
 ```php
+use WPPack\Component\Hook\Attribute\Action;
+use WPPack\Component\Nonce\NonceManager;
+
 class PostActions
 {
     public function __construct(
@@ -224,6 +200,10 @@ class PostActions
     public function handleDelete(): void
     {
         $postId = (int) ($_GET['post_id'] ?? 0);
+
+        if (!$this->nonce->verify((string) ($_GET['_wpnonce'] ?? ''), 'delete-post_' . $postId)) {
+            wp_die('Security check failed', 403);
+        }
 
         if (!current_user_can('delete_post', $postId)) {
             wp_die('Permission denied');
@@ -247,17 +227,10 @@ class PostActions
 ```php
 $nonce->create('action');                     // nonce を作成
 $nonce->verify($token, 'action');             // nonce を検証
-$nonce->field('action');                      // hidden input を出力
+$nonce->field('action');                      // hidden input の HTML を返す
 $nonce->field('action', 'custom_name');       // カスタム名で hidden input
 $nonce->url($url, 'action');                  // nonce 付き URL
 $nonce->tick();                               // nonce tick 値を取得
-```
-
-### Attribute
-
-```php
-#[IsNonceValid('action')]                      // 自動 nonce 検証（Controller のみ）
-#[IsNonceValid('action', name: 'my_nonce')]    // カスタムフィールド名
 ```
 
 ## 利用シーン
@@ -268,6 +241,7 @@ $nonce->tick();                               // nonce tick 値を取得
 - 一括操作のセキュリティ
 
 **代替を検討すべきケース:**
+- Ajax ハンドラー（[Ajax コンポーネント](../ajax/README.md)の `#[Ajax(checkReferer: 'アクション名')]` を使用）
 - REST API エンドポイント（REST コンポーネントの認証機能を使用）
 - 長期的な認証（セッション / Cookie を使用）
 

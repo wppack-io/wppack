@@ -1,5 +1,7 @@
 # Database コンポーネント
 
+[English](../../../components/database/README.md) | 日本語
+
 **パッケージ:** `wppack/database`
 **名前空間:** `WPPack\Component\Database\`
 **Category:** Data
@@ -68,27 +70,24 @@ $this->db->insert('custom_table', [
 
 ## DatabaseManager
 
-`$wpdb` を型安全にラップするサービスクラスです。グローバル変数 `$wpdb` への直接アクセスを排除し、DI コンテナ経由で注入できるようにします。すべてのクエリ実行メソッドは失敗時に `QueryException` をスローします。
+`$wpdb` を型安全にラップするサービスクラスです。グローバル変数 `$wpdb` への直接アクセスを排除し、DI コンテナ経由で注入できるようにします。すべてのクエリ実行メソッドは、データベースでの失敗時に `QueryException` をスローします（SQL を変換できないときは [`TranslationException`](#例外階層)）。
 
 ### Real Prepared Statements
 
 パラメータ付きクエリは、すべてのデータベースエンジンでネイティブの prepared statement として実行されます。SQL 文字列にパラメータを文字列結合せず、DB エンジンにパラメータを分離して渡すため、SQL インジェクションを構造的に防止します。
 
-#### Connection 経由（推奨）
+#### Connection 経由
 
-`Connection` を `setConnection()` で注入すると、全クエリが Connection 経由で実行されます。`?` プレースホルダと WordPress 標準の `%s/%d/%f` プレースホルダの両方に対応し、内部で自動変換します。
+`executeQuery()` / `executeStatement()` / `fetch*()` は `Connection` 経由で実行されます。`Connection` は `$wpdb` から自動で作られます（[DatabaseManager と統合](#databasemanager-と統合)）。`?` プレースホルダと WordPress 標準の `%s/%d/%f` プレースホルダの両方に対応し、内部で自動変換します。1 つのクエリに両方を混ぜると `InvalidArgumentException` になります。
 
 ```php
-use WPPack\Component\Database\Connection;
-use WPPack\Component\Database\Driver\Driver;
+use WPPack\Component\Database\DatabaseManager;
 
-// Connection を注入
-$driver = Driver::fromDsn('mysql://user:pass@localhost:3306/mydb');
-$db->setConnection(new Connection($driver));
+$db = new DatabaseManager();
 
 // ? プレースホルダ（DBAL スタイル）
 $rows = $db->fetchAllAssociative(
-    'SELECT * FROM orders WHERE status = ? AND total > ?',
+    "SELECT * FROM {$db->prefix()}orders WHERE status = ? AND total > ?",
     ['shipped', 100.0],
 );
 
@@ -98,6 +97,8 @@ $rows = $db->fetchAllAssociative(
     ['shipped', 100.0],
 );
 ```
+
+値は PHP の型のままバインドされます。`%d` に渡した文字列は整数に変換されません。
 
 #### 各エンジンの prepared statement 実装
 
@@ -115,14 +116,15 @@ $rows = $db->fetchAllAssociative(
 
 #### `%i` 識別子プレースホルダ
 
-WordPress 6.2+ で追加された `%i`（識別子）プレースホルダにも対応しています。`%i` は prepared statement のパラメータにできないため、`PlatformInterface::quoteIdentifier()` で即座にインライン展開されます。
+WordPress 6.2+ で追加された `%i`（識別子）プレースホルダは、`$wpdb->prepare()` と `DatabaseManager::prepare()` で使えます。WordPress 本体の `prepare()` がバッククォートで囲んで展開し、MySQL 以外のエンジンでは変換器がダブルクォートに直します。
 
 ```php
-// %i はプラットフォームに応じたクォートで展開される
 $wpdb->prepare('SELECT * FROM %i WHERE id = %d', 'my_table', 1);
-// MySQL:  SELECT * FROM `my_table` WHERE id = ?
-// SQLite: SELECT * FROM "my_table" WHERE id = ?
+// prepare() の結果: SELECT * FROM `my_table` WHERE id = 1
+// SQLite で実行:    SELECT * FROM "my_table" WHERE id = 1
 ```
+
+`executeQuery()` や `fetch*()` のクエリでは `%i` を使えません。`quoteIdentifier()` を使ってください。
 
 #### db.php ドロップイン経由の prepared statement（WPPackWpdb）
 
@@ -138,13 +140,16 @@ query()   → LiteralBinder::bind()
 ```
 
 - **`?` にする値**: 比較（`=`・`LIKE` など）の右側、`IN (...)`、`VALUES (...)`、`SET` の文字列。`prepare()` を通さずに書いた SQL の値も同じです。
-- **SQL に残す値**: 数値、空文字、関数の引数、SELECT の列、`GROUP BY` より後ろ、式の一部（`'2020-01-01' - INTERVAL 1 DAY` など）。変換器が値を見て書き換える場所や、列の名前になる場所だからです。本体の `prepare()` がエスケープしているか、数値にしています。
+- **SQL に残す値**: 数値、空文字、関数の引数、`BETWEEN` の両端、SELECT の列、`GROUP BY` より後ろ、式の一部（`'2020-01-01' - INTERVAL 1 DAY` など）。変換器が値を見て書き換える場所や、列の名前になる場所だからです。本体の `prepare()` がエスケープしているか、数値にしています。
 - `?` が SQL に直接書かれているクエリと、ユーザー変数（`@n`）を使うクエリは、値を取り出さずに実行します。
+- 対象は `SELECT` / `INSERT` / `REPLACE` / `UPDATE` / `DELETE` です。ほかの文はそのまま実行します。取り出した値が 30,000 個を超えるときも、値を SQL に残します。
 - 値はどこにも貯めません。`prepare()` の結果をほかの SQL につなぐ、別の `prepare()` に入れる、何度も実行する、キャッシュのキーにする、といった使い方が本体と同じように動きます。
-- **`$wpdb->last_query`** には、本体と同じく値の入った SQL が入ります。`$wpdb->last_params` には実際にバインドした値が入ります。`SAVEQUERIES`・ロガー・イベントには `?` にした SQL を渡します（SQL に残した値はそのまま見えます）。
+- **`$wpdb->last_query`** には、本体と同じく値の入った SQL が入ります。`$wpdb->last_params` には実際にバインドした値が入ります。`SAVEQUERIES`・ロガー・イベントには `?` にした SQL を渡します（SQL に残した値はそのまま見えます）。`SAVEQUERIES` の記録には、値と、値を入れた SQL も付きます（`$wpdb->queries[n][4]` の `params` と `interpolated_sql`）。
+- 結果の値は、本体と同じく文字列か `NULL` です。
+- 失敗すると、本体と同じく `false` を返し、`$wpdb->last_error` にメッセージを入れます。SQL を変換できなかったときのメッセージは `[Translation]` で始まります。
 - **SQL_CALC_FOUND_ROWS**: MySQL では `SELECT FOUND_ROWS()` をサーバーに聞きます。ほかのエンジンでは、末尾の LIMIT を除いた SQL を COUNT(\*) で数えます。
 
-`insert()` / `update()` / `delete()` / `replace()` は `prepare()` + `query()` を経由せず、直接 Driver にパラメータ分離で投げます。
+`insert()` / `update()` / `delete()` / `replace()` は `prepare()` + `query()` を経由せず、直接 Driver にパラメータ分離で投げます。このため `query` フィルターは発火せず、`$wpdb->last_query` には `?` の入った SQL が入ります。
 
 #### insert/update/delete/replace のテーブル名契約
 
@@ -152,7 +157,7 @@ query()   → LiteralBinder::bind()
 
 ```php
 // 正しい: $wpdb->posts は "wp_posts" 等の完全修飾名
-$wpdb->insert($wpdb->posts, ['post_title' => 'Hello', ...]);
+$wpdb->insert($wpdb->posts, ['post_title' => 'Hello']);
 
 // 正しい: プレフィックスを明示
 $wpdb->insert($wpdb->prefix . 'analytics', ['name' => 'test']);
@@ -168,28 +173,19 @@ $db = new DatabaseManager();
 $db->insert('analytics', ['name' => 'test']);  // 内部で $wpdb->insert($wpdb->prefix . 'analytics', ...) を呼ぶ
 ```
 
-MySQL 接続は一切行われません。すべてのクエリは WPPack Driver 経由で処理されます。
+`wpdb` 自身の MySQL 接続は作られません。すべてのクエリは WPPack Driver 経由で処理されます。
 
-#### Connection なし（従来動作）
+#### エンジンの判定
 
-`setConnection()` を呼ばない場合の従来動作:
-
-| 環境 | 動作 |
-|------|------|
-| MySQL（`mysqli`） | `mysqli_prepare()` による native prepared statement |
-| SQLite / PostgreSQL | `$wpdb->prepare()` フォールバック（sprintf ベース） |
-
-エンジン種別は `DatabaseEngine` enum と `$engine` プロパティで判定できます:
+エンジンは `$engine` プロパティの文字列で判定できます（値は[エンジン識別子](#エンジン識別子)を参照）:
 
 ```php
-use WPPack\Component\Database\DatabaseEngine;
-
-if ($db->engine === DatabaseEngine::MySQL) {
-    // MySQL 固有の処理
+if (in_array($db->engine, ['mysql', 'mariadb'], true)) {
+    // MySQL / MariaDB 固有の処理
 }
 ```
 
-**WordPress フック互換性:** Connection なしの native prepared statement 実行時は `apply_filters('query', ...)` の発火と `SAVEQUERIES` への記録を維持します。
+**WordPress フック互換性:** `DatabaseManager` の `executeQuery()` / `executeStatement()` / `fetch*()` は `query` フィルターを発火しません。`SAVEQUERIES` が有効なら `$wpdb->queries` に記録されます。
 
 ### クエリ実行（executeQuery / executeStatement）
 
@@ -208,26 +204,26 @@ SELECT 用と INSERT/UPDATE/DELETE 用を明確に分離しています。
 |---------|------|
 | `fetchAllAssociative(string $query, array $params = []): list<array<string, mixed>>` | 複数行を連想配列の配列で取得 |
 | `fetchAssociative(string $query, array $params = []): array<string, mixed>\|null` | 1行を連想配列で取得（見つからない場合 `null`） |
-| `fetchOne(string $query, array $params = []): mixed` | 単一値を取得 |
+| `fetchOne(string $query, array $params = []): mixed` | 単一値を取得（行がない場合 `null`） |
 | `fetchFirstColumn(string $query, array $params = []): list<mixed>` | 1列を配列で取得 |
 
 ### テーブル操作ヘルパー
 
-テーブル名に自動プレフィックス付与。失敗時は `QueryException` をスロー。
+テーブル名に自動プレフィックス付与。失敗時は `QueryException` をスロー。これらは `Connection` ではなく `$wpdb` の同名メソッドを呼びます。
 
 | メソッド | 説明 |
 |---------|------|
 | `insert(string $table, array $data, array\|string\|null $format = null): int` | 行を挿入（成功時 1） |
-| `update(string $table, array $data, array $where, ...): int` | 行を更新（影響行数） |
-| `delete(string $table, array $where, ...): int` | 行を削除（影響行数） |
+| `update(string $table, array $data, array $where, array\|string\|null $format = null, array\|string\|null $whereFormat = null): int` | 行を更新（影響行数） |
+| `delete(string $table, array $where, array\|string\|null $whereFormat = null): int` | 行を削除（影響行数） |
 
 ### トランザクション
 
 | メソッド | 説明 |
 |---------|------|
-| `beginTransaction(): void` | `START TRANSACTION` 発行 |
-| `commit(): void` | `COMMIT` 発行 |
-| `rollBack(): void` | `ROLLBACK` 発行 |
+| `beginTransaction(): void` | トランザクションを開始 |
+| `commit(): void` | 確定 |
+| `rollBack(): void` | 取り消し |
 
 ```php
 $db->beginTransaction();
@@ -248,13 +244,15 @@ try {
 
 | メソッド | 説明 |
 |---------|------|
-| `prepare(string $query, mixed ...$args): string` | プリペアドステートメント（`$wpdb->prepare()` ラッパー） |
-| `quoteIdentifier(string $identifier): string` | バッククォートで識別子をエスケープ |
-| `prefix(): string` | テーブルプレフィックスを取得 |
+| `prepare(string $query, mixed ...$args): string` | 値を入れた SQL を返す（`$wpdb->prepare()` ラッパー。`null` が返ると `InvalidArgumentException`） |
+| `quoteIdentifier(string $identifier): string` | エンジンに応じたクォートで識別子をエスケープ |
+| `prefix(): string` | テーブルプレフィックスを取得（マルチサイトではサイトごと） |
+| `basePrefix(): string` | ネットワーク共通のテーブルプレフィックスを取得 |
 | `charsetCollate(): string` | 文字セット・照合順序を取得 |
-| `lastInsertId(): int` | 最後の挿入 ID を取得 |
-| `lastError(): string` | 最後のエラーメッセージを取得 |
+| `lastInsertId(): int` | `insert()` による最後の挿入 ID を取得（`$wpdb->insert_id`）。`executeStatement()` で実行した `INSERT` の ID は `getConnection()->lastInsertId()` で取得 |
+| `lastError(): string` | 最後のエラーメッセージを取得（`$wpdb->last_error`） |
 | `wpdb(): \wpdb` | エスケープハッチ（`$wpdb` インスタンスを直接取得） |
+| `getConnection(): Connection` | 内部の `Connection` を取得（`transactional()` など） |
 
 ### コアテーブル名プロパティ
 
@@ -376,7 +374,7 @@ class AnalyticsRepository
 
 ## 例外ハンドリング
 
-すべてのクエリ実行メソッドは、失敗時に `QueryException` をスローします。例外にはクエリ文字列と DB エラーメッセージが含まれます。
+すべてのクエリ実行メソッドは、データベースでの失敗時に `QueryException` をスローします。例外にはクエリ文字列と DB エラーメッセージが含まれます。
 
 ```php
 use WPPack\Component\Database\Exception\QueryException;
@@ -387,7 +385,7 @@ try {
 } catch (QueryException $e) {
     echo $e->query;    // 実行しようとしたクエリ
     echo $e->dbError;  // DB のエラーメッセージ
-    echo $e->getMessage(); // "Database query failed: {dbError} [Query: {query}]"
+    echo $e->getMessage(); // "Database query failed: {dbError} [Query: {query}]"（クエリは先頭 200 文字まで）
 }
 
 // コンポーネント全体の例外をキャッチ
@@ -404,29 +402,46 @@ try {
 
 | 例外型 | 発生元 | retry 推奨度 |
 |--------|--------|--------------|
-| `QueryException` | `DatabaseManager` のクエリ失敗 | データエラー依存 |
+| `QueryException` | `DatabaseManager` / `Connection` のクエリ失敗 | データエラー依存 |
 | `TranslationException` | Translator が MySQL→他エンジン変換できず | 不可 (固定形式) |
 | `ParserFailureException` (TranslationException) | phpmyadmin/sql-parser が構文解析失敗 | 不可 |
 | `UnsupportedFeatureException` (TranslationException) | 意味的に変換不能 (FULLTEXT / 空間関数等) | 不可 — 別 feature の利用を促す |
 | `DriverException` | Driver 層でのクエリ / 接続失敗 (`driverErrno` を保持) | ケースによる |
-| `DriverThrottledException` (DriverException) | AWS 429 / ThrottlingException | backoff で retry 可 |
-| `DriverTimeoutException` (DriverException) | 504 / socket timeout | 冪等クエリなら retry 可 |
-| `CredentialsExpiredException` (DriverException) | IAM token 期限切れ / secret ローテーション | 認証 refresh 後 retry |
-| `ConnectionException` | 接続確立失敗 | 通常リトライ不可 (設定ミス) |
+| `DriverThrottledException` (DriverException) | RDS Data API の 429 / ThrottlingException | backoff で retry 可 |
+| `DriverTimeoutException` (DriverException) | RDS Data API の 504 / タイムアウト | 冪等クエリなら retry 可 |
+| `CredentialsExpiredException` (DriverException) | RDS Data API の IAM token 期限切れ / secret ローテーション | 認証 refresh 後 retry |
+| `ConnectionException` (DriverException) | 接続確立失敗、DSN の不足 | 通常リトライ不可 (設定ミス) |
+| `UnsupportedSchemeException` | `Driver::fromDsn()` が DSN のスキームに対応していない、または Bridge パッケージか PHP 拡張がない | 不可 (設定ミス) |
+
+`Connection` は Driver の例外を `QueryException` に包みます。元の例外は `getPrevious()` で取り出します。`TranslationException` は包まずにそのままスローします。`insert()` / `update()` / `delete()` は `$wpdb` を通るため、元の例外は付きません。
 
 ```php
+use WPPack\Component\Database\Exception\CredentialsExpiredException;
+use WPPack\Component\Database\Exception\DriverException;
+use WPPack\Component\Database\Exception\DriverThrottledException;
+use WPPack\Component\Database\Exception\QueryException;
+
+$sql = "INSERT INTO {$db->prefix()}orders (total) VALUES (%d)";
+
 try {
-    $db->insert('orders', ['total' => 100]);
-} catch (\WPPack\Component\Database\Exception\DriverThrottledException $e) {
-    // RDS Data API rate limit — exponential backoff して retry
-    sleep(1); $db->insert('orders', ['total' => 100]);
-} catch (\WPPack\Component\Database\Exception\CredentialsExpiredException $e) {
-    // IAM token refresh 後に retry
-    $tokenRefresher->refresh();
-    $db->insert('orders', ['total' => 100]);
-} catch (\WPPack\Component\Database\Exception\DriverException $e) {
-    // その他の driver 失敗
-    $this->logger->error($e->getMessage(), ['errno' => $e->driverErrno]);
+    $db->executeStatement($sql, [100]);
+} catch (QueryException $e) {
+    $cause = $e->getPrevious();
+
+    if ($cause instanceof DriverThrottledException) {
+        // RDS Data API rate limit — exponential backoff して retry
+        sleep(1);
+        $db->executeStatement($sql, [100]);
+    } elseif ($cause instanceof CredentialsExpiredException) {
+        // 認証情報を更新してから retry
+        $tokenRefresher->refresh();
+        $db->executeStatement($sql, [100]);
+    } else {
+        // その他の driver 失敗
+        $this->logger->error($e->getMessage(), [
+            'errno' => $cause instanceof DriverException ? $cause->driverErrno : null,
+        ]);
+    }
 }
 ```
 
@@ -462,17 +477,21 @@ class AnalyticsTable implements TableInterface
 }
 ```
 
-フレームワークが `schema(DatabaseManager)` を呼び出すため、`global $wpdb` は不要です。
+`SchemaManager` が `schema(DatabaseManager)` を呼び出すため、`global $wpdb` は不要です。`#[Table]` の名前は目印で、`SchemaManager` は読みません。作られるテーブルの名前は `schema()` が返す SQL で決まります。
 
 ## SchemaManager
 
 `SchemaManager` は `TableInterface` を実装したテーブル定義を一括管理し、`dbDelta()` によるスキーマの作成・更新を実行します。
 
 ```php
+use WPPack\Component\Database\DatabaseManager;
 use WPPack\Component\Database\SchemaManager;
 
-// DI コンテナから注入（#[Table] タグ付きの TableInterface が自動収集される）
-$schemaManager = new SchemaManager($db, $tables);
+$db = new DatabaseManager();
+$analyticsTable = new AnalyticsTable();
+
+// テーブル定義を渡す（自動では収集されない）
+$schemaManager = new SchemaManager($db, [$analyticsTable]);
 
 // 全テーブルのスキーマを更新
 $results = $schemaManager->updateSchema();
@@ -511,8 +530,8 @@ DriverInterface（SPI）
     ├── MySQLDriver（コア）
     ├── SqliteDriver（Bridge/Sqlite）
     ├── PostgreSQLDriver（Bridge/PostgreSQL）
-    ├── MySQLDataApiDriver（Bridge/MySQLDataApi）← MySQLDriver 継承
-    ├── PostgreSQLDataApiDriver（Bridge/PostgreSQLDataApi）← PostgreSQLDriver 継承
+    ├── MySQLDataApiDriver（Bridge/MySQLDataApi）
+    ├── PostgreSQLDataApiDriver（Bridge/PostgreSQLDataApi）
     └── AuroraDSQLDriver（Bridge/AuroraDSQL）← PostgreSQLDriver 継承
 ```
 
@@ -536,6 +555,10 @@ $connection->transactional(function (Connection $conn) {
 });
 ```
 
+`Connection` は `fetch*()` / `executeQuery()` / `executeStatement()` のほか、`prepare()`（繰り返し実行する `Statement` を返す。SQL は変換されず、プレースホルダは `?` だけ）、`lastInsertId()`、`beginTransaction()` / `commit()` / `rollBack()` / `inTransaction()`、`transactional()`、`quoteIdentifier()`、`getDriver()`、`getPlatform()` を持ちます。
+
+コンストラクタは `new Connection($driver, $logger, $queryLogger, $translator)` です。2 番目以降は省略できます。`$translator` を渡さないと、SQL は変換されずにそのままエンジンに届きます。MySQL の書き方で SQLite や PostgreSQL を使うには `$driver->getQueryTranslator()` を渡します。`$logger`（PSR-3）には、バインドした値もそのまま記録されます。
+
 Aurora DSQL では、他のトランザクションと競合すると `transactional()` がコールバックを再実行します。メール送信など、データベース以外の処理はコールバックの外で行ってください。
 
 すでにトランザクションの中で `transactional()` を呼ぶと、コールバックはそのトランザクションの一部として実行され、`BEGIN` / `COMMIT` / `ROLLBACK` は送られません。確定・取り消しは、外側のトランザクションを始めた呼び出し側が行います（入れ子の `BEGIN` は、MySQL では外側を暗黙にコミットし、Data API では外側のトランザクションを置き去りにするため）。
@@ -547,63 +570,77 @@ Aurora DSQL では、他のトランザクションと競合すると `transacti
 | PostgreSQL / Aurora DSQL | サーバーの状態（`pg_transaction_status()`）を読む |
 | SQLite | `BEGIN` / `COMMIT` / `ROLLBACK` の文を追う |
 | MySQL | 追わない。`beginTransaction()` で始めたものだけを数える（mysqli はサーバーの状態を返さないため） |
-| Data API（MySQL / PostgreSQL） | 呼び出しごとに別のセッションで動くため、SQL の `START TRANSACTION` / `BEGIN`・`COMMIT`・`ROLLBACK` をトランザクション API に置き換える |
+| Data API（MySQL / PostgreSQL） | 呼び出しごとに別のセッションで動くため、単独の文として実行された SQL の `START TRANSACTION` / `BEGIN`・`COMMIT`・`ROLLBACK` をトランザクション API に置き換える |
 
 #### DatabaseManager と統合
 
-`setConnection()` で Connection を注入すると、DatabaseManager の全クエリが Connection 経由で実行されます。WordPress 標準の `%s/%d/%f` プレースホルダも自動的に `?` に変換されます。
+コンストラクタの引数を省略すると、`DatabaseManager` は `$wpdb` から Connection を作ります。
 
-Connection を省略した場合、`DatabaseManager` は `$wpdb` から自動検出して Connection を構築します。`WPPackWpdb`（db.php drop-in 経由）であれば writer Driver を再利用し、**そのエンジンのトランスレーターも Connection に注入します**。これにより `$db->executeStatement('CREATE TABLE ... AUTO_INCREMENT')` のような MySQL 方言 DDL も、SQLite / PostgreSQL / Aurora DSQL バックエンドで正しく変換されて実行されます。`$wpdb` 経由のクエリだけでなく、`DatabaseManager` の生クエリもすべて同じ方言変換パスを通ります。
+- `WPPackWpdb`（db.php ドロップイン）なら、その writer Driver を再利用します。reader は使いません。
+- 素の `wpdb` なら、既存の `mysqli` 接続をラップします。接続がなければ `DB_*` 定数から MySQLDriver を作ります。
+
+どちらの場合もドライバのクエリトランスレーターを Connection に渡すため、`$db->executeStatement('CREATE TABLE ... AUTO_INCREMENT')` のような MySQL 方言のクエリや DDL も、SQLite / PostgreSQL / Aurora DSQL で正しく変換されて実行されます。
+
+```php
+use WPPack\Component\Database\DatabaseManager;
+
+$db = new DatabaseManager();
+
+// WordPress スタイル — 内部で %s → ? に変換してネイティブ prepared statement で実行
+$db->fetchAllAssociative(
+    "SELECT * FROM {$db->posts} WHERE post_status = %s",
+    ['publish'],
+);
+
+// DBAL スタイル — そのまま ? で実行
+$db->fetchAllAssociative(
+    "SELECT * FROM {$db->posts} WHERE post_status = ?",
+    ['publish'],
+);
+```
+
+別のデータベースにつなぐときは、Connection をコンストラクタに渡します。
 
 ```php
 use WPPack\Component\Database\Connection;
 use WPPack\Component\Database\DatabaseManager;
 use WPPack\Component\Database\Driver\Driver;
 
-$db = new DatabaseManager();
 $driver = Driver::fromDsn('mysql://user:pass@localhost:3306/mydb');
-$db->setConnection(new Connection($driver));
-
-// WordPress スタイル — 内部で %s → ? に変換してネイティブ prepared statement で実行
-$db->fetchAllAssociative(
-    "SELECT * FROM {$db->prefix()}posts WHERE status = %s",
-    ['publish'],
-);
-
-// DBAL スタイル — そのまま ? で実行
-$db->fetchAllAssociative(
-    'SELECT * FROM posts WHERE status = ?',
-    ['publish'],
-);
+$db = new DatabaseManager(new Connection($driver, translator: $driver->getQueryTranslator()));
 ```
 
-`setConnection()` なしの場合は自動検出に切り替わります。`WPPackWpdb`（db.php drop-in）が使われていれば writer driver を再利用し、それ以外の素の `wpdb` なら既存 `mysqli` をラップするか `DB_*` 定数から MySQLDriver を構築します。いずれの場合も driver のクエリトランスレーターを Connection に注入するため、MySQL 方言のクエリ／DDL が `executeQuery()` / `executeStatement()` 経由でも正しく非 MySQL エンジンに変換されます。
+渡した Connection を使うのは、クエリ実行・フェッチ・トランザクション・`quoteIdentifier()` と `$engine` です。`insert()` / `update()` / `delete()`、`prepare()`、`lastInsertId()`、テーブル名とプレフィックスは、その場合も `$wpdb` を使います。
 
 ### DSN フォーマット
 
-`Driver::fromDsn()` で DSN 文字列からドライバを自動生成します。
+`Driver::fromDsn()` で DSN 文字列からドライバを自動生成します。ユーザー名とパスワードに記号が含まれるときは URL エンコードします。
 
 | スキーム | ドライバ | 例 |
 |---------|--------|-----|
-| `mysql://` | MySQLDriver | `mysql://user:pass@host:3306/dbname` |
+| `mysql://`（`mysqli://`） | MySQLDriver | `mysql://user:pass@host:3306/dbname` |
 | `mariadb://` | MySQLDriver | `mariadb://user:pass@host:3306/dbname` |
-| `sqlite://` | SqliteDriver | `sqlite:///path/to/db.sqlite` |
-| `pgsql://` | PostgreSQLDriver | `pgsql://user:pass@host:5432/dbname` |
+| `sqlite://`（`sqlite3://`） | SqliteDriver | `sqlite:///path/to/db.sqlite` |
+| `pgsql://`（`postgresql://`、`postgres://`） | PostgreSQLDriver | `pgsql://user:pass@host:5432/dbname` |
 | `mysql+dataapi://` | MySQLDataApiDriver | `mysql+dataapi://cluster-arn/dbname?secret_arn=...` |
 | `pgsql+dataapi://` | PostgreSQLDataApiDriver | `pgsql+dataapi://cluster-arn/dbname?secret_arn=...` |
 | `dsql://` | AuroraDSQLDriver | `dsql://admin@id.dsql.us-east-1.on.aws/postgres?occMaxRetries=3` |
-| `wpdb://` | ― | `wpdb://default`（WordPress デフォルト `$wpdb` を使用、ドライバ置き換えなし） |
+
+`mysql://` では `?charset=`（デフォルト `utf8mb4`）と `?socket=` も指定できます。
+
+`wpdb://default` は db.php ドロップインだけが使う指定で、WordPress デフォルトの `$wpdb` をそのまま使います（[オプトアウト](#オプトアウト)）。`Driver::fromDsn()` に渡すと `UnsupportedSchemeException` になります。
 
 ### Platform
 
-各エンジンの SQL 方言差異（識別子クォート、トランザクション構文、AUTO_INCREMENT キーワード等）を抽象化します。
+エンジン名（`getEngine()`）と識別子のクォート（`quoteIdentifier()`）を抽象化します。そのほかの SQL 方言の差異は QueryTranslator が変換します。
 
-| Platform | エンジン | 識別子クォート | BEGIN | AUTO_INCREMENT |
-|---------|--------|------------|-------|----------------|
-| `MySQLPlatform` | MySQL | `` ` `` | `START TRANSACTION` | `AUTO_INCREMENT` |
-| `MariadbPlatform` | MariaDB | `` ` `` | `START TRANSACTION` | `AUTO_INCREMENT` |
-| `SqlitePlatform` | SQLite | `"` | `BEGIN` | `AUTOINCREMENT` |
-| `PostgreSQLPlatform` | PostgreSQL | `"` | `BEGIN` | `SERIAL` |
+| Platform | エンジン | 識別子クォート |
+|---------|--------|------------|
+| `MySQLPlatform` | MySQL | `` ` `` |
+| `MariadbPlatform` | MariaDB | `` ` `` |
+| `SqlitePlatform` | SQLite | `"` |
+| `PostgreSQLPlatform` | PostgreSQL | `"` |
+| `DSQLPlatform` | Aurora DSQL | `"` |
 
 ### QueryTranslator
 
@@ -628,10 +665,10 @@ WordPress は MySQL SQL を生成するため、非 MySQL エンジンではク�
 - **文字列関数:** `CONCAT`, `CONCAT_WS`, `LEFT`, `RIGHT`, `SUBSTRING` / `SUBSTR` / `MID`, `CHAR_LENGTH` / `CHARACTER_LENGTH`, `LCASE` / `UCASE`, `LOCATE`, `FIELD`, `SUBSTRING_INDEX`, `FIND_IN_SET`, `SPACE`, `LPAD`, `RPAD`, `CONVERT` (両形式 — `(x, type)` cast + `(x USING charset)` 文字セット変換)
 - **制御フロー / 数値:** `IF`, `IFNULL`, `ISNULL`, `RAND`, `LOG`, `GREATEST`, `LEAST`
 - **バイナリ / エンコード:** `UNHEX`, `TO_BASE64`, `FROM_BASE64`, `INET_ATON`, `INET_NTOA`
-- **ロック:** `GET_LOCK`, `RELEASE_LOCK`, `IS_FREE_LOCK`
+- **ロック:** `GET_LOCK`, `RELEASE_LOCK`, `IS_FREE_LOCK`, `IS_USED_LOCK` (Aurora DSQL では使えない)
 - **JSON:** `JSON_EXTRACT` (PostgreSQL の `col::jsonb #> '{path}'` 形式へ変換、SQLite は json1 をそのまま経由)
 - **集計:** `GROUP_CONCAT` (DISTINCT / ORDER BY / SEPARATOR の空白保全込み)
-- **文:** `INSERT IGNORE`, `REPLACE INTO`, `ON DUPLICATE KEY UPDATE` + `VALUES(col)` 参照, `LIMIT`, `FOR UPDATE`, `TRUNCATE`, `UPDATE` / `DELETE ... JOIN` (LEFT/INNER/USING + ネスト AND/OR 保全。`UPDATE ... JOIN` は PostgreSQL / DSQL のみ)
+- **文:** `INSERT IGNORE`, `REPLACE INTO`, `ON DUPLICATE KEY UPDATE` + `VALUES(col)` 参照, `LIMIT`, `FOR UPDATE`, `TRUNCATE`, `UPDATE` / `DELETE ... JOIN` (LEFT/INNER/USING + ネスト AND/OR 保全)
 - **DDL:** `CREATE TABLE` 型変換, `AUTO_INCREMENT`, ENGINE/CHARSET 除去, `KEY` → `CREATE INDEX` 分離, `ALTER TABLE` (CHANGE/MODIFY/ADD COLUMN/RENAME)
 - **SHOW:** TABLES, COLUMNS, CREATE TABLE, INDEX, VARIABLES, DATABASES, DESCRIBE
 - **互換性:** 文字列リテラルと `LIKE` のエスケープ, 数値と条件の相互変換 (PostgreSQL), `GROUP BY` にないカラム (PostgreSQL), 識別子ケース正規化 (PostgreSQL), ゼロ日付変換
@@ -639,22 +676,22 @@ WordPress は MySQL SQL を生成するため、非 MySQL エンジンではク�
 **明示的に翻訳を拒絶する機能** (`UnsupportedFeatureException` を throw):
 
 - `FULLTEXT MATCH (col) AGAINST (…)` — SQLite は FTS5 仮想テーブル、PostgreSQL は `tsvector` 列が必要で schema-level の事前準備を要する
-- SQLite の `ST_*` / `GeomFromText` / `GeomFromWKB` / `AsText` / `AsBinary` 等の空間関数 — SpatiaLite 拡張が必要
-- SQLite の `SUBSTRING_INDEX(..., -N)` (負の index) — 再帰 CTE が必要で実装コストに見合わない
+- SQLite の `ST_*` / `GeomFromText` / `GeomFromWKB` / `AsText` / `AsBinary` 等の空間関数 — SpatiaLite 拡張が必要。PostgreSQL では PostGIS があるものとしてそのまま渡す
+- Aurora DSQL の一時テーブル、`GET_LOCK()` など（[一覧](./query-translation.md#aurora-dsql-固有の変換)）
 
-silent pass-through はしません。production で "結果 0 件" や "無音の syntax error" 系の障害を避けるため、変換不可能な入力は `TranslationException` (subtype: `UnsupportedFeatureException` / `ParserFailureException`) で明示的に失敗させます。
+構文を解析できない文は、そのまま通しません。production で "結果 0 件" や "無音の syntax error" 系の障害を避けるため、変換不可能な入力は `TranslationException` (subtype: `UnsupportedFeatureException` / `ParserFailureException`) で明示的に失敗させます。
 
 全変換リストと設計判断の詳細は [Query Translation Architecture](./query-translation.md) を参照。既存プラグインとの比較は [プラグイン比較](./plugin-comparison.md) を参照。
 
 #### エンジン固有の注意点
 
 **SQLite:**
-- `CHANGE COLUMN`（リネーム）→ `ALTER TABLE RENAME COLUMN`（SQLite 3.25.0+）。同名の型変更は no-op（動的型付けのため不要）
+- `CHANGE COLUMN`（リネーム）→ `ALTER TABLE RENAME COLUMN`（SQLite 3.25.0+）。同名の型変更は、記録してある MySQL の型だけを書き換える（動的型付けのため列は変えない）
 - `DROP COLUMN` → パススルー（SQLite 3.35.0+ でネイティブ対応）
-- `REGEXP`, `CONCAT`, `CONCAT_WS`, `CHAR_LENGTH`, `FIELD` は PHP ユーザー定義関数として自動登録
+- `REGEXP`, `CONCAT_WS`, `DATE_FORMAT`, `DATEDIFF`, `WEEK`, `LOCATE` など、SQLite に相当する関数がないものは PHP ユーザー定義関数として自動登録（[一覧](./sqlite-database.md#user-defined-functions)）
 - CREATE TABLE は AST `CreateDefinition[]` から直接構築。`PRIMARY KEY` + `AUTOINCREMENT` は自動マージ
 - インライン `KEY name (col)` は `CREATE INDEX` 文に自動分離（SQLite は CREATE TABLE 内の KEY をサポートしない）
-- 全 `LIKE` 句に `ESCAPE` を自動付与（MySQL のデフォルトエスケープ動作と互換）
+- `LIKE` 句に `ESCAPE` を自動付与（MySQL のデフォルトエスケープ動作と互換）
 - 文字列の列（`CHAR`・`VARCHAR`・`TEXT` 系・`ENUM`・`SET`）は `COLLATE NOCASE` で作る。WordPress のテーブルの `_ci` 照合順序と同じく、`=`・ユニークキー・並び順が大文字と小文字を区別しない。`BINARY` や `_bin` 照合順序の列は区別する。クエリの `= BINARY 'x'` と `COLLATE *_bin`・`*_cs` は `COLLATE BINARY`、`COLLATE *_ci` は `COLLATE NOCASE` になる。NOCASE が同一視するのは ASCII の英字だけで、すでにあるテーブルは作り直すまで変わらない
 
 **PostgreSQL:**
@@ -667,7 +704,7 @@ silent pass-through はしません。production で "結果 0 件" や "無音�
 - `=`、並び順、ユニークキーは大文字と小文字を区別する。ほかの違いは [変換できないもの](./query-translation.md#変換できないもの) を参照
 - `TRUNCATE TABLE` はネイティブ対応
 - CREATE TABLE は AST から直接構築。`VARCHAR(N)`, `DECIMAL(N,M)` のパラメータは保持
-- `SHOW TABLES` / `SHOW COLUMNS` 等のメタ情報クエリは `table_schema = 'public'` ではなく `current_schema()` を参照するため、`search_path` の先頭スキーマの中を走査する（マルチテナント環境で tenant スキーマに切り替えた場合もそのスキーマが見える）
+- `SHOW TABLES` は `public` ではなく `current_schema()`、つまり `search_path` の先頭のスキーマを一覧する（マルチテナント環境で tenant スキーマに切り替えた場合もそのスキーマが見える）。`SHOW COLUMNS` などテーブルを指定するものは、クエリと同じく `search_path` 全体からテーブルを探す
 
 **PostgreSQL — スキーマ / search_path:**
 
@@ -679,12 +716,12 @@ silent pass-through はしません。production で "結果 0 件" や "無音�
 | DSN `schema`（単一スキーマのエイリアス） | `pgsql://.../mydb?schema=tenant_42` |
 | コンストラクタ引数 | `new PostgreSQLDriver(..., searchPath: ['tenant_42', 'public'])` |
 
-- 各スキーマ名は `quote_ident()` 相当のダブルクォートで保護される（大文字・予約語・非 ASCII 文字も扱える）
+- 各スキーマ名はダブルクォートで囲まれる（大文字・予約語・非 ASCII 文字も扱える）
 - NUL / 改行 / CR を含むスキーマ名は `ConnectionException` を即座に throw（libpq の C-string 切り詰めを防ぐ）
 - `searchPath = null`（未指定）時はサーバー側のデフォルト `"$user", public` がそのまま使われる
 - `gone-away` 検出後の再接続でも自動的に再適用されるため、`wait_timeout` 経由の透過再接続で search_path が失われることはない
 - Aurora DSQL も `PostgreSQLDriver` を継承しているため同じ DSN オプションで有効。再接続のたびに適用し直す
-- **Aurora PostgreSQL Data API は未対応**：HTTP ステートレスで接続スコープを持たないため `SET search_path` が次リクエストに残らない。必要なら `BEGIN TRANSACTION` で得られる `transactionId` 内で明示的に `SET LOCAL search_path TO ...` を発行するのが回避策
+- **Aurora PostgreSQL Data API は未対応**：HTTP ステートレスで接続スコープを持たないため `SET search_path` が次リクエストに残らない。回避策は、トランザクションの中で `SET LOCAL search_path TO ...` をドライバに直接発行すること（[例](./postgresql-data-api-database.md#search_path-の注意)）
 
 **Aurora DSQL:**
 - PostgreSQL 互換エンジン。スキーマ操作は DSQL 専用に変換し（[一覧](./query-translation.md#aurora-dsql-固有の変換)）、それ以外は PostgreSQLQueryTranslator を使う
@@ -705,11 +742,13 @@ silent pass-through はしません。production で "結果 0 件" や "無音�
 | `wppack/postgresql-database` | PostgreSQL ドライバ | ext-pgsql |
 | `wppack/mysql-data-api-database` | Aurora MySQL Data API ドライバ | async-aws/rds-data-service |
 | `wppack/postgresql-data-api-database` | Aurora PostgreSQL Data API ドライバ | wppack/postgresql-database, async-aws/rds-data-service |
-| `wppack/aurora-dsql-database` | Aurora DSQL ドライバ | wppack/postgresql-database, async-aws/core |
+| `wppack/aurora-dsql-database` | Aurora DSQL ドライバ | wppack/postgresql-database, ext-pgsql（IAM トークンの自動生成には async-aws/core も必要） |
 
 ### db.php ドロップイン
 
-`wp-content/db.php` にシンボリックリンクまたはコピーすることで、WordPress のデータベースレイヤーを `WPPackWpdb` に完全に置き換えます。すべてのエンジン（MySQL/MariaDB 含む）で真の prepared statement が有効になります。
+パッケージの `drop-in/db.php` を `wp-content/db.php` にシンボリックリンクまたはコピーすることで、WordPress のデータベースレイヤーを `WPPackWpdb` に完全に置き換えます。すべてのエンジン（MySQL/MariaDB 含む）で真の prepared statement が有効になります。
+
+ドロップインは `ABSPATH`、その親、さらにその親の `vendor/autoload.php` の順に Composer のオートローダーを探します。見つからないときや、DSN からドライバを作れないときは、`E_USER_WARNING` を出して WordPress 標準の `$wpdb` に任せます。
 
 **`DATABASE_DSN` を定義するだけで、WordPress は対応する任意の DB エンジンで動作します。** `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` 等の `DB_*` 定数は不要です。
 
@@ -727,12 +766,12 @@ define('DATABASE_DSN', 'mysql://user:pass@host:3306/mydb?charset=utf8mb4&collate
 | SQLite（インメモリ） | `sqlite:///:memory:` | wppack/sqlite-database |
 | PostgreSQL | `pgsql://user:pass@host:5432/mydb` | wppack/postgresql-database |
 | Aurora DSQL | `dsql://admin@cluster-endpoint/postgres` | wppack/aurora-dsql-database |
-| Aurora MySQL Data API | `mysql+dataapi://cluster-arn/mydb?secretArn=...&region=...` | wppack/mysql-data-api-database |
-| Aurora PostgreSQL Data API | `pgsql+dataapi://cluster-arn/mydb?secretArn=...&region=...` | wppack/postgresql-data-api-database |
+| Aurora MySQL Data API | `mysql+dataapi://cluster-arn/mydb?secret_arn=...&region=...` | wppack/mysql-data-api-database |
+| Aurora PostgreSQL Data API | `pgsql+dataapi://cluster-arn/mydb?secret_arn=...&region=...` | wppack/postgresql-data-api-database |
 
 #### DB_* 定数からの自動構築（フォールバック）
 
-`DATABASE_DSN` が未定義の場合、WordPress 標準の `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` 定数から MySQL DSN を自動構築します。つまり、既存の `wp-config.php` はそのまま使えます。
+`DATABASE_DSN` が未定義の場合、WordPress 標準の `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` 定数から MySQL DSN を自動構築します（`DB_HOST` のポート、ソケット、IPv6 アドレスにも対応）。つまり、既存の `wp-config.php` はそのまま使えます。
 
 #### charset / collate 設定
 
@@ -753,13 +792,15 @@ define('DB_CHARSET', 'utf8mb4');
 define('DB_COLLATE', 'utf8mb4_general_ci');
 ```
 
+これは `$wpdb->charset` / `$wpdb->collate`（`CREATE TABLE` に付く文字セットと照合順序）の値です。接続の文字コードは次の表のとおりで、`DATABASE_DSN` を定義した MySQL の接続では `DB_CHARSET` を見ません。
+
 > **日本語環境の注意:** `utf8mb4_unicode_ci` / `utf8mb4_unicode_520_ci` は濁音・半濁音を同一視します（「ぱぱ」=「はは」）。日本語環境では `utf8mb4_general_ci` を推奨します。
 
 文字コードは各ドライバの接続 API で設定されます（SQL の `SET NAMES` には依存しません）。
 
 | エンジン | 方式 | 設定値 |
 |---------|------|--------|
-| MySQL | `mysqli::set_charset()` | DSN `?charset=` → `DB_CHARSET` → `utf8mb4` |
+| MySQL | `mysqli::set_charset()` | DSN `?charset=` → `utf8mb4`。`DB_*` 定数から DSN を作ったときは `DB_CHARSET` → `utf8mb4` |
 | PostgreSQL | `pg_connect()` の `client_encoding` | `UTF8`（固定） |
 | SQLite | 内部 UTF-8 | 設定不要 |
 | RDS Data API | Aurora インスタンス設定 | サーバー側で制御 |
@@ -773,11 +814,11 @@ define('DATABASE_DSN', 'mysql://user:pass@primary:3306/mydb');
 define('DATABASE_READER_DSN', 'mysql://user:pass@replica:3306/mydb');
 ```
 
-Reader DSN が定義されている場合、SELECT/SHOW/DESCRIBE/EXPLAIN は reader ドライバで、INSERT/UPDATE/DELETE/CREATE 等は writer ドライバで実行されます。
+Reader DSN が定義されている場合、SELECT/SHOW/DESCRIBE/EXPLAIN は reader ドライバで、INSERT/UPDATE/DELETE/CREATE 等は writer ドライバで実行されます。書き込んだ後の SELECT については [Reader/Writer 分離](#readerwriter-分離)を参照してください。
 
 #### オプトアウト
 
-`wpdb://default` を指定すると db.php ドロップインは何もせず、WordPress 標準の `$wpdb`（mysqli 直接接続）がそのまま使用されます。WPPack のドライバ抽象化やクエリ変換は適用されません。
+`wpdb://default` を指定すると db.php ドロップインは何もせず、WordPress 標準の `$wpdb`（mysqli 直接接続）がそのまま使用されます。WPPack のドライバ抽象化やクエリ変換は適用されません。`define('DATABASE_DRIVER_ENABLED', false)` でも同じです。
 
 ## Production 運用
 
@@ -798,20 +839,24 @@ $wpdb = new WPPackWpdb(
 );
 ```
 
+db.php ドロップインが作った `$wpdb` には、後から `$wpdb->setLogger($psrLogger)` で渡せます。
+
 | レベル | 発火条件 | デフォルト context |
 |--------|----------|--------------------|
 | `debug` | 全クエリ成功時 | `sql`, `params` (型概要), `time_ms`, `driver` |
 | `warning` | スロークエリ閾値超え | `debug` の内容 + `slow_threshold_ms` |
-| `warning` | Translator が未知ステートメント / ネスト BEGIN 等 | `sql`, `errors` / `previous_depth` |
+| `warning` | トランザクション中の `BEGIN` | `sql`, `previous_depth` |
 | `error` | クエリ失敗 / 翻訳失敗 | `sql`, `params` (型概要), `error` |
 
-**PII 保護**: `params` は `['#0' => 'string(21)', '#1' => 'int']` 形式の**型+長さの要約** を送り、バインドした値 (password hash / session token / email) は流出しません。`sql` には、`?` にしない値（数値や関数の引数の文字列）がそのまま残ります。SOC2/GDPR 要件下でも APM / Elastic / New Relic に直接流せます。
+`SqliteQueryTranslator` と `PostgreSQLQueryTranslator` も、コンストラクタに `logger` を渡すと、解析の警告や未知の文を `warning` で記録します。
+
+**PII 保護**: `params` は `['#0' => 'string(21)', '#1' => 'int']` 形式の**型+長さの要約** を送り、バインドした値 (password hash / session token / email) は流出しません。`sql` には、`?` にしない値（数値や関数の引数の文字列）がそのまま残ります。
 
 `WPPACK_DB_LOG_VALUES=1` 環境変数で生の値 + interpolated SQL を `raw_params` / `interpolated_sql` として追加出力できます (ローカル debug 用。production では設定しないでください)。
 
 #### PSR-14 Event Dispatcher
 
-APM 連携 (OpenTelemetry span, X-Ray subsegment, New Relic segment) 用に PSR-14 イベントを dispatch します。
+APM 連携 (OpenTelemetry span, X-Ray subsegment, New Relic segment) 用に PSR-14 イベントを dispatch します（`psr/event-dispatcher` は別途インストールします）。dispatcher はコンストラクタでだけ渡せるので、db.php ドロップインが作る `$wpdb` では使えません。`DatabaseQueryFailedEvent` は、クエリと変換の失敗で発火し、`elapsedMs` と `rowCount` の代わりに `errorMessage` を持ちます。
 
 ```php
 use Psr\EventDispatcher\EventDispatcherInterface;
@@ -829,7 +874,7 @@ $wpdb = new WPPackWpdb(
 $listener = function (DatabaseQueryCompletedEvent $e) use ($tracer): void {
     $span = $tracer->spanBuilder('db.query')
         ->setAttribute('db.statement', $e->sql)
-        ->setAttribute('db.system', $e->driverName)
+        ->setAttribute('db.role', $e->driverName) // 'writer' か 'reader'
         ->startSpan();
     $span->setAttribute('db.rows_returned', $e->rowCount);
     $span->end(); // elapsedMs は span duration で代替
@@ -843,14 +888,14 @@ Payload も同じ扱いです（`paramsSummary`）。
 環境変数 `WPPACK_DB_SLOW_QUERY_MS` を正の数値に設定すると、その閾値以上 (単位: ms) のクエリが logger の **warning** レベルで記録されます。APM のデフォルトで拾える水準なので、production log pipeline に直接流せます。
 
 ```bash
-WPPACK_DB_SLOW_QUERY_MS=500   # 500ms 超のクエリを warning に昇格
+WPPACK_DB_SLOW_QUERY_MS=500   # 500ms 以上のクエリを warning に昇格
 ```
 
 未設定 / 0 / 非数値の場合はデフォルト動作 (全クエリ `debug`)。
 
 #### SAVEQUERIES の上限
 
-`define('SAVEQUERIES', true)` 下で `$wpdb->queries[]` に記録される件数の上限は環境変数 `WPPACK_DB_QUERIES_MAX` で調整 (デフォルト 10000)。WP-CLI 等の長寿命プロセスで OOM 化する典型的な地雷を防ぎます。
+`define('SAVEQUERIES', true)` 下で `$wpdb->queries[]` に記録される件数の上限は環境変数 `WPPACK_DB_QUERIES_MAX` で調整 (デフォルト 10000、`0` で無制限)。WP-CLI 等の長寿命プロセスで OOM 化する典型的な地雷を防ぎます。
 
 ### 接続耐障害性
 
@@ -864,14 +909,20 @@ WPPACK_DB_SLOW_QUERY_MS=500   # 500ms 超のクエリを warning に昇格
 
 #### Persistent Connection
 
-WP-CLI / キューワーカー等で TCP ハンドシェイクコストが支配的な場合、両 driver の `persistent: true` コンストラクタ引数で persistent connection に opt-in できます。
+WP-CLI / キューワーカー等で TCP ハンドシェイクコストが支配的な場合、両 driver の `persistent: true` コンストラクタ引数で persistent connection に opt-in できます。DSN では指定できません。
 
 ```php
-new MySQLDriver(host: 'localhost', ..., persistent: true);  // 'p:host' に自動変換
-new PostgreSQLDriver(host: 'localhost', ..., persistent: true);  // pg_pconnect を使用
+use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
+use WPPack\Component\Database\Driver\MySQLDriver;
+
+// 'p:localhost' に自動変換
+new MySQLDriver(host: 'localhost', username: 'user', password: 'pass', database: 'mydb', persistent: true);
+
+// pg_pconnect を使用
+new PostgreSQLDriver(host: 'localhost', username: 'user', password: 'pass', database: 'mydb', persistent: true);
 ```
 
-デフォルトは `false` (wpdb 標準の per-request 接続)。`setCompatibleSqlMode()` は checkout 毎に走るので pool から取り出した handle の session state は reset されます。
+デフォルトは `false` (wpdb 標準の per-request 接続)。`MySQLDriver` は接続のたびに `sql_mode` を設定し直すので、pool から取り出した handle でも同じ設定になります。
 
 ### Reader/Writer 分離
 
@@ -879,27 +930,37 @@ new PostgreSQLDriver(host: 'localhost', ..., persistent: true);  // pg_pconnect 
 
 **Read-your-own-writes**: INSERT/UPDATE/DELETE/DDL/BEGIN/SAVEPOINT のいずれかが実行されたリクエストでは、以降の SELECT も writer 固定になります。replication lag 下で「書いた直後に読み出すと古いデータ」を防ぐため、request 終了までの sticky 状態を保持します。
 
+これは `$wpdb` を通ったクエリだけの話です。`DatabaseManager` の `executeStatement()` や `beginTransaction()` は writer に直接届き、sticky にはなりません。その直後に `$wpdb` で読むと、reader に届くことがあります。
+
 長寿命 WP-CLI worker で unit of work を区切りたい場合は `$wpdb->resetReaderStickiness()` を明示呼び出しします。
 
 ### Transaction 深度トラッキング
 
-`BEGIN` / `START TRANSACTION` で 1、開いている `SAVEPOINT` ごとに +1、`COMMIT` / `ROLLBACK` で 0 として、内部的に transaction 深度を追跡します。depth > 0 の状態でさらに `BEGIN` が実行されると MySQL は silently 外側の transaction を commit してしまう footgun があるため、logger に warning を記録します。`$wpdb->getTransactionDepth()` で現在の深度を問い合わせ可能です。
+`BEGIN` / `START TRANSACTION` で 1、開いている `SAVEPOINT` ごとに +1、`COMMIT` / `ROLLBACK` で 0 として、内部的に transaction 深度を追跡します。depth > 0 の状態でさらに `BEGIN` が実行されると MySQL は silently 外側の transaction を commit してしまう footgun があるため、logger に warning を記録します。`$wpdb->getTransactionDepth()` で現在の深度を問い合わせ可能です。数えるのは `$wpdb->query()` を通った文だけです。
 
-### 環境変数一覧
+### 定数と環境変数の一覧
+
+`wp-config.php` で `define()` する定数（db.php ドロップインが読みます。環境変数は読みません）:
+
+| 定数 | 既定値 | 用途 |
+|------|--------|------|
+| `DATABASE_DSN` | - | 書き込み driver の DSN。省略時は `DB_*` 定数から作成 |
+| `DATABASE_READER_DSN` | - | reader driver の DSN。省略時は writer のみ |
+| `DATABASE_DRIVER_ENABLED` | `true` | `false` でドロップインを無効にする |
+
+環境変数:
 
 | 変数 | 既定値 | 用途 |
 |------|--------|------|
-| `DATABASE_DSN` | - | 書き込み driver の DSN。db.php drop-in が参照 |
-| `DATABASE_READER_DSN` | - | reader driver の DSN。省略時は writer のみ |
 | `WPPACK_DB_LOG_VALUES` | `0` | `1`/`true` で生パラメータ + interpolated SQL を logger に出す (**dev 限定**) |
 | `WPPACK_DB_SLOW_QUERY_MS` | - | 正数値で設定した ms 以上のクエリを warning に昇格 |
-| `WPPACK_DB_QUERIES_MAX` | `10000` | SAVEQUERIES 下での `$wpdb->queries[]` 保持上限 |
-| `WPPACK_TEST_DB_PORT` | `3306` | テスト用 MySQL port (CI matrix で使用) |
-| `WPPACK_TEST_DB_HOST` | `192.168.70.76:3306` | テスト用 MySQL の `host:port`。`WPPACK_TEST_DB_PORT` より優先。`bin/test-services env` がコンテナの IP を出力 |
+| `WPPACK_DB_QUERIES_MAX` | `10000` | SAVEQUERIES 下での `$wpdb->queries[]` 保持上限。`0` で無制限 |
+| `WPPACK_TEST_DB_PORT` | `3307` | テスト用 MySQL port (CI では `3306`) |
+| `WPPACK_TEST_DB_HOST` | `127.0.0.1:` + 上の port | テスト用 MySQL の `host:port`。`WPPACK_TEST_DB_PORT` より優先。`bin/test-services env` がコンテナの IP を出力 |
 
 ### Aurora DSQL 固有の運用
 
-- **IAM トークン:** `async-aws/core` の SigV4 presign で接続のたびに生成。検査されるのは接続時だけ。
+- **IAM トークン:** ドライバを作るときに `async-aws/core` の SigV4 presign で生成し、接続するときに期限まで 2 分を切っていれば作り直す。検査されるのは接続時だけ。
 - **再接続:** DSQL は 60 分でセッションを切断するため、55 分を過ぎるとトランザクションの外で接続し直す。トランザクション中には切断しない。
 - **トランザクションの上限:** 1 トランザクションで変更できるのは 3,000 行、合計 10 MiB、時間は 5 分まで。大量の更新や削除は分割する。
 - **そのほかの制限:** テーブル数（1,000）、値や行のサイズ、インデックスなどの上限と、MySQL との動作の違いは [Aurora DSQL の制限事項](./aurora-dsql-database.md#制限事項)を参照。
@@ -907,8 +968,8 @@ new PostgreSQLDriver(host: 'localhost', ..., persistent: true);  // pg_pconnect 
 
 ### RDS Data API 固有の制約
 
-- **レスポンスサイズ:** Data API は 1 API コール当たり ~1 MB に固定的に制限されています。ページング API は無く、大量 SELECT は SQL の `LIMIT` / keyset pagination で事前に抑える必要があります。`DataApiDriverTrait` は 5000 行を超える応答を検出すると logger に warning を出します。
-- **エラー分類:** AWS 側の例外 (Throttling / Timeout / ExpiredToken / InvalidSignature) を `DriverThrottledException` / `DriverTimeoutException` / `CredentialsExpiredException` に分類して throw します。caller が safe-to-retry / auth refresh / fatal を区別できます。
+- **レスポンスサイズ:** Data API は 1 API コール当たり ~1 MB に固定的に制限されています。ページング API は無く、大量 SELECT は SQL の `LIMIT` / keyset pagination で事前に抑える必要があります。
+- **エラー分類:** AWS 側の例外 (Throttling / Timeout / ExpiredToken / InvalidSignature など) を `DriverThrottledException` / `DriverTimeoutException` / `CredentialsExpiredException` に分類して throw します（`Connection` 経由では `QueryException::getPrevious()`）。caller が safe-to-retry / auth refresh / fatal を区別できます。
 - **`lastInsertId()`:** Data API の呼び出しはトランザクション外では毎回別のセッションになります。MySQLDataApiDriver は INSERT の応答にある `generatedFields` を返します。Aurora PostgreSQL の応答にはこれが無いため、トランスレータが `INSERT` に付ける `RETURNING` の値を返します。トランスレータを通さない `INSERT` では 0 になります。
 
 ### Translator キャッシュ
@@ -918,19 +979,23 @@ new PostgreSQLDriver(host: 'localhost', ..., persistent: true);  // pg_pconnect 
 ```php
 use WPPack\Component\Database\Translator\CachedQueryTranslator;
 use WPPack\Component\Database\Bridge\PostgreSQL\Translator\PostgreSQLQueryTranslator;
+use WPPack\Component\Database\Connection;
 
 $translator = new CachedQueryTranslator(
     new PostgreSQLQueryTranslator($driver),
     capacity: 256,
 );
+$connection = new Connection($driver, translator: $translator);
 ```
 
-throw された例外もキャッシュされるため、同じ parse failure に対して何度も parser を回しません。DDL 発行後にキャッシュを無効化したい場合は `$translator->clear()`。
+throw された例外もキャッシュされるため、同じ parse failure に対して何度も parser を回しません。DDL（`CREATE` / `ALTER` / `DROP` / `RENAME` / `TRUNCATE`）はキャッシュせず、通るたびにキャッシュを空にします。別のプロセスがスキーマを変えたときは `$translator->clear()` を呼びます。ドライバや db.php ドロップインは自動では使わないので、`Connection` か `WPPackWpdb` の `translator` に渡してください。
 
 ## 依存関係
 
 ### 必須
 - `wppack/dsn` — DSN パーサー
+- `psr/log` — ロガーのインターフェース
+- WordPress 7.2+
 
 ### 推奨
 - **Hook コンポーネント** — Attribute ベースのフック登録

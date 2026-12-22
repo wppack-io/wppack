@@ -312,6 +312,7 @@ define('WPPACK_CACHE_ENABLED', false);
 `WPPACK_CACHE_HASH_ALLOPTIONS=true` を設定すると、WordPress の `alloptions`（自動読み込みされる全オプション）を Redis の HASH データ型で管理します。`notoptions` と、マルチサイトのネットワークオプションのキャッシュも対象です:
 
 - **メリット**: オプション単位の更新が可能になり、メモリ効率と書き込みパフォーマンスが向上
+- **制限**: HASH で書き込まれるのは、自動読み込みのオプションを更新・削除したときです。キャッシュが空のとき、WordPress は `alloptions` を `wp_cache_add()` で保存し、これは通常の文字列になるため、それまでは効果がありません。Predis では、その文字列を HASH として読むと例外になります。このオプションには ext-redis か Relay を使ってください
 - **要件**: アダプタが `HashableAdapterInterface` を実装していること（Redis のアダプタはすべて対応）
 
 ## 関連ドキュメント

@@ -1,5 +1,7 @@
 # OAuthSecurity
 
+[English](../../../components/security/oauth-security.md) | 日本語
+
 OAuth 2.0 / OpenID Connect 認証ブリッジ
 
 ## 概要
@@ -9,9 +11,9 @@ OAuth 2.0 / OpenID Connect 認証ブリッジ
 | パッケージ名 | `wppack/oauth-security` |
 | 名前空間 | `WPPack\Component\Security\Bridge\OAuth\` |
 | レイヤー | Abstraction（Bridge） |
-| 依存 | `wppack/security`, `firebase/php-jwt` |
+| 主な依存 | `wppack/security`, `firebase/php-jwt` |
 
-外部 IdP による OAuth 2.0 / OpenID Connect SSO 認証を WPPack Security コンポーネントに統合する Bridge パッケージです。19 種の専用プロバイダーと Generic OIDC プロバイダーをサポートし、`firebase/php-jwt` を使用した ID トークン検証と自前の OAuth/OIDC フロー実装を組み合わせています。
+外部 IdP による OAuth 2.0 / OpenID Connect SSO 認証を WPPack Security コンポーネントに統合する Bridge パッケージです。18 種の専用プロバイダーと Generic OIDC プロバイダーをサポートし、`firebase/php-jwt` を使用した ID トークン検証と自前の OAuth/OIDC フロー実装を組み合わせています。
 
 ## インストール
 
@@ -52,6 +54,10 @@ $configuration = new OAuthConfiguration(
 | `endSessionEndpoint` | `?string` | `null` | ログアウトエンドポイント |
 | `pkceEnabled` | `bool` | `true` | PKCE の有効化 |
 
+`scopes` の既定値はプロバイダーにかかわらず `['openid', 'email', 'profile']` です。GitHub、Discord、Facebook、Amazon、Apple などスコープの異なるプロバイダーでは、`scopes` を明示するか、空配列 `[]` を渡してください。空配列のときは、プロバイダーの既定のスコープを使います。
+
+専用プロバイダーのエンドポイントと issuer は組み込みの値で決まり、`OAuthConfiguration` に指定した値があればそれを優先します。
+
 ## プロバイダー
 
 ### ProviderInterface
@@ -59,8 +65,29 @@ $configuration = new OAuthConfiguration(
 各 IdP の差異を吸収するインターフェースです:
 
 ```php
-use WPPack\Component\Security\Bridge\OAuth\Provider\ProviderInterface;
+interface ProviderInterface
+{
+    public static function definition(): ProviderDefinition;
+    public function getAuthorizationUrl(string $state, string $nonce, ?string $codeChallenge = null, string $codeChallengeMethod = 'S256'): string;
+    public function getTokenEndpoint(): string;
+    public function getUserInfoEndpoint(): ?string;
+    public function getJwksUri(): ?string;
+    public function getIssuer(): ?string;
+    public function getEndSessionEndpoint(): ?string;
+
+    /**
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    public function normalizeUserInfo(array $data): array;
+    public function supportsOidc(): bool;
+
+    /** @param array<string, mixed> $claims */
+    public function validateClaims(array $claims): void;
+}
 ```
+
+OIDC 対応のプロバイダーでトークンレスポンスに ID トークンがあるときは、その ID トークンのクレームを使います。それ以外は UserInfo エンドポイントを呼び、`normalizeUserInfo()` で標準のクレーム名に変換します。
 
 ### GoogleProvider
 
@@ -77,7 +104,7 @@ $provider = new GoogleProvider(
 
 | パラメータ | 型 | 説明 |
 |-----------|------|------|
-| `hostedDomain` | `null\|string\|list<string>` | `null`: 全アカウント許可、`string`: 単一ドメイン制限、`array`: 複数ドメイン |
+| `hostedDomain` | `null\|string\|list<string>` | `null`: 全アカウント許可、`string`: 単一ドメイン制限、`list<string>`: 複数ドメイン（`hd` パラメータには先頭のドメインを使う） |
 
 - OIDC 対応: `supportsOidc() = true`
 - RP-Initiated Logout: 非対応（`getEndSessionEndpoint() = null`）
@@ -97,7 +124,7 @@ $provider = new EntraIdProvider(
 ```
 
 - OIDC 対応、RP-Initiated Logout 対応
-- テナント ID からエンドポイントを自動構築
+- テナント ID からエンドポイントを自動構築。`tenantId` は GUID、`common`、`organizations`、`consumers` のいずれかで、それ以外は `InvalidArgumentException`
 - `common` / `organizations` では、ID トークンの issuer はサインインしたユーザーのテナントになります。issuer を `https://login.microsoftonline.com/{tenantid}/v2.0` とし、`IdTokenValidator` がトークンの `tid` クレーム（GUID）を `{tenantid}` に入れて照合します。`consumers` の issuer は Microsoft の個人アカウント用テナント（`9188040d-6c67-4c5b-b112-36a304b66dad`）です
 - Microsoft の JWKS の鍵には `alg` がないため、`IdTokenValidator` は `alg` のない鍵を RS256 として扱います
 - `prompt=select_account` をデフォルトで追加
@@ -111,7 +138,9 @@ $provider = new GitHubProvider(configuration: $configuration);
 ```
 
 - OAuth 2.0（OIDC 非対応）
+- 既定のスコープ（`scopes: []` のとき）: `read:user`, `user:email`
 - `/user` API でユーザー情報を取得、OIDC 標準クレームに正規化
+- PKCE の `code_challenge` は送らない
 
 ### AppleProvider
 
@@ -122,6 +151,7 @@ $provider = new AppleProvider(configuration: $configuration);
 ```
 
 - OIDC 対応、`response_mode=form_post`
+- 既定のスコープ（`scopes: []` のとき）: `openid`, `email`, `name`
 - ユーザー情報は ID トークンから取得（UserInfo エンドポイントなし）
 
 ### DiscordProvider
@@ -133,7 +163,7 @@ $provider = new DiscordProvider(configuration: $configuration);
 ```
 
 - OAuth 2.0（OIDC 非対応）
-- デフォルトスコープ: `identify`, `email`
+- 既定のスコープ（`scopes: []` のとき）: `identify`, `email`
 - アバター URL を自動構築
 
 ### FacebookProvider
@@ -145,7 +175,8 @@ $provider = new FacebookProvider(configuration: $configuration);
 ```
 
 - OAuth 2.0（OIDC 非対応）、Graph API v21.0
-- デフォルトスコープ: `email`, `public_profile`
+- 既定のスコープ（`scopes: []` のとき）: `email`, `public_profile`
+- PKCE の `code_challenge` は送らない
 
 ### SlackProvider
 
@@ -166,7 +197,7 @@ $provider = new LineProvider(configuration: $configuration);
 ```
 
 - OIDC 対応
-- `userId` → `sub`、`displayName` → `name` に正規化
+- ID トークンがないときは `/v2/profile` を使い、`userId` → `sub`、`displayName` → `name` に正規化
 
 ### ドメインベースプロバイダー
 
@@ -189,7 +220,13 @@ $provider = new OktaProvider(
 | `KeycloakProvider` | `keycloak.example.com/realms/myrealm` |
 | `CognitoProvider` | `your-domain.auth.us-east-1.amazoncognito.com` |
 
-すべて OIDC 対応、Discovery Document による動的エンドポイント取得にも対応。
+すべて OIDC 対応です。Discovery Document のエンドポイントを使う場合は、`getDiscoveryUrl()` の URL を `OidcDiscovery` で取得して、コンストラクタの `discoveryDocument` か `setDiscoveryDocument()` に渡します。プロバイダーが自動で取得することはありません:
+
+```php
+$provider->setDiscoveryDocument($discovery->discover($provider->getDiscoveryUrl()));
+```
+
+Google、Entra ID、Microsoft、Yahoo、Yahoo! JAPAN、d アカウントのプロバイダーも同じ方法に対応しています（Google の URL は定数 `GoogleProvider::DISCOVERY_URL`）。
 
 ### GenericOidcProvider
 
@@ -236,6 +273,7 @@ $provider = new DAccountProvider(configuration: $configuration);
 
 - OIDC 対応
 - Discovery URL: `https://conf.uw.docomo.ne.jp/.well-known/openid-configuration`
+- JWKS URI の組み込み値はないため、上記の Discovery Document を渡すか、`OAuthConfiguration` の `jwksUri` を指定する（どちらもないと ID トークンの検証に失敗する）
 
 ### AmazonProvider
 
@@ -246,7 +284,7 @@ $provider = new AmazonProvider(configuration: $configuration);
 ```
 
 - OAuth 2.0（OIDC 非対応）
-- デフォルトスコープ: `profile`
+- 既定のスコープ（`scopes: []` のとき）: `profile`
 - `user_id` → `sub` に正規化
 
 ### MicrosoftProvider
@@ -283,7 +321,12 @@ $def->defaultScopes;  // ['openid', 'email', 'profile']
 
 // プロバイダークラスを取得
 $class = ProviderRegistry::providerClass('google'); // GoogleProvider::class
+
+// プロバイダー識別子の一覧
+$types = ProviderRegistry::types(); // ['amazon', 'apple', ...]
 ```
+
+存在しない識別子に対して、`definition()` と `providerClass()` は `null` を返します。
 
 `ProviderDefinition` のプロパティ:
 
@@ -294,7 +337,8 @@ $class = ProviderRegistry::providerClass('google'); // GoogleProvider::class
 | `dropdownLabel` | `string` | ドロップダウン用表示名（`Google`, `Microsoft Entra ID` 等） |
 | `oidc` | `bool` | OIDC 対応かどうか |
 | `requiredFields` | `list<string>` | 追加必須フィールド（`['domain']`, `['tenant_id']` 等） |
-| `defaultScopes` | `list<string>` | デフォルトスコープ |
+| `optionalFields` | `list<string>` | 追加の任意フィールド（Google の `['hosted_domain']`） |
+| `defaultScopes` | `list<string>` | デフォルトスコープ（OAuth Login プラグインが使用） |
 
 ## 認証フロー
 
@@ -317,15 +361,17 @@ OAuthAuthenticator::authenticate()
     ↓ code → token 交換（TokenExchanger）
     ↓ ID Token 検証（IdTokenValidator + JwksProvider）
     ↓ OAuthResponseReceivedEvent ディスパッチ
-    ↓ OAuthUserResolver でユーザー解決
 SelfValidatingPassport を返却
     ↓
 OAuthAuthenticator::createToken()
+    ↓ OAuthUserResolver でユーザー解決
     ↓
 OAuthAuthenticator::onAuthenticationSuccess()
+    ↓ state に保存した returnTo への RedirectResponse を返す
+AuthenticationManager
     ↓ wp_clear_auth_cookie() で既存セッションクリア
-    ↓ wp_set_auth_cookie() でセッション確立
-    ↓ state に保存した returnTo にリダイレクト
+    ↓ wp_set_auth_cookie() でセッション確立、wp_login を発火
+    ↓ リダイレクトを送信
 ```
 
 token endpoint・JWKS・ID トークン・UserInfo・クロスサイトリダイレクトの実行時エラーは、致命的エラーではなく認証失敗（`AuthenticationException`）として扱います。
@@ -347,7 +393,8 @@ OAuthAuthenticator::authenticate()
     ↓ auto-submit フォームで sub.example.com/oauth/verify に POST
 OAuthAuthenticator（sub.example.com）
     ↓ supports() → true（POST + _wppack_oauth_token）
-    ↓ トークン検証 + sub.example.com のバインディング Cookie を照合 → user 取得 → wp_set_auth_cookie()
+    ↓ トークン検証 + sub.example.com のバインディング Cookie を照合 → user 取得
+    ↓ AuthenticationManager が wp_set_auth_cookie() でセッション確立
     ↓ returnTo にリダイレクト
 ```
 
@@ -363,16 +410,31 @@ use WPPack\Component\Security\Bridge\OAuth\OAuthEntryPoint;
 $entryPoint = new OAuthEntryPoint(
     provider: $provider,
     configuration: $configuration,
-    stateStore: $stateStore,
+    stateStore: $stateStore,         // OAuthStateStore
+    authSession: $authSession,       // AuthenticationSession
+    request: $request,
 );
 
 // IdP にリダイレクト（処理は戻らない）
 $entryPoint->start(returnTo: admin_url());
 
-// ログイン URL のみ取得（リダイレクトしない）
+// ログイン URL のみ取得（リダイレクトしない）。出力の前に呼ぶ
 $loginUrl = $entryPoint->getLoginUrl(returnTo: admin_url());
-echo '<a href="' . esc_attr($loginUrl) . '">OAuth ログイン</a>';
 ```
+
+`start()` と `getLoginUrl()` は、state を保存し、ブラウザに結び付けの Cookie を付けることがあるので、ページを出力する前に呼んでください。ログインのリンクを置くときは、リンク先で認可リクエストを始めるルート（`OAuthAuthorizeController`）を指します。プロバイダーの Discovery に失敗した場合、`start()` は `wp-login.php?oauth_error=1` にリダイレクトし、`getLoginUrl()` は `RuntimeException` をスローします。
+
+### コントローラー
+
+ルートに割り当てるコントローラーです。どれも引数なしで呼び出し、`Response` を返します。
+
+| コントローラー | 役割 |
+|---|---|
+| `OAuthAuthorizeController` | IdP の認可 URL にリダイレクトする。`return_to` クエリで戻り先を、`link=1` と `_wpnonce` で紐付けを指定する |
+| `OAuthCallbackController` | コールバックを `AuthenticationManager` に渡す |
+| `OAuthVerifyController` | クロスサイトトークンの検証を `AuthenticationManager` に渡す |
+
+コールバックと verify のパスは、`OAuthAuthenticator` の `callbackPath` / `verifyPath` と合わせてください。比較にはサイトのディレクトリを除いたパス（`SitePath`）を使うので、`https://example.com/blog` のようなサブディレクトリのサイトでも `/oauth/callback` と書きます。
 
 #### SSO 専用構成（onLoginInit）
 
@@ -399,7 +461,7 @@ final class SsoOnlyLogin
 |--------|------|
 | `login_init` アクション | `wp-login.php` への GET アクセスを IdP にリダイレクト |
 
-`$_GET['action']` がある場合（`logout`, `lostpassword` 等）はリダイレクトをスキップし、WordPress 標準フローを維持します。`?oauth_error` がある場合もリダイレクトせず、失敗したログインのエラーを表示します。
+`$_GET['action']` がある場合（`logout`, `lostpassword` 等）はリダイレクトをスキップし、WordPress 標準フローを維持します。`?oauth_error` がある場合もリダイレクトせず、失敗したログインのエラーを表示します。`?loggedout`（IdP のセッションですぐに再ログインするのを防ぐため）と `?interim-login`（セッション切れのモーダル）でもリダイレクトしません。ログイン中のユーザーは、`?reauth` があるときだけリダイレクトします。
 
 `login_url` フィルターは登録しません。ページ上のログインリンクを描画するたびに認可リクエストを発行すると、state の保存とバインディング Cookie の発行がページ描画のたびに起きるためです。ログインリンクは `wp-login.php` を指したままで、アクセス時に `login_init` で IdP にリダイレクトします。
 
@@ -419,6 +481,8 @@ $authenticator = new OAuthAuthenticator(
     tokenExchanger: $tokenExchanger,
     userResolver: $userResolver,
     dispatcher: $eventDispatcher,
+    blogContext: $blogContext,               // BlogContextInterface
+    userRepository: $userRepository,         // UserRepositoryInterface
     callbackPath: '/oauth/callback',        // コールバックパス
     idTokenValidator: $idTokenValidator,     // OIDC の場合
     jwksProvider: $jwksProvider,             // OIDC の場合
@@ -428,44 +492,51 @@ $authenticator = new OAuthAuthenticator(
 );
 ```
 
-- `supports()`: GET（クエリ）または POST（`response_mode=form_post`、Apple）の `code` + `state` パラメータで `callbackPath` に一致、または POST + `_wppack_oauth_token` で `verifyPath` に一致
+- `supports()`: GET（クエリ）または POST（`response_mode=form_post`、Apple）の `code` + `state`（エラー時は `error` + `state`）パラメータで `callbackPath` に一致、または POST + `_wppack_oauth_token` で `verifyPath` に一致
 - `authenticate()`: state 検証 → ブラウザバインディング検証 → code→token 交換 → ID Token 検証 → ユーザー解決
-- `onAuthenticationSuccess()`: セッション確立 + state に保存した returnTo へリダイレクト
-- `onAuthenticationFailure()`: `wp-login.php?oauth_error=1` にリダイレクト
+- `onAuthenticationSuccess()`: state に保存した returnTo へのリダイレクトを返す（セッションは `AuthenticationManager` が確立）
+- `onAuthenticationFailure()`: `wp-login.php?oauth_error=1` にリダイレクト（紐付けの失敗では戻り先に `oauth_link_error=1` を付ける）
 
 ### BrowserBinding
 
 Security コンポーネントの `WPPack\Component\Security\Authentication\BrowserBinding` を使い、認可リクエストを開始したブラウザに結び付けます（SAML ブリッジと共通、Cookie 名は `OAuthEntryPoint::BINDING_COOKIE_NAME`）。state だけでは「このサイトが発行したリクエストである」ことしか示せず、攻撃者が自分で開始したログインのコールバック URL を被害者に開かせると、被害者が攻撃者のアカウントでログインしてしまいます（ログイン CSRF）。
 
-ログイン開始時にランダムな値の Cookie（`wppack_oauth_binding`、HttpOnly、セッション Cookie）を発行し、そのハッシュを state と一緒に保存します。コールバック（クロスサイトの場合は verify）では、同じ Cookie が届いた場合だけログインを完了します。既に Cookie があるブラウザでは値を再利用するため、複数のタブで開始したログインも完了します。HTTPS のサイトでは `SameSite=None` です。Apple の form_post コールバックや、マルチサイトのメインサイトからサブサイトへの POST でも Cookie を送るためです。
+ログイン開始時にランダムな値の Cookie（`wppack_oauth_binding`、HttpOnly、セッション Cookie）を発行し、そのハッシュを state と一緒に保存します。コールバック（クロスサイトの場合は verify）では、同じ Cookie が届いた場合だけログインを完了します。既に Cookie があるブラウザでは値を再利用するため、複数のタブで開始したログインも完了します。HTTPS のサイトでは `SameSite=None` です。Apple の form_post コールバックや、マルチサイトのメインサイトからサブサイトへの POST でも Cookie を送るためです。HTTPS でないサイトでは、こうした別オリジンからの POST に Cookie が付かないので、該当するログインはブラウザに結び付けずに受け付けます（ログイン CSRF は防げません。本番は HTTPS にしてください）。紐付けは常に結び付けが必要なので、この場合は失敗します。
 
 ### OAuthLogoutHandler
 
-OIDC RP-Initiated Logout（RFC）に対応:
+OIDC RP-Initiated Logout に対応:
 
 ```php
 use WPPack\Component\Security\Bridge\OAuth\OAuthLogoutHandler;
 
 $logoutHandler = new OAuthLogoutHandler(
     provider: $provider,
-    configuration: $configuration,
+    authSession: $authSession,
     redirectAfterLogout: home_url(),
 );
 
-// RP-Initiated Logout（IdP にリダイレクト）またはローカルログアウト
-$logoutHandler->initiateLogout(
+// ローカルログアウトを行い、IdP のログアウト URL を返す（非対応のプロバイダーでは null）
+$url = $logoutHandler->initiateLogout(
     idToken: $savedIdToken,
     returnTo: home_url(),
 );
+
+if ($url !== null) {
+    wp_redirect($url);
+    exit;
+}
 
 // ローカルログアウトのみ
 $logoutHandler->handleLocalLogout();
 
 // RP-Initiated Logout 対応チェック
 if ($logoutHandler->supportsRemoteLogout()) {
-    // IdP ログアウト URL を表示
+    // IdP からもログアウトすることを表示
 }
 ```
+
+`initiateLogout()` はリダイレクトを行いません。呼び出し側で、返された URL へリダイレクトしてください。
 
 ### OAuthTokenBadge
 
@@ -507,37 +578,47 @@ final class OAuthAuditListener
 OAuth のサブジェクト ID とクレームから WordPress ユーザーを解決するインターフェースです:
 
 ```php
-use WPPack\Component\Security\Bridge\OAuth\UserResolution\OAuthUserResolverInterface;
-
 interface OAuthUserResolverInterface
 {
     /**
      * @param array<string, mixed> $claims
      */
     public function resolveUser(string $subject, array $claims): \WP_User;
+
+    /**
+     * ログイン中のユーザーが始めた紐付け
+     *
+     * @param array<string, mixed> $claims
+     */
+    public function linkUser(\WP_User $user, string $subject, array $claims): \WP_User;
 }
 ```
 
 ### OAuthUserResolver（デフォルト実装）
 
 ```php
+use WPPack\Component\Security\Authentication\ExistingUserLinking;
 use WPPack\Component\Security\Bridge\OAuth\UserResolution\OAuthUserResolver;
 
 $userResolver = new OAuthUserResolver(
     providerName: 'google',               // プロバイダー名（meta key に使用）
-    autoProvision: true,                   // JIT プロビジョニング
-    defaultRole: 'subscriber',             // 新規ユーザーのデフォルトロール
+    userRepository: $userRepository,       // UserRepositoryInterface
+    sanitizer: $sanitizer,                 // Sanitizer
+    autoProvision: true,                   // JIT プロビジョニング（デフォルト: false）
     emailClaim: 'email',                   // メールアドレスクレーム
     firstNameClaim: 'given_name',          // 名クレーム（OIDC 標準）
     lastNameClaim: 'family_name',          // 姓クレーム（OIDC 標準）
     displayNameClaim: 'name',              // 表示名クレーム
-    roleMapping: [                         // ロールマッピング
-        'admin' => 'administrator',
-        'editor' => 'editor',
-    ],
-    roleClaim: 'role',                     // ロールクレーム名
+    dispatcher: $eventDispatcher,          // プロビジョニングのイベント用
+    existingUserLinking: ExistingUserLinking::VerifiedEmail,
 );
 ```
+
+`firstNameClaim`、`lastNameClaim`、`displayNameClaim` に `null` を渡すと、その項目を保存・同期しません。
+
+ログインのたびに、名、姓、表示名をクレームに合わせて更新します。メールアドレスは、ユーザーの作成時にだけ設定します。すべてのクレームをユーザーメタ `_wppack_oauth_claims_{providerName}` に JSON で、プロバイダー名を `_wppack_sso_provider` に保存します。
+
+クレームから WordPress のロールは設定しません。新規ユーザーのロールは WordPress の「新規ユーザーのデフォルト権限グループ」（`default_role`）です。クレームに応じてロールを割り当てるには、保存されたクレームを使う [Role Provisioning プラグイン](../../plugins/role-provisioning-plugin.md)を使ってください。
 
 ### サブジェクト ID バインディング
 
@@ -580,8 +661,14 @@ $userResolver = new OAuthUserResolver(
 
 ```php
 use WPPack\Component\Security\Bridge\OAuth\Multisite\CrossSiteRedirector;
+use WPPack\Component\Site\BlogContext;
+use WPPack\Component\Site\SiteRepository;
+use WPPack\Component\Transient\SiteTransientManager;
 
 $redirector = new CrossSiteRedirector(
+    blogContext: new BlogContext(),
+    siteRepository: new SiteRepository(),
+    transientManager: new SiteTransientManager(),
     allowedHosts: ['main.example.com', 'sub.example.com'],
     verifyPath: '/oauth/verify',
 );
@@ -595,13 +682,16 @@ $authenticator = new OAuthAuthenticator(
 SAML Bridge の `CrossSiteRedirector` と同じパターンですが、SAMLResponse の代わりに HMAC 署名付きワンタイムトークンを使用します:
 
 - `redirect()`: ワンタイムトークン生成（`wp_hash()` + サイトトランジェント保存、ログインのバインディングのハッシュ付き）→ auto-submit フォーム
-- `verifyToken($token, $request)`: サイトトランジェントからトークン取得・削除（ワンタイム）→ HMAC 検証 → リクエストのバインディング Cookie を照合 → user ID 返却
+- `verify($token, $request)`: サイトトランジェントからトークン取得・削除（ワンタイム、有効期限 120 秒）→ HMAC 検証 → リクエストのバインディング Cookie を照合 → `CrossSiteLogin`（ユーザー ID と、紐付けの場合はサブジェクト ID とクレーム）を返却。無効なら `null`
+- `verifyToken($token, $request)`: `verify()` と同じ検証を行い、ユーザー ID だけを返却
+- `needsRedirect($url)`: URL のホストが現在のサイトと違うか
+
+リダイレクト先のホストは、`allowedHosts` にあるものと、マルチサイトに登録されたサイトのドメインだけを許可します。それ以外は認証失敗になります。
 
 トークンはメインサイトが発行し、サブサイトが検証するため、ネットワーク共有のサイトトランジェント（`SiteTransientManager`）に保存します。
-- `isHostAllowed()`: `allowedHosts` + multisite `get_sites()` チェック
 
 > [!NOTE]
-> リダイレクト先 URL は常に HTTPS が強制されます。`.local` / `.localhost` ドメインは自動許可されません。
+> リダイレクト先 URL は HTTPS にします。http を使うのは、戻り先が http で、現在のサイトも HTTPS でないときだけです。`.local` / `.localhost` ドメインは自動許可されません。
 
 ## PKCE (Proof Key for Code Exchange)
 
@@ -653,6 +743,8 @@ $newTokenSet = $refresher->refresh(
 );
 ```
 
+省略可能な引数 `scopes` で、要求するスコープを絞れます。レスポンスにリフレッシュトークンがなければ `getRefreshToken()` は `null` です。ログイン時のトークンは Bridge では保存しないので、必要なら `OAuthResponseReceivedEvent` で保存してください。
+
 ### IdTokenValidator
 
 `firebase/php-jwt` を使用して ID トークンの署名とクレームを検証します:
@@ -670,7 +762,7 @@ $claims = $validator->validate(
 );
 ```
 
-検証項目: `iss`, `aud`, `exp`, `iat`, `nonce`, `azp`
+検証項目: `iss`, `aud`, `exp`, `iat`（5 分を超える未来を拒否）, `nonce`, `azp`（`aud` が複数のとき）。失敗すると `RuntimeException` をスローします。
 
 ### OidcDiscovery / JwksProvider
 
@@ -740,7 +832,7 @@ $configuration = new OAuthConfiguration(
     clientSecret: 'your-github-client-secret',
     redirectUri: 'https://example.com/oauth/callback',
     scopes: ['read:user', 'user:email'],
-    pkceEnabled: false,  // GitHub は PKCE 非対応
+    pkceEnabled: false,  // GitHubProvider は code_challenge を送らない
 );
 
 $provider = new GitHubProvider(
@@ -765,40 +857,49 @@ GitHub Settings での設定:
 | トークン偽造 | ID Token の署名検証（JWKS） | `IdTokenValidator` |
 | リプレイ攻撃 | nonce 検証 + state ワンタイム消費 | `OAuthAuthenticator` |
 | オープンリダイレクト | 同一オリジンチェック + `wp_validate_redirect()` | `OAuthAuthenticator` |
-| アカウント乗っ取り | サブジェクト ID バインディング。既存ユーザーとの紐付けは検証済みメールアドレスだけ | `OAuthUserResolver` |
+| アカウント乗っ取り | サブジェクト ID バインディング。既存ユーザーとの紐付けは、既定では検証済みメールアドレスだけ | `OAuthUserResolver` |
 | XSS / プロフィール改ざん | クレームのサニタイズ（`sanitize_text_field()` / `sanitize_email()`） | `OAuthUserResolver` |
-| セッション固定 | 認証成功時に既存セッションクリア→再発行 | `OAuthAuthenticator` |
+| セッション固定 | 認証成功時に既存セッションクリア→再発行 | `AuthenticationManager` |
 | 情報漏洩（エラーメッセージ） | 全コンポーネントでエラーメッセージ汎用化 | `JwksProvider`, `OidcDiscovery`, `IdTokenValidator`, `TokenExchanger`, `TokenRefresher` |
 | MITM / ダウングレード攻撃 | 全エンドポイントで HTTPS 強制 | `TokenExchanger`, `TokenRefresher`, `OidcDiscovery`, `JwksProvider`, `DiscoveryDocument` |
 | 不正メール形式によるユーザー解決エラー | `filter_var()` によるメール形式検証 | `OAuthUserResolver` |
-| クロスサイト攻撃 | `allowedHosts` + HMAC 署名トークン + HTTPS 強制 | `CrossSiteRedirector` |
+| クロスサイト攻撃 | ホストの許可リスト + HMAC 署名トークン + HTTPS のサイトからは HTTPS だけに送信 | `CrossSiteRedirector` |
 | Workspace ドメイン詐称 | `hd` クレームのサーバーサイド検証 | `GoogleProvider` |
-| プロビジョニング失敗時の情報漏洩防止 | `wp_insert_user()` のエラー詳細を例外に含めず、`wppack_oauth_user_provision_failed` フックで通知 | `OAuthUserResolver` |
+| プロビジョニング失敗時の情報漏洩防止 | `wp_insert_user()` のエラー詳細を例外に含めず、`OAuthUserProvisionFailedEvent` で通知 | `OAuthUserResolver` |
 | ユーザー列挙 | 認証失敗時の一律エラーページ | `onAuthenticationFailure()` |
 
 ## セキュリティイベントフック
 
+WordPress アクションフック:
+
 | フック名 | 発火タイミング | パラメータ |
 |---------|-------------|-----------|
-| `wppack_oauth_authenticated` | 認証成功時（紐付けでは発火しない） | `$subject`, `$claims` |
+| `wppack_oauth_authenticated` | IdP のレスポンスの検証成功時、ユーザー解決の前（紐付けでは発火しない） | `$subject`, `$claims` |
 | `wppack_oauth_authentication_failed` | 認証失敗時 | `$exception` |
-| `wppack_oauth_authentication_error` | トークン/検証エラー時 | `$errorCode`, `$errorDescription` |
-| `wppack_oauth_user_provisioned` | JIT ユーザー作成時 | `$user`, `$subject`, `$claims` |
-| `wppack_oauth_user_provision_failed` | JIT ユーザー作成失敗時 | `$subject`, `$wpError` |
-| `wppack_oauth_user_updated` | 属性同期更新時 | `$user`, `$claims` |
+| `wppack_oauth_authentication_error` | IdP がコールバックでエラーを返したとき | `$errorCode`, `$errorDescription` |
 | `wppack_oauth_cross_site_redirect` | クロスサイトリダイレクト時 | `$targetUrl` |
-| `wppack_oauth_token_refreshed` | トークンリフレッシュ成功時 | `$userId`, `$tokenSet` |
-| `wppack_oauth_logout` | ログアウト実行時 | `$userId`, `$remote` |
+| `wppack_oauth_logout` | `OAuthLogoutHandler::initiateLogout()` の実行時。ローカルログアウトの後なので `$userId` は `0` | `$userId`, `$remote` |
+
+EventDispatcher イベント（`WPPack\Component\Security\Bridge\OAuth\Event\`）:
+
+| イベント | タイミング | 主なメソッド |
+|---------|-------------|-----------|
+| `OAuthResponseReceivedEvent` | IdP のレスポンスの検証成功時、ユーザー解決の前（紐付けでは発行しない） | `getSubject()`, `getClaims()`, `getTokenSet()` |
+| `OAuthUserProvisionedEvent` | JIT ユーザー作成時 | `getUser()`, `getSubject()`, `getClaims()` |
+| `OAuthUserProvisionFailedEvent` | JIT ユーザー作成失敗時 | `getSubject()`, `getError()` |
+| `OAuthUserUpdatedEvent` | 名前や表示名の同期更新時 | `getUser()`, `getClaims()` |
+
+クロスサイト SSO では、コールバックを受けたメインサイトで `OAuthResponseReceivedEvent` と `wppack_oauth_authenticated` は発行されません。ログインが完了するサイトの監査には `wp_login` か `AuthenticationSuccessEvent` を使ってください。
 
 ```php
 // 使用例: 認証イベントのロギング（LoggerInterface を DI またはクロージャ経由で注入）
 add_action('wppack_oauth_authenticated', function (string $subject, array $claims) use ($logger): void {
     $logger->info('OAuth login', ['subject' => $subject, 'email' => $claims['email'] ?? null]);
-});
+}, 10, 2);
 
 add_action('wppack_oauth_authentication_error', function (string $errorCode, string $desc) use ($logger): void {
     $logger->error('OAuth error', ['code' => $errorCode, 'description' => $desc]);
-});
+}, 10, 2);
 ```
 
 ## 依存関係
@@ -806,9 +907,13 @@ add_action('wppack_oauth_authentication_error', function (string $errorCode, str
 ### 必須
 - **wppack/security** — Security コンポーネント（`AuthenticatorInterface`, `Passport`, `Badge` 等）
 - **firebase/php-jwt** ^7.0 — JWT / JWK 処理（ランタイム依存ゼロ）
-
-### 推奨
 - **wppack/event-dispatcher** — `OAuthResponseReceivedEvent` のディスパッチ
 - **wppack/http-foundation** — `Request` オブジェクト
 - **wppack/http-client** — IdP との HTTP 通信
+- **wppack/sanitizer** — クレームのサニタイズ
+- **wppack/site** — ブログコンテキスト、クロスサイト SSO のサイト検索
+- **wppack/transient** — state、クロスサイトトークン、Discovery / JWKS のキャッシュ
+- **wppack/user** — ユーザーの検索・作成・更新
+
+### 推奨
 - **wppack/dependency-injection** — DI コンテナ統合

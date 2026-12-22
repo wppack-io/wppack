@@ -1,4 +1,6 @@
-## Named Hook アトリビュート
+# Routing Named Hook アトリビュート
+
+[English](../../../components/hook/routing.md) | 日本語
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Routing/Subscriber/`
 

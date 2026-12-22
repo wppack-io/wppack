@@ -162,6 +162,9 @@ With `ses` / `ses+api` / `ses+https`, a host other than `default` is used as the
 
 A `ses+smtp` / `ses+smtps` DSN needs the SMTP user name and password of SES.
 
+> [!WARNING]
+> The plugin does not load the `SMTP` class of PHPMailer. Sending with an SMTP DSN (`ses+smtp`, `ses+smtps`, `smtp`, `smtps`) fails with `Class "PHPMailer\PHPMailer\SMTP" not found` unless your code loads `wp-includes/PHPMailer/SMTP.php`. The API transports are not affected.
+
 ## Main classes
 
 ### AmazonMailerPlugin
@@ -433,5 +436,5 @@ The settings page is at **Settings > Mail** in the admin. On multisite, there is
 
 ## Related documentation
 
-- [Mailer component](../ja/components/mailer/README.md) (Japanese)
-- [AmazonMailer component](../ja/components/mailer/amazon-mailer.md) (Japanese)
+- [Mailer component](../components/mailer/README.md)
+- [AmazonMailer component](../components/mailer/amazon-mailer.md)

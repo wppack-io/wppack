@@ -1,18 +1,22 @@
 # Comment コンポーネント
 
+[English](../../components/comment.md) | 日本語
+
 **パッケージ:** `wppack/comment`
 **名前空間:** `WPPack\Component\Comment\`
 **Category:** Content
 
-WordPress コメント関連フックを Named Hook アトリビュートで型安全に利用するためのコンポーネントです。
+WordPress コメントのためのコンポーネントです。
 
 > [!WARNING]
-> このコンポーネントは設計段階です。ソースコードの実装はまだありません。以下は設計仕様として参照してください。
+> このパッケージにはまだクラスがありません。コメント関連の WordPress フックは、Hook コンポーネント（`wppack/hook`）のアトリビュートで利用できます。
 
 ## インストール
 
+コメントのフックをアトリビュートで利用するには、Hook コンポーネントをインストールします。
+
 ```bash
-composer require wppack/comment
+composer require wppack/hook
 ```
 
 ## 基本コンセプト
@@ -22,7 +26,7 @@ composer require wppack/comment
 ```php
 add_filter('comment_text', 'filter_comment_text', 10, 2);
 function filter_comment_text(string $comment_text, ?WP_Comment $comment): string {
-    return wpautop($comment_text);
+    return str_replace('WPPack', '<strong>WPPack</strong>', $comment_text);
 }
 
 add_filter('pre_comment_approved', 'moderate_comment', 10, 2);
@@ -42,20 +46,22 @@ function after_comment_post(int $comment_id, $approved, array $commentdata): voi
 ### After（WPPack）
 
 ```php
-use WPPack\Component\Comment\Attribute\CommentTextFilter;
-use WPPack\Component\Comment\Attribute\PreCommentApprovedFilter;
-use WPPack\Component\Comment\Attribute\CommentPostAction;
+use WPPack\Component\Hook\Attribute\AsHookSubscriber;
+use WPPack\Component\Hook\Attribute\Comment\Action\CommentPostAction;
+use WPPack\Component\Hook\Attribute\Comment\Filter\PreCommentApprovedFilter;
+use WPPack\Component\Hook\Attribute\Filter;
 
+#[AsHookSubscriber]
 class CommentHandler
 {
-    #[CommentTextFilter]
-    public function filterCommentText(string $commentText, ?\WP_Comment $comment): string
+    #[Filter('comment_text')]
+    public function filterCommentText(string $commentText, ?\WP_Comment $comment = null): string
     {
-        return wpautop($commentText);
+        return str_replace('WPPack', '<strong>WPPack</strong>', $commentText);
     }
 
     #[PreCommentApprovedFilter]
-    public function moderateComment(int|string $approved, array $commentdata): int|string
+    public function moderateComment(int|string|\WP_Error $approved, array $commentdata): int|string|\WP_Error
     {
         if (str_contains($commentdata['comment_content'], 'spam')) {
             return 'spam';
@@ -73,18 +79,17 @@ class CommentHandler
 
 ## Hook アトリビュート
 
+コメント関連のアトリビュートは `WPPack\Component\Hook\Attribute\Comment\` にあります。
+
+| アトリビュート | WordPress フック |
+|--------------|----------------|
+| `Filter\PreCommentApprovedFilter` | `pre_comment_approved` |
+| `Action\CommentPostAction` | `comment_post` |
+| `Action\WpInsertCommentAction` | `wp_insert_comment` |
+| `Action\EditCommentAction` | `edit_comment` |
+| `Action\DeleteCommentAction` | `delete_comment` |
+| `Action\TransitionCommentStatusAction` | `transition_comment_status` |
+
+ほかのフックには、汎用の `#[Action]` / `#[Filter]` を使います。
+
 → 詳細は [Hook コンポーネント — Comment](./hook/comment.md) を参照してください。
-
-## WordPress 統合
-
-- **WordPress コメントシステム**との完全な互換性を維持
-- **WordPress ディスカッション設定**（コメント承認、スレッド表示等）と連携
-- **Akismet** などのスパム対策プラグインと共存可能
-- **WordPress のユーザーロールと権限**（`moderate_comments` など）と互換性あり
-- **マルチサイトネットワーク**でのサイトごとのコメント設定に対応
-
-## 依存関係
-
-### 推奨
-- **Mailer コンポーネント** - コメント通知メール送信用
-- **EventDispatcher コンポーネント** - コメントライフサイクルイベント用

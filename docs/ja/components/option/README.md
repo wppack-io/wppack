@@ -1,10 +1,12 @@
 # Option Component
 
+[English](../../../components/option/README.md) | 日本語
+
 **Package:** `wppack/option`
 **Namespace:** `WPPack\Component\Option\`
 **Category:** Data
 
-WordPress オプション API のモダンなオブジェクト指向ラッパーです。シンプルなマネージャークラスによるオプション操作と、オプション関連の WordPress フックの名前付きフックアトリビュートを提供します。
+WordPress オプション API のモダンなオブジェクト指向ラッパーです。シンプルなマネージャークラスによるオプション操作を提供します。オプション関連の WordPress フックの名前付きフックアトリビュートは、Hook コンポーネント（`wppack/hook`）にあります。
 
 ## インストール
 
@@ -83,7 +85,7 @@ $option->update('my_plugin_settings', ['debug' => true]);
 // autoload を制御
 $option->add('my_large_data', $data, false);       // autoload しない
 $option->update('my_setting', 'value', true);       // autoload する
-$option->update('my_setting', 'value');              // autoload を変更しない
+$option->update('my_setting', 'value');              // autoload を変更しない（新規作成時は WordPress が決定）
 
 // 削除
 $option->delete('my_plugin_old_setting');

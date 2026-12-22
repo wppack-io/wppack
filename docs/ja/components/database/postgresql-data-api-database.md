@@ -1,5 +1,7 @@
 # Aurora PostgreSQL Data API Database Bridge
 
+[English](../../../components/database/postgresql-data-api-database.md) | 日本語
+
 **パッケージ:** `wppack/postgresql-data-api-database`
 **名前空間:** `WPPack\Component\Database\Bridge\PostgreSQLDataApi\`
 **Category:** Data
@@ -10,8 +12,9 @@ Aurora PostgreSQL Data API (HTTP) 経由の接続 Bridge。ネイティブ Postg
 
 ```bash
 composer require wppack/postgresql-data-api-database
-composer require async-aws/rds-data-service
 ```
+
+AWS のクライアント（`async-aws/rds-data-service`）と `wppack/postgresql-database` も一緒にインストールされます。後者のために、PHP の `ext-pgsql` 拡張が必要です。
 
 ## DSN 設定
 
@@ -36,7 +39,7 @@ pgsql+dataapi://<cluster-arn>/<database>?secret_arn=<arn>[&region=<region>]
 | host | Cluster ARN |
 | path | database name |
 | `secret_arn` | Secrets Manager ARN (必須) |
-| `region` | AWS region (ARN から自動抽出可) |
+| `region` | AWS region (省略可。省略すると ARN から抽出し、ARN にもなければ `us-east-1`) |
 
 > [!IMPORTANT]
 > `secret_arn` 省略時は `ConnectionException`。
@@ -47,14 +50,25 @@ pgsql+dataapi://<cluster-arn>/<database>?secret_arn=<arn>[&region=<region>]
 |------|-----------|---------------------|
 | `search_path` | ✅ connection-level | ⚠️ transaction-scope のみ |
 | `lastInsertId()` | ✅ | ✅ トランスレータを通した `INSERT` のみ |
-| Cursor / streaming | ✅ | ❌ 1 MB cap |
+| 1 レスポンスの上限 | なし | 約 1 MB |
 | Persistent connection | ✅ `pg_pconnect` | ❌ stateless HTTP |
 
 ### search_path の注意
 
-Data API は HTTP-stateless のため `SET search_path` はコール間で持続しません。schema スコープが必要な場合は、明示的な `transactionId` を伴うトランザクション内で `SET LOCAL search_path TO ...` を実行してください。
+Data API は HTTP-stateless のため `SET search_path` はコール間で持続しません。schema スコープが必要な場合は、トランザクション内で `SET LOCAL search_path TO ...` を実行してください。
 
-SQL の `BEGIN` / `START TRANSACTION`・`COMMIT` / `END`・`ROLLBACK` / `ABORT`（`$wpdb->query()` など）は、Data API のトランザクション API に置き換えます。呼び出しごとに別のセッションで動くため、SQL のままではトランザクションが残らないためです。
+トランスレータは `SET` を取り除くため、`$wpdb->query()` や `DatabaseManager` から実行しても効果がありません。ドライバに直接渡します。
+
+```php
+$driver = $wpdb->getWriter(); // db.php ドロップインの場合
+
+$driver->beginTransaction();
+$driver->executeStatement('SET LOCAL search_path TO "tenant_42"');
+// ... ここでのクエリは tenant_42 スキーマを使う
+$driver->commit();
+```
+
+単独の文として実行した SQL の `BEGIN` / `START TRANSACTION`・`COMMIT`・`ROLLBACK`（`$wpdb->query()` など）は、Data API のトランザクション API に置き換えます。呼び出しごとに別のセッションで動くため、SQL のままではトランザクションが残らないためです。
 
 ### lastInsertId
 
@@ -66,7 +80,6 @@ SQL の `BEGIN` / `START TRANSACTION`・`COMMIT` / `END`・`ROLLBACK` / `ABORT`�
 
 - **1 MB response cap** (pagination なし) — 大 SELECT は `LIMIT` / keyset pagination で分割
 - **Error classification**: Throttling / Timeout / ExpiredToken が専用例外にマップ (`DataApiErrorClassificationTest` 参照)
-- **5000 行超で logger warning**
 
 ## 関連ドキュメント
 

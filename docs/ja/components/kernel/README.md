@@ -1,5 +1,7 @@
 # Kernel コンポーネント
 
+[English](../../../components/kernel/README.md) | 日本語
+
 **パッケージ:** `wppack/kernel`
 **名前空間:** `WPPack\Component\Kernel\`
 **Category:** Substrate (Runtime)
@@ -41,6 +43,8 @@ require $result                   ← WordPress 読み込み（グローバル�
    wp_loaded 以降               ブートフェーズ完了
 ```
 
+`Kernel::create()` を呼ぶのは [Handler コンポーネント](../handler/README.md) です。Handler を使わない場合は、最初の `registerPlugin()` / `registerTheme()` が Kernel インスタンスを生成します。
+
 ## 使い方
 
 ### 基本的な使い方
@@ -65,15 +69,19 @@ Kernel::registerTheme(new MyTheme(__FILE__));
 
 `registerTheme()` も同様に Kernel インスタンスの自動生成と `boot()` のスケジュールを行います。各プラグイン/テーマは互いの存在を意識する必要がありません。
 
+ブート後に `registerPlugin()` を呼ぶと（管理画面でプラグインを有効化したリクエストなど）、有効化・無効化フックだけが登録され、サービスの登録と `boot()` は行われません。ブート後の `registerTheme()` は `KernelAlreadyBootedException` をスローします。
+
 ### コンストラクタオプション
 
 ```php
 $kernel = new Kernel(
-    environment: null,   // null → wp_get_environment_type() で自動取得（未定義時は 'production'）
+    environment: null,   // null → wp_get_environment_type() で自動取得（未設定時は 'production'）
     debug: null,         // null → WP_DEBUG 定数から自動取得（未定義時は false）
-    autoBoot: true,      // true → init (priority 0) で自動 boot()
+    autoBoot: true,      // true → init (priority 0) で共有インスタンスを自動 boot()
 );
 ```
+
+自動ブートの対象は共有インスタンス（`getInstance()` / `create()` が返すもの）だけです。`new Kernel()` で生成したインスタンスは、自分で `boot()` を呼んでください。
 
 `getInstance()` 経由（`registerPlugin` / `registerTheme` 含む）で生成される場合は、すべてデフォルト値（WordPress から自動取得）が使用されます。
 
@@ -83,8 +91,8 @@ $kernel = new Kernel(
 
 ```php
 $kernel = new Kernel(debug: true, autoBoot: false);
-$kernel->addPlugin(new MyPlugin());
-$kernel->addTheme(new MyTheme());
+$kernel->addPlugin(new MyPlugin('/path/to/my-plugin/my-plugin.php'));
+$kernel->addTheme(new MyTheme('/path/to/my-theme/functions.php'));
 
 $container = $kernel->boot();
 ```
@@ -164,16 +172,21 @@ final class MyTheme extends AbstractTheme
 `Kernel::boot()` は以下の順序で処理を実行します：
 
 ```
-1. 全プラグインの register() を呼ぶ
-2. 全テーマの register() を呼ぶ
-3. 全プラグインの getCompilerPasses() を収集し addCompilerPass()
-4. 全テーマの getCompilerPasses() を収集し addCompilerPass()
-5. ContainerBuilder::compile() でコンテナを確定
-6. 全プラグインの boot() を呼ぶ
-7. 全テーマの boot() を呼ぶ
+1. Request サービスを登録
+2. 全プラグインの register() を呼ぶ
+3. 全テーマの register() を呼ぶ
+4. 全プラグインの getCompilerPasses() を収集し addCompilerPass()
+5. 全テーマの getCompilerPasses() を収集し addCompilerPass()
+6. ContainerBuilder::compile() でコンテナを確定
+7. プラグインごとに #[TextDomain] の翻訳を読み込み、boot() を呼ぶ
+8. 全テーマの boot() を呼ぶ
 ```
 
+コンテナには `WPPack\Component\HttpFoundation\Request` が公開サービスとして登録されます。`create($request)` で渡された Request があればそれを、無ければ `Request::createFromGlobals()` の結果を使います。
+
 **プラグインが常にテーマより先に登録・ブートされます。** これにより、テーマはプラグインが登録したサービスをオーバーライドしたり拡張したりできます。
+
+コンパイラーパスは1つのコンテナに対して実行されます。複数のプラグインが同じクラスのパスを返すと、そのパスはプラグインの数だけ実行されます。自作のパスは、複数回実行されても問題ないように実装してください。
 
 ## ガード
 
@@ -192,8 +205,8 @@ $kernel->boot(); // KernelAlreadyBootedException
 ```php
 $kernel = new Kernel();
 $kernel->boot();
-$kernel->addPlugin(new MyPlugin()); // KernelAlreadyBootedException
-$kernel->addTheme(new MyTheme());   // KernelAlreadyBootedException
+$kernel->addPlugin(new MyPlugin($pluginFile)); // KernelAlreadyBootedException
+$kernel->addTheme(new MyTheme($themeFile));    // KernelAlreadyBootedException
 ```
 
 ### ブート前のコンテナ取得防止
@@ -202,6 +215,8 @@ $kernel->addTheme(new MyTheme());   // KernelAlreadyBootedException
 $kernel = new Kernel();
 $kernel->getContainer(); // LogicException
 ```
+
+`getContainer()` を使えるのは `boot()` の完了後です。プラグインやテーマの `boot()` の中では、引数で渡される `$container` を使ってください。
 
 ## 実践例
 
@@ -222,6 +237,9 @@ use WPPack\Component\DependencyInjection\ContainerBuilder;
 use WPPack\Component\DependencyInjection\Container;
 use WPPack\Component\DependencyInjection\ServiceDiscovery;
 use WPPack\Component\DependencyInjection\WordPress\WordPressServiceProvider;
+use WPPack\Component\Hook\DependencyInjection\HookServiceProvider;
+use WPPack\Component\Hook\DependencyInjection\RegisterHookSubscribersPass;
+use WPPack\Component\Hook\HookDiscovery;
 use WPPack\Component\Kernel\AbstractPlugin;
 
 final class MyPlugin extends AbstractPlugin
@@ -230,6 +248,9 @@ final class MyPlugin extends AbstractPlugin
     {
         // WordPress サービスの登録
         $builder->addServiceProvider(new WordPressServiceProvider());
+
+        // フック登録用サービス（Hook コンポーネント）
+        $builder->addServiceProvider(new HookServiceProvider());
 
         // パラメータの設定（AbstractPlugin のパス解決メソッドを利用）
         $builder->setParameter('plugin.dir', $this->getPath());
@@ -246,14 +267,15 @@ final class MyPlugin extends AbstractPlugin
     public function getCompilerPasses(): array
     {
         return [
-            new RegisterHooksPass(),
-            new RegisterShortcodesPass(),
+            new RegisterHookSubscribersPass(),
         ];
     }
 
     public function boot(Container $container): void
     {
         // Container 確定後の初期化処理
+        // HookDiscovery の生成時に #[AsHookSubscriber] クラスのフックが登録される
+        $container->get(HookDiscovery::class);
     }
 
     public function onActivate(): void
@@ -270,24 +292,55 @@ final class MyPlugin extends AbstractPlugin
 
 ## 拡張性
 
-`Kernel` クラスは `final` ではないため、キャッシュ付きコンテナの読み込みなど、サブクラスで拡張できます：
+`Kernel` クラスは `final` で、継承できません。コンテナの構築は次の方法で拡張します：
+
+- `register()` でサービスプロバイダーや設定ファイルを追加する
+- `getCompilerPasses()` でコンパイラーパスを追加し、ほかのプラグインが登録したサービスも含めて定義を変更する
+- `boot()` で確定後のコンテナからサービスを取得し、初期化する
+
+### ドロップインの設置（`ManagesDropin`）
+
+`object-cache.php` などのドロップインを `WP_CONTENT_DIR` に設置するプラグインは、`ManagesDropin` トレイトを使えます：
 
 ```php
-class CachedKernel extends Kernel
+use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\Kernel\AbstractPlugin;
+use WPPack\Component\Kernel\ManagesDropin;
+
+final class MyCachePlugin extends AbstractPlugin
 {
-    public function boot(): Container
+    use ManagesDropin;
+
+    public function register(ContainerBuilder $builder): void {}
+
+    public function onActivate(): void
     {
-        $cachePath = '/path/to/cache/container.php';
+        $this->installDropin();
+    }
 
-        if (file_exists($cachePath)) {
-            require_once $cachePath;
-            // キャッシュ済みコンテナを使用
-        }
+    public function onDeactivate(): void
+    {
+        $this->uninstallDropin();
+    }
 
-        return parent::boot();
+    private function getDropinFilename(): string
+    {
+        return 'object-cache.php';
+    }
+
+    private function getDropinSignature(): string
+    {
+        return 'My Object Cache Drop-in';
+    }
+
+    private function resolveDropinSource(): ?string
+    {
+        return $this->getPath() . 'drop-in/object-cache.php';
     }
 }
 ```
+
+`installDropin()` はシンボリックリンクを作成し、作成できなければファイルをコピーします。同名のファイルが既にある場合や、`WP_CONTENT_DIR` に書き込めない場合は何もしません。`uninstallDropin()` が削除するのは、リンク先がこのプラグインのファイルであるシンボリックリンクと、先頭 512 バイトに `getDropinSignature()` の文字列を含むファイルだけです。
 
 ## API リファレンス
 
@@ -298,8 +351,8 @@ class CachedKernel extends Kernel
 | メソッド | 戻り値 | 説明 |
 |---------|--------|------|
 | `create(?Request $request = null)` | `self` | 共有インスタンスを生成・取得し、Request を保持。WordPress 読み込み前でも安全 |
-| `registerPlugin(PluginInterface $plugin)` | `void` | 共有インスタンスにプラグインを登録し、有効化・無効化フックを自動登録 |
-| `registerTheme(ThemeInterface $theme)` | `void` | 共有インスタンスにテーマを登録 |
+| `registerPlugin(PluginInterface $plugin)` | `void` | 共有インスタンスにプラグインを登録し、有効化・無効化フックを自動登録（boot 後はフックのみ登録） |
+| `registerTheme(ThemeInterface $theme)` | `void` | 共有インスタンスにテーマを登録（boot 後は `KernelAlreadyBootedException`） |
 | `getInstance()` | `self` | 共有インスタンスを取得（初回呼び出し時に自動生成） |
 
 #### インスタンスメソッド
@@ -351,9 +404,9 @@ class CachedKernel extends Kernel
 
 #### `isNetworkActivated(): bool`
 
-Returns whether the plugin is network-activated on a multisite installation. On single-site installs, this always returns `false`. Internally it calls `is_plugin_active_for_network()` (loading `wp-admin/includes/plugin.php` if needed).
+マルチサイトでプラグインがネットワーク有効化されているかどうかを返す。シングルサイトでは常に `false` を返す。内部で `is_plugin_active_for_network()` を呼び出す（必要なら `wp-admin/includes/plugin.php` を読み込む）。
 
-This method is typically used in `boot()` to pass the network activation status to registries that support `AdminScope::Auto`:
+主に `boot()` で、ネットワーク有効化の状態を `AdminPageRegistry` などのレジストリに渡すために使う：
 
 ```php
 public function boot(Container $container): void
@@ -369,22 +422,25 @@ public function boot(Container $container): void
 
 ### KernelAlreadyBootedException
 
-`LogicException` を継承。二重ブートやブート後のプラグイン/テーマ追加時にスローされます。
+`LogicException` を継承し、`Exception\ExceptionInterface` を実装。二重ブートやブート後のプラグイン/テーマ追加時にスローされます。
 
 ## `#[TextDomain]` アトリビュート
 
-Kernel は `#[TextDomain]` アトリビュートを提供し、プラグインやテーマのテキストドメインを宣言的に登録できます。`boot()` の前に Kernel がリフレクションでこのアトリビュートを読み取り、`load_plugin_textdomain()` / `load_theme_textdomain()` を自動的に呼び出します。
+Kernel は `#[TextDomain]` アトリビュートを提供し、プラグインのテキストドメインを宣言的に登録できます。プラグインクラスに付与すると、プラグインの `boot()` の前に Kernel がリフレクションでこのアトリビュートを読み取り、`load_plugin_textdomain()` を呼び出します。複数のテキストドメインがある場合は繰り返し付与できます。
+
+テーマクラスに付与しても読み取られません。テーマでは `boot()` で `load_theme_textdomain()` を呼んでください。
 
 ```php
+use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\Kernel\AbstractPlugin;
 use WPPack\Component\Kernel\Attribute\TextDomain;
-use WPPack\Component\Translation\Translator;
 
 #[TextDomain(domain: 'my-plugin')]
-final class MyTranslator extends Translator
+final class MyPlugin extends AbstractPlugin
 {
-    public function welcome(): string
+    public function register(ContainerBuilder $builder): void
     {
-        return $this->translate('Welcome');
+        // ...
     }
 }
 ```
@@ -392,7 +448,7 @@ final class MyTranslator extends Translator
 | パラメータ | 型 | デフォルト | 説明 |
 |-----------|-----|-----------|------|
 | `domain` | `string` | *(必須)* | テキストドメイン名 |
-| `path` | `string` | `'languages'` | 言語ファイルのパス |
+| `path` | `string` | `'languages'` | 言語ファイルのディレクトリ（プラグインディレクトリからの相対パス） |
 
 Translation コンポーネントの `Translator` クラスと組み合わせて使用します。詳細は [Translation コンポーネント](../translation/) を参照してください。
 
@@ -405,5 +461,7 @@ Translation コンポーネントの `Translator` クラスと組み合わせて
 | `AbstractPlugin` | `PluginInterface` のデフォルト実装（パス解決付き） |
 | `ThemeInterface` | テーマ用インターフェース |
 | `AbstractTheme` | `ThemeInterface` のデフォルト実装（パス解決付き） |
+| `ManagesDropin` | ドロップインの設置・削除用トレイト |
 | `Attribute\TextDomain` | テキストドメイン自動登録アトリビュート |
 | `Exception\KernelAlreadyBootedException` | 二重ブート防止例外 |
+| `Exception\ExceptionInterface` | このコンポーネントの例外の共通インターフェース |

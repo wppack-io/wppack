@@ -180,7 +180,7 @@ final class CustomScimMapper
 }
 ```
 
-Register the listener class as a service in the DI container. See the [Scim component documentation](../ja/components/scim/README.md#カスタム属性マッピング) (Japanese) for details.
+Register the listener class as a service in the DI container. See the [Scim component documentation](../components/scim/README.md#custom-attribute-mapping) for details.
 
 ## Dependencies
 

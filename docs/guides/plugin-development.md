@@ -8,20 +8,20 @@ This is a practical guide to building a WordPress plugin from scratch with WPPac
 
 | Component | Role |
 |--------------|------|
-| [Kernel](../ja/components/kernel/README.md) (Japanese) | Application bootstrap and lifecycle management |
-| [DependencyInjection](../ja/components/dependency-injection/README.md) (Japanese) | Service container, auto-discovery, configuration |
-| [EventDispatcher](../ja/components/event-dispatcher/README.md) (Japanese) | PSR-14 event system (**recommended for new code**) |
-| [Hook](../ja/components/hook/README.md) (Japanese) | Attribute-based action/filter registration |
+| [Kernel](../components/kernel/README.md) | Application bootstrap and lifecycle management |
+| [DependencyInjection](../components/dependency-injection/README.md) | Service container, auto-discovery, configuration |
+| [EventDispatcher](../components/event-dispatcher/README.md) | PSR-14 event system (**recommended for new code**) |
+| [Hook](../components/hook/README.md) | Attribute-based action/filter registration |
 
 > [!NOTE]
 > Prefer **EventDispatcher** for new code. EventDispatcher uses WordPress's `$wp_filter` as its backend, so WordPress hooks (actions and filters) can also be handled in a type-safe way with `WordPressEvent` and the Extended Event classes. The Hook component is kept for compatibility with existing code.
 
 You can also use these components as needed:
 
-- [Admin](../ja/components/admin/README.md) (Japanese) — admin menus and notices
-- [Rest](../ja/components/rest/README.md) (Japanese) — REST API endpoints
-- [Console](../ja/components/console/) (Japanese) — WP-CLI commands
-- [Plugin](../ja/components/plugin/) (Japanese) — hooks for the plugins screen
+- [Admin](../components/admin/README.md) — admin menus and notices
+- [Rest](../components/rest/README.md) — REST API endpoints
+- [Console](../components/console/) — WP-CLI commands
+- [Plugin](../components/plugin/) — hooks for the plugins screen
 
 ## Directory Structure
 
@@ -107,7 +107,7 @@ Kernel::registerPlugin(new MyPlugin(__FILE__));
 
 The first call to `Kernel::registerPlugin()` creates the Kernel instance and schedules `boot()` on the `init` hook (priority 0). `register_activation_hook()` and `register_deactivation_hook()` are called automatically with the plugin file path returned by `PluginInterface::getFile()`.
 
-> Details: [Kernel component](../ja/components/kernel/README.md) (Japanese)
+> Details: [Kernel component](../components/kernel/README.md)
 
 ## Implementing PluginInterface
 
@@ -182,7 +182,7 @@ final class MyPlugin extends AbstractPlugin
 | `onActivate()` | Activation | Registered with `register_activation_hook()` by `Kernel::registerPlugin()` |
 | `onDeactivate()` | Deactivation | Registered with `register_deactivation_hook()` by `Kernel::registerPlugin()` |
 
-> Details: [Kernel component — PluginInterface](../ja/components/kernel/README.md#plugininterface) (Japanese)
+> Details: [Kernel component — PluginInterface](../components/kernel/README.md#plugininterface)
 
 ## Registering Services
 
@@ -361,7 +361,7 @@ final class TransientCache implements CacheInterface
 
 `#[AsAlias]` is `IS_REPEATABLE`, so one class can be bound to several interfaces.
 
-> Details: [DependencyInjection component](../ja/components/dependency-injection/README.md) (Japanese)
+> Details: [DependencyInjection component](../components/dependency-injection/README.md)
 
 ## Registering Events and Hooks
 
@@ -535,7 +535,7 @@ ServiceDiscovery → ContainerBuilder → RegisterEventListenersPass → EventDi
 
 `RegisterEventListenersPass` finds services that have the `#[AsEventListener]` attribute or implement `EventSubscriberInterface`, so you do not have to register listeners one by one. If you never get the `EventDispatcher`, however, no listener is registered.
 
-> Details: [EventDispatcher component](../ja/components/event-dispatcher/README.md) (Japanese)
+> Details: [EventDispatcher component](../components/event-dispatcher/README.md)
 
 ### Registering Hooks with the Hook Component (Legacy)
 
@@ -657,7 +657,7 @@ use WPPack\Component\Hook\Attribute\Filter;
 
 For hooks without a Named Hook attribute, use the generic `#[Action('hook_name')]` / `#[Filter('hook_name')]`.
 
-> Details: [Hook component](../ja/components/hook/README.md) (Japanese), [Named Hook conventions](../ja/components/hook/named-hook-conventions.md) (Japanese)
+> Details: [Hook component](../components/hook/README.md), [Named Hook conventions](../components/hook/named-hook-conventions.md)
 
 ## Managing Configuration
 
@@ -729,7 +729,7 @@ final class ApiIntegration
 }
 ```
 
-> Details: [DependencyInjection component](../ja/components/dependency-injection/README.md) (Japanese)
+> Details: [DependencyInjection component](../components/dependency-injection/README.md)
 
 ## Activation and Deactivation
 

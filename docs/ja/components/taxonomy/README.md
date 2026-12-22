@@ -1,19 +1,23 @@
 # Taxonomy コンポーネント
 
+[English](../../../components/taxonomy/README.md) | 日本語
+
 **パッケージ:** `wppack/taxonomy`
 **名前空間:** `WPPack\Component\Taxonomy\`
 **Category:** Content
 
-WordPress のタクソノミー登録関数 `register_taxonomy()` をアトリビュートでラップし、タームの CRUD フックを Named Hook アトリビュートとして提供するコンポーネントです。
+WordPress のタームとそのメタデータ、オブジェクトとの関係を操作する Repository を提供するコンポーネントです。WordPress の関数が返す `WP_Error` は例外に変換されます。
 
 > [!NOTE]
-> このコンポーネントは設計段階です。Repository（`TermRepository`）は実装済みです。タクソノミー登録・Hook アトリビュート等の機能は設計仕様として参照してください。
+> タクソノミーを登録する機能はありません。登録には WordPress の `register_taxonomy()` を使ってください。
 
 ## インストール
 
 ```bash
 composer require wppack/taxonomy
 ```
+
+フックのアトリビュートを使う場合は、`wppack/hook` も必要です。
 
 ## 基本コンセプト
 
@@ -38,7 +42,7 @@ add_action('create_product_category', function($term_id) {
 });
 
 add_action('pre_get_terms', function($query) {
-    if (in_array('product_category', $query->query_vars['taxonomy'])) {
+    if (in_array('product_category', (array) $query->query_vars['taxonomy'], true)) {
         $query->query_vars['orderby'] = 'name';
     }
 });
@@ -47,24 +51,26 @@ add_action('pre_get_terms', function($query) {
 ### After（WPPack）
 
 ```php
-use WPPack\Component\Hook\Attribute\InitAction;
-use WPPack\Component\Taxonomy\Attribute\CreateTermAction;
-use WPPack\Component\Taxonomy\Attribute\PreGetTermsAction;
-use WPPack\Component\Taxonomy\TaxonomyRegistry;
+use WPPack\Component\Hook\Attribute\Action\InitAction;
+use WPPack\Component\Hook\Attribute\AsHookSubscriber;
+use WPPack\Component\Hook\Attribute\Taxonomy\Action\CreateTermAction;
+use WPPack\Component\Hook\Attribute\Taxonomy\Action\PreGetTermsAction;
+use WPPack\Component\Taxonomy\TermRepositoryInterface;
 
+#[AsHookSubscriber]
 class ProductTaxonomy
 {
     public function __construct(
-        private readonly TaxonomyRegistry $registry,
+        private readonly TermRepositoryInterface $terms,
     ) {}
 
     #[InitAction]
     public function register(): void
     {
-        $this->registry->register('product_category', ['product'], [
+        register_taxonomy('product_category', ['product'], [
             'labels' => [
-                'name' => __('Product Categories', 'wppack'),
-                'singular_name' => __('Product Category', 'wppack'),
+                'name' => __('Product Categories', 'my-plugin'),
+                'singular_name' => __('Product Category', 'my-plugin'),
             ],
             'hierarchical' => true,
             'public' => true,
@@ -73,15 +79,15 @@ class ProductTaxonomy
     }
 
     #[CreateTermAction(taxonomy: 'product_category')]
-    public function setupCategory(int $term_id): void
+    public function setupCategory(int $termId): void
     {
-        add_term_meta($term_id, 'brand_logo', '', true);
+        $this->terms->addMeta($termId, 'brand_logo', '', unique: true);
     }
 
     #[PreGetTermsAction]
     public function orderCategories(\WP_Term_Query $query): void
     {
-        if (in_array('product_category', (array) $query->query_vars['taxonomy'])) {
+        if (in_array('product_category', (array) $query->query_vars['taxonomy'], true)) {
             $query->query_vars['orderby'] = 'name';
         }
     }
@@ -103,16 +109,16 @@ use WPPack\Component\Taxonomy\TermRepositoryInterface;
 $repository = new TermRepository();
 
 // タームの取得
-$terms = $repository->findAll(['taxonomy' => 'category']);  // list<WP_Term>|WP_Error
+$terms = $repository->findAll(['taxonomy' => 'category']);  // list<WP_Term>
 $term = $repository->find($termId, 'category');   // WP_Term|null
 $term = $repository->findBySlug('my-term', 'category');
 $term = $repository->findByName('My Term', 'category');
 $termId = $repository->exists('My Term', 'category');  // int|null
 
 // タームの作成・更新・削除
-$result = $repository->insert('New Category', 'category', ['slug' => 'new-cat']);
+$result = $repository->insert('New Category', 'category', ['slug' => 'new-cat']);  // ['term_id' => ..., 'term_taxonomy_id' => ...]
 $repository->update($termId, 'category', ['name' => 'Updated Name']);
-$repository->delete($termId, 'category');
+$repository->delete($termId, 'category');  // bool
 
 // メタデータ操作
 $repository->addMeta($termId, 'custom_key', 'value');
@@ -124,10 +130,23 @@ $repository->deleteMeta($termId, 'custom_key');
 $repository->setObjectTerms($postId, [$termId1, $termId2], 'category');
 $repository->addObjectTerms($postId, [$termId3], 'category');
 $repository->removeObjectTerms($postId, [$termId1], 'category');
-$terms = $repository->getObjectTerms($postId, 'category');
+$terms = $repository->getObjectTerms($postId, 'category');  // list<WP_Term>
 ```
+
+- `exists()` にはタクソノミー名を渡してください。省略すると、タームが存在しても `null` を返します。
+- `findAll()` と `getObjectTerms()` は `WP_Term` だけを返します。`'fields' => 'ids'` などを指定すると空の配列になります。
+- `setObjectTerms()` と `addObjectTerms()` は、term taxonomy ID のリストを返します。
+
+### 例外
+
+`findAll()`、`insert()`、`update()`、`addMeta()`、`updateMeta()` と、オブジェクト-ターム関係の操作は、WordPress が `WP_Error` を返すと `TermException` を投げます。`find()`、`findBySlug()`、`findByName()` は `null` を、`delete()` は `false` を返します。
+
+`TermException` は `RuntimeException` を継承し、`WPPack\Component\Taxonomy\Exception\ExceptionInterface` を実装します。元の `WP_Error` のコードとメッセージは、`getWpErrorCodes()` と `getWpErrorMessages()` で取得できます。
 
 ## 依存関係
 
+### 必須
+- なし（WordPress のターム API のみで動作）
+
 ### 推奨
-- **Cache コンポーネント** - タクソノミーデータのキャッシュ用
+- **Hook コンポーネント** - Named Hook アトリビュート用

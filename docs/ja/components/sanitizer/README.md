@@ -1,10 +1,12 @@
 # Sanitizer コンポーネント
 
+[English](../../../components/sanitizer/README.md) | 日本語
+
 **パッケージ:** `wppack/sanitizer`
 **名前空間:** `WPPack\Component\Sanitizer\`
 **Category:** Presentation
 
-WordPress のサニタイズ関数を型安全にラップし、サニタイズ関連の WordPress フックを Named Hook アトリビュートとして提供するコンポーネントです。
+WordPress のサニタイズ関数を型安全にラップするコンポーネントです。サニタイズ関連の WordPress フックは、Hook コンポーネントの Named Hook アトリビュートで扱えます。
 
 入力のサニタイズを担当します。出力のエスケープについては [Escaper コンポーネント](../escaper/README.md) を参照してください。
 
@@ -57,7 +59,7 @@ $sanitizer->text('  Hello <script>alert("XSS")</script>  ');  // "Hello"
 $sanitizer->textarea("line1\nline2<script>XSS</script>");  // "line1\nline2"
 
 // KSES（投稿用） - wp_kses_post() をラップ
-$sanitizer->ksesPost('<p>Hello</p><script>alert("XSS")</script>');  // "<p>Hello</p>"
+$sanitizer->ksesPost('<p>Hello</p><script>alert("XSS")</script>');  // '<p>Hello</p>alert("XSS")'
 
 // KSES（カスタム） - wp_kses() をラップ
 $sanitizer->kses('<p>Hello</p>', ['p' => []]);  // "<p>Hello</p>"
@@ -67,10 +69,10 @@ $sanitizer->kses('<p>Hello</p>', 'strip');       // "Hello"
 $sanitizer->stripTags('<p>Hello</p>');  // "Hello"
 
 // メール - sanitize_email() をラップ
-$sanitizer->email('JOHN@EXAMPLE.COM');  // "john@example.com"
+$sanitizer->email('john (doe)@example.com');  // "johndoe@example.com"
 
 // URL - esc_url_raw() をラップ（DB保存・リダイレクト用）
-$sanitizer->url('http://example.com/<script>');  // "http://example.com/"
+$sanitizer->url('http://example.com/<script>');  // "http://example.com/script"
 
 // ファイル名 - sanitize_file_name() をラップ
 $sanitizer->filename('my file (1).pdf');  // "my-file-1.pdf"
@@ -88,7 +90,8 @@ $sanitizer->slug('Hello World!');  // "hello-world"
 $sanitizer->htmlClass('my-class!@#');  // "my-class"
 
 // ユーザー名 - sanitize_user() をラップ
-$sanitizer->user('john doe!');  // "john doe"
+$sanitizer->user('john doe!');        // "john doe!"
+$sanitizer->user('john doe!', true);  // "john doe"（ASCII の英数字と一部の記号のみ）
 
 // MIME タイプ - sanitize_mime_type() をラップ
 $sanitizer->mimeType('image/png');  // "image/png"
@@ -104,18 +107,18 @@ $sanitizer->hexColor('invalid');  // ""
 |---------|--------------|-------------|
 | `text(string): string` | `sanitize_text_field()` | HTML タグ除去、UTF-8 検証、余分な空白除去（単一行） |
 | `textarea(string): string` | `sanitize_textarea_field()` | `text()` と同様だが改行を保持（複数行入力用） |
-| `ksesPost(string): string` | `wp_kses_post()` | 投稿コンテンツに安全な HTML タグのみ保持（`<script>`, `<form>` 等を除去） |
+| `ksesPost(string): string` | `wp_kses_post()` | 投稿コンテンツに安全な HTML タグのみ保持（`<script>`, `<form>` 等のタグを除去。タグの中身は残る） |
 | `kses(string, string\|array): string` | `wp_kses()` | 指定した許可タグのみ保持。第2引数はコンテキスト文字列またはタグ配列 |
 | `stripTags(string): string` | `wp_strip_all_tags()` | 全 HTML タグを除去（`<script>`, `<style>` の中身も除去） |
 | `email(string): string` | `sanitize_email()` | メールアドレスとして不正な文字を除去 |
 | `url(string): string` | `esc_url_raw()` | URL スキーム検証、不正な文字を除去（HTML エンティティ変換なし） |
 | `filename(string): string` | `sanitize_file_name()` | 特殊文字を除去、スペースをダッシュに変換 |
 | `key(string): string` | `sanitize_key()` | 小文字英数字・ダッシュ・アンダースコアのみに制限 |
-| `title(string): string` | `sanitize_title()` | URL に安全な文字列に変換、アクセント記号を除去 |
-| `slug(string): string` | `sanitize_title_with_dashes()` | `title()` と同様 + スペースをダッシュに変換 |
+| `title(string): string` | `sanitize_title()` | アクセント記号を除去し（`é` → `e`）、小文字のダッシュ区切りの文字列に変換 |
+| `slug(string): string` | `sanitize_title_with_dashes()` | 小文字のダッシュ区切りの文字列に変換。アクセント記号は除去せず、パーセントエンコードする |
 | `htmlClass(string): string` | `sanitize_html_class()` | A-Z, a-z, 0-9, アンダースコア, ダッシュのみに制限 |
-| `user(string): string` | `sanitize_user()` | ユーザー名として不正な文字を除去 |
-| `mimeType(string): string` | `sanitize_mime_type()` | MIME タイプ形式を検証（例: `image/png`） |
+| `user(string, bool): string` | `sanitize_user()` | HTML タグなど、ユーザー名として不正な文字を除去。第2引数（strict、デフォルト `false`）を `true` にすると、ASCII の英数字、スペース、`_.-@` だけを残す |
+| `mimeType(string): string` | `sanitize_mime_type()` | 英数字と `-+*./` 以外の文字を除去（形式の検証は行わない） |
 | `hexColor(string): string` | `sanitize_hex_color()` | `#RRGGBB` または `#RGB` 形式を検証、不正な場合は空文字を返す |
 
 ### `url()` と `Escaper::url()` の違い

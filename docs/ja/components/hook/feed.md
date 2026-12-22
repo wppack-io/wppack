@@ -1,3 +1,7 @@
+# Feed Named Hook アトリビュート
+
+[English](../../../components/hook/feed.md) | 日本語
+
 ## Named Hook アトリビュート
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Feed/Subscriber/`
@@ -10,7 +14,7 @@
 #[Rss2ItemAction(priority?: int = 10)]            // rss2_item — RSS 2.0 アイテム
 #[Rss2NsAction(priority?: int = 10)]              // rss2_ns — RSS 2.0 名前空間
 
-// RSS 1.0
+// RSS 0.92
 #[RssChannelAction(priority?: int = 10)]          // rss_channel — RSS チャンネル
 #[RssItemAction(priority?: int = 10)]             // rss_item — RSS アイテム
 
@@ -37,3 +41,7 @@
 #[FeedLinkFilter(priority?: int = 10)]            // feed_link — フィードリンク
 #[SelfLinkFilter(priority?: int = 10)]            // self_link — 自己参照リンク
 ```
+
+アクションは `WPPack\Component\Hook\Attribute\Feed\Action`、フィルターは `WPPack\Component\Hook\Attribute\Feed\Filter` 名前空間にあります。
+
+> WordPress コアは `rss_channel`、`comment_feed_rss`、`feed_links_extra` を発火しません。対応するコアのフックは、汎用アトリビュートで `#[Action('rss_head')]`、`#[Action('commentsrss2_head')]` / `#[Action('commentrss2_item')]`、`#[Filter('feed_links_extra_args')]` のように指定します。

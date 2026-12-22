@@ -1,5 +1,7 @@
 # Ajax Named Hook アトリビュート
 
+[English](../../../components/hook/ajax.md) | 日本語
+
 WordPress の Ajax リクエスト処理に関連するフック（ログインユーザー向け / 非ログインユーザー向けのハンドラー登録、リファラーチェックなど）の Named Hook アトリビュートです。
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Ajax/Subscriber/`
@@ -118,9 +120,9 @@ final class AjaxSecuritySubscriber
     ) {}
 
     #[CheckAjaxRefererAction]
-    public function onCheckAjaxReferer(string $action, bool $result): void
+    public function onCheckAjaxReferer(int|string $action, int|false $result): void
     {
-        if (!$result) {
+        if ($result === false) {
             // リファラーチェック失敗をログに記録
             $this->logger->warning('Ajax referer check failed', [
                 'action' => $action,

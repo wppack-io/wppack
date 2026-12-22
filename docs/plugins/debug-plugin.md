@@ -15,7 +15,7 @@ DebugPlugin is a thin wrapper of `wppack/debug`:
 - **Redirect handler**: `RedirectHandler` shows an intermediate page with the toolbar in POST → redirect → GET flows
 - **Fatal error handler**: `FatalErrorHandler` displays fatal errors in a readable form through the `fatal-error-handler.php` drop-in
 - **Early exception handler**: `ExceptionHandler` (lightweight mode) displays uncaught exceptions thrown before the DI container starts, through the same drop-in
-- **Early redirect handler**: `RedirectHandler` (lightweight mode) also intercepts redirects made before the DI container starts, through the same drop-in
+- **Early redirect handler**: The same drop-in also registers a lightweight `RedirectHandler` for redirects made before the DI container starts. With the drop-in's own settings (toolbar off) it does not take effect, so these redirects are not intercepted
 - **DebugPlugin** is responsible for the plugin bootstrap, the `DebugConfig` override (`enabled: true`, `showToolbar: true`), compiler pass registration, and drop-in management
 
 ## Architecture
@@ -75,7 +75,7 @@ define('WP_ENVIRONMENT_TYPE', 'local'); // or 'development' / 'staging'
 When the plugin is activated, it installs `fatal-error-handler.php` in `wp-content/`. It creates a symbolic link, or copies the file where a link cannot be created. This drop-in registers three services early:
 
 1. **`ExceptionHandler`** — Registered with `set_exception_handler()` when the drop-in is loaded (a lightweight mode with no DI dependencies). It catches uncaught exceptions thrown while plugins are loading, while the DI container is compiled, inside `Kernel::boot()`, and so on. After `DebugPlugin::boot()`, the `ExceptionHandler` with its DI dependencies injected takes over, and the early instance is kept as the previous handler
-2. **`RedirectHandler`** — Intercepts redirects with the `wp_redirect` filter (a lightweight mode with no DI dependencies and no toolbar). After `DebugPlugin::boot()`, the `RedirectHandler` with its DI dependencies injected takes over
+2. **`RedirectHandler`** — Intercepts redirects with the `wp_redirect` filter (a lightweight mode with no DI dependencies and no toolbar). It is inactive with the drop-in's settings. After `DebugPlugin::boot()`, the `RedirectHandler` with its DI dependencies injected takes over
 3. **`FatalErrorHandler`** — Returned as the `WP_Fatal_Error_Handler` implementation. It catches fatal PHP errors (`E_ERROR`, `E_PARSE`, etc.) at shutdown
 
 `ExceptionHandler` and `FatalErrorHandler` display a detailed error page rendered by `ErrorRenderer`.
@@ -228,10 +228,10 @@ The standard DataCollectors provided by `wppack/debug`:
 | `translation` | Loaded translations and untranslated strings |
 | `feed` | Feeds |
 | `environment` | PHP version, extensions and ini settings, OPcache, server, runtime environment (Lambda, ECS, Docker, etc.) |
-| `dump` | Output of `dump()` |
+| `dump` | Values passed to `DumpDataCollector::capture()` |
 | `debug_bar_panel` | Panel compatible with the Debug Bar plugin (shown only when it is active) |
 
-In addition, the `performance` panel, which has no collector of its own, shows a summary of the results of the other panels. For details of each collector, see the [list of data collectors](../ja/components/debug/collectors.md) (Japanese).
+In addition, the `performance` panel, which has no collector of its own, shows a summary of the results of the other panels. For details of each collector, see the [list of data collectors](../components/debug/collectors.md).
 
 ### Adding a custom DataCollector
 
