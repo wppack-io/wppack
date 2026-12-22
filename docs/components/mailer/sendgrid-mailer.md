@@ -136,8 +136,6 @@ $transport = Transport::fromDsn('sendgrid://SG.xxxxx@default');
 use WPPack\Component\Mailer\Mailer;
 use WPPack\Component\Mailer\Transport\Transport;
 
-// Load PHPMailer first (see "Loading PHPMailer" in the README)
-
 // Initialize the SendGrid transport (detected automatically once wppack/sendgrid-mailer is installed)
 $transport = Transport::fromDsn(MAILER_DSN);
 $mailer = new Mailer($transport);
@@ -146,8 +144,6 @@ $mailer->boot();
 // wp_mail() is sent through SendGrid
 wp_mail('user@example.com', 'Hello', 'World');
 ```
-
-See also [Loading PHPMailer](README.md#loading-phpmailer).
 
 ## Class list
 

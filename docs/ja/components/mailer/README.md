@@ -54,8 +54,6 @@ $email = (new Email())
 $mailer->send($email);
 ```
 
-`Mailer` を作る前に、WordPress に同梱の PHPMailer を読み込んでおく必要があります（[PHPMailer の読み込み](#phpmailer-の読み込み)）。
-
 `boot()` は `wp_mail` フィルターを登録します。有効なのは最初に `boot()` を呼んだ `Mailer` だけで、2 つ目以降の `boot()` は何もしません。
 
 ## 2つの送信パス
@@ -548,19 +546,6 @@ $mailer->boot(); // wp_mail() フックを登録
 // これ以降、すべての wp_mail() が設定したトランスポートを使用
 ```
 
-### PHPMailer の読み込み
-
-`Mailer` が使う `PhpMailer` は、WordPress の `WP_PHPMailer` を継承しています。WordPress は `wp_mail()` が呼ばれるまでこのクラスを読み込まないため、先に自分で読み込んでください。読み込まずに `new Mailer()` を呼ぶと、`Class "WP_PHPMailer" not found` エラーになります。
-
-```php
-require_once ABSPATH . WPINC . '/PHPMailer/PHPMailer.php';
-require_once ABSPATH . WPINC . '/PHPMailer/SMTP.php';
-require_once ABSPATH . WPINC . '/PHPMailer/Exception.php';
-require_once ABSPATH . WPINC . '/class-wp-phpmailer.php';
-```
-
-`SMTP.php` は SMTP で送信するトランスポート（`smtp://`、`ses+smtp://`、`sendgrid+smtp://` など）に必要です。
-
 ### カスタム PhpMailer の注入
 
 `Mailer` コンストラクタの第2引数で、拡張した `PhpMailer` を注入できます。第3引数には、添付ファイルの MIME タイプを推測する `MimeTypesInterface`（`wppack/mime`）を渡せます。
@@ -677,7 +662,7 @@ $container = $builder->compile();
 $container->get(Mailer::class)->boot();
 ```
 
-DI 環境では `$container->get(Mailer::class)` でメーラーを取得できます。サービスプロバイダーは PHPMailer を読み込まないため、取得する前に[読み込んで](#phpmailer-の読み込み)ください。
+DI 環境では `$container->get(Mailer::class)` でメーラーを取得できます。
 
 ## 独自トランスポートの作成
 

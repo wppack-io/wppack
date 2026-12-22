@@ -15,6 +15,15 @@ namespace WPPack\Component\Mailer;
 
 use WPPack\Component\Mailer\Transport\TransportInterface;
 
+// WordPress loads its PHPMailer only in wp_mail(), and SMTP only when it
+// creates the mailer itself
+if (\defined('ABSPATH')) {
+    require_once ABSPATH . 'wp-includes/PHPMailer/PHPMailer.php';
+    require_once ABSPATH . 'wp-includes/PHPMailer/SMTP.php';
+    require_once ABSPATH . 'wp-includes/PHPMailer/Exception.php';
+    require_once ABSPATH . 'wp-includes/class-wp-phpmailer.php';
+}
+
 class PhpMailer extends \WP_PHPMailer
 {
     private ?TransportInterface $transport = null;

@@ -190,4 +190,17 @@ final class PhpMailerTest extends TestCase
 
         self::assertTrue($phpMailer->parentCalled);
     }
+
+    #[Test]
+    public function loadsThePhpMailerOfWordPress(): void
+    {
+        // In a process of its own: nothing else must have loaded it
+        $code = sprintf(
+            'function __($text) { return $text; } define("ABSPATH", %s); require %s; new \WPPack\Component\Mailer\PhpMailer(); echo class_exists("PHPMailer\\PHPMailer\\SMTP", false) ? "ok" : "no SMTP";',
+            var_export(ABSPATH, true),
+            var_export(\dirname(__DIR__, 4) . '/vendor/autoload.php', true),
+        );
+
+        self::assertSame('ok', shell_exec(escapeshellarg(\PHP_BINARY) . ' -r ' . escapeshellarg($code) . ' 2>&1'));
+    }
 }

@@ -220,8 +220,6 @@ use WPPack\Component\Mailer\Mailer;
 use WPPack\Component\Mailer\Email;
 use WPPack\Component\Mailer\Transport\Transport;
 
-// Load PHPMailer first (see "Loading PHPMailer" in the README)
-
 // Initialize the SES transport (detected automatically once wppack/amazon-mailer is installed)
 $transport = Transport::fromDsn(MAILER_DSN);
 $mailer = new Mailer($transport);
@@ -239,8 +237,6 @@ $email = (new Email())
 
 $mailer->send($email);
 ```
-
-See also [Loading PHPMailer](README.md#loading-phpmailer).
 
 Parsing bounce and complaint notifications (SES → SNS) is not part of this package; it is in [AmazonMailerPlugin](../../plugins/amazon-mailer-plugin.md).
 

@@ -125,8 +125,6 @@ The access key of Communication Services (from the connection string) includes p
 use WPPack\Component\Mailer\Mailer;
 use WPPack\Component\Mailer\Transport\Transport;
 
-// Load PHPMailer first (see "Loading PHPMailer" in the README)
-
 // Initialize the Azure transport (detected automatically once wppack/azure-mailer is installed)
 $transport = Transport::fromDsn(MAILER_DSN);
 $mailer = new Mailer($transport);
@@ -135,8 +133,6 @@ $mailer->boot();
 // wp_mail() is sent through Azure
 wp_mail('user@example.com', 'Hello', 'World');
 ```
-
-See also [Loading PHPMailer](README.md#loading-phpmailer).
 
 ## Class list
 

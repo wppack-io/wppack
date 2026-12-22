@@ -136,8 +136,6 @@ $transport = Transport::fromDsn('sendgrid://SG.xxxxx@default');
 use WPPack\Component\Mailer\Mailer;
 use WPPack\Component\Mailer\Transport\Transport;
 
-// PHPMailer を先に読み込む（README の「PHPMailer の読み込み」を参照）
-
 // SendGrid トランスポートの初期化（wppack/sendgrid-mailer インストール済みで自動検出）
 $transport = Transport::fromDsn(MAILER_DSN);
 $mailer = new Mailer($transport);
@@ -146,8 +144,6 @@ $mailer->boot();
 // wp_mail() が SendGrid 経由で送信される
 wp_mail('user@example.com', 'Hello', 'World');
 ```
-
-[PHPMailer の読み込み](README.md#phpmailer-の読み込み)も参照してください。
 
 ## クラス一覧
 

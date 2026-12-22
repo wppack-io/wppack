@@ -161,9 +161,6 @@ define('MAILER_DSN', 'ses+api://default?region=ap-northeast-1');
 
 `ses+smtp` / `ses+smtps` の DSN には、SES の SMTP ユーザー名とパスワードが必要です。
 
-> [!WARNING]
-> プラグインは PHPMailer の `SMTP` クラスを読み込みません。利用側のコードで `wp-includes/PHPMailer/SMTP.php` を読み込まない限り、SMTP の DSN（`ses+smtp`, `ses+smtps`, `smtp`, `smtps`）での送信は `Class "PHPMailer\PHPMailer\SMTP" not found` で失敗します。API のトランスポートには影響しません。
-
 ## 主要クラス
 
 ### AmazonMailerPlugin

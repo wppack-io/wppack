@@ -12,8 +12,6 @@ composer require wppack/mailer
 
 ## Usage
 
-WordPress loads its PHPMailer classes only when `wp_mail()` is called. [Load them first](../../../docs/components/mailer/README.md#loading-phpmailer), then create the `Mailer`:
-
 ```php
 use WPPack\Component\Mailer\Mailer;
 use WPPack\Component\Mailer\Email;

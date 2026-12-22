@@ -220,8 +220,6 @@ use WPPack\Component\Mailer\Mailer;
 use WPPack\Component\Mailer\Email;
 use WPPack\Component\Mailer\Transport\Transport;
 
-// PHPMailer を先に読み込む（README の「PHPMailer の読み込み」を参照）
-
 // SES トランスポートの初期化（wppack/amazon-mailer インストール済みで自動検出）
 $transport = Transport::fromDsn(MAILER_DSN);
 $mailer = new Mailer($transport);
@@ -239,8 +237,6 @@ $email = (new Email())
 
 $mailer->send($email);
 ```
-
-[PHPMailer の読み込み](README.md#phpmailer-の読み込み)も参照してください。
 
 バウンスと苦情の通知（SES → SNS）を解析する処理は、このパッケージではなく [AmazonMailerPlugin](../../plugins/amazon-mailer-plugin.md) にあります。
 

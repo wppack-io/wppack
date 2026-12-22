@@ -54,8 +54,6 @@ $email = (new Email())
 $mailer->send($email);
 ```
 
-Before you create a `Mailer`, the PHPMailer bundled with WordPress must be loaded (see [Loading PHPMailer](#loading-phpmailer)).
-
 `boot()` registers a `wp_mail` filter. Only the first `Mailer` on which `boot()` is called takes effect; later calls to `boot()` do nothing.
 
 ## The two sending paths
@@ -548,19 +546,6 @@ $mailer->boot(); // Register the wp_mail() hook
 // From here on, every wp_mail() uses the configured transport
 ```
 
-### Loading PHPMailer
-
-The `PhpMailer` that `Mailer` uses extends `WP_PHPMailer` of WordPress. WordPress does not load this class until `wp_mail()` is called, so load it yourself first. If you call `new Mailer()` without loading it, you get the error `Class "WP_PHPMailer" not found`.
-
-```php
-require_once ABSPATH . WPINC . '/PHPMailer/PHPMailer.php';
-require_once ABSPATH . WPINC . '/PHPMailer/SMTP.php';
-require_once ABSPATH . WPINC . '/PHPMailer/Exception.php';
-require_once ABSPATH . WPINC . '/class-wp-phpmailer.php';
-```
-
-`SMTP.php` is required by the transports that send over SMTP (such as `smtp://`, `ses+smtp://`, and `sendgrid+smtp://`).
-
 ### Injecting a custom PhpMailer
 
 Pass your own subclass of `PhpMailer` as the second argument of the `Mailer` constructor. The third argument accepts a `MimeTypesInterface` (`wppack/mime`), which guesses the MIME type of attachments.
@@ -677,7 +662,7 @@ $container = $builder->compile();
 $container->get(Mailer::class)->boot();
 ```
 
-With DI, get the mailer with `$container->get(Mailer::class)`. The service provider does not load PHPMailer, so [load it](#loading-phpmailer) before you get the mailer.
+With DI, get the mailer with `$container->get(Mailer::class)`.
 
 ## Creating your own transport
 
