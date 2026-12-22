@@ -6,14 +6,14 @@
 
 > Named Hook を使用するサブスクライバーの推奨配置先: `src/Escaper/Subscriber/`
 
-WordPress コアがこの名前で発火するのは `esc_html` だけです。`esc_attr()`、`esc_url()`、`esc_js()` は別の名前のフィルターを発火するため、`#[EscAttrFilter]`、`#[EscUrlFilter]`、`#[EscJsFilter]` のコールバックはコアからは実行されません。これらの関数の出力を変更するには、汎用の `#[Filter]` を使います。
+各アトリビュートは、次の関数の出力を変更するフィルターに登録されます。`esc_attr()`、`esc_url()`、`esc_js()` のフィルター名は関数名と異なります。
 
 | 関数 | WordPress コアが発火するフィルター | 使用するアトリビュート |
 |------|---------------|------|
 | `esc_html()` | `esc_html` | `#[EscHtmlFilter]` |
-| `esc_attr()` | `attribute_escape` | `#[Filter('attribute_escape')]` |
-| `esc_url()` | `clean_url` | `#[Filter('clean_url')]` |
-| `esc_js()` | `js_escape` | `#[Filter('js_escape')]` |
+| `esc_attr()` | `attribute_escape` | `#[EscAttrFilter]` |
+| `esc_url()` | `clean_url` | `#[EscUrlFilter]` |
+| `esc_js()` | `js_escape` | `#[EscJsFilter]` |
 
 ### `#[EscHtmlFilter]`
 
@@ -34,7 +34,7 @@ final class HtmlEscaper
 
 ### `#[EscAttrFilter]`
 
-**WordPress Hook:** `esc_attr`
+**WordPress Hook:** `attribute_escape`
 
 ```php
 use WPPack\Component\Hook\Attribute\Escaper\Filter\EscAttrFilter;
@@ -51,7 +51,7 @@ final class AttrEscaper
 
 ### `#[EscUrlFilter]`
 
-**WordPress Hook:** `esc_url`
+**WordPress Hook:** `clean_url`
 
 ```php
 use WPPack\Component\Hook\Attribute\Escaper\Filter\EscUrlFilter;
@@ -68,7 +68,7 @@ final class UrlEscaper
 
 ### `#[EscJsFilter]`
 
-**WordPress Hook:** `esc_js`
+**WordPress Hook:** `js_escape`
 
 ```php
 use WPPack\Component\Hook\Attribute\Escaper\Filter\EscJsFilter;
@@ -88,6 +88,6 @@ final class JsEscaper
 | Attribute | WordPress Hook | 説明 |
 |-----------|---------------|------|
 | `#[EscHtmlFilter(priority: 10)]` | `esc_html` | HTML エスケープをフィルター |
-| `#[EscAttrFilter(priority: 10)]` | `esc_attr` | 属性値エスケープをフィルター |
-| `#[EscUrlFilter(priority: 10)]` | `esc_url` | URL エスケープをフィルター |
-| `#[EscJsFilter(priority: 10)]` | `esc_js` | JS エスケープをフィルター |
+| `#[EscAttrFilter(priority: 10)]` | `attribute_escape` | 属性値エスケープをフィルター |
+| `#[EscUrlFilter(priority: 10)]` | `clean_url` | URL エスケープをフィルター |
+| `#[EscJsFilter(priority: 10)]` | `js_escape` | JS エスケープをフィルター |

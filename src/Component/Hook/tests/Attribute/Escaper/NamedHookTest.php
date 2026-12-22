@@ -30,7 +30,7 @@ final class NamedHookTest extends TestCase
     {
         $filter = new EscAttrFilter();
 
-        self::assertSame('esc_attr', $filter->hook);
+        self::assertSame('attribute_escape', $filter->hook);
         self::assertSame(HookType::Filter, $filter->type);
         self::assertSame(10, $filter->priority);
     }
@@ -48,7 +48,7 @@ final class NamedHookTest extends TestCase
     {
         $filter = new EscJsFilter();
 
-        self::assertSame('esc_js', $filter->hook);
+        self::assertSame('js_escape', $filter->hook);
     }
 
     #[Test]
@@ -56,7 +56,7 @@ final class NamedHookTest extends TestCase
     {
         $filter = new EscUrlFilter();
 
-        self::assertSame('esc_url', $filter->hook);
+        self::assertSame('clean_url', $filter->hook);
     }
 
     #[Test]

@@ -146,11 +146,4 @@ final class DiscoveryLinksCustomizer
 
 // Display
 #[EmbedDefaultsFilter(priority?: int = 10)]
-#[EmbedHandlersFilter(priority?: int = 10)]    // embed_handlers (not fired by core)
-
-// Other
-#[OembedWhitelistFilter(priority?: int = 10)]  // oembed_whitelist (not fired by core)
 ```
-
-> [!NOTE]
-> WordPress core does not fire `embed_handlers` or `oembed_whitelist`. Methods with `EmbedHandlersFilter` or `OembedWhitelistFilter` run only if other code fires these hooks.

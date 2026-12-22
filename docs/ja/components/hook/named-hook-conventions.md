@@ -175,40 +175,6 @@ composer require wppack/hook
 
 全ての Named Hook アトリビュートは `priority?: int = 10` パラメータを持ちます（Hook 基底クラスから継承）。
 
-### WordPress コアが発火しないフック
-
-次のアトリビュートは表のフック名で登録されますが、WordPress 7.2 のコアはその名前のフックを発火しません。プラグインやテーマが同名のフックを発火しない限り、コールバックは実行されません。代わりのフックがある場合は、`#[Filter('clean_url')]` のように汎用アトリビュートで指定してください。
-
-| Attribute | WordPress コアの対応するフック |
-|-----------|-----------------|
-| `#[RestPreInsertBlockFilter]` | `rest_pre_insert_wp_block`（同期パターン） |
-| `#[RestPrepareBlockFilter]` | `rest_prepare_wp_block`（同期パターン） |
-| `#[PostsSearchColumnsFilter]` | `post_search_columns` |
-| `#[PostsCacheResultsFilter]`, `#[UpdatePostMetaCacheFilter]`, `#[UpdatePostTermCacheFilter]` | -（`WP_Query` の引数） |
-| `#[WpCronAction]`, `#[PreDoEventFilter]` | - |
-| `#[DbprepareFilter]` | - |
-| `#[HttpRequestRedirectCountFilter]` | `http_request_redirection_count` |
-| `#[HttpLocalRequestFilter]` | - |
-| `#[WpMkdirModeFilter]`, `#[WpFilesystemInitAction]` | - |
-| `#[EscAttrFilter]` | `attribute_escape` |
-| `#[EscUrlFilter]` | `clean_url` |
-| `#[EscJsFilter]` | `js_escape` |
-| `#[NetworkPluginsLoadedAction]` | - |
-| `#[RssChannelAction]` | `rss_head` |
-| `#[CommentFeedRssAction]` | `commentsrss2_head`, `commentrss2_item` |
-| `#[FeedLinksExtraFilter]` | `feed_links_extra_args` |
-| `#[OembedWhitelistFilter]` | `oembed_providers` |
-| `#[EmbedHandlersFilter]` | - |
-| `#[SiteHealthTestsFilter]` | `site_status_tests` |
-| `#[SiteHealthDebugInfoFilter]` | `debug_information` |
-| `#[SiteHealthScheduledCheckAction]` | `wp_site_health_scheduled_check` |
-| `#[SiteHealthStatusFilter]`, `#[SiteHealthCheckCompleteAction]`, `#[PreSiteHealthCheckFilter]`, `#[SiteHealthCronScheduleFilter]` | - |
-| `#[SiteHealthPhpVersionTestFilter]`, `#[SiteHealthSqlServerTestFilter]`, `#[SiteHealthHttpsStatusTestFilter]` | - |
-| `#[UpdateUserOptionAction]` | - |
-| `#[SettingsErrorsAction]` | - |
-| `#[StripShortcodesTagNamesFilter]` | `strip_shortcodes_tagnames` |
-| `#[WidgetContentFilter]`, `#[WidgetsPrefetchingFilter]`, `#[WidgetAreaPreviewFilter]` | - |
-
 ### Hook コンポーネント（ライフサイクル）
 
 `Hook\Attribute\Action\` 名前空間で提供されるライフサイクルフック。
@@ -336,8 +302,8 @@ composer require wppack/hook
 | `#[RenderBlockDataFilter]` | `render_block_data` |
 | `#[BlockTypeMetadataFilter]` | `block_type_metadata` |
 | `#[BlockTypeMetadataSettingsFilter]` | `block_type_metadata_settings` |
-| `#[RestPreInsertBlockFilter]` | `rest_pre_insert_block` |
-| `#[RestPrepareBlockFilter]` | `rest_prepare_block` |
+| `#[RestPreInsertBlockFilter]` | `rest_pre_insert_wp_block` |
+| `#[RestPrepareBlockFilter]` | `rest_prepare_wp_block` |
 
 ### Widget（`Hook\Attribute\Widget\`）
 
@@ -353,9 +319,6 @@ composer require wppack/hook
 | `#[WidgetDisplayCallbackFilter]` | `widget_display_callback` |
 | `#[WidgetTitleFilter]` | `widget_title` |
 | `#[WidgetTextFilter]` | `widget_text` |
-| `#[WidgetContentFilter]` | `widget_content` |
-| `#[WidgetsPrefetchingFilter]` | `widgets_prefetching` |
-| `#[WidgetAreaPreviewFilter]` | `widget_area_preview` |
 | `#[RegisterSidebarFilter]` | `register_sidebar` |
 
 ### Query（`Hook\Attribute\Query\`）
@@ -379,10 +342,7 @@ composer require wppack/hook
 | `#[PostsWherePagedFilter]` | `posts_where_paged` |
 | `#[PostsSearchFilter]` | `posts_search` |
 | `#[PostsSearchOrderbyFilter]` | `posts_search_orderby` |
-| `#[PostsSearchColumnsFilter]` | `posts_search_columns` |
-| `#[PostsCacheResultsFilter]` | `posts_cache_results` |
-| `#[UpdatePostMetaCacheFilter]` | `update_post_meta_cache` |
-| `#[UpdatePostTermCacheFilter]` | `update_post_term_cache` |
+| `#[PostsSearchColumnsFilter]` | `post_search_columns` |
 
 ### Security（`Hook\Attribute\Security\`）
 
@@ -439,8 +399,6 @@ composer require wppack/hook
 | `#[ScheduledEventAction]` | `event: string` | `{event}` |
 | `#[PreScheduleEventFilter]` | - | `pre_schedule_event` |
 | `#[PreUnscheduleEventFilter]` | - | `pre_unschedule_event` |
-| `#[WpCronAction]` | - | `wp_cron` |
-| `#[PreDoEventFilter]` | - | `pre_do_event` |
 | `#[ScheduleEventFilter]` | - | `schedule_event` |
 | `#[GetScheduleFilter]` | - | `get_schedule` |
 
@@ -449,7 +407,6 @@ composer require wppack/hook
 | Attribute | WordPress フック |
 |-----------|-----------------|
 | `#[QueryFilter]` | `query` |
-| `#[DbprepareFilter]` | `dbprepare` |
 | `#[WpUpgradeAction]` | `wp_upgrade` |
 | `#[DbDeltaQueriesFilter]` | `dbdelta_queries` |
 | `#[DbDeltaCreateQueriesFilter]` | `dbdelta_create_queries` |
@@ -476,12 +433,11 @@ composer require wppack/hook
 | `#[PreHttpRequestFilter]` | `pre_http_request` |
 | `#[HttpRequestArgsFilter]` | `http_request_args` |
 | `#[HttpRequestTimeoutFilter]` | `http_request_timeout` |
-| `#[HttpRequestRedirectCountFilter]` | `http_request_redirect_count` |
+| `#[HttpRequestRedirectCountFilter]` | `http_request_redirection_count` |
 | `#[HttpResponseFilter]` | `http_response` |
 | `#[HttpApiDebugAction]` | `http_api_debug` |
 | `#[HttpApiTransportsFilter]` | `http_api_transports` |
 | `#[HttpApiCurlFilter]` | `http_api_curl` |
-| `#[HttpLocalRequestFilter]` | `http_local_request` |
 | `#[HttpRequestHostIsExternalFilter]` | `http_request_host_is_external` |
 | `#[HttpsSslVerifyFilter]` | `https_ssl_verify` |
 | `#[HttpsLocalSslVerifyFilter]` | `https_local_ssl_verify` |
@@ -495,8 +451,6 @@ composer require wppack/hook
 | `#[UploadDirFilter]` | `upload_dir` |
 | `#[WpUniqueFilenameFilter]` | `wp_unique_filename` |
 | `#[WpHandleSideloadPrefilterFilter]` | `wp_handle_sideload_prefilter` |
-| `#[WpMkdirModeFilter]` | `wp_mkdir_mode` |
-| `#[WpFilesystemInitAction]` | `wp_filesystem_init` |
 | `#[WpDeleteFileFilter]` | `wp_delete_file` |
 | `#[FileIsDisplayableImageFilter]` | `file_is_displayable_image` |
 | `#[WpUploadBitsFilter]` | `wp_upload_bits` |
@@ -524,9 +478,9 @@ composer require wppack/hook
 | Attribute | WordPress フック |
 |-----------|-----------------|
 | `#[EscHtmlFilter]` | `esc_html` |
-| `#[EscAttrFilter]` | `esc_attr` |
-| `#[EscUrlFilter]` | `esc_url` |
-| `#[EscJsFilter]` | `esc_js` |
+| `#[EscAttrFilter]` | `attribute_escape` |
+| `#[EscUrlFilter]` | `clean_url` |
+| `#[EscJsFilter]` | `js_escape` |
 
 ### Media（`Hook\Attribute\Media\`）
 
@@ -585,7 +539,6 @@ composer require wppack/hook
 
 | Attribute | 追加パラメータ | WordPress フック |
 |-----------|--------------|-----------------|
-| `#[NetworkPluginsLoadedAction]` | - | `network_plugins_loaded` |
 | `#[MuPluginsLoadedAction]` | - | `muplugins_loaded` |
 | `#[ActivatedPluginAction]` | - | `activated_plugin` |
 | `#[DeactivatedPluginAction]` | - | `deactivated_plugin` |
@@ -640,14 +593,12 @@ composer require wppack/hook
 | `#[TheContentFeedFilter]` | `the_content_feed` |
 | `#[TheExcerptRssFilter]` | `the_excerpt_rss` |
 | `#[TheTitleRssFilter]` | `the_title_rss` |
-| `#[RssChannelAction]` | `rss_channel` |
 | `#[RssItemAction]` | `rss_item` |
 | `#[Rss2HeadAction]` | `rss2_head` |
 | `#[Rss2ItemAction]` | `rss2_item` |
 | `#[AtomHeadAction]` | `atom_head` |
 | `#[FeedContentTypeFilter]` | `feed_content_type` |
-| `#[FeedLinksExtraFilter]` | `feed_links_extra` |
-| `#[CommentFeedRssAction]` | `comment_feed_rss` |
+| `#[FeedLinksExtraFilter]` | `feed_links_extra_args` |
 | `#[AtomEntryAction]` | `atom_entry` |
 | `#[Rss2NsAction]` | `rss2_ns` |
 | `#[BloginfoRssFilter]` | `bloginfo_rss` |
@@ -659,7 +610,6 @@ composer require wppack/hook
 | Attribute | WordPress フック |
 |-----------|-----------------|
 | `#[OembedProvidersFilter]` | `oembed_providers` |
-| `#[OembedWhitelistFilter]` | `oembed_whitelist` |
 | `#[OembedFetchUrlFilter]` | `oembed_fetch_url` |
 | `#[PreOembedResultFilter]` | `pre_oembed_result` |
 | `#[OembedTtlFilter]` | `oembed_ttl` |
@@ -669,23 +619,15 @@ composer require wppack/hook
 | `#[OembedDiscoveryLinksFilter]` | `oembed_discovery_links` |
 | `#[OembedResponseDataFilter]` | `oembed_response_data` |
 | `#[EmbedDefaultsFilter]` | `embed_defaults` |
-| `#[EmbedHandlersFilter]` | `embed_handlers` |
 
 ### SiteHealth（`Hook\Attribute\SiteHealth\`）
 
 | Attribute | WordPress フック |
 |-----------|-----------------|
-| `#[SiteHealthStatusFilter]` | `site_health_status` |
-| `#[SiteHealthTestsFilter]` | `site_health_tests` |
+| `#[SiteHealthTestsFilter]` | `site_status_tests` |
 | `#[SiteHealthNavigationTabsFilter]` | `site_health_navigation_tabs` |
-| `#[SiteHealthDebugInfoFilter]` | `site_health_debug_info` |
-| `#[PreSiteHealthCheckFilter]` | `pre_site_health_check` |
-| `#[SiteHealthCheckCompleteAction]` | `site_health_check_complete` |
-| `#[SiteHealthPhpVersionTestFilter]` | `site_health_php_version_test` |
-| `#[SiteHealthSqlServerTestFilter]` | `site_health_sql_server_test` |
-| `#[SiteHealthHttpsStatusTestFilter]` | `site_health_https_status_test` |
-| `#[SiteHealthCronScheduleFilter]` | `site_health_cron_schedule` |
-| `#[SiteHealthScheduledCheckAction]` | `site_health_scheduled_check` |
+| `#[SiteHealthDebugInfoFilter]` | `debug_information` |
+| `#[SiteHealthScheduledCheckAction]` | `wp_site_health_scheduled_check` |
 
 ### DashboardWidget（`Hook\Attribute\DashboardWidget\`）
 
@@ -693,7 +635,6 @@ composer require wppack/hook
 |-----------|--------------|-----------------|
 | `#[WpDashboardSetupAction]` | - | `wp_dashboard_setup` |
 | `#[WpNetworkDashboardSetupAction]` | - | `wp_network_dashboard_setup` |
-| `#[UpdateUserOptionAction]` | `option: string` | `update_user_option` |
 | `#[ActivityBoxEndAction]` | - | `activity_box_end` |
 | `#[DashboardGlanceItemsFilter]` | - | `dashboard_glance_items` |
 
@@ -702,7 +643,6 @@ composer require wppack/hook
 | Attribute | 追加パラメータ | WordPress フック |
 |-----------|--------------|-----------------|
 | `#[SettingsPageAction]` | `page: string` | `settings_page_{page}` |
-| `#[SettingsErrorsAction]` | - | `settings_errors` |
 
 ### Comment（`Hook\Attribute\Comment\`）
 
@@ -723,7 +663,7 @@ composer require wppack/hook
 | `#[DoShortcodeTagFilter]` | - | `do_shortcode_tag` |
 | `#[PreDoShortcodeTagFilter]` | - | `pre_do_shortcode_tag` |
 | `#[NoTexturizeShortcodesFilter]` | - | `no_texturize_shortcodes` |
-| `#[StripShortcodesTagNamesFilter]` | - | `strip_shortcodes_tag_names` |
+| `#[StripShortcodesTagNamesFilter]` | - | `strip_shortcodes_tagnames` |
 
 ### Translation（`Hook\Attribute\Translation\`）
 

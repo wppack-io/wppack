@@ -261,25 +261,6 @@ class PluginLoadTracker
 }
 ```
 
-### #[NetworkPluginsLoadedAction(priority?: int = 10)]
-
-**WordPress hook:** `network_plugins_loaded`
-
-WordPress core does not fire this hook. The method runs only if other code fires `network_plugins_loaded`. The hook that core fires each time it loads a network plugin is `network_plugin_loaded`. Subscribe to it with the generic `#[Action('network_plugin_loaded')]`.
-
-```php
-use WPPack\Component\Hook\Attribute\Plugin\Action\NetworkPluginsLoadedAction;
-
-class NetworkSetup
-{
-    #[NetworkPluginsLoadedAction]
-    public function onNetworkPluginsLoaded(): void
-    {
-        // Code to run when network_plugins_loaded is fired
-    }
-}
-```
-
 ### #[MuPluginsLoadedAction(priority?: int = 10)]
 
 **WordPress hook:** `muplugins_loaded`
@@ -317,7 +298,6 @@ class EarlySetup
 
 // Plugin loading
 #[PluginLoadedAction(priority?: int = 10)]           // An individual plugin is loaded
-#[NetworkPluginsLoadedAction(priority?: int = 10)]   // network_plugins_loaded (not fired by core)
 #[MuPluginsLoadedAction(priority?: int = 10)]        // The must-use plugins are loaded
 ```
 

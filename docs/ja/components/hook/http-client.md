@@ -35,12 +35,9 @@
 #[HttpRequestHostIsExternalFilter(priority: 10)]     // 外部ホストの判定
 #[HttpsSslVerifyFilter(priority: 10)]                // SSL 検証
 #[HttpsLocalSslVerifyFilter(priority: 10)]           // ローカル SSL 検証
-#[HttpLocalRequestFilter(priority: 10)]              // ローカルリクエストの判定
 ```
 
 `#[HttpApiDebugAction]` は `WPPack\Component\Hook\Attribute\HttpClient\Action`、それ以外は `WPPack\Component\Hook\Attribute\HttpClient\Filter` 名前空間にあります。
-
-> WordPress コアは `http_request_redirect_count` と `http_local_request` を発火しません。リダイレクト回数の上限を変更するには `#[Filter('http_request_redirection_count')]` を使います。
 
 ### 使用例：リクエストインターセプター
 

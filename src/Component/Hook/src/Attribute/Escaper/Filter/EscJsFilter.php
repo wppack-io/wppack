@@ -20,6 +20,6 @@ final class EscJsFilter extends Filter
 {
     public function __construct(int $priority = 10)
     {
-        parent::__construct('esc_js', $priority);
+        parent::__construct('js_escape', $priority);
     }
 }

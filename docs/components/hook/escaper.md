@@ -6,14 +6,14 @@ English | [日本語](../../ja/components/hook/escaper.md)
 
 > Recommended location for subscribers that use named hooks: `src/Escaper/Subscriber/`
 
-Of these hook names, WordPress core fires only `esc_html`. `esc_attr()`, `esc_url()`, and `esc_js()` fire filters with other names, so core never runs the callbacks of `#[EscAttrFilter]`, `#[EscUrlFilter]`, and `#[EscJsFilter]`. To change the output of these functions, use the generic `#[Filter]`.
+Each attribute registers the filter that changes the output of the following function. The filter names of `esc_attr()`, `esc_url()`, and `esc_js()` differ from the function names.
 
 | Function | Filter fired by WordPress core | Attribute to use |
 |------|---------------|------|
 | `esc_html()` | `esc_html` | `#[EscHtmlFilter]` |
-| `esc_attr()` | `attribute_escape` | `#[Filter('attribute_escape')]` |
-| `esc_url()` | `clean_url` | `#[Filter('clean_url')]` |
-| `esc_js()` | `js_escape` | `#[Filter('js_escape')]` |
+| `esc_attr()` | `attribute_escape` | `#[EscAttrFilter]` |
+| `esc_url()` | `clean_url` | `#[EscUrlFilter]` |
+| `esc_js()` | `js_escape` | `#[EscJsFilter]` |
 
 ### `#[EscHtmlFilter]`
 
@@ -34,7 +34,7 @@ final class HtmlEscaper
 
 ### `#[EscAttrFilter]`
 
-**WordPress Hook:** `esc_attr`
+**WordPress Hook:** `attribute_escape`
 
 ```php
 use WPPack\Component\Hook\Attribute\Escaper\Filter\EscAttrFilter;
@@ -51,7 +51,7 @@ final class AttrEscaper
 
 ### `#[EscUrlFilter]`
 
-**WordPress Hook:** `esc_url`
+**WordPress Hook:** `clean_url`
 
 ```php
 use WPPack\Component\Hook\Attribute\Escaper\Filter\EscUrlFilter;
@@ -68,7 +68,7 @@ final class UrlEscaper
 
 ### `#[EscJsFilter]`
 
-**WordPress Hook:** `esc_js`
+**WordPress Hook:** `js_escape`
 
 ```php
 use WPPack\Component\Hook\Attribute\Escaper\Filter\EscJsFilter;
@@ -88,6 +88,6 @@ final class JsEscaper
 | Attribute | WordPress Hook | Description |
 |-----------|---------------|------|
 | `#[EscHtmlFilter(priority: 10)]` | `esc_html` | Filter HTML escaping |
-| `#[EscAttrFilter(priority: 10)]` | `esc_attr` | Filter attribute value escaping |
-| `#[EscUrlFilter(priority: 10)]` | `esc_url` | Filter URL escaping |
-| `#[EscJsFilter(priority: 10)]` | `esc_js` | Filter JS escaping |
+| `#[EscAttrFilter(priority: 10)]` | `attribute_escape` | Filter attribute value escaping |
+| `#[EscUrlFilter(priority: 10)]` | `clean_url` | Filter URL escaping |
+| `#[EscJsFilter(priority: 10)]` | `js_escape` | Filter JS escaping |

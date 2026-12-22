@@ -40,24 +40,6 @@ class ScheduledJobs
 }
 ```
 
-### #[WpCronAction]
-
-**WordPress hook:** `wp_cron`
-**Purpose:** runs when the `wp_cron` hook is fired. WordPress core does not fire this hook (`wp_cron` is the name of a core function). The method runs only if other code fires the hook.
-
-```php
-use WPPack\Component\Hook\Attribute\Scheduler\Action\WpCronAction;
-
-class CronMonitor
-{
-    #[WpCronAction(priority: 10)]
-    public function onCronRun(): void
-    {
-        // Monitoring when the wp_cron hook is fired
-    }
-}
-```
-
 ## Filter attributes
 
 ### #[CronSchedulesFilter]
@@ -140,25 +122,6 @@ class UnscheduleManager
 }
 ```
 
-### #[PreDoEventFilter]
-
-**WordPress hook:** `pre_do_event`
-**Purpose:** filters the value of the `pre_do_event` hook. WordPress core does not fire this hook. The method runs only if other code fires the hook.
-
-```php
-use WPPack\Component\Hook\Attribute\Scheduler\Filter\PreDoEventFilter;
-
-class EventExecutionGuard
-{
-    #[PreDoEventFilter(priority: 10)]
-    public function beforeEventExecution($pre, \stdClass $event)
-    {
-        // Guard before the event runs
-        return $pre;
-    }
-}
-```
-
 ### #[ScheduleEventFilter]
 
 **WordPress hook:** `schedule_event`
@@ -202,7 +165,6 @@ class ScheduleOverride
 ```php
 // Action
 #[ScheduledEventAction(event: '...', priority: 10)]  // Handle a scheduled event
-#[WpCronAction(priority: 10)]                          // wp_cron (not fired by core)
 
 // Filter — schedule management
 #[CronSchedulesFilter(priority: 10)]                   // Add custom cron schedules
@@ -212,5 +174,4 @@ class ScheduleOverride
 // Filter — event control
 #[PreScheduleEventFilter(priority: 10)]                // Control scheduling
 #[PreUnscheduleEventFilter(priority: 10)]              // Control unscheduling
-#[PreDoEventFilter(priority: 10)]                      // pre_do_event (not fired by core)
 ```

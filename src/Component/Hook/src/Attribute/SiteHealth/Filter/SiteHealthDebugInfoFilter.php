@@ -20,6 +20,6 @@ final class SiteHealthDebugInfoFilter extends Filter
 {
     public function __construct(int $priority = 10)
     {
-        parent::__construct('site_health_debug_info', $priority);
+        parent::__construct('debug_information', $priority);
     }
 }

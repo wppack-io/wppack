@@ -82,13 +82,5 @@ class QueryWhereModifier
 // 検索・フィルタリング
 #[PostsSearchFilter(priority?: int = 10)]             // 検索 SQL
 #[PostsSearchOrderbyFilter(priority?: int = 10)]      // 検索並び順
-#[PostsSearchColumnsFilter(priority?: int = 10)]      // 検索カラム（コアは発火しない）
-
-// パフォーマンス・キャッシュ
-#[UpdatePostMetaCacheFilter(priority?: int = 10)]     // メタキャッシュ更新（コアは発火しない）
-#[UpdatePostTermCacheFilter(priority?: int = 10)]     // タームキャッシュ更新（コアは発火しない）
-#[PostsCacheResultsFilter(priority?: int = 10)]       // キャッシュ結果（コアは発火しない）
+#[PostsSearchColumnsFilter(priority?: int = 10)]      // 検索カラム
 ```
-
-> [!NOTE]
-> `posts_search_columns`、`update_post_meta_cache`、`update_post_term_cache`、`posts_cache_results` は WordPress コアが発火しないフックです。対応するアトリビュートを付けたメソッドは、ほかのコードがこれらのフックを発火した場合にだけ実行されます。検索カラムを変更するコアのフックは `post_search_columns` で、汎用の `#[Filter('post_search_columns')]` で登録できます。

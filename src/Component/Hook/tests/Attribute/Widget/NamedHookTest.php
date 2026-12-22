@@ -23,11 +23,8 @@ use WPPack\Component\Hook\Attribute\Widget\Action\WidgetsInitAction;
 use WPPack\Component\Hook\Attribute\Widget\Filter\DynamicSidebarHasWidgetsFilter;
 use WPPack\Component\Hook\Attribute\Widget\Filter\DynamicSidebarParamsFilter;
 use WPPack\Component\Hook\Attribute\Widget\Filter\RegisterSidebarFilter;
-use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetAreaPreviewFilter;
-use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetContentFilter;
 use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetDisplayCallbackFilter;
 use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetFormCallbackFilter;
-use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetsPrefetchingFilter;
 use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetTextFilter;
 use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetTitleFilter;
 use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetUpdateCallbackFilter;
@@ -97,22 +94,6 @@ final class NamedHookTest extends TestCase
     }
 
     #[Test]
-    public function widgetAreaPreviewFilterHasCorrectHookName(): void
-    {
-        $filter = new WidgetAreaPreviewFilter();
-
-        self::assertSame('widget_area_preview', $filter->hook);
-    }
-
-    #[Test]
-    public function widgetContentFilterHasCorrectHookName(): void
-    {
-        $filter = new WidgetContentFilter();
-
-        self::assertSame('widget_content', $filter->hook);
-    }
-
-    #[Test]
     public function widgetDisplayCallbackFilterHasCorrectHookName(): void
     {
         $filter = new WidgetDisplayCallbackFilter();
@@ -153,14 +134,6 @@ final class NamedHookTest extends TestCase
     }
 
     #[Test]
-    public function widgetsPrefetchingFilterHasCorrectHookName(): void
-    {
-        $filter = new WidgetsPrefetchingFilter();
-
-        self::assertSame('widgets_prefetching', $filter->hook);
-    }
-
-    #[Test]
     public function allActionsExtendAction(): void
     {
         self::assertInstanceOf(Action::class, new DynamicSidebarAfterAction());
@@ -174,14 +147,11 @@ final class NamedHookTest extends TestCase
         self::assertInstanceOf(Filter::class, new DynamicSidebarHasWidgetsFilter());
         self::assertInstanceOf(Filter::class, new DynamicSidebarParamsFilter());
         self::assertInstanceOf(Filter::class, new RegisterSidebarFilter());
-        self::assertInstanceOf(Filter::class, new WidgetAreaPreviewFilter());
-        self::assertInstanceOf(Filter::class, new WidgetContentFilter());
         self::assertInstanceOf(Filter::class, new WidgetDisplayCallbackFilter());
         self::assertInstanceOf(Filter::class, new WidgetFormCallbackFilter());
         self::assertInstanceOf(Filter::class, new WidgetTextFilter());
         self::assertInstanceOf(Filter::class, new WidgetTitleFilter());
         self::assertInstanceOf(Filter::class, new WidgetUpdateCallbackFilter());
-        self::assertInstanceOf(Filter::class, new WidgetsPrefetchingFilter());
     }
 
     #[Test]

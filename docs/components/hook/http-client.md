@@ -35,12 +35,9 @@ English | [日本語](../../ja/components/hook/http-client.md)
 #[HttpRequestHostIsExternalFilter(priority: 10)]     // Decide whether a host is external
 #[HttpsSslVerifyFilter(priority: 10)]                // SSL verification
 #[HttpsLocalSslVerifyFilter(priority: 10)]           // SSL verification for local requests
-#[HttpLocalRequestFilter(priority: 10)]              // Decide whether a request is local
 ```
 
 `#[HttpApiDebugAction]` is in the `WPPack\Component\Hook\Attribute\HttpClient\Action` namespace. All others are in the `WPPack\Component\Hook\Attribute\HttpClient\Filter` namespace.
-
-> WordPress core does not fire `http_request_redirect_count` or `http_local_request`. To change the redirect limit, use `#[Filter('http_request_redirection_count')]`.
 
 ### Example: request interceptor
 

@@ -14,10 +14,8 @@ Provides named hook attributes for the WordPress shortcode hooks.
 | `#[DoShortcodeTagFilter]` | - | `do_shortcode_tag` |
 | `#[PreDoShortcodeTagFilter]` | - | `pre_do_shortcode_tag` |
 | `#[NoTexturizeShortcodesFilter]` | - | `no_texturize_shortcodes` |
-| `#[StripShortcodesTagNamesFilter]` | - | `strip_shortcodes_tag_names` |
+| `#[StripShortcodesTagNamesFilter]` | - | `strip_shortcodes_tagnames` |
 
-> [!NOTE]
-> WordPress core does not fire `strip_shortcodes_tag_names`. The hook that `strip_shortcodes()` fires is `strip_shortcodes_tagnames`. Register it with the generic `#[Filter('strip_shortcodes_tagnames')]`.
 ## Example
 
 ```php

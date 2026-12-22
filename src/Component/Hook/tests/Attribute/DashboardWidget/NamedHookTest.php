@@ -17,7 +17,6 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Hook\Attribute\Action;
 use WPPack\Component\Hook\Attribute\DashboardWidget\Action\ActivityBoxEndAction;
-use WPPack\Component\Hook\Attribute\DashboardWidget\Action\UpdateUserOptionAction;
 use WPPack\Component\Hook\Attribute\DashboardWidget\Action\WpDashboardSetupAction;
 use WPPack\Component\Hook\Attribute\DashboardWidget\Action\WpNetworkDashboardSetupAction;
 use WPPack\Component\Hook\Attribute\DashboardWidget\Filter\DashboardGlanceItemsFilter;
@@ -47,17 +46,6 @@ final class NamedHookTest extends TestCase
     }
 
     #[Test]
-    public function updateUserOptionActionHasCorrectHookName(): void
-    {
-        $action = new UpdateUserOptionAction(option: 'dashboard_widget_order');
-
-        self::assertSame('update_user_option', $action->hook);
-        self::assertSame(HookType::Action, $action->type);
-        self::assertSame(10, $action->priority);
-        self::assertSame('dashboard_widget_order', $action->option);
-    }
-
-    #[Test]
     public function wpDashboardSetupActionAcceptsCustomPriority(): void
     {
         $action = new WpDashboardSetupAction(priority: 5);
@@ -71,23 +59,6 @@ final class NamedHookTest extends TestCase
         $action = new WpNetworkDashboardSetupAction(priority: 5);
 
         self::assertSame(5, $action->priority);
-    }
-
-    #[Test]
-    public function updateUserOptionActionOptionPropertyIsAccessible(): void
-    {
-        $action = new UpdateUserOptionAction(option: 'metaboxhidden_dashboard');
-
-        self::assertSame('update_user_option', $action->hook);
-        self::assertSame('metaboxhidden_dashboard', $action->option);
-    }
-
-    #[Test]
-    public function updateUserOptionActionAcceptsCustomPriority(): void
-    {
-        $action = new UpdateUserOptionAction(option: 'dashboard_widget_order', priority: 20);
-
-        self::assertSame(20, $action->priority);
     }
 
     #[Test]
@@ -131,7 +102,6 @@ final class NamedHookTest extends TestCase
     {
         self::assertInstanceOf(Action::class, new WpDashboardSetupAction());
         self::assertInstanceOf(Action::class, new WpNetworkDashboardSetupAction());
-        self::assertInstanceOf(Action::class, new UpdateUserOptionAction(option: 'dashboard_widget_order'));
         self::assertInstanceOf(Action::class, new ActivityBoxEndAction());
     }
 
@@ -148,7 +118,7 @@ final class NamedHookTest extends TestCase
             #[WpDashboardSetupAction]
             public function onDashboardSetup(): void {}
 
-            #[UpdateUserOptionAction(option: 'dashboard_widget_order')]
+            #[ActivityBoxEndAction]
             public function onUpdateUserOption(): void {}
 
             #[ActivityBoxEndAction]
@@ -166,7 +136,7 @@ final class NamedHookTest extends TestCase
         $optionMethod = new \ReflectionMethod($class, 'onUpdateUserOption');
         $attributes = $optionMethod->getAttributes(Hook::class, \ReflectionAttribute::IS_INSTANCEOF);
         self::assertCount(1, $attributes);
-        self::assertSame('update_user_option', $attributes[0]->newInstance()->hook);
+        self::assertSame('activity_box_end', $attributes[0]->newInstance()->hook);
 
         $activityMethod = new \ReflectionMethod($class, 'onActivityBoxEnd');
         $attributes = $activityMethod->getAttributes(Hook::class, \ReflectionAttribute::IS_INSTANCEOF);

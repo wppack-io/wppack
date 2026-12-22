@@ -271,13 +271,7 @@ class SidebarRegistrar
 // Widget content
 #[WidgetTitleFilter(priority?: int = 10)]            // Filter the widget title
 #[WidgetTextFilter(priority?: int = 10)]             // Filter the content of the text widget
-#[WidgetContentFilter(priority?: int = 10)]          // widget_content (not fired by core)
 
 // Other
 #[DynamicSidebarHasWidgetsFilter(priority?: int = 10)] // Whether a sidebar has widgets
-#[WidgetAreaPreviewFilter(priority?: int = 10)]        // widget_area_preview (not fired by core)
-#[WidgetsPrefetchingFilter(priority?: int = 10)]       // widgets_prefetching (not fired by core)
 ```
-
-> [!NOTE]
-> WordPress core does not fire `widget_content`, `widget_area_preview`, or `widgets_prefetching`. Methods with the corresponding attributes run only if other code fires these hooks. The core hook that changes the content of the Custom HTML widget is `widget_custom_html_content`. Register it with the generic `#[Filter('widget_custom_html_content')]`.

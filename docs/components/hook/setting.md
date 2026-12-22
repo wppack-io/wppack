@@ -24,9 +24,3 @@ class SettingsPageManager
 ```
 
 For work that must happen before output, such as adding help tabs or setting screen options, use the `load-settings_page_{$page}` hook. It has no dedicated attribute, so register it with the generic `#[Action('load-settings_page_my-plugin')]`.
-
-## #[SettingsErrorsAction(priority?: int)]
-
-**WordPress hook:** `settings_errors`
-
-An action that runs when the `settings_errors` hook is fired. WordPress core does not fire this hook (`settings_errors()` is the name of a core function). The method runs only if other code fires the hook.

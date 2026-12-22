@@ -271,13 +271,7 @@ class SidebarRegistrar
 // ウィジェットコンテンツ
 #[WidgetTitleFilter(priority?: int = 10)]            // ウィジェットタイトルのフィルター
 #[WidgetTextFilter(priority?: int = 10)]             // テキストウィジェットコンテンツのフィルター
-#[WidgetContentFilter(priority?: int = 10)]          // widget_content（コアは発火しない）
 
 // その他
 #[DynamicSidebarHasWidgetsFilter(priority?: int = 10)] // サイドバーのウィジェット有無
-#[WidgetAreaPreviewFilter(priority?: int = 10)]        // widget_area_preview（コアは発火しない）
-#[WidgetsPrefetchingFilter(priority?: int = 10)]       // widgets_prefetching（コアは発火しない）
 ```
-
-> [!NOTE]
-> `widget_content`、`widget_area_preview`、`widgets_prefetching` は WordPress コアが発火しないフックです。対応するアトリビュートを付けたメソッドは、ほかのコードがこれらのフックを発火した場合にだけ実行されます。カスタム HTML ウィジェットのコンテンツを変更するコアのフックは `widget_custom_html_content` で、汎用の `#[Filter('widget_custom_html_content')]` で登録できます。

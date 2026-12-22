@@ -20,7 +20,6 @@ use WPPack\Component\Hook\Attribute\Filter;
 use WPPack\Component\Hook\Attribute\HttpClient\Action\HttpApiDebugAction;
 use WPPack\Component\Hook\Attribute\HttpClient\Filter\HttpApiCurlFilter;
 use WPPack\Component\Hook\Attribute\HttpClient\Filter\HttpApiTransportsFilter;
-use WPPack\Component\Hook\Attribute\HttpClient\Filter\HttpLocalRequestFilter;
 use WPPack\Component\Hook\Attribute\HttpClient\Filter\HttpRequestArgsFilter;
 use WPPack\Component\Hook\Attribute\HttpClient\Filter\HttpRequestHostIsExternalFilter;
 use WPPack\Component\Hook\Attribute\HttpClient\Filter\HttpRequestRedirectCountFilter;
@@ -70,14 +69,6 @@ final class NamedHookTest extends TestCase
     }
 
     #[Test]
-    public function httpLocalRequestFilterHasCorrectHookName(): void
-    {
-        $filter = new HttpLocalRequestFilter();
-
-        self::assertSame('http_local_request', $filter->hook);
-    }
-
-    #[Test]
     public function httpRequestArgsFilterHasCorrectHookName(): void
     {
         $filter = new HttpRequestArgsFilter();
@@ -98,7 +89,7 @@ final class NamedHookTest extends TestCase
     {
         $filter = new HttpRequestRedirectCountFilter();
 
-        self::assertSame('http_request_redirect_count', $filter->hook);
+        self::assertSame('http_request_redirection_count', $filter->hook);
     }
 
     #[Test]
@@ -152,7 +143,6 @@ final class NamedHookTest extends TestCase
     {
         self::assertInstanceOf(Filter::class, new HttpApiCurlFilter());
         self::assertInstanceOf(Filter::class, new HttpApiTransportsFilter());
-        self::assertInstanceOf(Filter::class, new HttpLocalRequestFilter());
         self::assertInstanceOf(Filter::class, new HttpRequestArgsFilter());
         self::assertInstanceOf(Filter::class, new HttpRequestHostIsExternalFilter());
         self::assertInstanceOf(Filter::class, new HttpRequestRedirectCountFilter());

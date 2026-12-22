@@ -20,6 +20,6 @@ final class HttpRequestRedirectCountFilter extends Filter
 {
     public function __construct(int $priority = 10)
     {
-        parent::__construct('http_request_redirect_count', $priority);
+        parent::__construct('http_request_redirection_count', $priority);
     }
 }

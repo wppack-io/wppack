@@ -20,6 +20,6 @@ final class PostsSearchColumnsFilter extends Filter
 {
     public function __construct(int $priority = 10)
     {
-        parent::__construct('posts_search_columns', $priority);
+        parent::__construct('post_search_columns', $priority);
     }
 }

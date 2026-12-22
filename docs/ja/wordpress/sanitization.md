@@ -243,10 +243,9 @@ wp_kses($content, $allowed_html, $allowed_protocols)
 ```
 esc_html($text)
 │
-├── 【フィルター】 pre_esc_html ($text)
-│   └── null 以外を返すとショートサーキット
+├── $safe_text = wp_check_invalid_utf8($text)
 │
-├── _wp_specialchars($text, ENT_QUOTES, false, true)
+├── _wp_specialchars($safe_text, ENT_QUOTES)
 │   │
 │   ├── htmlspecialchars($text, $quote_style, 'UTF-8', $double_encode)
 │   │   └── <  → &lt;
@@ -300,9 +299,6 @@ sanitize_text_field($str)
 ```
 esc_url($url, $protocols, $_context)
 │
-├── 【フィルター】 pre_esc_url ($url)
-│   └── null 以外を返すとショートサーキット
-│
 ├── 空文字チェック → 空なら即座に return
 │
 ├── $url = trim($url)
@@ -346,10 +342,8 @@ esc_url($url, $protocols, $_context)
 
 | フック名 | パラメータ | 説明 |
 |---|---|---|
-| `pre_esc_html` | `(string $text)` | `esc_html()` 処理前 |
 | `esc_html` | `(string $safe_text, string $text)` | `esc_html()` 処理後 |
-| `pre_esc_attr` | `(string $text)` | `esc_attr()` 処理前 |
-| `esc_attr` | `(string $safe_text, string $text)` | `esc_attr()` 処理後 |
+| `attribute_escape` | `(string $safe_text, string $text)` | `esc_attr()` 処理後 |
 | `clean_url` | `(string $url, string $original_url, string $context)` | `esc_url()` 処理後 |
 | `js_escape` | `(string $safe_text, string $text)` | `esc_js()` 処理後 |
 

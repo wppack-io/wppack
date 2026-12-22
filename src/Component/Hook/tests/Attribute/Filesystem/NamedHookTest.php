@@ -16,7 +16,6 @@ namespace WPPack\Component\Hook\Tests\Attribute\Filesystem;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Hook\Attribute\Action;
-use WPPack\Component\Hook\Attribute\Filesystem\Action\WpFilesystemInitAction;
 use WPPack\Component\Hook\Attribute\Filesystem\Filter\FileIsDisplayableImageFilter;
 use WPPack\Component\Hook\Attribute\Filesystem\Filter\FilesystemMethodFileFilter;
 use WPPack\Component\Hook\Attribute\Filesystem\Filter\FilesystemMethodFilter;
@@ -25,7 +24,6 @@ use WPPack\Component\Hook\Attribute\Filesystem\Filter\PreWpUniqueFilenameFileLis
 use WPPack\Component\Hook\Attribute\Filesystem\Filter\UploadDirFilter;
 use WPPack\Component\Hook\Attribute\Filesystem\Filter\WpDeleteFileFilter;
 use WPPack\Component\Hook\Attribute\Filesystem\Filter\WpHandleSideloadPrefilterFilter;
-use WPPack\Component\Hook\Attribute\Filesystem\Filter\WpMkdirModeFilter;
 use WPPack\Component\Hook\Attribute\Filesystem\Filter\WpUniqueFilenameFilter;
 use WPPack\Component\Hook\Attribute\Filesystem\Filter\WpUploadBitsFilter;
 use WPPack\Component\Hook\Attribute\Filter;
@@ -34,24 +32,6 @@ use WPPack\Component\Hook\HookType;
 
 final class NamedHookTest extends TestCase
 {
-    #[Test]
-    public function wpFilesystemInitActionHasCorrectHookName(): void
-    {
-        $action = new WpFilesystemInitAction();
-
-        self::assertSame('wp_filesystem_init', $action->hook);
-        self::assertSame(HookType::Action, $action->type);
-        self::assertSame(10, $action->priority);
-    }
-
-    #[Test]
-    public function wpFilesystemInitActionAcceptsCustomPriority(): void
-    {
-        $action = new WpFilesystemInitAction(priority: 5);
-
-        self::assertSame(5, $action->priority);
-    }
-
     #[Test]
     public function fileIsDisplayableImageFilterHasCorrectHookName(): void
     {
@@ -111,14 +91,6 @@ final class NamedHookTest extends TestCase
     }
 
     #[Test]
-    public function wpMkdirModeFilterHasCorrectHookName(): void
-    {
-        $filter = new WpMkdirModeFilter();
-
-        self::assertSame('wp_mkdir_mode', $filter->hook);
-    }
-
-    #[Test]
     public function wpUniqueFilenameFilterHasCorrectHookName(): void
     {
         $filter = new WpUniqueFilenameFilter();
@@ -144,32 +116,10 @@ final class NamedHookTest extends TestCase
     }
 
     #[Test]
-    public function allActionsExtendAction(): void
-    {
-        self::assertInstanceOf(Action::class, new WpFilesystemInitAction());
-    }
-
-    #[Test]
-    public function allFiltersExtendFilter(): void
-    {
-        self::assertInstanceOf(Filter::class, new FileIsDisplayableImageFilter());
-        self::assertInstanceOf(Filter::class, new FilesystemMethodFileFilter());
-        self::assertInstanceOf(Filter::class, new FilesystemMethodFilter());
-        self::assertInstanceOf(Filter::class, new LoadImageToEditPathFilter());
-        self::assertInstanceOf(Filter::class, new UploadDirFilter());
-        self::assertInstanceOf(Filter::class, new WpDeleteFileFilter());
-        self::assertInstanceOf(Filter::class, new WpHandleSideloadPrefilterFilter());
-        self::assertInstanceOf(Filter::class, new WpMkdirModeFilter());
-        self::assertInstanceOf(Filter::class, new WpUniqueFilenameFilter());
-        self::assertInstanceOf(Filter::class, new WpUploadBitsFilter());
-        self::assertInstanceOf(Filter::class, new PreWpUniqueFilenameFileListFilter());
-    }
-
-    #[Test]
     public function namedHooksAreDetectedByIsInstanceof(): void
     {
         $class = new class {
-            #[WpFilesystemInitAction]
+            #[FilesystemMethodFilter]
             public function onWpFilesystemInit(): void {}
 
             #[UploadDirFilter(priority: 5)]
@@ -179,7 +129,7 @@ final class NamedHookTest extends TestCase
         $actionMethod = new \ReflectionMethod($class, 'onWpFilesystemInit');
         $attributes = $actionMethod->getAttributes(Hook::class, \ReflectionAttribute::IS_INSTANCEOF);
         self::assertCount(1, $attributes);
-        self::assertSame('wp_filesystem_init', $attributes[0]->newInstance()->hook);
+        self::assertSame('filesystem_method', $attributes[0]->newInstance()->hook);
 
         $filterMethod = new \ReflectionMethod($class, 'onUploadDir');
         $attributes = $filterMethod->getAttributes(Hook::class, \ReflectionAttribute::IS_INSTANCEOF);

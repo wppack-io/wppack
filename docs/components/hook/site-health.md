@@ -34,20 +34,18 @@ class SiteHealthTab
 }
 ```
 
-The hooks for tests and debug information (`site_status_tests`, `site_status_test_result`, `debug_information`) have no dedicated attributes. Use the generic `#[Filter]`.
-
-## #[Filter('site_status_tests')]
+## #[SiteHealthTestsFilter(priority?: int = 10)]
 
 **WordPress hook:** `site_status_tests`
 
 Changes the list of tests (adds, removes, or changes tests).
 
 ```php
-use WPPack\Component\Hook\Attribute\Filter;
+use WPPack\Component\Hook\Attribute\SiteHealth\Filter\SiteHealthTestsFilter;
 
 class HealthCheckManager
 {
-    #[Filter('site_status_tests')]
+    #[SiteHealthTestsFilter]
     public function modifyTests(array $tests): array
     {
         // Exclude a core test that is not needed
@@ -62,7 +60,7 @@ class HealthCheckManager
 
 **WordPress hook:** `site_status_test_result`
 
-Changes the result of an individual test.
+Changes the result of an individual test. It has no dedicated attribute, so use the generic `#[Filter]`.
 
 ```php
 use WPPack\Component\Hook\Attribute\Filter;
@@ -81,18 +79,18 @@ class HealthCheckModifier
 }
 ```
 
-## #[Filter('debug_information')]
+## #[SiteHealthDebugInfoFilter(priority?: int = 10)]
 
 **WordPress hook:** `debug_information`
 
 Changes the debug information on the Site Health Info tab.
 
 ```php
-use WPPack\Component\Hook\Attribute\Filter;
+use WPPack\Component\Hook\Attribute\SiteHealth\Filter\SiteHealthDebugInfoFilter;
 
 class DebugInfoProvider
 {
-    #[Filter('debug_information')]
+    #[SiteHealthDebugInfoFilter]
     public function addDebugInfo(array $info): array
     {
         $info['my-plugin'] = [
@@ -110,24 +108,11 @@ class DebugInfoProvider
 }
 ```
 
-## Hooks that core does not fire
+## #[SiteHealthScheduledCheckAction(priority?: int = 10)]
 
-WordPress core does not fire the hooks of the following attributes. Methods with these attributes run only if other code fires the hooks.
+**WordPress hook:** `wp_site_health_scheduled_check`
 
-| Attribute | WordPress hook |
-|--------------|----------------|
-| `SiteHealthCheckCompleteAction` | `site_health_check_complete` |
-| `SiteHealthScheduledCheckAction` | `site_health_scheduled_check` |
-| `PreSiteHealthCheckFilter` | `pre_site_health_check` |
-| `SiteHealthCronScheduleFilter` | `site_health_cron_schedule` |
-| `SiteHealthDebugInfoFilter` | `site_health_debug_info` |
-| `SiteHealthHttpsStatusTestFilter` | `site_health_https_status_test` |
-| `SiteHealthPhpVersionTestFilter` | `site_health_php_version_test` |
-| `SiteHealthSqlServerTestFilter` | `site_health_sql_server_test` |
-| `SiteHealthStatusFilter` | `site_health_status` |
-| `SiteHealthTestsFilter` | `site_health_tests` |
-
-The cron event of the scheduled core check is `wp_site_health_scheduled_check`. Subscribe to it with the generic `#[Action('wp_site_health_scheduled_check')]`.
+Runs on the cron event of the scheduled Site Health check.
 
 ## Quick reference
 
@@ -135,10 +120,11 @@ The cron event of the scheduled core check is `wp_site_health_scheduled_check`. 
 // Site Health navigation
 #[SiteHealthNavigationTabsFilter(priority?: int = 10)] // site_health_navigation_tabs — change the tabs
 
-// Test management (generic attributes)
-#[Filter('site_status_tests')]                         // Change the list of tests
-#[Filter('site_status_test_result')]                   // Change a test result
+// Test management
+#[SiteHealthTestsFilter(priority?: int = 10)]          // site_status_tests — change the list of tests
+#[Filter('site_status_test_result')]                   // Change a test result (generic attribute)
+#[SiteHealthScheduledCheckAction(priority?: int = 10)] // wp_site_health_scheduled_check — scheduled check
 
-// Debug information (generic attribute)
-#[Filter('debug_information')]                         // Add debug information
+// Debug information
+#[SiteHealthDebugInfoFilter(priority?: int = 10)]      // debug_information — add debug information
 ```

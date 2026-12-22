@@ -18,11 +18,9 @@ use PHPUnit\Framework\TestCase;
 use WPPack\Component\Hook\Attribute\Action;
 use WPPack\Component\Hook\Attribute\Feed\Action\AtomEntryAction;
 use WPPack\Component\Hook\Attribute\Feed\Action\AtomHeadAction;
-use WPPack\Component\Hook\Attribute\Feed\Action\CommentFeedRssAction;
 use WPPack\Component\Hook\Attribute\Feed\Action\Rss2HeadAction;
 use WPPack\Component\Hook\Attribute\Feed\Action\Rss2ItemAction;
 use WPPack\Component\Hook\Attribute\Feed\Action\Rss2NsAction;
-use WPPack\Component\Hook\Attribute\Feed\Action\RssChannelAction;
 use WPPack\Component\Hook\Attribute\Feed\Action\RssItemAction;
 use WPPack\Component\Hook\Attribute\Feed\Filter\BloginfoRssFilter;
 use WPPack\Component\Hook\Attribute\Feed\Filter\FeedContentTypeFilter;
@@ -49,29 +47,11 @@ final class NamedHookTest extends TestCase
     }
 
     #[Test]
-    public function commentFeedRssActionHasCorrectHookName(): void
-    {
-        $action = new CommentFeedRssAction();
-
-        self::assertSame('comment_feed_rss', $action->hook);
-        self::assertSame(HookType::Action, $action->type);
-    }
-
-    #[Test]
     public function rss2HeadActionHasCorrectHookName(): void
     {
         $action = new Rss2HeadAction();
 
         self::assertSame('rss2_head', $action->hook);
-        self::assertSame(HookType::Action, $action->type);
-    }
-
-    #[Test]
-    public function rssChannelActionHasCorrectHookName(): void
-    {
-        $action = new RssChannelAction();
-
-        self::assertSame('rss_channel', $action->hook);
         self::assertSame(HookType::Action, $action->type);
     }
 
@@ -99,7 +79,7 @@ final class NamedHookTest extends TestCase
     {
         $filter = new FeedLinksExtraFilter();
 
-        self::assertSame('feed_links_extra', $filter->hook);
+        self::assertSame('feed_links_extra_args', $filter->hook);
         self::assertSame(HookType::Filter, $filter->type);
     }
 
@@ -203,11 +183,9 @@ final class NamedHookTest extends TestCase
     {
         self::assertInstanceOf(Action::class, new AtomEntryAction());
         self::assertInstanceOf(Action::class, new AtomHeadAction());
-        self::assertInstanceOf(Action::class, new CommentFeedRssAction());
         self::assertInstanceOf(Action::class, new Rss2HeadAction());
         self::assertInstanceOf(Action::class, new Rss2ItemAction());
         self::assertInstanceOf(Action::class, new Rss2NsAction());
-        self::assertInstanceOf(Action::class, new RssChannelAction());
         self::assertInstanceOf(Action::class, new RssItemAction());
     }
 

@@ -20,6 +20,6 @@ final class SiteHealthTestsFilter extends Filter
 {
     public function __construct(int $priority = 10)
     {
-        parent::__construct('site_health_tests', $priority);
+        parent::__construct('site_status_tests', $priority);
     }
 }

@@ -17,7 +17,6 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Hook\Attribute\Filter;
 use WPPack\Component\Hook\Attribute\OEmbed\Filter\EmbedDefaultsFilter;
-use WPPack\Component\Hook\Attribute\OEmbed\Filter\EmbedHandlersFilter;
 use WPPack\Component\Hook\Attribute\OEmbed\Filter\EmbedOembedHtmlFilter;
 use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedDataparseFilter;
 use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedDiscoveryLinksFilter;
@@ -26,7 +25,6 @@ use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedProvidersFilter;
 use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedResponseDataFilter;
 use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedResultFilter;
 use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedTtlFilter;
-use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedWhitelistFilter;
 use WPPack\Component\Hook\Attribute\OEmbed\Filter\PreOembedResultFilter;
 use WPPack\Component\Hook\Hook;
 use WPPack\Component\Hook\HookType;
@@ -41,15 +39,6 @@ final class NamedHookTest extends TestCase
         self::assertSame('embed_defaults', $filter->hook);
         self::assertSame(HookType::Filter, $filter->type);
         self::assertSame(10, $filter->priority);
-    }
-
-    #[Test]
-    public function embedHandlersFilterHasCorrectHookName(): void
-    {
-        $filter = new EmbedHandlersFilter();
-
-        self::assertSame('embed_handlers', $filter->hook);
-        self::assertSame(HookType::Filter, $filter->type);
     }
 
     #[Test]
@@ -125,15 +114,6 @@ final class NamedHookTest extends TestCase
     }
 
     #[Test]
-    public function oembedWhitelistFilterHasCorrectHookName(): void
-    {
-        $filter = new OembedWhitelistFilter();
-
-        self::assertSame('oembed_whitelist', $filter->hook);
-        self::assertSame(HookType::Filter, $filter->type);
-    }
-
-    #[Test]
     public function preOembedResultFilterHasCorrectHookName(): void
     {
         $filter = new PreOembedResultFilter();
@@ -154,7 +134,6 @@ final class NamedHookTest extends TestCase
     public function allFiltersExtendFilter(): void
     {
         self::assertInstanceOf(Filter::class, new EmbedDefaultsFilter());
-        self::assertInstanceOf(Filter::class, new EmbedHandlersFilter());
         self::assertInstanceOf(Filter::class, new EmbedOembedHtmlFilter());
         self::assertInstanceOf(Filter::class, new OembedDataparseFilter());
         self::assertInstanceOf(Filter::class, new OembedDiscoveryLinksFilter());
@@ -163,7 +142,6 @@ final class NamedHookTest extends TestCase
         self::assertInstanceOf(Filter::class, new OembedResponseDataFilter());
         self::assertInstanceOf(Filter::class, new OembedResultFilter());
         self::assertInstanceOf(Filter::class, new OembedTtlFilter());
-        self::assertInstanceOf(Filter::class, new OembedWhitelistFilter());
         self::assertInstanceOf(Filter::class, new PreOembedResultFilter());
     }
 

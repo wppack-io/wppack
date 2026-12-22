@@ -20,6 +20,6 @@ final class RestPrepareBlockFilter extends Filter
 {
     public function __construct(int $priority = 10)
     {
-        parent::__construct('rest_prepare_block', $priority);
+        parent::__construct('rest_prepare_wp_block', $priority);
     }
 }

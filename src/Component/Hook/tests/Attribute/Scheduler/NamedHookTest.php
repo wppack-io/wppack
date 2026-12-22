@@ -18,10 +18,8 @@ use PHPUnit\Framework\TestCase;
 use WPPack\Component\Hook\Attribute\Action;
 use WPPack\Component\Hook\Attribute\Filter;
 use WPPack\Component\Hook\Attribute\Scheduler\Action\ScheduledEventAction;
-use WPPack\Component\Hook\Attribute\Scheduler\Action\WpCronAction;
 use WPPack\Component\Hook\Attribute\Scheduler\Filter\CronSchedulesFilter;
 use WPPack\Component\Hook\Attribute\Scheduler\Filter\GetScheduleFilter;
-use WPPack\Component\Hook\Attribute\Scheduler\Filter\PreDoEventFilter;
 use WPPack\Component\Hook\Attribute\Scheduler\Filter\PreScheduleEventFilter;
 use WPPack\Component\Hook\Attribute\Scheduler\Filter\PreUnscheduleEventFilter;
 use WPPack\Component\Hook\Attribute\Scheduler\Filter\ScheduleEventFilter;
@@ -30,24 +28,6 @@ use WPPack\Component\Hook\HookType;
 
 final class NamedHookTest extends TestCase
 {
-    #[Test]
-    public function wpCronActionHasCorrectHookName(): void
-    {
-        $action = new WpCronAction();
-
-        self::assertSame('wp_cron', $action->hook);
-        self::assertSame(HookType::Action, $action->type);
-        self::assertSame(10, $action->priority);
-    }
-
-    #[Test]
-    public function wpCronActionAcceptsCustomPriority(): void
-    {
-        $action = new WpCronAction(priority: 5);
-
-        self::assertSame(5, $action->priority);
-    }
-
     #[Test]
     public function scheduledEventActionUsesDynamicHookName(): void
     {
@@ -87,14 +67,6 @@ final class NamedHookTest extends TestCase
     }
 
     #[Test]
-    public function preDoEventFilterHasCorrectHookName(): void
-    {
-        $filter = new PreDoEventFilter();
-
-        self::assertSame('pre_do_event', $filter->hook);
-    }
-
-    #[Test]
     public function preScheduleEventFilterHasCorrectHookName(): void
     {
         $filter = new PreScheduleEventFilter();
@@ -121,7 +93,6 @@ final class NamedHookTest extends TestCase
     #[Test]
     public function allActionsExtendAction(): void
     {
-        self::assertInstanceOf(Action::class, new WpCronAction());
         self::assertInstanceOf(Action::class, new ScheduledEventAction(event: 'test_event'));
     }
 
@@ -130,7 +101,6 @@ final class NamedHookTest extends TestCase
     {
         self::assertInstanceOf(Filter::class, new CronSchedulesFilter());
         self::assertInstanceOf(Filter::class, new GetScheduleFilter());
-        self::assertInstanceOf(Filter::class, new PreDoEventFilter());
         self::assertInstanceOf(Filter::class, new PreScheduleEventFilter());
         self::assertInstanceOf(Filter::class, new PreUnscheduleEventFilter());
         self::assertInstanceOf(Filter::class, new ScheduleEventFilter());
@@ -140,7 +110,7 @@ final class NamedHookTest extends TestCase
     public function namedHooksAreDetectedByIsInstanceof(): void
     {
         $class = new class {
-            #[WpCronAction]
+            #[ScheduledEventAction(event: 'my_event')]
             public function onWpCron(): void {}
 
             #[CronSchedulesFilter(priority: 5)]
@@ -150,7 +120,7 @@ final class NamedHookTest extends TestCase
         $actionMethod = new \ReflectionMethod($class, 'onWpCron');
         $attributes = $actionMethod->getAttributes(Hook::class, \ReflectionAttribute::IS_INSTANCEOF);
         self::assertCount(1, $attributes);
-        self::assertSame('wp_cron', $attributes[0]->newInstance()->hook);
+        self::assertSame('my_event', $attributes[0]->newInstance()->hook);
 
         $filterMethod = new \ReflectionMethod($class, 'onCronSchedules');
         $attributes = $filterMethod->getAttributes(Hook::class, \ReflectionAttribute::IS_INSTANCEOF);

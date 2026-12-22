@@ -85,7 +85,7 @@ The attributes related to blocks are in `WPPack\Component\Hook\Attribute\Block\`
 | `Filter\PreRenderBlockFilter` | `pre_render_block` |
 | `Filter\RenderBlockDataFilter` | `render_block_data` |
 | `Filter\RenderBlockFilter` | `render_block` |
-| `Filter\RestPreInsertBlockFilter` | `rest_pre_insert_block` |
-| `Filter\RestPrepareBlockFilter` | `rest_prepare_block` |
+| `Filter\RestPreInsertBlockFilter` | `rest_pre_insert_wp_block` |
+| `Filter\RestPrepareBlockFilter` | `rest_prepare_wp_block` |
 
 → See the [Hook component documentation](./hook/block.md) for details.

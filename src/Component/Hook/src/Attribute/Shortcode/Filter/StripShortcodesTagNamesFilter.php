@@ -20,6 +20,6 @@ final class StripShortcodesTagNamesFilter extends Filter
 {
     public function __construct(int $priority = 10)
     {
-        parent::__construct('strip_shortcodes_tag_names', $priority);
+        parent::__construct('strip_shortcodes_tagnames', $priority);
     }
 }

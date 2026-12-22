@@ -21,7 +21,6 @@ use WPPack\Component\Hook\Attribute\Query\Action\ParseQueryAction;
 use WPPack\Component\Hook\Attribute\Query\Action\PreGetPostsAction;
 use WPPack\Component\Hook\Attribute\Query\Filter\FoundPostsFilter;
 use WPPack\Component\Hook\Attribute\Query\Filter\FoundPostsQueryFilter;
-use WPPack\Component\Hook\Attribute\Query\Filter\PostsCacheResultsFilter;
 use WPPack\Component\Hook\Attribute\Query\Filter\PostsClausesFilter;
 use WPPack\Component\Hook\Attribute\Query\Filter\PostsDistinctFilter;
 use WPPack\Component\Hook\Attribute\Query\Filter\PostsFieldsFilter;
@@ -36,8 +35,6 @@ use WPPack\Component\Hook\Attribute\Query\Filter\PostsSearchOrderbyFilter;
 use WPPack\Component\Hook\Attribute\Query\Filter\PostsWhereFilter;
 use WPPack\Component\Hook\Attribute\Query\Filter\PostsWherePagedFilter;
 use WPPack\Component\Hook\Attribute\Query\Filter\ThePostsFilter;
-use WPPack\Component\Hook\Attribute\Query\Filter\UpdatePostMetaCacheFilter;
-use WPPack\Component\Hook\Attribute\Query\Filter\UpdatePostTermCacheFilter;
 use WPPack\Component\Hook\Hook;
 use WPPack\Component\Hook\HookType;
 
@@ -85,14 +82,6 @@ final class NamedHookTest extends TestCase
         $filter = new FoundPostsQueryFilter();
 
         self::assertSame('found_posts_query', $filter->hook);
-    }
-
-    #[Test]
-    public function postsCacheResultsFilterHasCorrectHookName(): void
-    {
-        $filter = new PostsCacheResultsFilter();
-
-        self::assertSame('posts_cache_results', $filter->hook);
     }
 
     #[Test]
@@ -164,7 +153,7 @@ final class NamedHookTest extends TestCase
     {
         $filter = new PostsSearchColumnsFilter();
 
-        self::assertSame('posts_search_columns', $filter->hook);
+        self::assertSame('post_search_columns', $filter->hook);
     }
 
     #[Test]
@@ -208,22 +197,6 @@ final class NamedHookTest extends TestCase
     }
 
     #[Test]
-    public function updatePostMetaCacheFilterHasCorrectHookName(): void
-    {
-        $filter = new UpdatePostMetaCacheFilter();
-
-        self::assertSame('update_post_meta_cache', $filter->hook);
-    }
-
-    #[Test]
-    public function updatePostTermCacheFilterHasCorrectHookName(): void
-    {
-        $filter = new UpdatePostTermCacheFilter();
-
-        self::assertSame('update_post_term_cache', $filter->hook);
-    }
-
-    #[Test]
     public function allActionsExtendAction(): void
     {
         self::assertInstanceOf(Action::class, new ParseQueryAction());
@@ -235,7 +208,6 @@ final class NamedHookTest extends TestCase
     {
         self::assertInstanceOf(Filter::class, new FoundPostsFilter());
         self::assertInstanceOf(Filter::class, new FoundPostsQueryFilter());
-        self::assertInstanceOf(Filter::class, new PostsCacheResultsFilter());
         self::assertInstanceOf(Filter::class, new PostsClausesFilter());
         self::assertInstanceOf(Filter::class, new PostsDistinctFilter());
         self::assertInstanceOf(Filter::class, new PostsFieldsFilter());
@@ -250,8 +222,6 @@ final class NamedHookTest extends TestCase
         self::assertInstanceOf(Filter::class, new PostsWhereFilter());
         self::assertInstanceOf(Filter::class, new PostsWherePagedFilter());
         self::assertInstanceOf(Filter::class, new ThePostsFilter());
-        self::assertInstanceOf(Filter::class, new UpdatePostMetaCacheFilter());
-        self::assertInstanceOf(Filter::class, new UpdatePostTermCacheFilter());
     }
 
     #[Test]

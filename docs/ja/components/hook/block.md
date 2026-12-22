@@ -25,10 +25,8 @@ Gutenberg ブロックエディターに関連するフック（ブロックア�
 | `#[PreRenderBlockFilter]` | `pre_render_block` | ブロックレンダリング前にコンテンツを差し替え |
 | `#[RenderBlockFilter]` | `render_block` | ブロックのレンダリング出力を変更 |
 | `#[RenderBlockDataFilter]` | `render_block_data` | ブロックのレンダリングデータを変更 |
-| `#[RestPreInsertBlockFilter]` | `rest_pre_insert_block` | REST API 経由のブロック挿入前にデータを変更 |
-| `#[RestPrepareBlockFilter]` | `rest_prepare_block` | REST API のブロックレスポンスを変更 |
-
-> WordPress コアは `rest_pre_insert_block` と `rest_prepare_block` を発火しません。同期パターン（投稿タイプ `wp_block`）の REST API を対象にするには、`#[Filter('rest_pre_insert_wp_block')]` / `#[Filter('rest_prepare_wp_block')]` を使います。
+| `#[RestPreInsertBlockFilter]` | `rest_pre_insert_wp_block` | REST API 経由で同期パターン（投稿タイプ `wp_block`）を挿入・更新する前にデータを変更 |
+| `#[RestPrepareBlockFilter]` | `rest_prepare_wp_block` | 同期パターン（投稿タイプ `wp_block`）の REST API レスポンスを変更 |
 
 ## コード例
 

@@ -24,9 +24,3 @@ class SettingsPageManager
 ```
 
 ヘルプタブの追加やスクリーンオプションの設定など、出力前の処理には `load-settings_page_{$page}` フックを使用します。専用のアトリビュートはないため、汎用の `#[Action('load-settings_page_my-plugin')]` で登録します。
-
-## #[SettingsErrorsAction(priority?: int)]
-
-**WordPress フック:** `settings_errors`
-
-`settings_errors` フックの発火時に実行されるアクション。WordPress コアはこのフックを発火しません（`settings_errors()` はコアの関数名です）。ほかのコードが発火した場合にだけ実行されます。

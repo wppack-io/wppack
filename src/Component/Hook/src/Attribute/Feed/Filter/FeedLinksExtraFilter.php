@@ -20,6 +20,6 @@ final class FeedLinksExtraFilter extends Filter
 {
     public function __construct(int $priority = 10)
     {
-        parent::__construct('feed_links_extra', $priority);
+        parent::__construct('feed_links_extra_args', $priority);
     }
 }

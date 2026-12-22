@@ -20,6 +20,6 @@ final class SiteHealthScheduledCheckAction extends Action
 {
     public function __construct(int $priority = 10)
     {
-        parent::__construct('site_health_scheduled_check', $priority);
+        parent::__construct('wp_site_health_scheduled_check', $priority);
     }
 }

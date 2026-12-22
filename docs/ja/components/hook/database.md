@@ -31,25 +31,6 @@ class DatabaseQueryManager
 }
 ```
 
-#### `#[DbprepareFilter]`
-
-**WordPress Hook:** `dbprepare`
-
-`dbprepare` フィルターにコールバックを登録します。WordPress コアはこのフックを発火しません。すべてのクエリを対象にするには `#[QueryFilter]` を使います。
-
-```php
-use WPPack\Component\Hook\Attribute\Database\Filter\DbprepareFilter;
-
-class DatabasePrepareManager
-{
-    #[DbprepareFilter(priority: 10)]
-    public function filterPreparedQueries(string $query): string
-    {
-        return $query;
-    }
-}
-```
-
 ### スキーマフック
 
 #### `#[WpUpgradeAction]`
@@ -95,7 +76,6 @@ class DatabaseTableManager
 | Attribute | WordPress Hook | 説明 |
 |-----------|---------------|------|
 | `#[QueryFilter(priority: 10)]` | `query` | SQL クエリのフィルタリング |
-| `#[DbprepareFilter(priority: 10)]` | `dbprepare` | prepare 済みクエリのフィルタリング（WordPress コアは発火しない） |
 | `#[WpUpgradeAction(priority: 10)]` | `wp_upgrade` | データベースアップグレード |
 | `#[DbDeltaQueriesFilter(priority: 10)]` | `dbdelta_queries` | dbDelta クエリ |
 | `#[DbDeltaCreateQueriesFilter(priority: 10)]` | `dbdelta_create_queries` | テーブル作成クエリ |

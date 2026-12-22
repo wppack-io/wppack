@@ -146,11 +146,4 @@ final class DiscoveryLinksCustomizer
 
 // 表示
 #[EmbedDefaultsFilter(priority?: int = 10)]
-#[EmbedHandlersFilter(priority?: int = 10)]    // embed_handlers（コアは発火しない）
-
-// その他
-#[OembedWhitelistFilter(priority?: int = 10)]  // oembed_whitelist（コアは発火しない）
 ```
-
-> [!NOTE]
-> `embed_handlers` と `oembed_whitelist` は WordPress コアが発火しないフックです。`EmbedHandlersFilter` と `OembedWhitelistFilter` を付けたメソッドは、ほかのコードがこれらのフックを発火した場合にだけ実行されます。

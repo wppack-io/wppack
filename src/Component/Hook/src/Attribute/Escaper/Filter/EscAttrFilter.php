@@ -20,6 +20,6 @@ final class EscAttrFilter extends Filter
 {
     public function __construct(int $priority = 10)
     {
-        parent::__construct('esc_attr', $priority);
+        parent::__construct('attribute_escape', $priority);
     }
 }

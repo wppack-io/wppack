@@ -122,12 +122,6 @@ final class FilenameGenerator
 // Path filters
 #[WpUploadBitsFilter(priority: 10)]              // Filter the data of uploaded files
 #[LoadImageToEditPathFilter(priority: 10)]       // Path of the image for the image editor
-
-// Initialization
-#[WpFilesystemInitAction(priority: 10)]          // WP_Filesystem initialization
-#[WpMkdirModeFilter(priority: 10)]               // mkdir permissions
 ```
 
-`#[WpFilesystemInitAction]` is in the `WPPack\Component\Hook\Attribute\Filesystem\Action` namespace. All others are in the `WPPack\Component\Hook\Attribute\Filesystem\Filter` namespace.
-
-> WordPress core does not fire `wp_filesystem_init` or `wp_mkdir_mode`.
+All of them are in the `WPPack\Component\Hook\Attribute\Filesystem\Filter` namespace.

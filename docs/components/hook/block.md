@@ -25,10 +25,8 @@ Named hook attributes for hooks of the Gutenberg block editor (block asset loadi
 | `#[PreRenderBlockFilter]` | `pre_render_block` | Replace the content before a block is rendered |
 | `#[RenderBlockFilter]` | `render_block` | Change the rendered output of a block |
 | `#[RenderBlockDataFilter]` | `render_block_data` | Change the data a block is rendered from |
-| `#[RestPreInsertBlockFilter]` | `rest_pre_insert_block` | Change the data before a block is inserted through the REST API |
-| `#[RestPrepareBlockFilter]` | `rest_prepare_block` | Change the REST API response of a block |
-
-> WordPress core does not fire `rest_pre_insert_block` or `rest_prepare_block`. For the REST API of synced patterns (post type `wp_block`), use `#[Filter('rest_pre_insert_wp_block')]` / `#[Filter('rest_prepare_wp_block')]`.
+| `#[RestPreInsertBlockFilter]` | `rest_pre_insert_wp_block` | Change the data before a synced pattern (post type `wp_block`) is inserted or updated through the REST API |
+| `#[RestPrepareBlockFilter]` | `rest_prepare_wp_block` | Change the REST API response of a synced pattern (post type `wp_block`) |
 
 ## Code examples
 

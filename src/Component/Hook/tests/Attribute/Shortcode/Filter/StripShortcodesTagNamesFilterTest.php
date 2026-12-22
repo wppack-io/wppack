@@ -27,7 +27,7 @@ final class StripShortcodesTagNamesFilterTest extends TestCase
     {
         $filter = new StripShortcodesTagNamesFilter();
 
-        self::assertSame('strip_shortcodes_tag_names', $filter->hook);
+        self::assertSame('strip_shortcodes_tagnames', $filter->hook);
         self::assertSame(HookType::Filter, $filter->type);
         self::assertSame(10, $filter->priority);
     }
@@ -58,6 +58,6 @@ final class StripShortcodesTagNamesFilterTest extends TestCase
         $attributes = $method->getAttributes(Hook::class, \ReflectionAttribute::IS_INSTANCEOF);
 
         self::assertCount(1, $attributes);
-        self::assertSame('strip_shortcodes_tag_names', $attributes[0]->newInstance()->hook);
+        self::assertSame('strip_shortcodes_tagnames', $attributes[0]->newInstance()->hook);
     }
 }

@@ -21,7 +21,6 @@ use WPPack\Component\Hook\Attribute\Plugin\Action\ActivatedPluginAction;
 use WPPack\Component\Hook\Attribute\Plugin\Action\AfterPluginRowAction;
 use WPPack\Component\Hook\Attribute\Plugin\Action\DeactivatedPluginAction;
 use WPPack\Component\Hook\Attribute\Plugin\Action\MuPluginsLoadedAction;
-use WPPack\Component\Hook\Attribute\Plugin\Action\NetworkPluginsLoadedAction;
 use WPPack\Component\Hook\Attribute\Plugin\Action\PluginLoadedAction;
 use WPPack\Component\Hook\Attribute\Plugin\Action\UpgraderProcessCompleteAction;
 use WPPack\Component\Hook\Attribute\Plugin\Filter\NetworkPluginActionLinksFilter;
@@ -68,15 +67,6 @@ final class NamedHookTest extends TestCase
         $action = new MuPluginsLoadedAction();
 
         self::assertSame('muplugins_loaded', $action->hook);
-        self::assertSame(HookType::Action, $action->type);
-    }
-
-    #[Test]
-    public function networkPluginsLoadedActionHasCorrectHookName(): void
-    {
-        $action = new NetworkPluginsLoadedAction();
-
-        self::assertSame('network_plugins_loaded', $action->hook);
         self::assertSame(HookType::Action, $action->type);
     }
 
@@ -161,7 +151,6 @@ final class NamedHookTest extends TestCase
         self::assertInstanceOf(Action::class, new AfterPluginRowAction());
         self::assertInstanceOf(Action::class, new DeactivatedPluginAction());
         self::assertInstanceOf(Action::class, new MuPluginsLoadedAction());
-        self::assertInstanceOf(Action::class, new NetworkPluginsLoadedAction());
         self::assertInstanceOf(Action::class, new PluginLoadedAction());
         self::assertInstanceOf(Action::class, new UpgraderProcessCompleteAction());
     }

@@ -20,6 +20,6 @@ final class RestPreInsertBlockFilter extends Filter
 {
     public function __construct(int $priority = 10)
     {
-        parent::__construct('rest_pre_insert_block', $priority);
+        parent::__construct('rest_pre_insert_wp_block', $priority);
     }
 }

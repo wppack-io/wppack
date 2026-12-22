@@ -261,25 +261,6 @@ class PluginLoadTracker
 }
 ```
 
-### #[NetworkPluginsLoadedAction(priority?: int = 10)]
-
-**WordPress フック:** `network_plugins_loaded`
-
-WordPress コアはこのフックを発火しません。ほかのコードが `network_plugins_loaded` を発火した場合にだけ実行されます。コアがネットワークプラグインを 1 つ読み込むたびに発火するフックは `network_plugin_loaded` で、汎用の `#[Action('network_plugin_loaded')]` で購読できます。
-
-```php
-use WPPack\Component\Hook\Attribute\Plugin\Action\NetworkPluginsLoadedAction;
-
-class NetworkSetup
-{
-    #[NetworkPluginsLoadedAction]
-    public function onNetworkPluginsLoaded(): void
-    {
-        // network_plugins_loaded の発火時に実行する処理
-    }
-}
-```
-
 ### #[MuPluginsLoadedAction(priority?: int = 10)]
 
 **WordPress フック:** `muplugins_loaded`
@@ -317,7 +298,6 @@ class EarlySetup
 
 // プラグイン読み込み
 #[PluginLoadedAction(priority?: int = 10)]           // 個別プラグイン読み込み完了
-#[NetworkPluginsLoadedAction(priority?: int = 10)]   // network_plugins_loaded（コアは発火しない）
 #[MuPluginsLoadedAction(priority?: int = 10)]        // Must-Use プラグイン読み込み完了
 ```
 

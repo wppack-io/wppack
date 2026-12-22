@@ -15,15 +15,11 @@ English | [日本語](../../ja/components/hook/feed.md)
 #[Rss2NsAction(priority?: int = 10)]              // rss2_ns — RSS 2.0 namespace
 
 // RSS 0.92
-#[RssChannelAction(priority?: int = 10)]          // rss_channel — RSS channel
 #[RssItemAction(priority?: int = 10)]             // rss_item — RSS item
 
 // Atom
 #[AtomHeadAction(priority?: int = 10)]            // atom_head — Atom header
 #[AtomEntryAction(priority?: int = 10)]           // atom_entry — Atom entry
-
-// Comment feed
-#[CommentFeedRssAction(priority?: int = 10)]      // comment_feed_rss — Comment feed
 ```
 
 ### Filter
@@ -37,11 +33,9 @@ English | [日本語](../../ja/components/hook/feed.md)
 // Feed settings
 #[BloginfoRssFilter(priority?: int = 10)]         // bloginfo_rss — Blog information
 #[FeedContentTypeFilter(priority?: int = 10)]     // feed_content_type — Content type
-#[FeedLinksExtraFilter(priority?: int = 10)]      // feed_links_extra — Extra feed links
+#[FeedLinksExtraFilter(priority?: int = 10)]      // feed_links_extra_args — Arguments of the extra feed links
 #[FeedLinkFilter(priority?: int = 10)]            // feed_link — Feed link
 #[SelfLinkFilter(priority?: int = 10)]            // self_link — Self link
 ```
 
 The actions are in the `WPPack\Component\Hook\Attribute\Feed\Action` namespace, and the filters are in the `WPPack\Component\Hook\Attribute\Feed\Filter` namespace.
-
-> WordPress core does not fire `rss_channel`, `comment_feed_rss`, or `feed_links_extra`. For the corresponding core hooks, use the generic attributes: `#[Action('rss_head')]`, `#[Action('commentsrss2_head')]` / `#[Action('commentrss2_item')]`, and `#[Filter('feed_links_extra_args')]`.

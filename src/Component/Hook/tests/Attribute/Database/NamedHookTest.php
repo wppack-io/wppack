@@ -20,7 +20,6 @@ use WPPack\Component\Hook\Attribute\Database\Action\WpUpgradeAction;
 use WPPack\Component\Hook\Attribute\Database\Filter\DbDeltaCreateQueriesFilter;
 use WPPack\Component\Hook\Attribute\Database\Filter\DbDeltaInsertQueriesFilter;
 use WPPack\Component\Hook\Attribute\Database\Filter\DbDeltaQueriesFilter;
-use WPPack\Component\Hook\Attribute\Database\Filter\DbprepareFilter;
 use WPPack\Component\Hook\Attribute\Database\Filter\QueryFilter;
 use WPPack\Component\Hook\Attribute\Filter;
 use WPPack\Component\Hook\Hook;
@@ -73,14 +72,6 @@ final class NamedHookTest extends TestCase
     }
 
     #[Test]
-    public function dbprepareFilterHasCorrectHookName(): void
-    {
-        $filter = new DbprepareFilter();
-
-        self::assertSame('dbprepare', $filter->hook);
-    }
-
-    #[Test]
     public function queryFilterHasCorrectHookName(): void
     {
         $filter = new QueryFilter();
@@ -100,7 +91,6 @@ final class NamedHookTest extends TestCase
         self::assertInstanceOf(Filter::class, new DbDeltaCreateQueriesFilter());
         self::assertInstanceOf(Filter::class, new DbDeltaInsertQueriesFilter());
         self::assertInstanceOf(Filter::class, new DbDeltaQueriesFilter());
-        self::assertInstanceOf(Filter::class, new DbprepareFilter());
         self::assertInstanceOf(Filter::class, new QueryFilter());
     }
 

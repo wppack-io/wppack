@@ -130,7 +130,7 @@ final class NamedHookTest extends TestCase
     {
         $filter = new RestPreInsertBlockFilter();
 
-        self::assertSame('rest_pre_insert_block', $filter->hook);
+        self::assertSame('rest_pre_insert_wp_block', $filter->hook);
     }
 
     #[Test]
@@ -138,7 +138,7 @@ final class NamedHookTest extends TestCase
     {
         $filter = new RestPrepareBlockFilter();
 
-        self::assertSame('rest_prepare_block', $filter->hook);
+        self::assertSame('rest_prepare_wp_block', $filter->hook);
     }
 
     #[Test]

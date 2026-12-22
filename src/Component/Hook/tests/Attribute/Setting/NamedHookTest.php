@@ -16,23 +16,12 @@ namespace WPPack\Component\Hook\Tests\Attribute\Setting;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Hook\Attribute\Action;
-use WPPack\Component\Hook\Attribute\Setting\Action\SettingsErrorsAction;
 use WPPack\Component\Hook\Attribute\Setting\Action\SettingsPageAction;
 use WPPack\Component\Hook\Hook;
 use WPPack\Component\Hook\HookType;
 
 final class NamedHookTest extends TestCase
 {
-    #[Test]
-    public function settingsErrorsActionHasCorrectHookName(): void
-    {
-        $action = new SettingsErrorsAction();
-
-        self::assertSame('settings_errors', $action->hook);
-        self::assertSame(HookType::Action, $action->type);
-        self::assertSame(10, $action->priority);
-    }
-
     #[Test]
     public function settingsPageActionHasCorrectHookName(): void
     {
@@ -42,14 +31,6 @@ final class NamedHookTest extends TestCase
         self::assertSame(HookType::Action, $action->type);
         self::assertSame(10, $action->priority);
         self::assertSame('general', $action->page);
-    }
-
-    #[Test]
-    public function settingsErrorsActionAcceptsCustomPriority(): void
-    {
-        $action = new SettingsErrorsAction(priority: 5);
-
-        self::assertSame(5, $action->priority);
     }
 
     #[Test]
@@ -73,7 +54,6 @@ final class NamedHookTest extends TestCase
     #[Test]
     public function allActionsExtendAction(): void
     {
-        self::assertInstanceOf(Action::class, new SettingsErrorsAction());
         self::assertInstanceOf(Action::class, new SettingsPageAction(page: 'general'));
     }
 
@@ -81,7 +61,7 @@ final class NamedHookTest extends TestCase
     public function namedHooksAreDetectedByIsInstanceof(): void
     {
         $class = new class {
-            #[SettingsErrorsAction]
+            #[SettingsPageAction(page: 'writing')]
             public function onSettingsErrors(): void {}
 
             #[SettingsPageAction(page: 'general')]
@@ -91,7 +71,7 @@ final class NamedHookTest extends TestCase
         $errorsMethod = new \ReflectionMethod($class, 'onSettingsErrors');
         $attributes = $errorsMethod->getAttributes(Hook::class, \ReflectionAttribute::IS_INSTANCEOF);
         self::assertCount(1, $attributes);
-        self::assertSame('settings_errors', $attributes[0]->newInstance()->hook);
+        self::assertSame('settings_page_writing', $attributes[0]->newInstance()->hook);
 
         $pageMethod = new \ReflectionMethod($class, 'onSettingsPage');
         $attributes = $pageMethod->getAttributes(Hook::class, \ReflectionAttribute::IS_INSTANCEOF);

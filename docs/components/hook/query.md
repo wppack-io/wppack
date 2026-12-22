@@ -82,13 +82,5 @@ All attributes accept the `priority?: int = 10` parameter.
 // Search and filtering
 #[PostsSearchFilter(priority?: int = 10)]             // Search SQL
 #[PostsSearchOrderbyFilter(priority?: int = 10)]      // Search order
-#[PostsSearchColumnsFilter(priority?: int = 10)]      // Search columns (not fired by core)
-
-// Performance and cache
-#[UpdatePostMetaCacheFilter(priority?: int = 10)]     // Meta cache update (not fired by core)
-#[UpdatePostTermCacheFilter(priority?: int = 10)]     // Term cache update (not fired by core)
-#[PostsCacheResultsFilter(priority?: int = 10)]       // Cached results (not fired by core)
+#[PostsSearchColumnsFilter(priority?: int = 10)]      // Search columns
 ```
-
-> [!NOTE]
-> WordPress core does not fire `posts_search_columns`, `update_post_meta_cache`, `update_post_term_cache`, or `posts_cache_results`. Methods with the corresponding attributes run only if other code fires these hooks. The core hook that changes the search columns is `post_search_columns`. Register it with the generic `#[Filter('post_search_columns')]`.

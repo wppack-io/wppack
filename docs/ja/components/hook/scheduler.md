@@ -40,24 +40,6 @@ class ScheduledJobs
 }
 ```
 
-### #[WpCronAction]
-
-**WordPress フック:** `wp_cron`
-**用途:** `wp_cron` フックの発火時に処理を行います。WordPress コアはこのフックを発火しません（`wp_cron` はコアの関数名です）。ほかのコードが発火した場合にだけ実行されます。
-
-```php
-use WPPack\Component\Hook\Attribute\Scheduler\Action\WpCronAction;
-
-class CronMonitor
-{
-    #[WpCronAction(priority: 10)]
-    public function onCronRun(): void
-    {
-        // wp_cron フック発火時のモニタリング
-    }
-}
-```
-
 ## Filter アトリビュート
 
 ### #[CronSchedulesFilter]
@@ -140,25 +122,6 @@ class UnscheduleManager
 }
 ```
 
-### #[PreDoEventFilter]
-
-**WordPress フック:** `pre_do_event`
-**用途:** `pre_do_event` フックの値をフィルタリングします。WordPress コアはこのフックを発火しません。ほかのコードが発火した場合にだけ実行されます。
-
-```php
-use WPPack\Component\Hook\Attribute\Scheduler\Filter\PreDoEventFilter;
-
-class EventExecutionGuard
-{
-    #[PreDoEventFilter(priority: 10)]
-    public function beforeEventExecution($pre, \stdClass $event)
-    {
-        // イベント実行前のガード処理
-        return $pre;
-    }
-}
-```
-
 ### #[ScheduleEventFilter]
 
 **WordPress フック:** `schedule_event`
@@ -202,7 +165,6 @@ class ScheduleOverride
 ```php
 // Action
 #[ScheduledEventAction(event: '...', priority: 10)]  // スケジュールイベント処理
-#[WpCronAction(priority: 10)]                          // wp_cron（コアは発火しない）
 
 // Filter — スケジュール管理
 #[CronSchedulesFilter(priority: 10)]                   // カスタム cron スケジュールの追加
@@ -212,5 +174,4 @@ class ScheduleOverride
 // Filter — イベント制御
 #[PreScheduleEventFilter(priority: 10)]                // スケジューリングの制御
 #[PreUnscheduleEventFilter(priority: 10)]              // アンスケジューリングの制御
-#[PreDoEventFilter(priority: 10)]                      // pre_do_event（コアは発火しない）
 ```

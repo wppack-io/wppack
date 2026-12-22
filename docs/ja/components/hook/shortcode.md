@@ -14,10 +14,8 @@
 | `#[DoShortcodeTagFilter]` | - | `do_shortcode_tag` |
 | `#[PreDoShortcodeTagFilter]` | - | `pre_do_shortcode_tag` |
 | `#[NoTexturizeShortcodesFilter]` | - | `no_texturize_shortcodes` |
-| `#[StripShortcodesTagNamesFilter]` | - | `strip_shortcodes_tag_names` |
+| `#[StripShortcodesTagNamesFilter]` | - | `strip_shortcodes_tagnames` |
 
-> [!NOTE]
-> `strip_shortcodes_tag_names` は WordPress コアが発火しないフックです。`strip_shortcodes()` が発火するフックは `strip_shortcodes_tagnames` で、汎用の `#[Filter('strip_shortcodes_tagnames')]` で登録できます。
 ## 使用例
 
 ```php

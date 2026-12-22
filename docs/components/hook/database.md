@@ -31,25 +31,6 @@ class DatabaseQueryManager
 }
 ```
 
-#### `#[DbprepareFilter]`
-
-**WordPress Hook:** `dbprepare`
-
-Registers a callback on the `dbprepare` filter. WordPress core does not fire this hook. To filter all queries, use `#[QueryFilter]`.
-
-```php
-use WPPack\Component\Hook\Attribute\Database\Filter\DbprepareFilter;
-
-class DatabasePrepareManager
-{
-    #[DbprepareFilter(priority: 10)]
-    public function filterPreparedQueries(string $query): string
-    {
-        return $query;
-    }
-}
-```
-
 ### Schema hooks
 
 #### `#[WpUpgradeAction]`
@@ -95,7 +76,6 @@ class DatabaseTableManager
 | Attribute | WordPress Hook | Description |
 |-----------|---------------|------|
 | `#[QueryFilter(priority: 10)]` | `query` | Filter SQL queries |
-| `#[DbprepareFilter(priority: 10)]` | `dbprepare` | Filter prepared queries (not fired by WordPress core) |
 | `#[WpUpgradeAction(priority: 10)]` | `wp_upgrade` | Database upgrade |
 | `#[DbDeltaQueriesFilter(priority: 10)]` | `dbdelta_queries` | dbDelta queries |
 | `#[DbDeltaCreateQueriesFilter(priority: 10)]` | `dbdelta_create_queries` | CREATE TABLE queries |

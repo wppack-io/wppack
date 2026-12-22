@@ -122,12 +122,6 @@ final class FilenameGenerator
 // パスフィルター
 #[WpUploadBitsFilter(priority: 10)]              // アップロードファイルデータのフィルタリング
 #[LoadImageToEditPathFilter(priority: 10)]       // 画像エディタパス
-
-// 初期化
-#[WpFilesystemInitAction(priority: 10)]          // WP_Filesystem 初期化
-#[WpMkdirModeFilter(priority: 10)]               // mkdir パーミッション
 ```
 
-`#[WpFilesystemInitAction]` は `WPPack\Component\Hook\Attribute\Filesystem\Action`、それ以外は `WPPack\Component\Hook\Attribute\Filesystem\Filter` 名前空間にあります。
-
-> WordPress コアは `wp_filesystem_init` と `wp_mkdir_mode` を発火しません。
+すべて `WPPack\Component\Hook\Attribute\Filesystem\Filter` 名前空間にあります。

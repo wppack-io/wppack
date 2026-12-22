@@ -20,6 +20,6 @@ final class EscUrlFilter extends Filter
 {
     public function __construct(int $priority = 10)
     {
-        parent::__construct('esc_url', $priority);
+        parent::__construct('clean_url', $priority);
     }
 }
