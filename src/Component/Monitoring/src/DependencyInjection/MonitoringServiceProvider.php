@@ -59,7 +59,7 @@ final class MonitoringServiceProvider implements ServiceProviderInterface
             ->addArgument(new Reference(SiteOptionManager::class))
             ->addTag(RegisterMetricProvidersPass::TAG);
         if ($hasLogger) {
-            $storeDefinition->addArgument(new Reference(LoggerInterface::class));
+            $storeDefinition->setArgument('$logger', new Reference(LoggerInterface::class));
         }
 
         // Collector

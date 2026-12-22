@@ -55,7 +55,8 @@ interface MetricProviderInterface
     public function isAvailable(): bool;
     public function getLabel(): string;
 
-    /** Fields of the settings form. The id starts with 'settings.', for example 'settings.region' */
+    /** Fields of the settings form. The id starts with 'settings.', for example 'settings.region'.
+     *  A field is required unless it has 'required' => false */
     public function getFormFields(): array;
 
     /** Templates for adding a provider */

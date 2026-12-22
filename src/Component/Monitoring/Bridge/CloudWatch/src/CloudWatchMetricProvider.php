@@ -188,8 +188,8 @@ final class CloudWatchMetricProvider implements MetricProviderInterface
                     ['metricName' => 'DatabaseConnections', 'label' => 'DB Connections', 'description' => 'Active database connections', 'stat' => 'Average', 'unit' => 'Count'],
                     ['metricName' => 'FreeableMemory', 'label' => 'Freeable Memory', 'description' => 'Available RAM', 'stat' => 'Average', 'unit' => 'Bytes'],
                     ['metricName' => 'FreeStorageSpace', 'label' => 'Free Storage', 'description' => 'Available storage space', 'stat' => 'Average', 'unit' => 'Bytes'],
-                    ['metricName' => 'ReadIOPS', 'label' => 'Read IOPS', 'description' => 'Read I/O operations per second', 'stat' => 'Average', 'unit' => 'Count'],
-                    ['metricName' => 'WriteIOPS', 'label' => 'Write IOPS', 'description' => 'Write I/O operations per second', 'stat' => 'Average', 'unit' => 'Count'],
+                    ['metricName' => 'ReadIOPS', 'label' => 'Read IOPS', 'description' => 'Read I/O operations per second', 'stat' => 'Average', 'unit' => 'Count/Second'],
+                    ['metricName' => 'WriteIOPS', 'label' => 'Write IOPS', 'description' => 'Write I/O operations per second', 'stat' => 'Average', 'unit' => 'Count/Second'],
                 ],
             ],
             [
@@ -265,10 +265,10 @@ final class CloudWatchMetricProvider implements MetricProviderInterface
                 'dimensionLabel' => 'Distribution ID',
                 'dimensionPlaceholder' => 'E1A2B3C4D5E6F7',
                 'metrics' => [
-                    ['metricName' => 'Requests', 'label' => 'Requests', 'description' => 'Total requests', 'stat' => 'Sum', 'unit' => 'Count'],
-                    ['metricName' => 'BytesDownloaded', 'label' => 'Downloaded', 'description' => 'Bytes downloaded', 'stat' => 'Sum', 'unit' => 'Bytes'],
-                    ['metricName' => '4xxErrorRate', 'label' => '4xx Error Rate', 'description' => 'Client error rate', 'stat' => 'Average', 'unit' => 'Percent'],
-                    ['metricName' => '5xxErrorRate', 'label' => '5xx Error Rate', 'description' => 'Server error rate', 'stat' => 'Average', 'unit' => 'Percent'],
+                    ['metricName' => 'Requests', 'label' => 'Requests', 'description' => 'Total requests', 'stat' => 'Sum', 'unit' => 'Count', 'extraDimensions' => ['Region' => 'Global']],
+                    ['metricName' => 'BytesDownloaded', 'label' => 'Downloaded', 'description' => 'Bytes downloaded', 'stat' => 'Sum', 'unit' => 'Bytes', 'extraDimensions' => ['Region' => 'Global']],
+                    ['metricName' => '4xxErrorRate', 'label' => '4xx Error Rate', 'description' => 'Client error rate', 'stat' => 'Average', 'unit' => 'Percent', 'extraDimensions' => ['Region' => 'Global']],
+                    ['metricName' => '5xxErrorRate', 'label' => '5xx Error Rate', 'description' => 'Server error rate', 'stat' => 'Average', 'unit' => 'Percent', 'extraDimensions' => ['Region' => 'Global']],
                 ],
             ],
             [

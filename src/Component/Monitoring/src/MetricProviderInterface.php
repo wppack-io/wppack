@@ -22,7 +22,7 @@ interface MetricProviderInterface
     public function getLabel(): string;
 
     /**
-     * @return list<array{id: string, label: string, type: string, description?: string, elements?: list<array{value: string, label: string}>, getValue?: string}>
+     * @return list<array{id: string, label: string, type: string, required?: bool, description?: string, elements?: list<array{value: string, label: string}>, getValue?: string}>
      */
     public function getFormFields(): array;
 

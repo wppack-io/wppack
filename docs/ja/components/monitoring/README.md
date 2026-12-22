@@ -55,7 +55,8 @@ interface MetricProviderInterface
     public function isAvailable(): bool;
     public function getLabel(): string;
 
-    /** 設定フォームの項目。id は 'settings.region' のように 'settings.' で始める */
+    /** 設定フォームの項目。id は 'settings.region' のように 'settings.' で始める。
+     *  'required' => false を指定しない項目は必須になる */
     public function getFormFields(): array;
 
     /** プロバイダを追加するときのテンプレート */

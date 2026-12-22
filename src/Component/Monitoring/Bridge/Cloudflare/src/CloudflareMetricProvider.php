@@ -107,6 +107,7 @@ final class CloudflareMetricProvider implements MetricProviderInterface
                 'id' => 'settings.hostname',
                 'label' => 'Hostname Filter',
                 'type' => 'text',
+                'required' => false,
                 'description' => 'Filter by hostname (e.g. example.com). Comma-separated for multiple. Wildcards not supported. Leave empty for all.',
             ],
         ];

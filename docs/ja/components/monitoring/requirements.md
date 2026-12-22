@@ -50,7 +50,7 @@ Cloudflare（`CloudflareProviderSettings`）:
 | 項目 | 型 | 必須 | 説明 |
 |---|---|---|---|
 | `apiToken` | string | 必須 | Cloudflare API トークン |
-| `hostname` | string | 任意（設定画面では入力必須） | ホスト名での絞り込み（カンマ区切り） |
+| `hostname` | string | 任意 | ホスト名での絞り込み（カンマ区切り） |
 
 設定はグローバルではなくプロバイダごとです。プロバイダごとに別のリージョンや認証情報を使えます。
 
@@ -132,8 +132,8 @@ Cloudflare（`CloudflareProviderSettings`）:
 | `DatabaseConnections` | Average | Count | アクティブな接続数 |
 | `FreeableMemory` | Average | Bytes | 利用可能な RAM |
 | `FreeStorageSpace` | Average | Bytes | 利用可能なストレージ |
-| `ReadIOPS` | Average | Count/Second（テンプレートでは Count） | 読み取り I/O |
-| `WriteIOPS` | Average | Count/Second（テンプレートでは Count） | 書き込み I/O |
+| `ReadIOPS` | Average | Count/Second | 読み取り I/O |
+| `WriteIOPS` | Average | Count/Second | 書き込み I/O |
 | `ServerlessDatabaseCapacity` | Average | Count | Aurora Serverless の ACU（Aurora のみ） |
 | `ACUUtilization` | Average | Percent | Aurora Serverless の ACU 使用率（Aurora のみ） |
 | `AuroraReplicaLag` | Average | Milliseconds | レプリカ遅延（Aurora PostgreSQL の自動検出のみ） |

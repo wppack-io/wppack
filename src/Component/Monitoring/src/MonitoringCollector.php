@@ -142,7 +142,7 @@ final class MonitoringCollector
                 'defaultSettings' => $bridge->getDefaultSettings(),
                 'setupGuide' => $bridge->getSetupGuide(),
                 'requiredFields' => array_values(array_filter(
-                    array_column($formFields, 'id'),
+                    array_column(array_filter($formFields, static fn(array $field): bool => $field['required'] ?? true), 'id'),
                     static fn(string $id): bool => !str_contains($id, 'accessKeyId') && !str_contains($id, 'secretAccessKey'),
                 )),
             ];

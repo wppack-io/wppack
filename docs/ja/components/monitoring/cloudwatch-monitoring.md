@@ -81,11 +81,13 @@ composer require wppack/cloudwatch-monitoring
 | `elasticache` | ElastiCache (Redis) | `AWS/ElastiCache` | `CacheClusterId` | `CacheHits`, `CacheMisses`, `CurrConnections`, `EngineCPUUtilization`, `DatabaseMemoryUsagePercentage` |
 | `dynamodb` | DynamoDB | `AWS/DynamoDB` | `TableName` | `ConsumedReadCapacityUnits`, `ConsumedWriteCapacityUnits`, `ReadThrottleEvents`, `WriteThrottleEvents`, `SuccessfulRequestLatency`, `UserErrors` |
 | `alb` | ALB | `AWS/ApplicationELB` | `LoadBalancer` | `TargetResponseTime`, `RequestCount`, `HTTPCode_Target_2XX_Count`, `HTTPCode_Target_4XX_Count`, `HTTPCode_Target_5XX_Count`, `HealthyHostCount`, `UnHealthyHostCount` |
-| `cloudfront` | CloudFront | `AWS/CloudFront` | `DistributionId` | `Requests`, `BytesDownloaded`, `4xxErrorRate`, `5xxErrorRate` |
+| `cloudfront` | CloudFront | `AWS/CloudFront` | `DistributionId`, `Region` | `Requests`, `BytesDownloaded`, `4xxErrorRate`, `5xxErrorRate` |
 | `natgw` | NAT Gateway | `AWS/NATGateway` | `NatGatewayId` | `BytesOutToDestination`, `BytesInFromDestination`, `PacketsDropCount`, `ErrorPortAllocation`, `ActiveConnectionCount` |
 | `s3` | S3 | `AWS/S3` | `BucketName`, `StorageType` | `BucketSizeBytes`, `NumberOfObjects` |
 | `sqs` | SQS | `AWS/SQS` | `QueueName` | `NumberOfMessagesSent`, `ApproximateNumberOfMessagesVisible`, `ApproximateAgeOfOldestMessage` |
 | `aws-waf` | AWS WAF | `AWS/WAFV2` | `WebACL`, `Rule` | `AllowedRequests`, `BlockedRequests`, `CountedRequests` |
+
+CloudFront の `Region` は常に `Global` です。S3 の `BucketSizeBytes` は `StorageType` に `StandardStorage` を使うため、S3 標準ストレージクラスのオブジェクトのサイズです。`NumberOfObjects` は `AllStorageTypes` を使います。S3 の自動検出も同じ値を使います。
 
 ## 自動検出（Auto-Discovery）
 

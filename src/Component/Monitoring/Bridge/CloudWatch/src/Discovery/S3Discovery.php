@@ -36,7 +36,7 @@ final class S3Discovery implements MonitoringProviderInterface
 
         $dimensions = [
             'BucketName' => $storage['bucket'],
-            'StorageType' => 'AllStorageTypes',
+            'StorageType' => 'StandardStorage', // BucketSizeBytes has no AllStorageTypes
         ];
 
         return [

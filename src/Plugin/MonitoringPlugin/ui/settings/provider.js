@@ -29,7 +29,7 @@ const getMetrics = ( template, dimension ) =>
 			description,
 			unit,
 			stat,
-			period = 300,
+			periodSeconds = 300,
 			extraDimensions,
 		} ) => ( {
 			id: `${ template.id }.${ metricName.toLowerCase() }`,
@@ -43,7 +43,7 @@ const getMetrics = ( template, dimension ) =>
 				[ template.dimensionKey ]: dimension,
 				...extraDimensions,
 			},
-			periodSeconds: period,
+			periodSeconds,
 			locked: false,
 		} )
 	);

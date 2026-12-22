@@ -330,6 +330,7 @@ final class MonitoringCollectorTest extends TestCase
             ['id' => 'region', 'type' => 'text'],
             ['id' => 'accessKeyId', 'type' => 'text'],
             ['id' => 'secretAccessKey', 'type' => 'password'],
+            ['id' => 'filter', 'type' => 'text', 'required' => false],
         ];
 
         $collector = new MonitoringCollector(
@@ -343,7 +344,7 @@ final class MonitoringCollectorTest extends TestCase
         self::assertArrayHasKey('aws', $metadata);
         self::assertSame('aws', $metadata['aws']['name']);
         self::assertSame('AWS', $metadata['aws']['label']);
-        self::assertSame(['region', 'accessKeyId', 'secretAccessKey'], $metadata['aws']['credentialFieldIds']);
+        self::assertSame(['region', 'accessKeyId', 'secretAccessKey', 'filter'], $metadata['aws']['credentialFieldIds']);
         // credentials (accessKeyId / secretAccessKey) are filtered out of
         // requiredFields — only non-credential fields remain.
         self::assertSame(['region'], $metadata['aws']['requiredFields']);

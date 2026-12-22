@@ -50,7 +50,7 @@ Cloudflare (`CloudflareProviderSettings`):
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `apiToken` | string | Required | Cloudflare API token |
-| `hostname` | string | Optional (the settings screen requires a value) | Hostname filter (comma-separated) |
+| `hostname` | string | Optional | Hostname filter (comma-separated) |
 
 The settings are per provider, not global. Different providers can use different regions and credentials.
 
@@ -132,8 +132,8 @@ Dimensions: none (account-level metrics). SES is available through auto-discover
 | `DatabaseConnections` | Average | Count | Active connections |
 | `FreeableMemory` | Average | Bytes | Available RAM |
 | `FreeStorageSpace` | Average | Bytes | Available storage |
-| `ReadIOPS` | Average | Count/Second (Count in the template) | Read I/O |
-| `WriteIOPS` | Average | Count/Second (Count in the template) | Write I/O |
+| `ReadIOPS` | Average | Count/Second | Read I/O |
+| `WriteIOPS` | Average | Count/Second | Write I/O |
 | `ServerlessDatabaseCapacity` | Average | Count | ACU of Aurora Serverless (Aurora only) |
 | `ACUUtilization` | Average | Percent | ACU utilization of Aurora Serverless (Aurora only) |
 | `AuroraReplicaLag` | Average | Milliseconds | Replica lag (auto-discovery of Aurora PostgreSQL only) |

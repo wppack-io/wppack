@@ -53109,7 +53109,7 @@ const createDraft = (key = "") => {
 		metrics: template ? getMetrics(template, "") : []
 	};
 };
-const getMetrics = (template, dimension) => template.metrics.map(({ metricName, label, description, unit, stat, period = 300, extraDimensions }) => ({
+const getMetrics = (template, dimension) => template.metrics.map(({ metricName, label, description, unit, stat, periodSeconds = 300, extraDimensions }) => ({
 	id: `${template.id}.${metricName.toLowerCase()}`,
 	label,
 	description,
@@ -53121,7 +53121,7 @@ const getMetrics = (template, dimension) => template.metrics.map(({ metricName, 
 		[template.dimensionKey]: dimension,
 		...extraDimensions
 	},
-	periodSeconds: period,
+	periodSeconds,
 	locked: false
 }));
 /** An id from the label, or from the template when no letter of it is usable. */

@@ -95,7 +95,7 @@ final class S3DiscoveryTest extends TestCase
         self::assertNotEmpty($providers[0]->metrics);
         $firstMetric = $providers[0]->metrics[0];
         self::assertSame('my-bucket', $firstMetric->dimensions['BucketName']);
-        self::assertSame('AllStorageTypes', $firstMetric->dimensions['StorageType']);
+        self::assertSame('StandardStorage', $firstMetric->dimensions['StorageType']);
     }
 
     // ──────────────────────────────────────────────
