@@ -115,7 +115,7 @@ src/Plugin/ScimPlugin/
 > - SCIM グループメンバーシップはユーザーメタ（`_wppack_scim_group_{roleName} = '1'`）として保存される
 > - メンバー追加・削除は WordPress ロール割り当てに影響しない（メタデータのみ）
 > - メンバーシップに応じてロールを割り当てるには、`GroupMembershipChangedEvent`（`getRoleName()`、`getAdded()`、`getRemoved()`）のリスナーを書く
-> - ユーザー無効化時（`active=false`）は、所属する全サイトで `set_role('')` によるロール剥奪 + ログインブロック（パスワード・SSO・パスキー）+ セッションの破棄 + マルチサイトでは `wp_users` の `deleted` フラグの設定
+> - ユーザー無効化時（`active=false`）は、所属する全サイトで `set_role('')` によるロール剥奪 + ログインブロック（パスワード・アプリケーションパスワード・SSO・パスキー）+ セッションの破棄 + マルチサイトでは `wp_users` の `deleted` フラグの設定
 > - 再有効化時（`active=true`）は、所属するサイトのうちロールのないサイトで `SCIM_DEFAULT_ROLE` を割り当てる（無効化前のロールは戻らない）
 
 > **SSO との組み合わせ**
@@ -329,6 +329,6 @@ define('SCIM_BEARER_TOKEN', 'your-onelogin-provisioning-token');
 - **HTTPS 必須**: Bearer トークンは平文で送信されるため、本番環境では HTTPS を必須化
 - **トークンベース認可**: SCIM API は `ServiceToken` を使用し、WordPress ユーザーに依存しない最小権限（`scim_provision`）で認可。`manage_options` のような広い権限を付与しない
 - **削除制御**: デフォルトで `SCIM_ALLOW_USER_DELETION=false`（無効化のみ）。完全削除は明示的に有効化が必要
-- **ユーザー無効化の多層防御**: SCIM メタ（`_wppack_scim_active = '0'`）+ ログインブロック（パスワード・SSO・パスキー）+ セッションの破棄 + 所属する全サイトでのロール剥奪 + マルチサイトでの `wp_users` の `deleted` フラグ
-- **ログインブロックの範囲**: 無効化したユーザーのログインを断るのは、プラグインが有効で `SCIM_BEARER_TOKEN` が設定されている間だけです。アプリケーションパスワードによる API の認証は断りません（ロールは剥奪済み）。必要ならアプリケーションパスワードも取り消してください
+- **ユーザー無効化の多層防御**: SCIM メタ（`_wppack_scim_active = '0'`）+ ログインブロック（パスワード・アプリケーションパスワード・SSO・パスキー）+ セッションの破棄 + 所属する全サイトでのロール剥奪 + マルチサイトでの `wp_users` の `deleted` フラグ
+- **ログインブロックの範囲**: 無効化したユーザーのログインを断るのは、プラグインが有効で `SCIM_BEARER_TOKEN` が設定されている間だけです。
 - **マルチサイト**: SCIM エンドポイントはメインサイトのみで登録。無効化したユーザーのログインは全サイトで断る。ロール定義 CRUD は全サイトに伝播

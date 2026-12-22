@@ -49,7 +49,7 @@ define('SCIM_ALLOW_USER_DELETION', false);
 | `SCIM_ALLOW_USER_DELETION` | No | `false` | Allow permanent user deletion (false = deactivate only) |
 | `SCIM_MAX_RESULTS` | No | `100` | Maximum results per list request (1-1000) |
 
-On a multisite, the endpoints are on the main site. A deactivated user is logged out everywhere and refused by password, SSO and passkey logins on every site.
+On a multisite, the endpoints are on the main site. A deactivated user is logged out everywhere and refused by password, application password, SSO and passkey logins on every site.
 
 ## Endpoints
 

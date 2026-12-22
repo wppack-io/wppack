@@ -16,9 +16,11 @@ namespace WPPack\Component\Scim\Tests\Authentication;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\EventDispatcher\EventDispatcher;
 use WPPack\Component\EventDispatcher\WordPressEvent;
 use WPPack\Component\Scim\Authentication\ScimUserStatusChecker;
 use WPPack\Component\Scim\Schema\ScimConstants;
+use WPPack\Component\User\UserRepository;
 use WPPack\Component\User\UserRepositoryInterface;
 
 #[CoversClass(ScimUserStatusChecker::class)]
@@ -94,5 +96,32 @@ final class ScimUserStatusCheckerTest extends TestCase
         (new ScimUserStatusChecker($repo))($event);
 
         self::assertSame($wpError, $event->filterValue);
+    }
+
+    #[Test]
+    public function aDeactivatedUsersApplicationPasswordIsRefused(): void
+    {
+        $user = $this->user();
+        [$password] = \WP_Application_Passwords::create_new_application_password($user->ID, ['name' => 'test']);
+        (new EventDispatcher())->addListener(
+            'wp_authenticate_application_password_errors',
+            [new ScimUserStatusChecker(new UserRepository()), 'onApplicationPassword'],
+        );
+        add_filter('application_password_is_api_request', '__return_true');
+        add_filter('wp_is_application_passwords_available', '__return_true');
+
+        try {
+            self::assertInstanceOf(\WP_User::class, wp_authenticate_application_password(null, $user->user_login, $password));
+
+            update_user_meta($user->ID, ScimConstants::META_ACTIVE, '0');
+            $result = wp_authenticate_application_password(null, $user->user_login, $password);
+
+            self::assertInstanceOf(\WP_Error::class, $result);
+            self::assertSame('scim_user_deactivated', $result->get_error_code());
+        } finally {
+            remove_filter('application_password_is_api_request', '__return_true');
+            remove_filter('wp_is_application_passwords_available', '__return_true');
+            remove_all_actions('wp_authenticate_application_password_errors');
+        }
     }
 }

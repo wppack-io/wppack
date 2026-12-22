@@ -445,7 +445,7 @@ SCIM はマルチサイト環境を以下のように扱います:
 | userName 変更 | `MutabilityException` でイミュータブル属性の変更を拒否 | `UserController`, `PatchProcessor` |
 | 不正なフィルター | `InvalidFilterException` でパース失敗を安全にハンドリング | `FilterParser` |
 | 重複・不正なユーザー | 使用中のログイン名・メールアドレスは `uniqueness`（409）、WordPress が保存を拒んだ値は `invalidValue`（400）。500 にしない | `ScimUserRepository` |
-| 無効化ユーザーのログイン | パスワード・SSO・パスキーのどのログインも断る | `ScimUserStatusChecker` |
+| 無効化ユーザーのログイン | パスワード・アプリケーションパスワード・SSO・パスキーのどのログインも断る | `ScimUserStatusChecker` |
 
 ## 依存パッケージ
 

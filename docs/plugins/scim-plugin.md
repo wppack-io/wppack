@@ -117,7 +117,7 @@ src/Plugin/ScimPlugin/
 > - SCIM group membership is stored as user meta (`_wppack_scim_group_{roleName} = '1'`)
 > - Adding or removing members does not affect WordPress role assignment (metadata only)
 > - To assign roles by membership, write a listener for `GroupMembershipChangedEvent` (`getRoleName()`, `getAdded()`, `getRemoved()`)
-> - Deactivating a user (`active=false`) removes their roles with `set_role('')` on every site they belong to, blocks logins (password, SSO and passkey), destroys their sessions and, on a multisite, sets the `deleted` flag in `wp_users`
+> - Deactivating a user (`active=false`) removes their roles with `set_role('')` on every site they belong to, blocks logins (password, application password, SSO and passkey), destroys their sessions and, on a multisite, sets the `deleted` flag in `wp_users`
 > - Reactivating a user (`active=true`) assigns `SCIM_DEFAULT_ROLE` on the sites they belong to without a role (the roles from before the deactivation do not come back)
 
 > **Combining with SSO**
@@ -331,6 +331,6 @@ The plugin provides a settings page in the admin under **Settings > SCIM**. It i
 - **HTTPS required**: The Bearer token is sent in plain text, so require HTTPS in production
 - **Token-based authorization**: The SCIM API uses a `ServiceToken` and authorizes with a minimal capability (`scim_provision`) that does not depend on a WordPress user. It is not given broad capabilities such as `manage_options`
 - **Deletion control**: The default is `SCIM_ALLOW_USER_DELETION=false` (deactivate only). Permanent deletion has to be enabled explicitly
-- **Layered user deactivation**: SCIM meta (`_wppack_scim_active = '0'`) + login block (password, SSO and passkey) + destroyed sessions + roles removed on every site the user belongs to + the `deleted` flag in `wp_users` on a multisite
-- **Scope of the login block**: Logins of a deactivated user are refused only while the plugin is active and `SCIM_BEARER_TOKEN` is set. API authentication with an application password is not refused (the roles are already removed). Revoke the user's application passwords as well if necessary
+- **Layered user deactivation**: SCIM meta (`_wppack_scim_active = '0'`) + login block (password, application password, SSO and passkey) + destroyed sessions + roles removed on every site the user belongs to + the `deleted` flag in `wp_users` on a multisite
+- **Scope of the login block**: Logins of a deactivated user are refused only while the plugin is active and `SCIM_BEARER_TOKEN` is set
 - **Multisite**: The SCIM endpoints are registered on the main site only. Logins of a deactivated user are refused on every site. Role definition CRUD is propagated to every site
