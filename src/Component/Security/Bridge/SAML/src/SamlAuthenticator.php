@@ -30,6 +30,7 @@ use WPPack\Component\Security\Authentication\Passport\Badge\AccountLinkBadge;
 use WPPack\Component\Security\Authentication\Passport\Badge\UserBadge;
 use WPPack\Component\Security\Authentication\Passport\Passport;
 use WPPack\Component\Security\Authentication\Passport\SelfValidatingPassport;
+use WPPack\Component\Security\Authentication\SitePath;
 use WPPack\Component\Security\Authentication\Token\PostAuthenticationToken;
 use WPPack\Component\Security\Authentication\Token\TokenInterface;
 use WPPack\Component\Security\Bridge\SAML\Badge\SamlAttributesBadge;
@@ -73,7 +74,7 @@ final class SamlAuthenticator implements AuthenticatorInterface
     {
         return $request->isMethod('POST')
             && $request->post->has('SAMLResponse')
-            && $request->getPathInfo() === $this->acsPath;
+            && SitePath::of($request) === $this->acsPath;
     }
 
     public function authenticate(Request $request): Passport

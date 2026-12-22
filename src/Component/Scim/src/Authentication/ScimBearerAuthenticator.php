@@ -19,6 +19,7 @@ use WPPack\Component\Scim\Schema\ScimConstants;
 use WPPack\Component\Security\Authentication\Passport\Badge\UserBadge;
 use WPPack\Component\Security\Authentication\Passport\Passport;
 use WPPack\Component\Security\Authentication\Passport\SelfValidatingPassport;
+use WPPack\Component\Security\Authentication\SitePath;
 use WPPack\Component\Security\Authentication\StatelessAuthenticatorInterface;
 use WPPack\Component\Security\Authentication\Token\ServiceToken;
 use WPPack\Component\Security\Authentication\Token\TokenInterface;
@@ -38,7 +39,7 @@ final readonly class ScimBearerAuthenticator implements StatelessAuthenticatorIn
 
     public function supports(Request $request): bool
     {
-        $path = $request->getPathInfo();
+        $path = SitePath::of($request);
 
         if (!str_starts_with($path, $this->pathPrefix)) {
             return false;

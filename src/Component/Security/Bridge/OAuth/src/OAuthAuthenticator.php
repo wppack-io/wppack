@@ -25,6 +25,7 @@ use WPPack\Component\Security\Authentication\Passport\Badge\AccountLinkBadge;
 use WPPack\Component\Security\Authentication\Passport\Badge\UserBadge;
 use WPPack\Component\Security\Authentication\Passport\Passport;
 use WPPack\Component\Security\Authentication\Passport\SelfValidatingPassport;
+use WPPack\Component\Security\Authentication\SitePath;
 use WPPack\Component\Security\Authentication\Token\PostAuthenticationToken;
 use WPPack\Component\Security\Authentication\Token\TokenInterface;
 use WPPack\Component\Security\Bridge\OAuth\Badge\OAuthTokenBadge;
@@ -79,13 +80,13 @@ final class OAuthAuthenticator implements AuthenticatorInterface
         $params = self::callbackParameters($request);
         if ($params !== null && $params->has('state')) {
             if ($params->has('code') || $params->has('error')) {
-                return $request->getPathInfo() === $this->callbackPath;
+                return SitePath::of($request) === $this->callbackPath;
             }
         }
 
         // Pattern 2: Cross-site transfer (POST + _wppack_oauth_token, exact path match)
         if ($request->isMethod('POST') && $request->post->has('_wppack_oauth_token')) {
-            return $request->getPathInfo() === $this->verifyPath;
+            return SitePath::of($request) === $this->verifyPath;
         }
 
         return false;
