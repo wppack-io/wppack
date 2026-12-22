@@ -103,6 +103,30 @@ final class RegisterMessageHandlersPassTest extends TestCase
         $calls = $builder->findDefinition(HandlerLocator::class)->getMethodCalls();
         self::assertCount(0, $calls);
     }
+
+    #[Test]
+    public function theAttributeRegistersClassesAndMethodsByPriorityAndOnce(): void
+    {
+        $builder = new ContainerBuilder();
+        $builder->register(HandlerLocator::class);
+        $builder->register(RegisterHandlersPassMethodsHandler::class);
+        $builder->register(RegisterHandlersPassNamedMethodHandler::class);
+
+        // As two plugins do
+        (new RegisterMessageHandlersPass())->process($builder);
+        (new RegisterMessageHandlersPass())->process($builder);
+
+        $calls = array_map(
+            static fn(array $call): array => [$call['arguments'][0], $call['arguments'][1][1]],
+            $builder->findDefinition(HandlerLocator::class)->getMethodCalls(),
+        );
+
+        self::assertSame([
+            [RegisterHandlersPassTestMessage::class, 'first'],
+            [RegisterHandlersPassOtherMessage::class, 'other'],
+            [RegisterHandlersPassTestMessage::class, 'handle'],
+        ], $calls);
+    }
 }
 
 /**
@@ -146,4 +170,25 @@ final class RegisterHandlersPassNoInvokeHandler
 final class RegisterHandlersPassBuiltinHandler
 {
     public function __invoke(string $message): void {}
+}
+
+/**
+ * @internal
+ */
+final class RegisterHandlersPassMethodsHandler
+{
+    #[AsMessageHandler]
+    public function other(RegisterHandlersPassOtherMessage $message): void {}
+
+    #[AsMessageHandler(priority: 5)]
+    public function first(RegisterHandlersPassTestMessage $message): void {}
+}
+
+/**
+ * @internal
+ */
+#[AsMessageHandler(method: 'handle')]
+final class RegisterHandlersPassNamedMethodHandler
+{
+    public function handle(RegisterHandlersPassTestMessage $message): void {}
 }

@@ -174,8 +174,6 @@ final class NotificationHandler
 
 | パラメータ | 型 | デフォルト | 説明 |
 |-----------|------|-----------|------|
-| `bus` | `?string` | `null` | 対象バス名（複数バス環境用） |
-| `fromTransport` | `?string` | `null` | 指定トランスポートから受信時のみ処理 |
 | `handles` | `?string` | `null` | メッセージクラス名を明示（引数型推論の代替） |
 | `method` | `?string` | `null` | ハンドラーメソッド名を明示 |
 | `priority` | `int` | `0` | ハンドラー優先度（高い値が先に実行） |

@@ -26,8 +26,6 @@ final class AsMessageHandlerTest extends TestCase
     {
         $attribute = new AsMessageHandler();
 
-        self::assertNull($attribute->bus);
-        self::assertNull($attribute->fromTransport);
         self::assertNull($attribute->handles);
         self::assertNull($attribute->method);
         self::assertSame(0, $attribute->priority);
@@ -37,15 +35,11 @@ final class AsMessageHandlerTest extends TestCase
     public function customValues(): void
     {
         $attribute = new AsMessageHandler(
-            bus: 'command.bus',
-            fromTransport: 'sqs',
             handles: 'App\\Message\\SendEmail',
             method: 'handleSendEmail',
             priority: 10,
         );
 
-        self::assertSame('command.bus', $attribute->bus);
-        self::assertSame('sqs', $attribute->fromTransport);
         self::assertSame('App\\Message\\SendEmail', $attribute->handles);
         self::assertSame('handleSendEmail', $attribute->method);
         self::assertSame(10, $attribute->priority);

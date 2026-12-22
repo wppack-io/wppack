@@ -20,16 +20,18 @@ use WPPack\Component\Messenger\Attribute\AsMessageHandler;
 use WPPack\Component\Messenger\Handler\HandlerLocator;
 
 /**
- * Collects services tagged with 'messenger.message_handler' and registers
- * them in the HandlerLocator.
+ * Registers message handlers in the HandlerLocator: services with
+ * #[AsMessageHandler] on the class or on methods, and services tagged with
+ * 'messenger.message_handler'.
  *
- * Each handler's __invoke() method type-hint determines which message
- * class it handles. The #[AsMessageHandler] attribute's `handles` property
- * can override this.
+ * The type of the method's first parameter is the message it handles, unless
+ * the attribute's `handles` names another.
  */
 final class RegisterMessageHandlersPass implements CompilerPassInterface
 {
     public const TAG = 'messenger.message_handler';
+
+    private const REGISTERED_TAG = 'wppack.message_handlers_registered';
 
     public function process(ContainerBuilder $builder): void
     {
@@ -39,60 +41,73 @@ final class RegisterMessageHandlersPass implements CompilerPassInterface
 
         $locatorDefinition = $builder->findDefinition(HandlerLocator::class);
 
-        foreach ($builder->findTaggedServiceIds(self::TAG) as $serviceId => $tags) {
-            $definition = $builder->findDefinition($serviceId);
-            $class = $definition->getClass() ?? $serviceId;
+        // Each plugin that registers this pass runs it on the same container
+        if ($locatorDefinition->hasTag(self::REGISTERED_TAG)) {
+            return;
+        }
+
+        $locatorDefinition->addTag(self::REGISTERED_TAG);
+
+        $handlers = [];
+
+        foreach ($builder->all() as $definition) {
+            $class = $definition->getClass() ?? $definition->getId();
 
             if (!class_exists($class)) {
                 continue;
             }
 
-            $messageClass = $this->resolveMessageClass($class);
+            foreach ($this->findHandlers(new \ReflectionClass($class), $definition->hasTag(self::TAG)) as [$attribute, $method]) {
+                $messageClass = $attribute->handles ?? $this->resolveMessageClass($method);
 
-            if ($messageClass === null) {
-                continue;
+                if ($messageClass !== null) {
+                    $handlers[$attribute->priority][] = [$messageClass, [new Reference($definition->getId()), $method->getName()]];
+                }
             }
+        }
 
-            $locatorDefinition->addMethodCall('addHandler', [
-                $messageClass,
-                [new Reference($serviceId), '__invoke'],
-            ]);
+        krsort($handlers);
+
+        foreach (array_merge(...$handlers) as $arguments) {
+            $locatorDefinition->addMethodCall('addHandler', $arguments);
         }
     }
 
     /**
-     * @param class-string $handlerClass
+     * @param \ReflectionClass<object> $class
+     *
+     * @return list<array{AsMessageHandler, \ReflectionMethod}>
      */
-    private function resolveMessageClass(string $handlerClass): ?string
+    private function findHandlers(\ReflectionClass $class, bool $tagged): array
     {
-        $reflection = new \ReflectionClass($handlerClass);
+        $found = [];
 
-        // Check #[AsMessageHandler] attribute for explicit `handles`
-        $attributes = $reflection->getAttributes(AsMessageHandler::class);
-        foreach ($attributes as $attribute) {
-            $instance = $attribute->newInstance();
-            if ($instance->handles !== null) {
-                return $instance->handles;
+        foreach ($class->getAttributes(AsMessageHandler::class) as $attribute) {
+            $attribute = $attribute->newInstance();
+            $method = $attribute->method ?? '__invoke';
+
+            if ($class->hasMethod($method)) {
+                $found[] = [$attribute, $class->getMethod($method)];
             }
         }
 
-        // Resolve from __invoke() parameter type-hint
-        if (!$reflection->hasMethod('__invoke')) {
-            return null;
+        foreach ($class->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
+            foreach ($method->getAttributes(AsMessageHandler::class) as $attribute) {
+                $found[] = [$attribute->newInstance(), $method];
+            }
         }
 
-        $params = $reflection->getMethod('__invoke')->getParameters();
-
-        if ($params === []) {
-            return null;
+        if ($found === [] && $tagged && $class->hasMethod('__invoke')) {
+            $found[] = [new AsMessageHandler(), $class->getMethod('__invoke')];
         }
 
-        $type = $params[0]->getType();
+        return $found;
+    }
 
-        if (!$type instanceof \ReflectionNamedType || $type->isBuiltin()) {
-            return null;
-        }
+    private function resolveMessageClass(\ReflectionMethod $method): ?string
+    {
+        $type = ($method->getParameters()[0] ?? null)?->getType();
 
-        return $type->getName();
+        return $type instanceof \ReflectionNamedType && !$type->isBuiltin() ? $type->getName() : null;
     }
 }

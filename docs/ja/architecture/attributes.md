@@ -27,7 +27,7 @@ WPPack の全コンポーネントで使用される PHP Attribute の包括的�
 | `#[Exclude]` | _(なし)_ | DependencyInjection | ディレクトリスキャンからクラスを除外 |
 | `#[AsHookSubscriber]` | _(なし)_ | Hook | WordPress フック購読クラスとして登録 |
 | `#[AsEventListener]` | `event?: string`, `method?: string`, `priority?: int = 10`, `acceptedArgs?: int = PHP_INT_MAX` | EventDispatcher | PSR-14 イベントリスナーとして登録。クラスまたはメソッドに付与可能（`IS_REPEATABLE`）。デフォルトで全引数を受信 |
-| `#[AsMessageHandler]` | `bus?: string`, `fromTransport?: string`, `handles?: string`, `method?: string`, `priority?: int = 0` | Messenger | メッセージハンドラーとして登録。クラスまたはメソッドに付与可能（`IS_REPEATABLE`）。現在の DI 登録が参照するのはクラスに付けた `handles` だけで、呼び出すのは常に `__invoke()`。`handles` を省略すると `__invoke()` の引数の型からメッセージクラスを決める |
+| `#[AsMessageHandler]` | `handles?: string`, `method?: string`, `priority?: int = 0` | Messenger | メッセージハンドラーとして登録。クラスまたはメソッドに付与可能（`IS_REPEATABLE`）。クラスに付けたときは `method` で呼び出すメソッドを指定（省略時は `__invoke()`）。`handles` を省略すると、引数の型からメッセージクラスを決める。`priority` が大きいハンドラーから先に実行 |
 | `#[AsSchedule]` | `name?: string = 'default'` | Scheduler | スケジュールプロバイダーを示す。現在、この Attribute を自動で収集する処理はない |
 | `#[AsHealthCheck]` | `id: string`, `label: string`, `category: string`, `async?: bool = false` | SiteHealth | サイトヘルスチェックとして登録。WordPress Site Health API にマップ |
 | `#[AsDebugInfo]` | `section: string`, `label: string`, `description?: string`, `showCount?: bool = false`, `private?: bool = false` | SiteHealth | サイトヘルスのデバッグ情報セクションとして登録 |
