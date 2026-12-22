@@ -1348,6 +1348,29 @@ final class WpressArchiveTest extends TestCase
     }
 
     #[Test]
+    public function truncatedArchiveIsNotRewritten(): void
+    {
+        $path = $this->tempDir . '/cut.wpress';
+        $archive = new WpressArchive($path, WpressArchive::CREATE);
+        $archive->addFromString('a.txt', 'a');
+        $archive->addFromString('database.sql', str_repeat('x', 10000));
+        $archive->close();
+        $truncated = substr((string) file_get_contents($path), 0, 12000);
+        file_put_contents($path, $truncated);
+
+        $archive = new WpressArchive($path);
+        $archive->deleteEntry('a.txt');
+
+        try {
+            $archive->close();
+            self::fail('The archive is truncated.');
+        } catch (ArchiveException) {
+            self::assertSame($truncated, file_get_contents($path));
+            self::assertFileDoesNotExist($path . '.tmp');
+        }
+    }
+
+    #[Test]
     public function compressedArchiveIsReadWithoutPassword(): void
     {
         $path = $this->tempDir . '/gz.wpress';

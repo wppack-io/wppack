@@ -468,9 +468,9 @@ final class WpressArchive implements \Countable
                     $readSize = min(self::CHUNK_READ_SIZE, $remaining);
                     $chunk = fread($this->handle, $readSize);
 
-                    // '' at the end of a truncated archive
+                    // '' at the end of a truncated archive, which stays as it is
                     if ($chunk === false || $chunk === '') {
-                        break;
+                        throw new ArchiveException(\sprintf('Failed to read entry "%s": the archive is truncated.', $path));
                     }
 
                     fwrite($tempHandle, $chunk);
