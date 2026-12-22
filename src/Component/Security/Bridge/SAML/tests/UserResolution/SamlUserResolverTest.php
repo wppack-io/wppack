@@ -984,4 +984,21 @@ final class SamlUserResolverTest extends TestCase
         remove_all_actions(SamlUserAttributesMappedEvent::class);
         remove_all_actions(SamlUserUpdatedEvent::class);
     }
+
+    #[Test]
+    public function theStoredAttributesStayValidJson(): void
+    {
+        $attributes = ['title' => ['The "Boss" \\ CEO']];
+        $resolver = new SamlUserResolver(new UserRepository(), new Sanitizer(), autoProvision: true);
+        $nameId = 'json-' . uniqid();
+
+        foreach (['created', 'updated'] as $_) {
+            $user = $resolver->resolveUser($nameId, $attributes + ['email' => [$nameId . '@example.com']]);
+            $stored = json_decode(get_user_meta($user->ID, '_wppack_saml_attributes', true), true);
+
+            self::assertSame($attributes['title'], $stored['title'] ?? null);
+        }
+
+        wp_delete_user($user->ID);
+    }
 }

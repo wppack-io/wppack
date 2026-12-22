@@ -174,7 +174,7 @@ final class SamlUserResolver implements SamlUserResolverInterface
         $userdata['meta_input'] = array_merge($userMeta, [
             self::NAMEID_META_KEY => $nameId,
             '_wppack_sso_source' => 'saml',
-            '_wppack_saml_attributes' => json_encode($attributes, \JSON_UNESCAPED_UNICODE),
+            '_wppack_saml_attributes' => wp_slash((string) json_encode($attributes, \JSON_UNESCAPED_UNICODE)),
         ]);
 
         try {
@@ -287,7 +287,7 @@ final class SamlUserResolver implements SamlUserResolverInterface
         }
 
         // Always update SSO attributes on every login
-        $this->userRepository->updateMeta($user->ID, '_wppack_saml_attributes', json_encode($attributes, \JSON_UNESCAPED_UNICODE));
+        $this->userRepository->updateMeta($user->ID, '_wppack_saml_attributes', wp_slash((string) json_encode($attributes, \JSON_UNESCAPED_UNICODE)));
 
         if ($needsUpdate || $userMeta !== []) {
             $this->dispatcher?->dispatch(new SamlUserUpdatedEvent($user, $attributes));

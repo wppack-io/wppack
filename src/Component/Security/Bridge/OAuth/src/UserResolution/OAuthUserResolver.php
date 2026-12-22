@@ -236,7 +236,7 @@ final class OAuthUserResolver implements OAuthUserResolverInterface
             $this->getSubjectMetaKey() => $subject,
             '_wppack_sso_source' => 'oauth',
             '_wppack_sso_provider' => $this->providerName,
-            $claimsMetaKey => json_encode($claims, \JSON_UNESCAPED_UNICODE),
+            $claimsMetaKey => wp_slash((string) json_encode($claims, \JSON_UNESCAPED_UNICODE)),
         ];
 
         try {
@@ -320,7 +320,7 @@ final class OAuthUserResolver implements OAuthUserResolverInterface
 
         // Always update SSO claims and provider on every login
         $claimsMetaKey = '_wppack_oauth_claims_' . $this->providerName;
-        $this->userRepository->updateMeta($user->ID, $claimsMetaKey, json_encode($claims, \JSON_UNESCAPED_UNICODE));
+        $this->userRepository->updateMeta($user->ID, $claimsMetaKey, wp_slash((string) json_encode($claims, \JSON_UNESCAPED_UNICODE)));
         $this->userRepository->updateMeta($user->ID, '_wppack_sso_provider', $this->providerName);
 
         if ($needsUpdate) {
