@@ -298,7 +298,7 @@ class ArticleVoter implements VoterInterface
 }
 ```
 
-Register a custom voter as a service with the `security.voter` tag, and let `RegisterVotersPass` add it to the `AccessDecisionManager`. Adding `#[AsVoter]` alone does not add it.
+Register a custom voter as a service with `#[AsVoter]` (or the `security.voter` tag), and `RegisterVotersPass` adds it to the `AccessDecisionManager`.
 
 The built-in `CapabilityVoter` delegates to WordPress's `user_can()`. `RoleVoter` handles role checks with the `ROLE_` prefix. Write your own attributes with uppercase letters, digits and `_` only, like `'EDIT'`. `CapabilityVoter` treats any other attribute as a capability and denies it when the user does not have it.
 
@@ -675,7 +675,7 @@ $headers->add('X-Custom', "value\r\nBcc: attacker@evil.com");
 // → InvalidArgumentException: Header contains invalid control characters.
 ```
 
-**DSN credential protection** — the password arguments of `Dsn` and `SmtpTransport` have `#[\SensitiveParameter]`, so their values do not appear in exception stack traces. The exception for a malformed DSN, however, contains the whole DSN string in its message. Printing a `Dsn` object with `var_dump()` or `print_r()` does show the password, so do not log the object or the DSN string.
+**DSN credential protection** — the password arguments of `Dsn` and `SmtpTransport` have `#[\SensitiveParameter]`, so their values do not appear in exception stack traces. The exception for a malformed DSN does not contain the DSN either. Printing a `Dsn` object with `var_dump()` or `print_r()` does show the password, so do not log the object or the DSN string.
 
 **TLS by default** — `smtp://` uses port 587 (STARTTLS) and `smtps://` uses port 465 (SSL/TLS) by default.
 

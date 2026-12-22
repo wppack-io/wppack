@@ -38,7 +38,10 @@ final class Dsn
         private readonly array $options,
     ) {}
 
-    public static function fromString(string $dsn): self
+    /**
+     * @throws InvalidDsnException which leaves out the DSN: it can hold a password
+     */
+    public static function fromString(#[\SensitiveParameter] string $dsn): self
     {
         $scheme = null;
         $host = null;
@@ -51,12 +54,12 @@ final class Dsn
         $colonPos = strpos($dsn, ':');
 
         if ($colonPos === false) {
-            throw new InvalidDsnException(sprintf("The DSN \"%s\" must contain a scheme.", $dsn));
+            throw new InvalidDsnException('The DSN must contain a scheme.');
         }
 
         $scheme = substr($dsn, 0, $colonPos);
         if ($scheme === '') {
-            throw new InvalidDsnException(sprintf("The DSN \"%s\" must contain a scheme.", $dsn));
+            throw new InvalidDsnException('The DSN must contain a scheme.');
         }
 
         $rest = substr($dsn, $colonPos + 1);
@@ -128,7 +131,7 @@ final class Dsn
             // No-host URI: scheme:?query (e.g., cluster/sentinel configs)
             $query = substr($rest, 1);
         } else {
-            throw new InvalidDsnException(sprintf("The DSN \"%s\" is invalid.", $dsn));
+            throw new InvalidDsnException(sprintf('The DSN of the scheme "%s" is invalid.', $scheme));
         }
 
         $options = [];

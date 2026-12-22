@@ -298,7 +298,7 @@ class ArticleVoter implements VoterInterface
 }
 ```
 
-カスタム Voter は `security.voter` タグを付けてサービス登録し、`RegisterVotersPass` で `AccessDecisionManager` に追加します。`#[AsVoter]` を付けるだけでは追加されません。
+カスタム Voter に `#[AsVoter]`（または `security.voter` タグ）を付けてサービス登録すると、`RegisterVotersPass` が `AccessDecisionManager` に追加します。
 
 組み込みの `CapabilityVoter` は WordPress の `user_can()` に委任します。`RoleVoter` は `ROLE_` プレフィクスのロールチェックを処理します。独自の属性は `'EDIT'` のように大文字・数字・`_` だけで書いてください。それ以外の属性は `CapabilityVoter` がケイパビリティとして判定し、ユーザーが持っていなければ拒否します。
 
@@ -675,7 +675,7 @@ $headers->add('X-Custom', "value\r\nBcc: attacker@evil.com");
 // → InvalidArgumentException: Header contains invalid control characters.
 ```
 
-**DSN クレデンシャル保護** — `Dsn` と `SmtpTransport` のパスワード引数には `#[\SensitiveParameter]` を付けているため、例外のスタックトレースには値が出ません。ただし、形式が不正な DSN の例外メッセージには DSN 文字列全体が含まれます。`var_dump()` や `print_r()` で `Dsn` オブジェクトを出力するとパスワードも表示されるので、オブジェクトや DSN 文字列をログに出さないでください。
+**DSN クレデンシャル保護** — `Dsn` と `SmtpTransport` のパスワード引数には `#[\SensitiveParameter]` を付けているため、例外のスタックトレースには値が出ません。形式が不正な DSN の例外メッセージにも、DSN は含まれません。ただし、`var_dump()` や `print_r()` で `Dsn` オブジェクトを出力するとパスワードも表示されるので、オブジェクトや DSN 文字列をログに出さないでください。
 
 **TLS デフォルト** — `smtp://` はポート 587（STARTTLS）、`smtps://` はポート 465（SSL/TLS）をデフォルトで使用します。
 

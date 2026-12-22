@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\Security\Attribute\AsVoter;
 use WPPack\Component\Security\Authentication\AuthenticationManager;
 use WPPack\Component\Security\Authorization\Voter\AccessDecisionManager;
 use WPPack\Component\Security\DependencyInjection\RegisterAuthenticatorsPass;
@@ -97,4 +98,28 @@ final class CompilerPassesTest extends TestCase
             self::assertSame('addAuthenticator', $call['method']);
         }
     }
+
+    #[Test]
+    public function votersPassReadsTheAttributeAndItsPriorityOnce(): void
+    {
+        $builder = new ContainerBuilder();
+        $builder->register(AccessDecisionManager::class);
+        $builder->register('tagged.voter')->addTag('security.voter');
+        $builder->register(CompilerPassesTestVoter::class);
+
+        (new RegisterVotersPass())->process($builder);
+        (new RegisterVotersPass())->process($builder);
+
+        $calls = $builder->findDefinition(AccessDecisionManager::class)->getMethodCalls();
+        self::assertSame(
+            [CompilerPassesTestVoter::class, 'tagged.voter'],
+            array_map(static fn(array $call): string => (string) $call['arguments'][0], $calls),
+        );
+    }
 }
+
+/**
+ * @internal
+ */
+#[AsVoter(priority: 10)]
+final class CompilerPassesTestVoter {}
