@@ -21,6 +21,14 @@ final class HookDiscovery
         private readonly HookRegistry $registry,
     ) {}
 
+    /**
+     * Add the hooks of the registered subscribers to WordPress.
+     */
+    public function apply(): void
+    {
+        $this->registry->register();
+    }
+
     public function register(object $subscriber): void
     {
         $reflection = new \ReflectionClass($subscriber);

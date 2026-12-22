@@ -631,7 +631,7 @@ public function boot(Container $container): void
 3. `HookRegistry::register()` registers them with WordPress's `add_action()` / `add_filter()` (passing a subscriber to `HookDiscovery` after this throws a `LogicException`)
 
 > [!NOTE]
-> There are also `HookServiceProvider` and `RegisterHookSubscribersPass`, which find services with `#[AsHookSubscriber]` automatically, but they cannot be used at present: getting `HookDiscovery` throws a `LogicException`. Register subscribers in `boot()` as shown above.
+> With `HookServiceProvider` and `RegisterHookSubscribersPass` (returned from `getCompilerPasses()`), services with `#[AsHookSubscriber]` are found automatically. Then `boot()` only needs `$container->get(HookDiscovery::class)`, which registers their hooks.
 
 ### Named Hook Attributes
 

@@ -16,12 +16,12 @@ namespace WPPack\Component\Hook\Tests\DependencyInjection;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\Hook\Attribute\Action;
 use WPPack\Component\Hook\Attribute\Action\InitAction;
 use WPPack\Component\Hook\Attribute\AsHookSubscriber;
 use WPPack\Component\Hook\DependencyInjection\HookServiceProvider;
 use WPPack\Component\Hook\DependencyInjection\RegisterHookSubscribersPass;
 use WPPack\Component\Hook\HookDiscovery;
-use WPPack\Component\Hook\HookRegistry;
 
 final class RegisterHookSubscribersPassTest extends TestCase
 {
@@ -63,19 +63,23 @@ final class RegisterHookSubscribersPassTest extends TestCase
     }
 
     #[Test]
-    public function addsRegisterCallToRegistry(): void
+    public function theContainerRegistersTheHooksOnce(): void
     {
         $builder = new ContainerBuilder();
         (new HookServiceProvider())->register($builder);
+        $builder->register(CountingSubscriber::class);
 
-        $pass = new RegisterHookSubscribersPass();
-        $pass->process($builder);
+        // As two plugins do
+        $builder->addCompilerPass(new RegisterHookSubscribersPass());
+        $builder->addCompilerPass(new RegisterHookSubscribersPass());
 
-        $definition = $builder->findDefinition(HookRegistry::class);
-        $calls = $definition->getMethodCalls();
+        $builder->compile()->get(HookDiscovery::class);
 
-        $registerCalls = array_filter($calls, static fn(array $call): bool => $call['method'] === 'register');
-        self::assertNotEmpty($registerCalls);
+        CountingSubscriber::$calls = 0;
+        do_action('wppack_test_counting_subscriber');
+        remove_all_actions('wppack_test_counting_subscriber');
+
+        self::assertSame(1, CountingSubscriber::$calls);
     }
 
     #[Test]
@@ -158,4 +162,16 @@ class AttributeSubscriber
 class NonSubscriber
 {
     public function doSomething(): void {}
+}
+
+#[AsHookSubscriber]
+class CountingSubscriber
+{
+    public static int $calls = 0;
+
+    #[Action('wppack_test_counting_subscriber')]
+    public function count(): void
+    {
+        ++self::$calls;
+    }
 }

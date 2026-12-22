@@ -36,6 +36,11 @@ final class RegisterHookSubscribersPass implements CompilerPassInterface
 
         $discoveryDefinition = $builder->findDefinition(HookDiscovery::class);
 
+        // Each plugin that registers this pass runs it on the same container
+        if (array_filter($discoveryDefinition->getMethodCalls(), static fn(array $call): bool => $call['method'] === 'apply') !== []) {
+            return;
+        }
+
         foreach ($builder->all() as $definition) {
             $class = $definition->getClass() ?? $definition->getId();
 
@@ -55,7 +60,8 @@ final class RegisterHookSubscribersPass implements CompilerPassInterface
             $discoveryDefinition->addMethodCall('register', [new Reference($definition->getId())]);
         }
 
-        $registryDefinition = $builder->findDefinition(HookRegistry::class);
-        $registryDefinition->addMethodCall('register');
+        // Not a call on HookRegistry: the container would make it before the
+        // subscribers are added
+        $discoveryDefinition->addMethodCall('apply');
     }
 }

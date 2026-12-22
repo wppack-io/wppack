@@ -631,7 +631,7 @@ public function boot(Container $container): void
 3. `HookRegistry::register()` が WordPress の `add_action()` / `add_filter()` に登録（これより後に `HookDiscovery` へ渡すと `LogicException`）
 
 > [!NOTE]
-> `#[AsHookSubscriber]` 付きサービスを自動検出する `HookServiceProvider` と `RegisterHookSubscribersPass` もありますが、現在は `HookDiscovery` を取得した時点で `LogicException` になるため使えません。上記のように `boot()` で登録してください。
+> `HookServiceProvider` と、`getCompilerPasses()` で返す `RegisterHookSubscribersPass` を使うと、`#[AsHookSubscriber]` 付きのサービスを自動で見つけます。その場合、`boot()` では `$container->get(HookDiscovery::class)` を呼ぶだけでフックが登録されます。
 
 ### Named Hook アトリビュート
 
