@@ -16,8 +16,10 @@ namespace WPPack\Component\Cache\Tests;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Cache\Adapter\Adapter;
+use WPPack\Component\Cache\Adapter\AdapterInterface;
 use WPPack\Component\Cache\ObjectCache;
 use WPPack\Component\Cache\ObjectCacheConfig;
 use WPPack\Component\Cache\Strategy\AllOptionsHashStrategy;
@@ -80,6 +82,15 @@ final class ObjectCacheOnServicesTest extends TestCase
         self::assertSame(0, $request()->decrement('counter', 100, 'group'));
         self::assertSame(3, $request()->increment('counter', 3, 'group'));
 
+        // Two requests at the same time, that have both read 1
+        [$first, $second] = [$request(), $request()];
+        $first->set('lock', 1, 'group');
+        $second->get('lock', 'group');
+        self::assertSame(0, $first->decrement('lock', 1, 'group'));
+        self::assertSame(0, $second->decrement('lock', 1, 'group'));
+        self::assertSame(0, $request()->get('lock', 'group'));
+        self::assertSame(1, $request()->increment('lock', 1, 'group'));
+
         // Longer than the 30 days of Memcached, and not UTF-8
         $request()->set('year', 'x', 'group', 31536000);
         $request()->set('binary', "\xff\xfe", 'group');
@@ -105,5 +116,36 @@ final class ObjectCacheOnServicesTest extends TestCase
         self::assertSame('x', $request()->get('year', 'group'));
         self::assertTrue($request()->flush());
         self::assertFalse($request()->get('year', 'group'));
+    }
+
+    /**
+     * Two sites in the same PHP process.
+     */
+    #[Test]
+    #[TestWith(['Redis'])]
+    #[TestWith(['Predis\Client'])]
+    public function persistentConnectionDoesNotKeepTheDatabaseOfAnotherSite(string $class): void
+    {
+        $site = static fn(int $database): AdapterInterface => Adapter::fromDsn(
+            'redis://127.0.0.1:6379?persistent=1&dbindex=' . $database,
+            ['class' => $class],
+        );
+
+        $other = $site(5);
+
+        if (!$other->isAvailable()) {
+            self::markTestSkipped('The service is not available.');
+        }
+
+        $other->set('wppack_services_test:site', '5');
+        $other->close();
+
+        $default = $site(0);
+        self::assertNull($default->get('wppack_services_test:site'));
+        $default->close();
+
+        $other = $site(5);
+        self::assertSame('5', $other->get('wppack_services_test:site'));
+        $other->delete('wppack_services_test:site');
     }
 }

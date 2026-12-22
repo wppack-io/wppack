@@ -403,6 +403,11 @@ final class ObjectCache
                 $counted = $newValue >= $current
                     ? $this->adapter->increment($fullKey, $newValue - $current)
                     : $this->adapter->decrement($fullKey, $current - $newValue);
+
+                // Another request has decremented it too; WordPress stops at 0
+                if ($counted !== null && $counted < 0) {
+                    $this->adapter->increment($fullKey, -$counted);
+                }
             }
 
             if ($counted === null) {
@@ -591,6 +596,8 @@ final class ObjectCache
         return match (true) {
             // Memcached leaves a space when a decrement takes a digit away
             ctype_digit(rtrim($value)) => (int) $value,
+            // Below 0 for the moment two requests decrement it (see increment())
+            preg_match('/^-\d+$/D', $value) === 1 => 0,
             str_starts_with($value, self::IGBINARY_MARK) => \function_exists('igbinary_unserialize') ? \igbinary_unserialize($value) : false,
             str_starts_with($value, self::MSGPACK_MARK) => \function_exists('msgpack_unpack') ? \msgpack_unpack(substr($value, 1)) : false,
             default => \unserialize($value),

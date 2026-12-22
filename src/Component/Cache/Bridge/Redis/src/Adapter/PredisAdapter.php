@@ -374,8 +374,8 @@ final class PredisAdapter extends AbstractHashableAdapter
             // For the master; the DSN names only the sentinels
             $clientOptions['parameters'] = self::authParams($params['auth'] ?? null);
 
-            if ((int) ($params['dbindex'] ?? 0) > 0) {
-                $clientOptions['parameters']['database'] = (int) $params['dbindex'];
+            if ((int) ($params['dbindex'] ?? 0) > 0 || !empty($params['persistent'])) {
+                $clientOptions['parameters']['database'] = (int) ($params['dbindex'] ?? 0);
             }
         }
 
@@ -449,7 +449,8 @@ final class PredisAdapter extends AbstractHashableAdapter
         $connection += self::authParams($params['auth'] ?? null);
 
         $dbindex = (int) ($params['dbindex'] ?? 0);
-        if ($dbindex > 0) {
+        // A persistent connection is still on the database it was last used with
+        if ($dbindex > 0 || !empty($params['persistent'])) {
             $connection['database'] = $dbindex;
         }
 

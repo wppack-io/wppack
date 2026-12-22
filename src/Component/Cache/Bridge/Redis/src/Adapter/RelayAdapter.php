@@ -77,7 +77,8 @@ final class RelayAdapter extends AbstractNativeAdapter
             $relay->auth($auth);
         }
 
-        if ($dbindex > 0) {
+        // A persistent connection is still on the database it was last used with
+        if ($dbindex > 0 || $persistent) {
             $relay->select($dbindex);
         }
 
@@ -152,7 +153,8 @@ final class RelayAdapter extends AbstractNativeAdapter
             $relay->auth($auth);
         }
 
-        if ($dbindex > 0) {
+        // A persistent connection is still on the database it was last used with
+        if ($dbindex > 0 || $persistent) {
             $relay->select($dbindex);
         }
 

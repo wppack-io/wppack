@@ -77,7 +77,8 @@ final class RedisAdapter extends AbstractNativeAdapter
             $redis->auth($auth);
         }
 
-        if ($dbindex > 0) {
+        // A persistent connection is still on the database it was last used with
+        if ($dbindex > 0 || $persistent) {
             $redis->select($dbindex);
         }
 
@@ -152,7 +153,8 @@ final class RedisAdapter extends AbstractNativeAdapter
             $redis->auth($auth);
         }
 
-        if ($dbindex > 0) {
+        // A persistent connection is still on the database it was last used with
+        if ($dbindex > 0 || $persistent) {
             $redis->select($dbindex);
         }
 
