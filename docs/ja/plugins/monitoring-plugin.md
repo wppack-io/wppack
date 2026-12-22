@@ -124,6 +124,8 @@ composer require wppack/monitoring-plugin wppack/cloudwatch-monitoring wppack/cl
 | SQS | QueueName | 3 |
 | AWS WAF | WebACL | 3 |
 
+CloudFront のメトリクスは `us-east-1` にしかありません。プロバイダーのリージョンに `us-east-1` を選んでください。
+
 ### Cloudflare
 
 | テンプレート | ディメンション | メトリクス数 |

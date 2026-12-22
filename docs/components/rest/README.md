@@ -246,7 +246,7 @@ Return value of the controller method → conversion for the WP REST API
 | `noContent($headers)` | `Response` | 204 |
 | `response($data, $statusCode, $headers)` | `Response` | 200 (default) |
 
-A string passed to `response()` as `$data` is used as the body as is, and any other value is encoded as JSON. The REST API sends the body as JSON: a body that is valid JSON is returned as that data, and any other body as a JSON string.
+A string passed to `response()` as `$data` is used as the body as is, and any other value is encoded as JSON. The REST API sends the body as JSON: a body that is valid JSON is returned as that data, and any other body as a JSON string. So a controller cannot return HTML or CSV; use a [route](../routing/README.md) for them.
 
 ### Using Security
 

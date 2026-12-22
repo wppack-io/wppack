@@ -87,7 +87,7 @@ composer require wppack/cloudwatch-monitoring
 | `sqs` | SQS | `AWS/SQS` | `QueueName` | `NumberOfMessagesSent`, `ApproximateNumberOfMessagesVisible`, `ApproximateAgeOfOldestMessage` |
 | `aws-waf` | AWS WAF | `AWS/WAFV2` | `WebACL`, `Rule` | `AllowedRequests`, `BlockedRequests`, `CountedRequests` |
 
-CloudFront の `Region` は常に `Global` です。S3 の `BucketSizeBytes` は `StorageType` に `StandardStorage` を使うため、S3 標準ストレージクラスのオブジェクトのサイズです。`NumberOfObjects` は `AllStorageTypes` を使います。S3 の自動検出も同じ値を使います。
+CloudFront のディメンション `Region` は常に `Global` で、メトリクスは `us-east-1` にしかありません。プロバイダーのリージョンに `us-east-1` を選ばないと、データは表示されません。S3 の `BucketSizeBytes` は `StorageType` に `StandardStorage` を使うため、S3 標準ストレージクラスのオブジェクトのサイズです。`NumberOfObjects` は `AllStorageTypes` を使います。S3 の自動検出も同じ値を使います。
 
 ## 自動検出（Auto-Discovery）
 

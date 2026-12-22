@@ -246,7 +246,7 @@ Controller メソッドの返り値 → WP REST API への変換
 | `noContent($headers)` | `Response` | 204 |
 | `response($data, $statusCode, $headers)` | `Response` | 200（デフォルト） |
 
-`response()` に渡した `$data` は、文字列ならそのまま、それ以外は JSON にエンコードして本文になる。REST API は本文を JSON で送る。本文が正しい JSON ならそのデータを、それ以外は JSON の文字列を返す。
+`response()` に渡した `$data` は、文字列ならそのまま、それ以外は JSON にエンコードして本文になる。REST API は本文を JSON で送る。本文が正しい JSON ならそのデータを、それ以外は JSON の文字列を返す。そのため HTML や CSV は返せない。[ルート](../routing/README.md)を使う。
 
 ### Security の利用
 

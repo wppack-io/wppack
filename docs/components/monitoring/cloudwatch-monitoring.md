@@ -87,7 +87,7 @@ The templates returned by `getTemplates()`. They are used to add a provider on t
 | `sqs` | SQS | `AWS/SQS` | `QueueName` | `NumberOfMessagesSent`, `ApproximateNumberOfMessagesVisible`, `ApproximateAgeOfOldestMessage` |
 | `aws-waf` | AWS WAF | `AWS/WAFV2` | `WebACL`, `Rule` | `AllowedRequests`, `BlockedRequests`, `CountedRequests` |
 
-The `Region` of CloudFront is always `Global`. `BucketSizeBytes` of S3 uses the `StorageType` `StandardStorage`, so it is the size of the objects in the S3 Standard storage class. `NumberOfObjects` uses `AllStorageTypes`. Auto-discovery of S3 uses the same values.
+The `Region` dimension of CloudFront is always `Global`, and AWS keeps its metrics only in `us-east-1`: choose that region for the provider, or it shows no data. `BucketSizeBytes` of S3 uses the `StorageType` `StandardStorage`, so it is the size of the objects in the S3 Standard storage class. `NumberOfObjects` uses `AllStorageTypes`. Auto-discovery of S3 uses the same values.
 
 ## Auto-discovery
 

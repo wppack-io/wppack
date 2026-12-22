@@ -124,6 +124,8 @@ Templates make it easy to add providers. Each template has recommended metrics p
 | SQS | QueueName | 3 |
 | AWS WAF | WebACL | 3 |
 
+The metrics of CloudFront are only in `us-east-1`. Choose that region for the provider.
+
 ### Cloudflare
 
 | Template | Dimension | Metrics |
