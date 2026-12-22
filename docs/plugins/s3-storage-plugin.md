@@ -154,19 +154,11 @@ $bus = $container->get(MessageBusInterface::class);
 foreach ($sqsEvent['Records'] as $record) {
     $event = json_decode($record['body'], true, flags: JSON_THROW_ON_ERROR);
 
-    // The eventName of an S3 notification looks like "ObjectCreated:Put". S3EventNormalizer expects the "s3:" prefix
-    foreach ($event['Records'] ?? [] as $i => $s3Record) {
-        $event['Records'][$i]['eventName'] = 's3:' . preg_replace('/^s3:/', '', $s3Record['eventName']);
-    }
-
     foreach ($normalizer->normalize($event) as $message) {
         $bus->dispatch($message);
     }
 }
 ```
-
-> [!NOTE]
-> `S3EventNormalizer` turns only records whose `eventName` starts with `s3:ObjectCreated:` or `s3:ObjectRemoved:` into messages. The `eventName` in the notifications S3 sends has no `s3:`, so records are ignored unless you add it as in the example above.
 
 When you pass on an object removal notification (`ObjectRemoved`), `S3ObjectRemovedHandler` deletes the matching attachment without going through the trash. If you do not want attachments to be deleted, send only creation notifications to SQS.
 

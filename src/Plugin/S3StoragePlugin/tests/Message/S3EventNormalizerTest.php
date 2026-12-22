@@ -59,6 +59,21 @@ final class S3EventNormalizerTest extends TestCase
     }
 
     #[Test]
+    public function normalizeReadsEventNamesAsS3SendsThem(): void
+    {
+        $s3 = ['bucket' => ['name' => 'my-bucket'], 'object' => ['key' => 'uploads/photo.jpg', 'size' => 1, 'eTag' => 'e']];
+
+        $messages = $this->normalizer->normalize(['Records' => [
+            ['eventName' => 'ObjectCreated:Put', 's3' => $s3],
+            ['eventName' => 'ObjectRemoved:Delete', 's3' => $s3],
+        ]]);
+
+        self::assertCount(2, $messages);
+        self::assertInstanceOf(S3ObjectCreatedMessage::class, $messages[0]);
+        self::assertInstanceOf(S3ObjectRemovedMessage::class, $messages[1]);
+    }
+
+    #[Test]
     public function normalizeMultipleRecords(): void
     {
         $event = [

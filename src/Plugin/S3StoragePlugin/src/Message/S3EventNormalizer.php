@@ -110,9 +110,7 @@ final readonly class S3EventNormalizer
      */
     private function isObjectCreatedEvent(array $record): bool
     {
-        $eventName = (string) ($record['eventName'] ?? '');
-
-        return str_starts_with($eventName, 's3:ObjectCreated:');
+        return str_starts_with($this->eventName($record), 'ObjectCreated:');
     }
 
     /**
@@ -120,8 +118,19 @@ final readonly class S3EventNormalizer
      */
     private function isObjectRemovedEvent(array $record): bool
     {
+        return str_starts_with($this->eventName($record), 'ObjectRemoved:');
+    }
+
+    /**
+     * The bucket's notification settings name an event "s3:ObjectCreated:Put",
+     * the records S3 sends "ObjectCreated:Put".
+     *
+     * @param array<string, mixed> $record
+     */
+    private function eventName(array $record): string
+    {
         $eventName = (string) ($record['eventName'] ?? '');
 
-        return str_starts_with($eventName, 's3:ObjectRemoved:');
+        return str_starts_with($eventName, 's3:') ? substr($eventName, 3) : $eventName;
     }
 }

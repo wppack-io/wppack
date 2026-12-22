@@ -154,19 +154,11 @@ $bus = $container->get(MessageBusInterface::class);
 foreach ($sqsEvent['Records'] as $record) {
     $event = json_decode($record['body'], true, flags: JSON_THROW_ON_ERROR);
 
-    // S3 の通知の eventName は "ObjectCreated:Put" の形。S3EventNormalizer は "s3:" 付きを前提にする
-    foreach ($event['Records'] ?? [] as $i => $s3Record) {
-        $event['Records'][$i]['eventName'] = 's3:' . preg_replace('/^s3:/', '', $s3Record['eventName']);
-    }
-
     foreach ($normalizer->normalize($event) as $message) {
         $bus->dispatch($message);
     }
 }
 ```
-
-> [!NOTE]
-> `S3EventNormalizer` は `eventName` が `s3:ObjectCreated:` または `s3:ObjectRemoved:` で始まるレコードだけをメッセージに変えます。S3 が送る通知の `eventName` には `s3:` が付かないため、上の例のように補わないとレコードは無視されます。
 
 オブジェクト削除の通知（`ObjectRemoved`）を渡すと、`S3ObjectRemovedHandler` が該当する attachment をゴミ箱を経由せずに削除します。attachment を消したくない場合は、作成の通知だけを SQS に送ってください。
 
