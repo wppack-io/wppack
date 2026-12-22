@@ -298,6 +298,9 @@ ID トークン / UserInfo から以下のユーザー情報が同期されま�
 >
 > SAML と違い、SCIM で作られたユーザーを特別に結び付けることはしません。OAuth のサブジェクト ID は SCIM の `userName` と別の値で、照合に使える IdP 管理の値がないためです。
 
+> [!NOTE]
+> `OAUTH_SSO_ONLY` を有効にすると、`wp-login.php` への直接の送信、XML-RPC、ほかのプラグインのログインフォームを含め、ユーザー名とメールアドレスのどちらでもパスワードではログインできません。アプリケーションパスワード（REST API と XML-RPC）は使えます。IdP の障害などで入れなくなったときは、`wp-config.php` に `define('OAUTH_SSO_ONLY', false);` と書くと、設定画面の値より優先され、パスワードでログインできるようになります。
+
 ```php
 define('OAUTH_PROVIDERS', [
     'github' => [

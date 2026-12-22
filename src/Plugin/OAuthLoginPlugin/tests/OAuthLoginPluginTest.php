@@ -290,6 +290,9 @@ final class OAuthLoginPluginTest extends TestCase
         $plugin = new OAuthLoginPlugin(__FILE__);
         $plugin->boot($container);
 
+        // SSO does not work: passwords still do
+        self::assertNotFalse(has_filter('authenticate', 'wp_authenticate_username_password'));
+
         // With ssoOnly=true and one provider, no entry point in container,
         // the foreach skips it → entryPoints empty → else branch → loginForm->register()
         $reflection = new \ReflectionProperty($plugin, 'router');
@@ -326,7 +329,7 @@ final class OAuthLoginPluginTest extends TestCase
             label: 'Google',
         );
 
-        $config = new OAuthLoginConfiguration(providers: ['google' => $google]);
+        $config = new OAuthLoginConfiguration(providers: ['google' => $google], ssoOnly: true);
         $request = new Request();
         $authSession = new AuthenticationSession();
         $authManager = new AuthenticationManager(new EventDispatcher(), $request, $authSession);
@@ -373,6 +376,13 @@ final class OAuthLoginPluginTest extends TestCase
 
         $plugin = new OAuthLoginPlugin(__FILE__);
         $plugin->boot($container);
+
+        // SSO-only: no password logs in, application passwords do
+        $passwords = [has_filter('authenticate', 'wp_authenticate_username_password'), has_filter('authenticate', 'wp_authenticate_email_password')];
+        add_filter('authenticate', 'wp_authenticate_username_password', 20, 3);
+        add_filter('authenticate', 'wp_authenticate_email_password', 20, 3);
+        self::assertSame([false, false], $passwords);
+        self::assertNotFalse(has_filter('authenticate', 'wp_authenticate_application_password'));
 
         // With a real entry point in the container, the provider branch
         // registers authorize/callback/verify routes under the provider id.

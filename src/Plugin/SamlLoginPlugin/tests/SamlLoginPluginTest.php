@@ -191,6 +191,50 @@ final class SamlLoginPluginTest extends TestCase
     }
 
     #[Test]
+    public function onAnSsoOnlySiteNoPasswordLogsIn(): void
+    {
+        $login = 'sso_only_' . uniqid();
+        $userId = (int) wp_insert_user(['user_login' => $login, 'user_email' => $login . '@example.com', 'user_pass' => 'right password']);
+        $hooks = $GLOBALS['wp_filter'];
+        foreach ($hooks as $name => $hook) {
+            $hooks[$name] = clone $hook;
+        }
+
+        try {
+            foreach ([false => $userId, true => null] as $ssoOnly => $expected) {
+                update_site_option('wppack_saml_login', [
+                    'idpEntityId' => 'https://idp.example.com',
+                    'idpSsoUrl' => 'https://idp.example.com/sso',
+                    'idpX509Cert' => 'MIICert',
+                    'ssoOnly' => (bool) $ssoOnly,
+                ]);
+
+                $builder = new ContainerBuilder();
+                $builder->getSymfonyBuilder()->register(Request::class, Request::class)->setSynthetic(true)->setPublic(true);
+                $plugin = new SamlLoginPlugin(__FILE__);
+                $plugin->register($builder);
+                foreach ($plugin->getCompilerPasses() as $pass) {
+                    $builder->addCompilerPass($pass);
+                }
+                $container = $builder->compile();
+                $builder->getSymfonyBuilder()->set(Request::class, Request::create('https://example.com/xmlrpc.php', 'POST'));
+                $plugin->boot($container);
+
+                foreach ([$login, $login . '@example.com'] as $name) {
+                    $user = wp_authenticate($name, 'right password');
+                    self::assertSame($expected, $user instanceof \WP_User ? $user->ID : null);
+                }
+            }
+
+            self::assertNotFalse(has_filter('authenticate', 'wp_authenticate_application_password'));
+        } finally {
+            $GLOBALS['wp_filter'] = $hooks;
+            delete_site_option('wppack_saml_login');
+            wp_delete_user($userId);
+        }
+    }
+
+    #[Test]
     public function bootSkipsSamlWhenNotConfigured(): void
     {
         $config = new SamlLoginConfiguration(

@@ -123,6 +123,13 @@ class OAuthLoginPlugin extends AbstractPlugin
             $router->addRoute($config->getAuthorizePath($name), $authorizeController, name: 'oauth_' . $name . '_authorize', methods: ['GET']);
             $router->addRoute($config->getCallbackPath($name), $container->get(OAuthCallbackController::class), name: 'oauth_' . $name . '_callback', methods: ['GET', 'POST']);
             $router->addRoute($config->getVerifyPath($name), $container->get(OAuthVerifyController::class), name: 'oauth_' . $name . '_verify', methods: ['POST']);
+
+            // No password logs in, by wp-login.php, XML-RPC or another form.
+            // Application passwords stay, for the APIs.
+            if ($config->ssoOnly) {
+                remove_filter('authenticate', 'wp_authenticate_username_password', 20);
+                remove_filter('authenticate', 'wp_authenticate_email_password', 20);
+            }
         }
     }
 

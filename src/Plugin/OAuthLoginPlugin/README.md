@@ -48,7 +48,7 @@ define('OAUTH_PROVIDERS', [
 ]);
 
 // Optional
-define('OAUTH_SSO_ONLY', true);         // Replace wp-login.php entirely
+define('OAUTH_SSO_ONLY', true);         // Replace wp-login.php, refuse passwords
 define('OAUTH_AUTO_PROVISION', true);    // JIT user provisioning
 define('OAUTH_DEFAULT_ROLE', 'subscriber');
 ```

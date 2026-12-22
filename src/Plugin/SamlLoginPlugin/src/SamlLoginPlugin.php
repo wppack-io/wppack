@@ -84,6 +84,13 @@ final class SamlLoginPlugin extends AbstractPlugin
             $router->addRoute($config->metadataPath, $container->get(SamlMetadataController::class), name: 'saml_metadata', methods: ['GET']);
             $router->addRoute($config->acsPath, $container->get(SamlAcsController::class), name: 'saml_acs', methods: ['POST']);
             $router->addRoute($config->sloPath, $container->get(SamlSloController::class), name: 'saml_slo');
+
+            // No password logs in, by wp-login.php, XML-RPC or another form.
+            // Application passwords stay, for the APIs.
+            if ($config->ssoOnly) {
+                remove_filter('authenticate', 'wp_authenticate_username_password', 20);
+                remove_filter('authenticate', 'wp_authenticate_email_password', 20);
+            }
         }
 
         // Admin Settings Page
