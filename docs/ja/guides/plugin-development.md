@@ -704,7 +704,7 @@ final readonly class PluginConfig
 
 `#[Option]` はドット記法でネストした値にアクセスできます。例えば `#[Option('my_plugin_settings.notification_email')]` は `get_option('my_plugin_settings')['notification_email']` を解決します。
 
-すべてのアトリビュートで、値が存在しない場合はコンストラクタのデフォルト値にフォールバックします。デフォルト値もない場合、`#[Option]` と `#[Constant]` は `RuntimeException` をスローします。`#[Env]` は例外にならず、環境変数の値ではないプレースホルダー文字列が渡されるため、必ずデフォルト値を付けてください。
+すべてのアトリビュートで、値が存在しない場合はコンストラクタのデフォルト値にフォールバックします。デフォルト値もない場合、`#[Option]` と `#[Constant]` はコンテナの組み立て時に、`#[Env]` はサービスを最初に使うときに `RuntimeException` をスローします。
 
 ### 設定クラスの利用
 

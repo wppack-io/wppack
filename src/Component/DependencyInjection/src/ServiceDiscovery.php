@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Component\DependencyInjection;
 
+use Symfony\Component\DependencyInjection\Definition as SymfonyDefinition;
 use WPPack\Component\DependencyInjection\Attribute\AsAlias;
 use WPPack\Component\DependencyInjection\Attribute\Autowire;
 use WPPack\Component\DependencyInjection\Attribute\Exclude;
@@ -124,12 +125,15 @@ final class ServiceDiscovery
                     return;
                 }
 
-                $definition->setArgument($argName, sprintf('%%env(%s)%%', $autowire->env));
+                // Fails when the service is made, not for a service nobody uses
+                $definition->setArgument($argName, (new SymfonyDefinition(\stdClass::class))
+                    ->setFactory([self::class, 'failOnMissingEnv'])
+                    ->setArguments([$autowire->env, $parameter->getName()]));
 
                 return;
             }
 
-            $definition->setArgument($argName, $this->castValue($value, $parameter));
+            $definition->setArgument($argName, self::literal($this->castValue($value, $parameter)));
 
             return;
         }
@@ -149,7 +153,7 @@ final class ServiceDiscovery
         if ($autowire->option !== null) {
             $resolved = $this->resolveOption($autowire->option, $parameter);
             if ($resolved !== null) {
-                $definition->setArgument($argName, $resolved);
+                $definition->setArgument($argName, self::literal($resolved));
             }
 
             return;
@@ -158,9 +162,21 @@ final class ServiceDiscovery
         if ($autowire->constant !== null) {
             $resolved = $this->resolveConstant($autowire->constant, $parameter);
             if ($resolved !== null) {
-                $definition->setArgument($argName, $resolved);
+                $definition->setArgument($argName, self::literal($resolved));
             }
         }
+    }
+
+    /**
+     * @internal
+     */
+    public static function failOnMissingEnv(string $name, string $parameter): never
+    {
+        throw new \RuntimeException(sprintf(
+            'Unable to resolve environment variable "%s" for parameter "$%s": it is not set and no default value is provided.',
+            $name,
+            $parameter,
+        ));
     }
 
     private function resolveOption(string $name, \ReflectionParameter $parameter): mixed
@@ -234,6 +250,19 @@ final class ServiceDiscovery
             'float' => (float) $value,
             'bool' => $this->castBool($value),
             'array' => (array) $value,
+            default => $value,
+        };
+    }
+
+    /**
+     * The container reads %name% in an argument as a parameter: a percent
+     * sign of the value itself is doubled.
+     */
+    private static function literal(mixed $value): mixed
+    {
+        return match (true) {
+            \is_string($value) => str_replace('%', '%%', $value),
+            \is_array($value) => array_map(self::literal(...), $value),
             default => $value,
         };
     }

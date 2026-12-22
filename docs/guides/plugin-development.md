@@ -704,7 +704,7 @@ final readonly class PluginConfig
 
 `#[Option]` reaches nested values with dot notation. For example, `#[Option('my_plugin_settings.notification_email')]` resolves `get_option('my_plugin_settings')['notification_email']`.
 
-With every attribute, a missing value falls back to the constructor's default value. Without a default value, `#[Option]` and `#[Constant]` throw a `RuntimeException`. `#[Env]` does not throw: a placeholder string that is not the value of the environment variable is passed instead, so always give it a default value.
+With every attribute, a missing value falls back to the constructor's default value. Without a default value, `#[Option]` and `#[Constant]` throw a `RuntimeException` when the container is built, and `#[Env]` when the service is first used.
 
 ### Using the Configuration Class
 

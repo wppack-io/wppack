@@ -345,23 +345,40 @@ final class ServiceDiscoveryTest extends TestCase
     }
 
     #[Test]
-    public function envNotSetWithoutDefaultUsesEnvPlaceholder(): void
+    public function envNotSetWithoutDefaultFailsWhenTheServiceIsMade(): void
     {
-        // Ensure env var is not set
         unset($_ENV['UNDEFINED_ENV_VAR']);
         putenv('UNDEFINED_ENV_VAR');
 
         $builder = new ContainerBuilder();
-        $discovery = new ServiceDiscovery($builder);
-
-        $discovery->discover(
-            __DIR__ . '/AutowireFixtures',
-            'WPPack\\Component\\DependencyInjection\\Tests\\AutowireFixtures',
+        (new ServiceDiscovery($builder))->discover(
+            __DIR__ . '/EnvFixtures',
+            'WPPack\\Component\\DependencyInjection\\Tests\\EnvFixtures',
         );
+        $container = $builder->compile();
 
-        $definition = $builder->findDefinition(AutowireFixtures\EnvNoDefaultService::class);
-        $args = $definition->getArguments();
-        self::assertSame('%env(UNDEFINED_ENV_VAR)%', $args['$value']);
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Unable to resolve environment variable "UNDEFINED_ENV_VAR" for parameter "$value"');
+
+        $container->get(EnvFixtures\EnvNoDefaultService::class);
+    }
+
+    #[Test]
+    public function aPercentSignInAnEnvValueIsKept(): void
+    {
+        $_ENV['UNDEFINED_ENV_VAR'] = '50%off%now';
+
+        try {
+            $builder = new ContainerBuilder();
+            (new ServiceDiscovery($builder))->discover(
+                __DIR__ . '/EnvFixtures',
+                'WPPack\\Component\\DependencyInjection\\Tests\\EnvFixtures',
+            );
+
+            self::assertSame('50%off%now', $builder->compile()->get(EnvFixtures\EnvNoDefaultService::class)->value);
+        } finally {
+            unset($_ENV['UNDEFINED_ENV_VAR']);
+        }
     }
 
     #[Test]
@@ -511,6 +528,21 @@ final class ServiceDiscoveryTest extends TestCase
             $method->invoke($discovery, 'test_nested_opt.missing_key', $paramReflection);
         } finally {
             delete_option('test_nested_opt');
+        }
+    }
+
+    #[Test]
+    public function anEnvReferenceInADefinitionIsResolved(): void
+    {
+        $_ENV['TEST_ENV_REFERENCE'] = 'eu-west-1';
+
+        try {
+            $builder = new ContainerBuilder();
+            $builder->register("env.reference", \ArrayObject::class)->setArgument(0, ['region' => '%env(TEST_ENV_REFERENCE)%']);
+
+            self::assertSame('eu-west-1', $builder->compile()->get("env.reference")['region']);
+        } finally {
+            unset($_ENV['TEST_ENV_REFERENCE']);
         }
     }
 }

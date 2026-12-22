@@ -126,7 +126,8 @@ class ContainerBuilder
 
     public function compile(): Container
     {
-        $this->symfonyBuilder->compile();
+        // %env(NAME)% has no dumped container to be read by later
+        $this->symfonyBuilder->compile(true);
 
         return new Container($this->symfonyBuilder);
     }
