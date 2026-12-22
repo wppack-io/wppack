@@ -70,15 +70,13 @@ final class AzureStorageAdapterFactory implements StorageAdapterFactoryInterface
 
                 if ($accountKey !== null) {
                     $connStr = sprintf(
-                        'DefaultEndpointsProtocol=https;AccountName=%s;AccountKey=%s',
+                        'DefaultEndpointsProtocol=https;AccountName=%s;AccountKey=%s;EndpointSuffix=core.windows.net',
                         $accountName,
                         $accountKey,
                     );
                     $serviceClient = BlobServiceClient::fromConnectionString($connStr);
                 } else {
-                    $serviceClient = BlobServiceClient::fromConnectionString(
-                        sprintf('DefaultEndpointsProtocol=https;AccountName=%s', $account),
-                    );
+                    throw new InvalidArgumentException('Azure storage needs credentials: the account key as the DSN password, or the connection_string option.');
                 }
             }
 

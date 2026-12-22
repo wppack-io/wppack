@@ -117,7 +117,7 @@ final class PrivacyExportSubscriber
 
             $contents = @file_get_contents($localFile);
             if ($contents !== false) {
-                $this->adapter->write($key, $contents);
+                $this->adapter->write($key, $contents, array_filter(['Content-Type' => (string) wp_check_filetype($key)['type']]));
             } else {
                 $this->logger?->warning('Failed to read privacy export file', ['file' => $localFile]);
             }

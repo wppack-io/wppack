@@ -89,11 +89,9 @@ Storage component (provider-agnostic)
 Media component (WordPress integration)
 ├── Storage\Subscriber\UploadDirSubscriber      ← upload_dir filter
 ├── Storage\Subscriber\AttachmentSubscriber     ← Attachment hooks
-├── Storage\Subscriber\ImageEditorSubscriber    ← Plugs in StorageImageEditor
 ├── Storage\Subscriber\SideloadSubscriber       ← Moves sideloaded files to the storage
 ├── Storage\Subscriber\PrivacyExportSubscriber  ← Saves personal data exports to the storage
 ├── Storage\Subscriber\PrivateAttachmentSubscriber ← Signed URLs for private attachments
-├── Storage\ImageEditor\StorageImageEditor      ← Image editor that supports stream wrappers
 ├── Storage\StorageConfiguration                ← Storage settings VO
 └── Storage\UrlResolver                         ← URL resolution
 ```
@@ -135,7 +133,7 @@ S3 Event Notification
 
 GenerateThumbnailsHandler
   → get_attached_file() → through the stream wrapper
-  → Generates thumbnails with StorageImageEditor
+  → Generates thumbnails with the image editor of WordPress
   → wp_update_attachment_metadata()
 ```
 
@@ -195,7 +193,7 @@ WordPress core / plugins
 |-----------|------|
 | wppack/storage | Storage abstraction (`StorageAdapterInterface`, `temporaryUploadUrl`, `StorageStreamWrapper`) |
 | wppack/s3-storage | S3 adapter (`S3StorageAdapter`) |
-| wppack/media | WordPress media integration (subscribers, `StorageImageEditor`) |
+| wppack/media | WordPress media integration (subscribers) |
 | wppack/hook | WordPress hook integration |
 | wppack/messenger | Message bus and handlers |
 | wppack/kernel | Plugin bootstrap (`PluginInterface`, `Kernel`) |
@@ -439,10 +437,7 @@ Handles S3 object removal events and permanently deletes the matching attachment
 
 #### GenerateThumbnailsHandler
 
-Generates the thumbnail images. The file is downloaded from S3 through `get_attached_file()` and the stream wrapper, and resized with `StorageImageEditor`.
-
-> [!WARNING]
-> `StorageImageEditor` writes the resized images next to its local temporary file, not to S3.
+Generates the thumbnail images. The image editor of WordPress reads the file from S3 and writes the resized images to S3, through `get_attached_file()` and the stream wrapper.
 
 ```php
 namespace WPPack\Plugin\S3StoragePlugin\Handler;

@@ -26,13 +26,11 @@ use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Logger\DependencyInjection\LoggerServiceProvider;
 use WPPack\Component\Media\AttachmentManager;
 use WPPack\Component\Media\AttachmentManagerInterface;
-use WPPack\Component\Media\Storage\ImageEditor\StorageImageEditor;
 use WPPack\Component\Media\Storage\PrivateAttachmentChecker;
 use WPPack\Component\Media\Storage\SignedUrlCache;
 use WPPack\Component\Media\Storage\StorageConfiguration;
 use WPPack\Component\Media\Storage\StorageLocator;
 use WPPack\Component\Media\Storage\Subscriber\AttachmentSubscriber;
-use WPPack\Component\Media\Storage\Subscriber\ImageEditorSubscriber;
 use WPPack\Component\Media\Storage\Subscriber\PrivacyExportSubscriber;
 use WPPack\Component\Media\Storage\Subscriber\PrivateAttachmentSubscriber;
 use WPPack\Component\Media\Storage\Subscriber\SideloadSubscriber;
@@ -162,10 +160,6 @@ final class S3StoragePluginServiceProvider implements ServiceProviderInterface
             ->addArgument(new Reference(StorageConfiguration::class))
             ->addArgument(new Reference(UrlResolver::class))
             ->addArgument(new Reference(StorageAdapterInterface::class))
-            ->addTag('hook.subscriber');
-
-        $builder->register(ImageEditorSubscriber::class)
-            ->addArgument(StorageImageEditor::class)
             ->addTag('hook.subscriber');
 
         $builder->register(SideloadSubscriber::class)

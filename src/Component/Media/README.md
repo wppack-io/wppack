@@ -41,8 +41,6 @@ Key classes:
 
 - `Storage\Subscriber\UploadDirSubscriber` - Rewrites `upload_dir` paths to stream wrapper paths
 - `Storage\Subscriber\AttachmentSubscriber` - Handles attachment URLs, file paths, deletion, and metadata
-- `Storage\Subscriber\ImageEditorSubscriber` - Registers `StorageImageEditor` for remote image processing
-- `Storage\ImageEditor\StorageImageEditor` - Downloads to local temp, processes with Imagick, writes back
 - `Storage\Command\MigrateCommand` - WP-CLI command to migrate local uploads to object storage (requires `wppack/console`)
 - `Storage\StorageConfiguration` - Storage connection configuration value object
 - `Storage\UrlResolver` - Resolves storage keys to CDN or public URLs

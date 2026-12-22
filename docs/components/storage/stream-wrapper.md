@@ -68,8 +68,10 @@ A path outside the root (for example, `s3://other/a.txt`) names no file. Reads a
 | `filesize()` | Gets the size of a file | `url_stat` → `metadata()` |
 | `is_file()` | Checks whether the path is a file | Determined from the result of `url_stat` |
 | `is_dir()` | Checks whether the path is a directory | `url_stat` → `metadata()` / `directoryExists()` |
+| `touch()` | Creates an empty file if there is none | Does not change the modification time of an existing file |
+| `chmod()` / `chown()` / `chgrp()` | Do nothing and return `true` | Objects have no permissions or owner |
 
-`touch()`, `chmod()`, `chown()`, and `chgrp()` are not supported. `flock()` always succeeds but does not really lock.
+`flock()` always succeeds but does not really lock.
 
 ### Directory operations
 
@@ -130,9 +132,9 @@ fclose($fp)
 `fflush()` writes the contents of the buffer at that moment to the storage.
 
 > [!IMPORTANT]
-> A failed write-back does not show in the return value of `fclose()` or `file_put_contents()`. When you need to detect write failures, use `write()` / `writeStream()` of the adapter directly.
+> A failed write-back raises an `E_USER_WARNING`, but it does not show in the return value of `fclose()` or `file_put_contents()`. When your code needs to detect write failures, use `write()` / `writeStream()` of the adapter directly.
 
-The write-back passes no metadata, such as the Content-Type, to the adapter. To specify the Content-Type, use `$metadata` of `write()` / `writeStream()` of the adapter.
+The write-back passes a Content-Type guessed from the file extension to the adapter. To specify another Content-Type or other metadata, use `$metadata` of `write()` / `writeStream()` of the adapter.
 
 `php://temp` keeps small data (2 MB or less by default) in memory and swaps to a temporary file above that threshold, which balances memory use and performance.
 

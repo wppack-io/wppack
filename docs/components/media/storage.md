@@ -29,13 +29,13 @@ Upload processing in WordPress core
     │     → Converts to the CDN URL or publicUrl()
     │
     └─ wp_generate_attachment_metadata()
-          → StorageImageEditor
-          → Downloads to a local temp file → processes with Imagick
+          → GD / Imagick editor of WordPress
+          → Reads the original from the storage and writes the thumbnails to it
 ```
 
 ## Subscribers
 
-The media storage integration consists of six subscribers that work through WordPress hooks. Each method has the `#[AsEventListener]` attribute of the EventDispatcher component. When you register them as services in the DI container and add `RegisterEventListenersPass` of the [EventDispatcher component](../event-dispatcher/README.md), they are added to the WordPress hooks when `EventDispatcher` is created. S3StoragePlugin does this setup.
+The media storage integration consists of five subscribers that work through WordPress hooks. Each method has the `#[AsEventListener]` attribute of the EventDispatcher component. When you register them as services in the DI container and add `RegisterEventListenersPass` of the [EventDispatcher component](../event-dispatcher/README.md), they are added to the WordPress hooks when `EventDispatcher` is created. S3StoragePlugin does this setup.
 
 ### UploadDirSubscriber
 
@@ -73,24 +73,6 @@ use WPPack\Component\Media\Storage\Subscriber\AttachmentSubscriber;
 | `wp_read_image_metadata` | `filterReadImageMetadata()` | For images with a stream wrapper path, replaces the EXIF and other data that was read with `false` |
 | `wp_resource_hints` | `filterResourceHints()` | Adds the CDN domain to dns-prefetch |
 | `pre_wp_unique_filename_file_list` | `filterUniqueFilenameFileList()` | Generates unique file names from the list of files in the storage |
-
-### ImageEditorSubscriber
-
-Puts `StorageImageEditor` at the front of the WordPress image editor list.
-
-```php
-use WPPack\Component\Media\Storage\Subscriber\ImageEditorSubscriber;
-```
-
-**Hook:** `wp_image_editors` (priority: 9)
-
-When WordPress resizes an image, `StorageImageEditor` is selected and can process images with a stream wrapper path. Pass the class name of the editor to insert to the constructor.
-
-```php
-use WPPack\Component\Media\Storage\ImageEditor\StorageImageEditor;
-
-new ImageEditorSubscriber(StorageImageEditor::class);
-```
 
 ### SideloadSubscriber
 
@@ -130,40 +112,9 @@ use WPPack\Component\Media\Storage\Subscriber\PrivacyExportSubscriber;
 
 **Hooks:** `wp_privacy_personal_data_export_file` (priority: 5 and 20), `wp_privacy_personal_data_export_file_created` (priority: 20)
 
-## StorageImageEditor
+## Image editing
 
-An editor that extends `WP_Image_Editor_Imagick` and processes images with a stream wrapper path.
-
-```php
-use WPPack\Component\Media\Storage\ImageEditor\StorageImageEditor;
-```
-
-### Processing flow
-
-```
-1. load()
-   ├─ Detects an image with a stream wrapper path
-   ├─ Downloads it to a local temporary file with file_get_contents()
-   └─ Loads the temporary file with Imagick
-
-2. resize() / crop() etc.
-   └─ Imagick works on the temporary file (uses the parent class as is)
-
-3. _save()
-   When the destination is a stream wrapper path:
-   ├─ Imagick saves to a temporary file
-   ├─ Reads the contents of the temporary file
-   └─ Writes back to the storage through the stream wrapper with file_put_contents()
-
-4. __destruct()
-   └─ Cleans up the temporary files
-```
-
-> [!NOTE]
-> Imagick cannot open a stream wrapper path directly, so a temporary file is necessary.
-
-> [!WARNING]
-> Images are written back to the storage only when a stream wrapper path is passed to `save()`. For `save()` without a destination, `make_subsize()`, `multi_resize()`, and destinations made with `generate_filename()`, the destination is the local temporary directory that holds the downloaded temporary file. Images made this way are not written back to the storage.
+The image editors of WordPress (`WP_Image_Editor_GD` and `WP_Image_Editor_Imagick`) read and write stream wrapper paths, so no extra setup is needed. Thumbnails and edited images are written to the storage, next to the original.
 
 ## StorageConfiguration
 
@@ -312,7 +263,7 @@ wp media:migrate-storage --batch-size=100
 3. Transfers only the files that exist locally and do not exist in the storage
 4. Transfers as a stream with `writeStream()` (memory efficient)
 
-If any file fails to transfer, the command exits with a failure status. Running it again transfers only the files that have not been transferred. The original image of a `-scaled` image (`original_image` in the metadata) is not migrated. The Content-Type is not specified on transfer.
+If any file fails to transfer, the command exits with a failure status. Running it again transfers only the files that have not been transferred. The original image of a `-scaled` image (`original_image` in the metadata) is not migrated. The Content-Type is determined from the file extension.
 
 ### Options
 

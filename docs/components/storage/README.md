@@ -327,7 +327,7 @@ The URL format of each provider works as the DSN:
 ```
 local:///path/to/storage
 s3://{bucket}.s3.{region}.amazonaws.com/{prefix}
-azure://{account}.blob.core.windows.net/{container}/{prefix}?connection_string={connection_string}
+azure://{account}:{account_key}@{account}.blob.core.windows.net/{container}/{prefix}
 gcs://{bucket}.storage.googleapis.com/{prefix}
 ```
 
@@ -339,7 +339,7 @@ gcs://{bucket}.storage.googleapis.com/{prefix}
 's3://my-bucket.s3.ap-northeast-1.amazonaws.com/uploads'
 
 // Azure Blob Storage
-'azure://myaccount.blob.core.windows.net/mycontainer/uploads?connection_string=...'
+'azure://myaccount:ACCOUNT_KEY@myaccount.blob.core.windows.net/mycontainer/uploads'
 
 // Google Cloud Storage
 'gcs://my-bucket.storage.googleapis.com/uploads'
@@ -427,7 +427,7 @@ ExceptionInterface                   extends \Throwable
 | `ObjectNotFoundException` | The target of `read()` / `readStream()` / `metadata()` does not exist |
 | `StorageException` | Provider-specific errors (connection failure, authentication error, etc.) |
 | `UnsupportedOperationException` | `temporaryUrl()` / `temporaryUploadUrl()` / `setVisibility()` was called on an adapter that does not support it |
-| `InvalidArgumentException` | A required value such as the bucket name cannot be determined from the DSN |
+| `InvalidArgumentException` | A required value such as the bucket name cannot be determined from the DSN, or an Azure DSN has no credentials |
 | `UnsupportedSchemeException` | No factory supports the scheme of the DSN |
 
 When the format of the DSN is invalid, `WPPack\Component\Dsn\Exception\InvalidDsnException` of the DSN component is thrown.
@@ -490,7 +490,7 @@ See the [stream wrapper documentation](stream-wrapper.md) for details.
 
 ### Required
 - `wppack/dsn` — parses DSNs
-- `wppack/mime` — detects MIME types in the local adapter
+- `wppack/mime` — detects MIME types in the local adapter and the stream wrapper
 
 ### When you use a bridge package
 - Amazon S3: `wppack/s3-storage` (requires `async-aws/s3`. [Details](s3-storage.md))

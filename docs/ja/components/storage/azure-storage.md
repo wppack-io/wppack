@@ -16,13 +16,17 @@ composer require wppack/azure-storage
 
 ## DSN 形式
 
-Azure Blob Storage の URL 形式に接続文字列を加えたものが DSN です:
+Azure Blob Storage の URL 形式に、認証情報（アカウントキーか接続文字列）を加えたものが DSN です:
 
 ```
+azure://{account}:{account_key}@{account}.blob.core.windows.net/{container}/{prefix}
 azure://{account}.blob.core.windows.net/{container}/{prefix}?connection_string={connection_string}
 ```
 
 ```php
+// アカウント名とキー（キーは URL エンコードする）
+'azure://myaccount:ACCOUNT_KEY@myaccount.blob.core.windows.net/mycontainer/uploads'
+
 // 接続文字列（URL エンコードする）
 'azure://myaccount.blob.core.windows.net/mycontainer/uploads?connection_string=DefaultEndpointsProtocol%3Dhttps%3BAccountName%3Dmyaccount%3BAccountKey%3D...%3BEndpointSuffix%3Dcore.windows.net'
 
@@ -30,10 +34,7 @@ azure://{account}.blob.core.windows.net/{container}/{prefix}?connection_string={
 'azure://myaccount.blob.core.windows.net/mycontainer/uploads?public_url=https://cdn.example.com&connection_string=DefaultEndpointsProtocol%3Dhttps%3BAccountName%3Dmyaccount%3BAccountKey%3D...%3BEndpointSuffix%3Dcore.windows.net'
 ```
 
-接続文字列には、`EndpointSuffix`（または `BlobEndpoint`）と、`AccountKey` または `SharedAccessSignature` が必要です。
-
-> [!WARNING]
-> 認証情報は `connection_string` で渡してください。接続文字列のない DSN（`azure://myaccount.blob.core.windows.net/mycontainer`）と、アカウント名とキーを書いた DSN（`azure://myaccount:ACCOUNT_KEY@...`）では、アダプタを作成できません。Azure SDK の `InvalidConnectionStringException` が投げられます。
+接続文字列には、`EndpointSuffix`（または `BlobEndpoint`）と、`AccountKey` または `SharedAccessSignature` が必要です。SAS や、`core.windows.net` 以外のエンドポイントを使う場合は、接続文字列で指定してください。両方を書いた DSN では接続文字列が使われます。認証情報がないと `InvalidArgumentException` がスローされます。
 
 ### ホスト形式
 
@@ -61,13 +62,14 @@ azure://{account}.blob.core.windows.net/{container}/{prefix}?connection_string={
 
 ### `$options`
 
-`Storage::fromDsn()` の第 2 引数では、次のキーを使えます。`connection_string`、`public_url`、`container`、`prefix` は DSN に値がないときに使われます。
+`Storage::fromDsn()` の第 2 引数では、次のキーを使えます。`connection_string`、`account_key`、`public_url`、`container`、`prefix` は DSN に値がないときに使われます。
 
 | キー | 説明 |
 |------|------|
 | `client` | 使用する `AzureBlobClientInterface` のインスタンス |
 | `service_client` | 使用する `BlobServiceClient` のインスタンス |
 | `connection_string` | Azure 接続文字列（URL エンコードしない） |
+| `account_key` | アカウントキー（URL エンコードしない）。接続文字列がないときに使われる |
 | `public_url` | 公開ベース URL |
 | `account` | アカウント名（DSN にホストがないとき） |
 | `container` / `prefix` | コンテナ名とパスプレフィックス（DSN にパスがないとき） |

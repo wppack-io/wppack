@@ -136,7 +136,7 @@ final class MigrateCommand extends AbstractCommand
                             continue;
                         }
 
-                        $this->adapter->writeStream($storageKey, $stream);
+                        $this->adapter->writeStream($storageKey, $stream, array_filter(['Content-Type' => (string) wp_check_filetype($storageKey)['type']]));
                         fclose($stream);
                         $totalMigrated++;
                     } catch (\Throwable $e) {

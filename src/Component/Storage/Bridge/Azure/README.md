@@ -22,13 +22,16 @@ $adapter = Storage::fromDsn('azure://myaccount.blob.core.windows.net/mycontainer
     'public_url' => 'https://cdn.example.com', // optional (CDN)
 ]);
 
-// The same in the DSN alone (URL-encode the connection string)
+// With the account name and key (URL-encode the key)
+$adapter = Storage::fromDsn('azure://myaccount:' . rawurlencode($accountKey) . '@myaccount.blob.core.windows.net/mycontainer/uploads');
+
+// With the connection string in the DSN (URL-encode it)
 $dsn = 'azure://myaccount.blob.core.windows.net/mycontainer/uploads?connection_string='
     . rawurlencode($connectionString);
 $adapter = Storage::fromDsn($dsn);
 ```
 
-The connection string is required. It needs `EndpointSuffix` (or `BlobEndpoint`), and `AccountKey` or `SharedAccessSignature`.
+The account key or a connection string is required. The connection string needs `EndpointSuffix` (or `BlobEndpoint`), and `AccountKey` or `SharedAccessSignature`.
 
 ### Direct Instantiation
 
@@ -65,11 +68,13 @@ The content type and size of the upload are not checked.
 ## DSN Format
 
 ```
+azure://{account}:{account_key}@{account}.blob.core.windows.net/{container}/{prefix}
 azure://{account}.blob.core.windows.net/{container}/{prefix}?connection_string={connection_string}
 ```
 
 | Part | Meaning | Example |
 |------|---------|---------|
+| User / password | Account name and key (URL-encoded) | `myaccount:ACCOUNT_KEY` |
 | Host | `{account}.blob.core.windows.net` | `myaccount.blob.core.windows.net` |
 | Path | `/{container}/{prefix}` | `/mycontainer/uploads` |
 | Query | Options | `?connection_string=...` |
@@ -79,9 +84,9 @@ azure://{account}.blob.core.windows.net/{container}/{prefix}?connection_string={
 | Option | Description | Example |
 |--------|-------------|---------|
 | `public_url` | Public base URL for `publicUrl()` | `https://cdn.example.com` |
-| `connection_string` | Azure connection string (required, URL-encoded) | `DefaultEndpointsProtocol%3Dhttps%3B...` |
+| `connection_string` | Azure connection string (URL-encoded; takes precedence over the account key) | `DefaultEndpointsProtocol%3Dhttps%3B...` |
 
-The host can also be the plain account name: `azure://myaccount/mycontainer/uploads`.
+The host can also be the plain account name: `azure://myaccount:ACCOUNT_KEY@myaccount/mycontainer/uploads`.
 
 ## Documentation
 

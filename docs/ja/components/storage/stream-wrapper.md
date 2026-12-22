@@ -68,8 +68,10 @@ file_put_contents('s3://my-bucket/2024/01/photo.jpg', $data);
 | `filesize()` | ファイルサイズを取得 | `url_stat` → `metadata()` |
 | `is_file()` | ファイルかどうか判定 | `url_stat` の結果から判定 |
 | `is_dir()` | ディレクトリかどうか判定 | `url_stat` → `metadata()` / `directoryExists()` |
+| `touch()` | ファイルがなければ空のファイルを作成 | 既存のファイルの更新日時は変えない |
+| `chmod()` / `chown()` / `chgrp()` | 何もせずに `true` を返す | オブジェクトにはパーミッションも所有者もない |
 
-`touch()`、`chmod()`、`chown()`、`chgrp()` には対応していません。`flock()` は常に成功しますが、実際のロックは行いません。
+`flock()` は常に成功しますが、実際のロックは行いません。
 
 ### ディレクトリ操作
 
@@ -130,9 +132,9 @@ fclose($fp)
 `fflush()` を呼ぶと、その時点のバッファ内容がストレージに書き込まれます。
 
 > [!IMPORTANT]
-> 書き戻しに失敗しても、`fclose()` と `file_put_contents()` の戻り値には現れません。書き込みの失敗を検出する必要がある場合は、アダプタの `write()` / `writeStream()` を直接使ってください。
+> 書き戻しに失敗すると `E_USER_WARNING` が発生しますが、`fclose()` と `file_put_contents()` の戻り値には現れません。書き込みの失敗をコードで検出する必要がある場合は、アダプタの `write()` / `writeStream()` を直接使ってください。
 
-書き戻しでは、Content-Type などのメタデータをアダプタに渡しません。Content-Type を指定するには、アダプタの `write()` / `writeStream()` の `$metadata` を使います。
+書き戻しでは、拡張子から推測した Content-Type をアダプタに渡します。別の Content-Type やほかのメタデータを指定するには、アダプタの `write()` / `writeStream()` の `$metadata` を使います。
 
 `php://temp` は小さいデータ（デフォルト 2MB 以下）をメモリ上に保持し、閾値を超えると自動的に一時ファイルにスワップするため、メモリ効率と性能のバランスが取れています。
 

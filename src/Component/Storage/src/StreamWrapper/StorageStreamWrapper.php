@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Storage\StreamWrapper;
 
+use WPPack\Component\Mime\MimeTypes;
 use WPPack\Component\Storage\Adapter\StorageAdapterInterface;
 use WPPack\Component\Storage\Exception\ObjectNotFoundException;
 use WPPack\Component\Storage\ObjectMetadata;
@@ -650,6 +651,15 @@ final class StorageStreamWrapper
         return true;
     }
 
+    /**
+     * chmod(), chown(), chgrp() and touch(). Objects have no permissions or
+     * owner, and WordPress sets them on every file it writes.
+     */
+    public function stream_metadata(string $path, int $option, mixed $value): bool
+    {
+        return $option !== \STREAM_META_TOUCH || file_exists($path) || file_put_contents($path, '') !== false;
+    }
+
     private function flush(): bool
     {
         $adapter = $this->getAdapterForProtocol();
@@ -659,12 +669,18 @@ final class StorageStreamWrapper
 
         try {
             rewind($this->body);
-            $adapter->writeStream($this->path, $this->body);
+            $mimeType = MimeTypes::getDefault()->guessMimeType($this->path);
+            $adapter->writeStream($this->path, $this->body, $mimeType !== null ? ['Content-Type' => $mimeType] : []);
             self::$statCaches[$this->protocol]->remove($this->toUrl($this->path));
             $this->dirty = false;
 
             return true;
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            // PHP does not pass the failure on to file_put_contents() or
+            // copy(); not dirty, or fclose() would upload it a second time
+            $this->dirty = false;
+            trigger_error(\sprintf('Failed to write "%s": %s', $this->path, $e->getMessage()), \E_USER_WARNING);
+
             return false;
         }
     }

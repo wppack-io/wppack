@@ -66,7 +66,7 @@ final readonly class SideloadSubscriber
             return;
         }
 
-        $this->adapter->write($key, $contents);
+        $this->adapter->write($key, $contents, array_filter(['Content-Type' => (string) wp_check_filetype($key)['type']]));
 
         // Remove local temp file
         @unlink($tmpName);

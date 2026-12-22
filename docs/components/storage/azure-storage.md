@@ -16,13 +16,17 @@ composer require wppack/azure-storage
 
 ## DSN format
 
-The DSN is an Azure Blob Storage URL with a connection string added:
+The DSN is an Azure Blob Storage URL with the credentials added, either the account key or a connection string:
 
 ```
+azure://{account}:{account_key}@{account}.blob.core.windows.net/{container}/{prefix}
 azure://{account}.blob.core.windows.net/{container}/{prefix}?connection_string={connection_string}
 ```
 
 ```php
+// Account name and key (URL-encode the key)
+'azure://myaccount:ACCOUNT_KEY@myaccount.blob.core.windows.net/mycontainer/uploads'
+
 // Connection string (URL-encoded)
 'azure://myaccount.blob.core.windows.net/mycontainer/uploads?connection_string=DefaultEndpointsProtocol%3Dhttps%3BAccountName%3Dmyaccount%3BAccountKey%3D...%3BEndpointSuffix%3Dcore.windows.net'
 
@@ -30,10 +34,7 @@ azure://{account}.blob.core.windows.net/{container}/{prefix}?connection_string={
 'azure://myaccount.blob.core.windows.net/mycontainer/uploads?public_url=https://cdn.example.com&connection_string=DefaultEndpointsProtocol%3Dhttps%3BAccountName%3Dmyaccount%3BAccountKey%3D...%3BEndpointSuffix%3Dcore.windows.net'
 ```
 
-The connection string needs `EndpointSuffix` (or `BlobEndpoint`), and `AccountKey` or `SharedAccessSignature`.
-
-> [!WARNING]
-> Pass the credentials with `connection_string`. The adapter cannot be created from a DSN without a connection string (`azure://myaccount.blob.core.windows.net/mycontainer`) or from a DSN that contains the account name and key (`azure://myaccount:ACCOUNT_KEY@...`). `InvalidConnectionStringException` of the Azure SDK is thrown.
+The connection string needs `EndpointSuffix` (or `BlobEndpoint`), and `AccountKey` or `SharedAccessSignature`. Use it for a SAS or for an endpoint other than `core.windows.net`. When a DSN has both, the connection string is used. Without credentials, an `InvalidArgumentException` is thrown.
 
 ### Host formats
 
@@ -61,13 +62,14 @@ The first segment of the path is the container name, and the rest is the prefix:
 
 ### `$options`
 
-The second argument of `Storage::fromDsn()` takes the following keys. `connection_string`, `public_url`, `container`, and `prefix` are used when the DSN has no value.
+The second argument of `Storage::fromDsn()` takes the following keys. `connection_string`, `account_key`, `public_url`, `container`, and `prefix` are used when the DSN has no value.
 
 | Key | Description |
 |------|------|
 | `client` | The `AzureBlobClientInterface` instance to use |
 | `service_client` | The `BlobServiceClient` instance to use |
 | `connection_string` | Azure connection string (not URL-encoded) |
+| `account_key` | Account key (not URL-encoded). Used when there is no connection string |
 | `public_url` | Public base URL |
 | `account` | Account name (when the DSN has no host) |
 | `container` / `prefix` | Container name and path prefix (when the DSN has no path) |

@@ -89,11 +89,9 @@ Storage コンポーネント（プロバイダ非依存）
 Media コンポーネント（WordPress 統合）
 ├── Storage\Subscriber\UploadDirSubscriber      ← upload_dir フィルタ
 ├── Storage\Subscriber\AttachmentSubscriber     ← attachment 関連フック
-├── Storage\Subscriber\ImageEditorSubscriber    ← StorageImageEditor 差し込み
 ├── Storage\Subscriber\SideloadSubscriber       ← サイドロードしたファイルをストレージへ移す
 ├── Storage\Subscriber\PrivacyExportSubscriber  ← 個人データのエクスポートをストレージへ保存
 ├── Storage\Subscriber\PrivateAttachmentSubscriber ← 非公開 attachment の署名付き URL
-├── Storage\ImageEditor\StorageImageEditor      ← stream wrapper 対応画像エディタ
 ├── Storage\StorageConfiguration                ← ストレージ設定 VO
 └── Storage\UrlResolver                         ← URL 解決
 ```
@@ -135,7 +133,7 @@ S3 Event Notification
 
 GenerateThumbnailsHandler
   → get_attached_file() → stream wrapper 経由
-  → StorageImageEditor でサムネイル生成
+  → WordPress の画像エディタでサムネイル生成
   → wp_update_attachment_metadata()
 ```
 
@@ -195,7 +193,7 @@ WordPress コア / プラグイン
 |-----------|------|
 | wppack/storage | ストレージ抽象化（`StorageAdapterInterface`, `temporaryUploadUrl`, `StorageStreamWrapper`） |
 | wppack/s3-storage | S3 アダプタ（`S3StorageAdapter`） |
-| wppack/media | WordPress メディア統合（Subscriber 群, `StorageImageEditor`） |
+| wppack/media | WordPress メディア統合（Subscriber 群） |
 | wppack/hook | WordPress フック統合 |
 | wppack/messenger | メッセージバス・ハンドラ基盤 |
 | wppack/kernel | プラグインブートストラップ（`PluginInterface`, `Kernel`） |
@@ -439,10 +437,7 @@ S3 オブジェクト削除イベントを処理し、`AttachmentRegistrar::unre
 
 #### GenerateThumbnailsHandler
 
-サムネイル画像を生成する。`get_attached_file()` → stream wrapper 経由で S3 からダウンロードし、`StorageImageEditor` でリサイズします。
-
-> [!WARNING]
-> `StorageImageEditor` は、リサイズした画像を S3 ではなく、ローカルの一時ファイルと同じ場所に書き込みます。
+サムネイル画像を生成する。WordPress の画像エディタが、`get_attached_file()` → stream wrapper 経由で S3 から元画像を読み、リサイズした画像を S3 に書き込みます。
 
 ```php
 namespace WPPack\Plugin\S3StoragePlugin\Handler;

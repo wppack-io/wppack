@@ -327,7 +327,7 @@ abstract class AbstractStorageAdapter implements StorageAdapterInterface
 ```
 local:///path/to/storage
 s3://{bucket}.s3.{region}.amazonaws.com/{prefix}
-azure://{account}.blob.core.windows.net/{container}/{prefix}?connection_string={connection_string}
+azure://{account}:{account_key}@{account}.blob.core.windows.net/{container}/{prefix}
 gcs://{bucket}.storage.googleapis.com/{prefix}
 ```
 
@@ -339,7 +339,7 @@ gcs://{bucket}.storage.googleapis.com/{prefix}
 's3://my-bucket.s3.ap-northeast-1.amazonaws.com/uploads'
 
 // Azure Blob Storage
-'azure://myaccount.blob.core.windows.net/mycontainer/uploads?connection_string=...'
+'azure://myaccount:ACCOUNT_KEY@myaccount.blob.core.windows.net/mycontainer/uploads'
 
 // Google Cloud Storage
 'gcs://my-bucket.storage.googleapis.com/uploads'
@@ -427,7 +427,7 @@ ExceptionInterface                   extends \Throwable
 | `ObjectNotFoundException` | `read()` / `readStream()` / `metadata()` で対象が存在しない |
 | `StorageException` | プロバイダ固有のエラー（接続失敗、認証エラー等） |
 | `UnsupportedOperationException` | `temporaryUrl()` / `temporaryUploadUrl()` / `setVisibility()` を非対応アダプタで呼び出した |
-| `InvalidArgumentException` | DSN からバケット名などの必須の値を決められない |
+| `InvalidArgumentException` | DSN からバケット名などの必須の値を決められない、または Azure の DSN に認証情報がない |
 | `UnsupportedSchemeException` | DSN のスキームに対応するファクトリが見つからない |
 
 DSN の書式が不正な場合は、DSN コンポーネントの `WPPack\Component\Dsn\Exception\InvalidDsnException` が投げられます。
@@ -490,7 +490,7 @@ $contents = file_get_contents('s3://path/to/file.txt');
 
 ### 必須
 - `wppack/dsn` — DSN のパース
-- `wppack/mime` — ローカルアダプタの MIME タイプ判定
+- `wppack/mime` — ローカルアダプタと stream wrapper の MIME タイプ判定
 
 ### Bridge パッケージ利用時
 - Amazon S3: `wppack/s3-storage`（`async-aws/s3` が必要。[詳細](s3-storage.md)）

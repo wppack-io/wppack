@@ -29,13 +29,13 @@ WordPress コアのアップロード処理
     │     → CDN URL または publicUrl() に変換
     │
     └─ wp_generate_attachment_metadata()
-          → StorageImageEditor
-          → ローカル temp にダウンロード → Imagick 処理
+          → WordPress の GD / Imagick エディタ
+          → 元画像をストレージから読み、サムネイルをストレージに書き込む
 ```
 
 ## Subscriber 群
 
-Media Storage 連携は、WordPress フックを介して動作する 6 つの Subscriber で構成されます。各メソッドは EventDispatcher コンポーネントの `#[AsEventListener]` アトリビュートを持ちます。DI コンテナにサービスとして登録し、[EventDispatcher コンポーネント](../event-dispatcher/README.md)の `RegisterEventListenersPass` を追加すると、`EventDispatcher` の生成時に WordPress フックへ登録されます。S3StoragePlugin はこの設定を行います。
+Media Storage 連携は、WordPress フックを介して動作する 5 つの Subscriber で構成されます。各メソッドは EventDispatcher コンポーネントの `#[AsEventListener]` アトリビュートを持ちます。DI コンテナにサービスとして登録し、[EventDispatcher コンポーネント](../event-dispatcher/README.md)の `RegisterEventListenersPass` を追加すると、`EventDispatcher` の生成時に WordPress フックへ登録されます。S3StoragePlugin はこの設定を行います。
 
 ### UploadDirSubscriber
 
@@ -73,24 +73,6 @@ use WPPack\Component\Media\Storage\Subscriber\AttachmentSubscriber;
 | `wp_read_image_metadata` | `filterReadImageMetadata()` | stream wrapper パスの画像では、EXIF などの読み取り結果を `false` に置き換え |
 | `wp_resource_hints` | `filterResourceHints()` | CDN ドメインを dns-prefetch に追加 |
 | `pre_wp_unique_filename_file_list` | `filterUniqueFilenameFileList()` | ストレージ上のファイル一覧でユニークファイル名を生成 |
-
-### ImageEditorSubscriber
-
-WordPress の画像エディタリストに `StorageImageEditor` を優先的に差し込みます。
-
-```php
-use WPPack\Component\Media\Storage\Subscriber\ImageEditorSubscriber;
-```
-
-**フック:** `wp_image_editors`（priority: 9）
-
-WordPress が画像をリサイズする際に `StorageImageEditor` が選択され、stream wrapper パスの画像を処理できるようになります。コンストラクタには、差し込むエディタのクラス名を渡します。
-
-```php
-use WPPack\Component\Media\Storage\ImageEditor\StorageImageEditor;
-
-new ImageEditorSubscriber(StorageImageEditor::class);
-```
 
 ### SideloadSubscriber
 
@@ -130,40 +112,9 @@ use WPPack\Component\Media\Storage\Subscriber\PrivacyExportSubscriber;
 
 **フック:** `wp_privacy_personal_data_export_file`（priority: 5 と 20）、`wp_privacy_personal_data_export_file_created`（priority: 20）
 
-## StorageImageEditor
+## 画像の処理
 
-`WP_Image_Editor_Imagick` を拡張し、stream wrapper パスの画像を処理するエディタです。
-
-```php
-use WPPack\Component\Media\Storage\ImageEditor\StorageImageEditor;
-```
-
-### 処理フロー
-
-```
-1. load()
-   ├─ stream wrapper パスの画像を検出
-   ├─ file_get_contents() でローカル一時ファイルにダウンロード
-   └─ Imagick で一時ファイルをロード
-
-2. resize() / crop() 等
-   └─ Imagick が一時ファイル上で処理（親クラスの処理をそのまま利用）
-
-3. _save()
-   保存先に stream wrapper パスを指定した場合:
-   ├─ Imagick が一時ファイルに保存
-   ├─ 一時ファイルの内容を読み取り
-   └─ file_put_contents() で stream wrapper 経由でストレージに書き戻し
-
-4. __destruct()
-   └─ 一時ファイルをクリーンアップ
-```
-
-> [!NOTE]
-> Imagick は stream wrapper パスを直接開けないため、一時ファイルを経由する必要があります。
-
-> [!WARNING]
-> ストレージに書き戻すのは、`save()` に stream wrapper パスを渡したときだけです。保存先を指定しない `save()`・`make_subsize()`・`multi_resize()` と、`generate_filename()` で決めた保存先は、ダウンロードした一時ファイルと同じローカルの一時ディレクトリになります。これらで作られた画像はストレージに書き戻されません。
+WordPress の画像エディタ（`WP_Image_Editor_GD` と `WP_Image_Editor_Imagick`）は stream wrapper パスを読み書きできるため、追加の設定は要りません。サムネイルや編集した画像は、ストレージの元画像と同じ場所に書き込まれます。
 
 ## StorageConfiguration
 
@@ -312,7 +263,7 @@ wp media:migrate-storage --batch-size=100
 3. ローカルに存在し、ストレージに未存在のファイルのみ転送
 4. `writeStream()` でストリーム転送（メモリ効率的）
 
-転送に失敗したファイルがある場合、コマンドは失敗のステータスで終了します。再実行すると、未転送のファイルだけを転送します。`-scaled` 画像の元画像（メタデータの `original_image`）は移行の対象外です。また、転送時に Content-Type は指定しません。
+転送に失敗したファイルがある場合、コマンドは失敗のステータスで終了します。再実行すると、未転送のファイルだけを転送します。`-scaled` 画像の元画像（メタデータの `original_image`）は移行の対象外です。Content-Type は拡張子から決まります。
 
 ### オプション
 
