@@ -97,9 +97,12 @@ final class ActionSchedulerInterceptor
             };
 
             $autoDelete = \in_array($action['scheduleType'], ['single', 'async'], true);
+            $startDate = $action['scheduleType'] === 'interval' && $action['scheduledDate'] !== null
+                ? $this->scheduleFactory->startDate($action['scheduledDate']->getTimestamp(), $action['interval'])
+                : null;
 
             try {
-                $this->scheduler->createScheduleRaw($scheduleId, $expression, $payload, $autoDelete);
+                $this->scheduler->createScheduleRaw($scheduleId, $expression, $payload, $autoDelete, $startDate);
                 $count++;
             } catch (\Throwable $e) {
                 $this->logger?->error('Failed to sync Action Scheduler action #{actionId} "{hook}" to EventBridge: {error}', [
@@ -143,9 +146,13 @@ final class ActionSchedulerInterceptor
         $payload = $this->payloadFactory->createForActionSchedulerAction($hook, $args, $group, $actionId);
 
         [$expression, $autoDelete] = $this->resolveExpression($schedule);
+        $firstRun = $schedule instanceof \ActionScheduler_IntervalSchedule ? $schedule->get_date() : null;
+        $startDate = $firstRun !== null
+            ? $this->scheduleFactory->startDate($firstRun->getTimestamp(), (int) $schedule->get_recurrence())
+            : null;
 
         try {
-            $this->scheduler->createScheduleRaw($scheduleId, $expression, $payload, $autoDelete);
+            $this->scheduler->createScheduleRaw($scheduleId, $expression, $payload, $autoDelete, $startDate);
         } catch (\Throwable $e) {
             $this->logger?->error('Failed to create EventBridge schedule for Action Scheduler action #{actionId} "{hook}": {error}', [
                 'actionId' => $actionId,

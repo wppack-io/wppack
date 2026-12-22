@@ -361,4 +361,14 @@ final class EventBridgeScheduleFactoryTest extends TestCase
         self::assertSame('at(2025-06-15T12:00:00)', $result['expression']);
         self::assertSame('at', $result['type']);
     }
+
+    #[Test]
+    public function aRateScheduleBeginsAtTheFirstRunStillToCome(): void
+    {
+        $now = time();
+
+        self::assertSame($now + 500, $this->factory->startDate($now + 500, 3600)->getTimestamp());
+        // Planned 90 minutes ago, every hour: in 30 minutes
+        self::assertEqualsWithDelta($now + 1800, $this->factory->startDate($now - 5400, 3600)->getTimestamp(), 1);
+    }
 }

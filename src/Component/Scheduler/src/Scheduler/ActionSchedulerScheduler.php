@@ -131,6 +131,7 @@ final class ActionSchedulerScheduler implements SchedulerInterface
         string $expression,
         string $payload,
         bool $autoDelete = false,
+        ?\DateTimeImmutable $startDate = null,
     ): void {
         // createScheduleRaw takes an EventBridge-formatted expression
         // (cron(...)/rate(...)/at(...)) that doesn't map 1:1 to Action

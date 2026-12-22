@@ -49,6 +49,7 @@ final class NullScheduler implements SchedulerInterface
         string $expression,
         string $payload,
         bool $autoDelete = false,
+        ?\DateTimeImmutable $startDate = null,
     ): void {
         // No-op: NullScheduler does not interact with EventBridge
     }

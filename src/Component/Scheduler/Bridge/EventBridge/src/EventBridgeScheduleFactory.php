@@ -55,6 +55,21 @@ final class EventBridgeScheduleFactory
     }
 
     /**
+     * When a rate() schedule is to begin, for the runs to fall on the times
+     * WordPress planned: the first run, or the next one if that has passed.
+     */
+    public function startDate(int $firstRun, int $intervalSeconds): \DateTimeImmutable
+    {
+        $now = time();
+
+        if ($firstRun <= $now && $intervalSeconds > 0) {
+            $firstRun += (intdiv($now - $firstRun, $intervalSeconds) + 1) * $intervalSeconds;
+        }
+
+        return (new \DateTimeImmutable('@' . $firstRun));
+    }
+
+    /**
      * Convert a Unix timestamp to an EventBridge at() expression.
      *
      * @return array{expression: string, type: 'at'}

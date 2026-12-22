@@ -75,7 +75,7 @@ final class WpCronInterceptorTest extends TestCase
         $event = (object) [
             'hook' => 'my_hook',
             'args' => [],
-            'timestamp' => time() + 3600,
+            'timestamp' => time() + 5000,
             'schedule' => 'hourly',
             'interval' => 3600,
         ];
@@ -89,6 +89,7 @@ final class WpCronInterceptorTest extends TestCase
         self::assertStringStartsWith('wpcron_', $call['scheduleId']);
         self::assertStringContainsString('rate(', $call['expression']);
         self::assertFalse($call['autoDelete']);
+        self::assertSame($event->timestamp, $call['startDate']->getTimestamp());
     }
 
     #[Test]
@@ -681,6 +682,7 @@ final class SpyScheduler implements SchedulerInterface
         string $expression,
         string $payload,
         bool $autoDelete = false,
+        ?\DateTimeImmutable $startDate = null,
     ): void {
         if ($this->shouldThrowOnCreate) {
             throw new \RuntimeException('EventBridge API error');
@@ -690,6 +692,7 @@ final class SpyScheduler implements SchedulerInterface
             'expression' => $expression,
             'payload' => $payload,
             'autoDelete' => $autoDelete,
+            'startDate' => $startDate,
         ];
     }
 }

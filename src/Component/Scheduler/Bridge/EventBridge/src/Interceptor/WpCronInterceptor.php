@@ -109,6 +109,7 @@ final class WpCronInterceptor
                     $expression['expression'],
                     $payload,
                     $expression['type'] === 'at',
+                    $expression['type'] === 'rate' ? $this->scheduleFactory->startDate($event['timestamp'], $event['interval']) : null,
                 );
                 $count++;
             } catch (\Throwable $e) {
@@ -164,6 +165,7 @@ final class WpCronInterceptor
                 $expression['expression'],
                 $payload,
                 $expression['type'] === 'at',
+                $expression['type'] === 'rate' ? $this->scheduleFactory->startDate($timestamp, (int) $event->interval) : null,
             );
         } catch (\Throwable $e) {
             $this->logger?->error('Failed to create EventBridge schedule for WP-Cron event "{hook}": {error}', [

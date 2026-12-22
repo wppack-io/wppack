@@ -104,6 +104,7 @@ final class EventBridgeScheduler implements SchedulerInterface
         string $expression,
         string $payload,
         bool $autoDelete = false,
+        ?\DateTimeImmutable $startDate = null,
     ): void {
         $input = [
             'Name' => $scheduleId,
@@ -117,6 +118,11 @@ final class EventBridgeScheduler implements SchedulerInterface
                 'Input' => $payload,
             ],
         ];
+
+        // EventBridge ignores it for a one-time schedule
+        if ($startDate !== null) {
+            $input['StartDate'] = $startDate;
+        }
 
         if ($autoDelete) {
             $input['ActionAfterCompletion'] = 'DELETE';

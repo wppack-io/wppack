@@ -135,6 +135,7 @@ $scheduler->createScheduleRaw(
     expression: 'rate(1 hours)',
     payload: '{"headers":{"type":"..."},"body":"..."}',
     autoDelete: false,
+    startDate: new \DateTimeImmutable('tomorrow 03:00'),  // rate() の最初の実行日時。省略するとすぐに始まる
 );
 ```
 

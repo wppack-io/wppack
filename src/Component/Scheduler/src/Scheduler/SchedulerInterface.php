@@ -30,11 +30,14 @@ interface SchedulerInterface
      *
      * Used by interceptors to create schedules from WP-Cron / Action Scheduler
      * parameters without constructing a ScheduledMessage.
+     *
+     * @param \DateTimeImmutable|null $startDate The first run of a rate() schedule; without it, it runs at once
      */
     public function createScheduleRaw(
         string $scheduleId,
         string $expression,
         string $payload,
         bool $autoDelete = false,
+        ?\DateTimeImmutable $startDate = null,
     ): void;
 }

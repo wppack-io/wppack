@@ -142,6 +142,7 @@ final class WpCronScheduler implements SchedulerInterface
         string $expression,
         string $payload,
         bool $autoDelete = false,
+        ?\DateTimeImmutable $startDate = null,
     ): void {
         // createScheduleRaw takes an EventBridge-formatted expression
         // that doesn't map to WP-Cron's API. Use schedule() with a
