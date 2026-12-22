@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=navigation_menu)](https://codecov.io/github/wppack-io/wppack)
 
-A component for managing WordPress navigation menus with modern PHP. Provides automatic menu location registration via `MenuLocationProviderInterface` and Named Hook attributes.
+Menu management for WordPress. Registers and manages menu locations in one place.
 
 ## Installation
 
@@ -12,10 +12,11 @@ composer require wppack/navigation-menu
 
 ## Usage
 
-### MenuLocationProviderInterface (DI Auto-Collection)
+### MenuLocationProviderInterface
 
 ```php
 use WPPack\Component\NavigationMenu\MenuLocationProviderInterface;
+use WPPack\Component\NavigationMenu\MenuRegistry;
 
 class ThemeMenuProvider implements MenuLocationProviderInterface
 {
@@ -27,6 +28,10 @@ class ThemeMenuProvider implements MenuLocationProviderInterface
         ];
     }
 }
+
+$registry = new MenuRegistry();
+$registry->addProvider(new ThemeMenuProvider());
+add_action('after_setup_theme', $registry->register(...));
 ```
 
 ### MenuRegistry (Direct Usage)
@@ -34,6 +39,7 @@ class ThemeMenuProvider implements MenuLocationProviderInterface
 ```php
 use WPPack\Component\NavigationMenu\MenuRegistry;
 
+// On the after_setup_theme hook
 $registry = new MenuRegistry();
 $registry->registerLocations([
     'primary' => 'Primary Menu',
@@ -43,6 +49,8 @@ $registry->unregisterLocation('footer');
 ```
 
 ### Named Hook Attributes
+
+Provided by `wppack/hook`:
 
 ```php
 use WPPack\Component\Hook\Attribute\NavigationMenu\Filter\WpNavMenuItemsFilter;
@@ -68,7 +76,7 @@ final class MenuCustomizer
     }
 
     #[WpCreateNavMenuAction]
-    public function onMenuCreated(string $menu_name, int $term_id): void
+    public function onMenuCreated(int $menuId, array $menuData): void
     {
         // Handle menu creation
     }
@@ -94,7 +102,7 @@ final class MenuCustomizer
 
 ## Documentation
 
-See [docs/ja/components/navigation-menu/](../../../docs/ja/components/navigation-menu/) (Japanese) for details.
+See [docs/components/navigation-menu/](../../../docs/components/navigation-menu/) for details.
 
 ## License
 

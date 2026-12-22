@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=site_health)](https://codecov.io/github/wppack-io/wppack)
 
-Attribute-based site health checks and debug information for WordPress.
+Attribute-based site health checks for WordPress, and sections for the debug information screen.
 
 ## Installation
 
@@ -54,7 +54,7 @@ $registry
 
 ## Documentation
 
-See [docs/ja/components/site-health/](../../../docs/ja/components/site-health/) (Japanese) for full documentation.
+See [docs/components/site-health/](../../../docs/components/site-health/) for full documentation.
 
 ## License
 

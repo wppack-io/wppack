@@ -58,7 +58,7 @@ $driver = new PostgreSQLDriver(
 
 - Each entry is quoted as an identifier, so names with uppercase letters, reserved words, or non-ASCII characters work.
 - `null` (the default) uses the server default — usually `"$user", public`.
-- Applied again on transparent reconnect after a gone-away, so `wait_timeout` doesn't silently flip the schema.
+- Applied again on transparent reconnect after a gone-away, so a lost connection doesn't silently flip the schema.
 - NUL / newline / CR in a schema name raises `ConnectionException` (libpq truncates C-strings silently — we refuse early).
 - `SHOW …` and `DESCRIBE` follow the search_path: `SHOW TABLES` lists its first schema, the others find a table as a query would.
 
@@ -81,7 +81,7 @@ The work is split by what is translated:
 
 Pass the driver to `PostgreSQLQueryTranslator`. Without it, the target of an upsert is guessed, `MODIFY` restates the whole column, and `lastInsertId()` falls back to `lastval()`.
 
-The text of a string literal is never translated; its escapes are read as MySQL reads them, so escape values with `esc_sql()` or `$wpdb->prepare()`, not with `pg_escape_string()`. Comparisons with `=`, sorting and unique keys are case-sensitive, unlike with MySQL's default collation. See the [Database component documentation](../../../../../docs/ja/components/database/README.md) (Japanese) for the full conversion reference.
+The text of a string literal is never translated; its escapes are read as MySQL reads them, so escape values with `esc_sql()` or `$wpdb->prepare()`, not with `pg_escape_string()`. Comparisons with `=`, sorting and unique keys are case-sensitive, unlike with MySQL's default collation. See the [Database component documentation](../../../../../docs/components/database/README.md) for the full conversion reference.
 
 ## License
 

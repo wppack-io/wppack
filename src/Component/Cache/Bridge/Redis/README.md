@@ -73,7 +73,7 @@ define('CACHE_DSN', 'redis://127.0.0.1:6379?class=Relay%5CRelay');
 
 ### Hash Alloptions
 
-All Redis adapters implement `HashableAdapterInterface`, enabling the alloptions Hash storage feature. When `WPPACK_CACHE_HASH_ALLOPTIONS` is enabled, WordPress's `alloptions` cache key is stored as a Redis Hash instead of a serialized blob, eliminating race conditions on concurrent option updates.
+When `WPPACK_CACHE_HASH_ALLOPTIONS` is enabled, updating an autoloaded option stores WordPress's `alloptions` cache key as a Redis Hash with one field per option instead of a serialized blob, which avoids lost updates on concurrent requests. Use it with ext-redis or Relay only, not with Predis, and run `wp cache flush` when you change it. See [Hash storage of alloptions](../../../../../docs/components/cache/README.md#hash-storage-of-alloptions) for the limits.
 
 ```php
 // wp-config.php
@@ -91,7 +91,7 @@ define('WPPACK_CACHE_HASH_ALLOPTIONS', true);
 
 ## Documentation
 
-See [docs/ja/components/cache/](../../../../../docs/ja/components/cache/) (Japanese) for full documentation.
+See [docs/components/cache/redis-cache.md](../../../../../docs/components/cache/redis-cache.md) for full documentation.
 
 ## License
 

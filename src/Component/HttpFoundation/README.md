@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=http_foundation)](https://codecov.io/github/wppack-io/wppack)
 
-An object-oriented layer for HTTP request handling in WordPress. Provides type-safe access to superglobals (`$_GET`, `$_POST`, `$_FILES`, etc.) and base response classes used across all WPPack components.
+HTTP request and response abstraction for WordPress. Provides type-safe access to superglobals (`$_GET`, `$_POST`, `$_FILES`, etc.) and the response classes used across WPPack components.
 
 ## Installation
 
@@ -113,4 +113,4 @@ Other components provide additional resolvers:
 
 ## Resources
 
-- [Documentation (Japanese)](../../../docs/ja/components/http-foundation/README.md)
+- [Documentation](../../../docs/components/http-foundation/README.md)

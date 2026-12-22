@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=event_dispatcher)](https://codecov.io/github/wppack-io/wppack)
 
-A PSR-14 compliant event dispatcher that uses the WordPress hook system (`$wp_filter`) as its backend.
+PSR-14 event dispatcher backed by WordPress hooks (`$wp_filter`).
 
 > **Recommended:** EventDispatcher is the recommended approach for new implementations. It handles both custom application events and WordPress hooks (actions/filters) via `WordPressEvent` / Extended Event classes with full type safety. See the [Plugin Development Guide](../../../docs/guides/plugin-development.md#registering-events-and-hooks) for usage patterns.
 
@@ -91,10 +91,10 @@ final class SendOrderConfirmation
 final class OrderHandler
 {
     #[AsEventListener(event: OrderPlacedEvent::class, priority: 10)]
-    public function onPlaced(OrderPlacedEvent $event): void { ... }
+    public function onPlaced(OrderPlacedEvent $event): void { /* ... */ }
 
     #[AsEventListener(event: 'save_post')]
-    public function onSavePost(WordPressEvent $event): void { ... }
+    public function onSavePost(WordPressEvent $event): void { /* ... */ }
 }
 ```
 
@@ -114,9 +114,9 @@ class OrderSubscriber implements EventSubscriberInterface
         ];
     }
 
-    public function onPlaced(OrderPlacedEvent $event): void { ... }
-    public function onCancelled(OrderCancelledEvent $event): void { ... }
-    public function onSavePost(WordPressEvent $event): void { ... }
+    public function onPlaced(OrderPlacedEvent $event): void { /* ... */ }
+    public function onCancelled(OrderCancelledEvent $event): void { /* ... */ }
+    public function onSavePost(WordPressEvent $event): void { /* ... */ }
 }
 ```
 
@@ -147,7 +147,7 @@ class MyTest extends TestCase
     {
         $this->getEventDispatcher()->addListener(
             OrderPlacedEvent::class,
-            function (OrderPlacedEvent $event): void { ... },
+            function (OrderPlacedEvent $event): void { /* ... */ },
         );
 
         $this->dispatch(new OrderPlacedEvent(orderId: 1));
@@ -159,5 +159,5 @@ class MyTest extends TestCase
 
 ## Further Reading
 
-See [docs/ja/components/event-dispatcher/](../../../docs/ja/components/event-dispatcher/) (Japanese) for the full reference and integration patterns.
+See [docs/components/event-dispatcher/](../../../docs/components/event-dispatcher/) for the full reference and integration patterns.
 

@@ -55,10 +55,17 @@ $url = $adapter->temporaryUrl('private/document.pdf', new \DateTimeImmutable('+1
 ### Temporary Upload URLs (Pre-signed PUT)
 
 ```php
-$url = $adapter->temporaryUploadUrl('uploads/photo.jpg', new \DateTimeImmutable('+1 hour'), [
+$url = $adapter->temporaryUploadUrl('uploads/photo.jpg', new \DateTimeImmutable('+1 hour'));
+```
+
+The options are not part of the signed URL, so S3 does not check them. To make S3 enforce the content type and size, use `temporaryUploadForm()`, which signs a POST policy:
+
+```php
+$form = $adapter->temporaryUploadForm('uploads/photo.jpg', new \DateTimeImmutable('+1 hour'), [
     'Content-Type' => 'image/jpeg',
-    'Content-Length' => 1024000,
+    'content-length-range' => [1, 10 * 1024 * 1024],
 ]);
+// POST $form->fields and the file (last, as `file`) to $form->url
 ```
 
 ## DSN Format
@@ -93,3 +100,7 @@ s3://{bucket}.s3.{region}.amazonaws.com/{prefix}
 // Plain bucket name (for custom endpoints)
 's3://my-bucket?endpoint=http://localhost:9000'
 ```
+
+## Documentation
+
+See [docs/components/storage/s3-storage.md](../../../../../docs/components/storage/s3-storage.md) for full documentation.

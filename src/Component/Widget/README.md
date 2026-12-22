@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=widget)](https://codecov.io/github/wppack-io/wppack)
 
-A WordPress widget system component. Provides widget definitions via `AbstractWidget` + `#[AsWidget]` attributes, along with Named Hook Attributes.
+Widget system for WordPress. Provides widget definitions via `AbstractWidget` and the `#[AsWidget]` attribute.
 
 ## Installation
 
@@ -29,12 +29,18 @@ class RecentPostsWidget extends AbstractWidget
     // Optional — form() automatically echoes the return value
     public function configure(array $instance): string
     {
-        return '<input type="text" name="title">';
+        return sprintf(
+            '<input type="text" name="%s" value="%s">',
+            $this->get_field_name('title'),
+            esc_attr($instance['title'] ?? ''),
+        );
     }
 }
 ```
 
 ### Templating Support
+
+`render()` requires a `TemplateRendererInterface` (`wppack/templating`), passed through `WidgetRegistry`:
 
 ```php
 #[AsWidget(id: 'recent_posts', label: 'Recent Posts', description: 'Display recent posts')]
@@ -57,62 +63,36 @@ class RecentPostsWidget extends AbstractWidget
 }
 ```
 
-### DI Parameter Injection
-
-```php
-use WPPack\Component\HttpFoundation\Request;
-use WPPack\Component\Security\Attribute\CurrentUser;
-
-#[AsWidget(id: 'user_greeting', label: 'User Greeting')]
-class UserGreetingWidget extends AbstractWidget
-{
-    public function __invoke(array $args, array $instance, Request $request, #[CurrentUser] \WP_User $user): string
-    {
-        return sprintf('<p>Hello, %s!</p>', esc_html($user->display_name));
-    }
-}
-```
-
 ### WidgetRegistry
 
 ```php
-use WPPack\Component\HttpFoundation\ArgumentResolver;
-use WPPack\Component\HttpFoundation\RequestValueResolver;
 use WPPack\Component\Widget\WidgetRegistry;
 
-$registry = new WidgetRegistry(
-    renderer: $templateRenderer,      // optional
-    argumentResolver: new ArgumentResolver([  // optional
-        new RequestValueResolver($request),
-    ]),
-);
+add_action('widgets_init', function () use ($templateRenderer): void {
+    $registry = new WidgetRegistry(
+        renderer: $templateRenderer, // optional
+    );
 
-$registry->register(new RecentPostsWidget());
-$registry->unregister(RecentPostsWidget::class);
-$registry->registerSidebar([
-    'name' => 'Main Sidebar',
-    'id' => 'main-sidebar',
-    'before_widget' => '<section id="%1$s" class="widget %2$s">',
-    'after_widget' => '</section>',
-    'before_title' => '<h3 class="widget-title">',
-    'after_title' => '</h3>',
-]);
+    $registry->register(new RecentPostsWidget());
+    $registry->unregister(\WP_Widget_Calendar::class); // Widgets registered by class name
+    $registry->registerSidebar([
+        'name' => 'Main Sidebar',
+        'id' => 'main-sidebar',
+        'before_widget' => '<section id="%1$s" class="widget %2$s">',
+        'after_widget' => '</section>',
+    ]);
+});
 ```
 
 ### Named Hook Attributes
 
+Provided by `wppack/hook`:
+
 ```php
-use WPPack\Component\Hook\Attribute\Widget\Action\WidgetsInitAction;
 use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetTitleFilter;
 
 final class WidgetHooks
 {
-    #[WidgetsInitAction]
-    public function registerWidgets(): void
-    {
-        // Register widgets
-    }
-
     #[WidgetTitleFilter(priority: 5)]
     public function filterTitle(string $title): string
     {
@@ -130,18 +110,15 @@ final class WidgetHooks
 - `#[DynamicSidebarHasWidgetsFilter]` — `dynamic_sidebar_has_widgets`
 - `#[DynamicSidebarParamsFilter]` — `dynamic_sidebar_params`
 - `#[RegisterSidebarFilter]` — `register_sidebar`
-- `#[WidgetAreaPreviewFilter]` — `widget_area_preview`
-- `#[WidgetContentFilter]` — `widget_content`
 - `#[WidgetDisplayCallbackFilter]` — `widget_display_callback`
 - `#[WidgetFormCallbackFilter]` — `widget_form_callback`
 - `#[WidgetTextFilter]` — `widget_text`
 - `#[WidgetTitleFilter]` — `widget_title`
 - `#[WidgetUpdateCallbackFilter]` — `widget_update_callback`
-- `#[WidgetsPrefetchingFilter]` — `widgets_prefetching`
 
 ## Documentation
 
-See [docs/ja/components/widget/](../../../docs/ja/components/widget/) (Japanese) for full documentation.
+See [docs/components/widget/](../../../docs/components/widget/) for full documentation.
 
 ## License
 

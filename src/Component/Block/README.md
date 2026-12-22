@@ -2,10 +2,10 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=block)](https://codecov.io/github/wppack-io/wppack)
 
-Gutenberg block editor integration for WordPress.
+Gutenberg block framework for WordPress.
 
 > [!WARNING]
-> This component is in the design phase. Source code implementation is not yet available. Please refer to the following as a design specification.
+> This package has no classes yet. The WordPress hooks related to blocks are available through the attributes of the Hook component (`wppack/hook`).
 
 ## Installation
 
@@ -15,7 +15,7 @@ composer require wppack/block
 
 ## Documentation
 
-See [docs/ja/components/block.md](../../../docs/ja/components/block.md) (Japanese) for full documentation.
+See [docs/components/block.md](../../../docs/components/block.md) for full documentation.
 
 ## License
 

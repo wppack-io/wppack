@@ -24,8 +24,7 @@ Debug page with chained exceptions (PDOException → RuntimeException).
 
 - Code snippets with throw-line highlighting
 - Stack trace with accordion-expandable code view
-- Previous exception tabs (exception chain)
-- Request / Environment / Performance tabs
+- Previous exceptions (exception chain)
 
 ```
 http://localhost:8080/exception.php

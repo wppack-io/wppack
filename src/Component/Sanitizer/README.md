@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=sanitizer)](https://codecov.io/github/wppack-io/wppack)
 
-Input sanitization utilities for WordPress.
+Data sanitization for WordPress.
 
 ## Installation
 
@@ -10,9 +10,21 @@ Input sanitization utilities for WordPress.
 composer require wppack/sanitizer
 ```
 
+## Usage
+
+```php
+use WPPack\Component\Sanitizer\Sanitizer;
+
+$sanitizer = new Sanitizer();
+
+$sanitizer->text($input);      // sanitize_text_field()
+$sanitizer->email($input);     // sanitize_email()
+$sanitizer->ksesPost($input);  // wp_kses_post()
+```
+
 ## Documentation
 
-See [docs/ja/components/sanitizer/](../../../docs/ja/components/sanitizer/) (Japanese) for full documentation.
+See [docs/components/sanitizer/](../../../docs/components/sanitizer/) for full documentation.
 
 ## License
 

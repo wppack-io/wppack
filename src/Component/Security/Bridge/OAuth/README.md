@@ -2,9 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=oauth_security)](https://codecov.io/github/wppack-io/wppack)
 
-OAuth 2.0 / OpenID Connect authentication bridge (WPPack Security Bridge)
-
-## Overview
+OAuth 2.0 / OpenID Connect authentication for WPPack Security.
 
 Integrates OAuth 2.0 / OpenID Connect SSO authentication with external IdPs into WordPress.
 
@@ -46,7 +44,7 @@ composer require wppack/oauth-security
 
 ## Documentation
 
-For detailed documentation, see [docs/ja/components/security/oauth-security.md](../../../../../docs/ja/components/security/oauth-security.md) (Japanese).
+For detailed documentation, see [docs/components/security/oauth-security.md](../../../../../docs/components/security/oauth-security.md).
 
 ## Third-party Notices
 

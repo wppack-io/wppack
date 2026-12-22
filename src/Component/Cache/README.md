@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=cache)](https://codecov.io/github/wppack-io/wppack)
 
-Object-oriented wrapper for the WordPress Object Cache API. Provides a simple manager class for cache operations with group support.
+WordPress Object Cache API wrapper. Provides a manager class for cache operations with group support, and an `object-cache.php` drop-in.
 
 ## Installation
 
@@ -37,14 +37,14 @@ $cache->flushGroup('my_app');
 
 ### Maximum TTL
 
-Enforce a maximum TTL on all cache writes to prevent unbounded expiration and memory exhaustion:
+The settings below apply to the [object cache drop-in](#object-cache-drop-in). Enforce a maximum TTL on cache writes to prevent unbounded expiration and memory exhaustion:
 
 ```php
 // wp-config.php
 define('WPPACK_CACHE_MAX_TTL', 86400); // 24 hours
 ```
 
-Keys with TTL 0 (no expiration) or TTL exceeding `WPPACK_CACHE_MAX_TTL` are clamped to the configured value. Negative TTLs (immediate deletion) pass through unchanged.
+Keys with TTL 0 (no expiration) or TTL exceeding `WPPACK_CACHE_MAX_TTL` are clamped to the configured value. Negative TTLs (immediate deletion) pass through unchanged. Does not apply to `increment()` / `decrement()` and to keys in Hash storage.
 
 ### Compression
 
@@ -70,14 +70,16 @@ Applies to `delete`, `deleteMultiple`, prefix-based `flush`, and `hashDelete`. D
 
 ### Hash Alloptions
 
-WordPress stores all autoloaded options in a single serialized blob (`alloptions`). This causes race conditions when multiple requests update options simultaneously. Enable Hash storage to store each option as a separate Redis Hash field:
+WordPress stores all autoloaded options in a single serialized blob (`alloptions`). This causes race conditions when multiple requests update options simultaneously. With Hash storage, each option is a separate Redis Hash field:
 
 ```php
 // wp-config.php
 define('WPPACK_CACHE_HASH_ALLOPTIONS', true);
 ```
 
-> **Note:** Requires a Hash-capable backend (Redis / Valkey via ext-redis, Relay, or Predis). Non-Hash backends (Memcached, APCu, DynamoDB) automatically fall back to blob storage.
+Requires Redis / Valkey with ext-redis or Relay. Do not enable it with Predis. Other backends (Memcached, APCu, DynamoDB) keep using the blob.
+
+Run `wp cache flush` when you change the setting. After a flush, WordPress stores `alloptions` as a blob again; it becomes a Hash, and is served from the cache, once an autoloaded option is updated.
 
 ## Object Cache Drop-in
 
@@ -98,7 +100,7 @@ The drop-in uses the Adapter/Bridge pattern — `ObjectCache` handles runtime ca
 
 ## Documentation
 
-See [docs/ja/components/cache/](../../../docs/ja/components/cache/) (Japanese) for full documentation.
+See [docs/components/cache/](../../../docs/components/cache/) for full documentation.
 
 ## License
 

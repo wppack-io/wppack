@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=nonce)](https://codecov.io/github/wppack-io/wppack)
 
-Object-oriented wrapper for the WordPress Nonce API. Provides type-safe nonce operations.
+CSRF token management for WordPress. Object-oriented wrapper for the WordPress Nonce API.
 
 ## Installation
 
@@ -30,6 +30,8 @@ $url = $nonce->url('https://example.com/action', 'my-action');
 
 ## Named Hook Attributes
 
+Provided by `wppack/hook`:
+
 ```php
 use WPPack\Component\Hook\Attribute\Nonce\Filter\NonceLifeFilter;
 
@@ -45,7 +47,7 @@ final class NonceLifetimeCustomizer
 
 ## Documentation
 
-See [docs/ja/components/nonce/](../../../docs/ja/components/nonce/) (Japanese) for full documentation.
+See [docs/components/nonce/](../../../docs/components/nonce/) for full documentation.
 
 ## License
 

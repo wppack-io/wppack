@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=oembed)](https://codecov.io/github/wppack-io/wppack)
 
-A component for managing WordPress oEmbed with modern PHP. Provides automatic provider registration via `OEmbedProviderInterface` and Named Hook attributes.
+oEmbed for WordPress. Registers and manages oEmbed providers in one place.
 
 ## Installation
 
@@ -12,11 +12,12 @@ composer require wppack/oembed
 
 ## Usage
 
-### OEmbedProviderInterface (DI Auto-Collection)
+### OEmbedProviderInterface
 
 ```php
 use WPPack\Component\OEmbed\OEmbedProviderDefinition;
 use WPPack\Component\OEmbed\OEmbedProviderInterface;
+use WPPack\Component\OEmbed\OEmbedProviderRegistry;
 
 class MyOEmbedProviders implements OEmbedProviderInterface
 {
@@ -28,6 +29,10 @@ class MyOEmbedProviders implements OEmbedProviderInterface
         ];
     }
 }
+
+$registry = new OEmbedProviderRegistry();
+$registry->addProvider(new MyOEmbedProviders());
+add_action('init', $registry->register(...));
 ```
 
 ### OEmbedProviderRegistry (Direct Usage)
@@ -42,6 +47,8 @@ $registry->unregister('https://example.com/*');
 ```
 
 ### Named Hook Attributes
+
+Provided by `wppack/hook`:
 
 ```php
 use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedProvidersFilter;
@@ -61,7 +68,7 @@ final class VideoEmbedCustomizer
     }
 
     #[OembedResultFilter]
-    public function wrapYouTube(string|false $html, string $url, array $args, int $postId): string|false
+    public function wrapYouTube(string|false $html, string $url, string|array $args): string|false
     {
         if (!$html || !str_contains($url, 'youtube.com')) {
             return $html;
@@ -83,12 +90,10 @@ final class VideoEmbedCustomizer
 - `#[OembedDiscoveryLinksFilter]` — `oembed_discovery_links`
 - `#[OembedResponseDataFilter]` — `oembed_response_data`
 - `#[EmbedDefaultsFilter]` — `embed_defaults`
-- `#[EmbedHandlersFilter]` — `embed_handlers`
-- `#[OembedWhitelistFilter]` — `oembed_whitelist`
 
 ## Documentation
 
-See [docs/ja/components/oembed/](../../../docs/ja/components/oembed/) (Japanese) for details.
+See [docs/components/oembed/](../../../docs/components/oembed/) for details.
 
 ## License
 

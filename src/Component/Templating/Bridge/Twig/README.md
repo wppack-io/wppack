@@ -2,10 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=twig_templating)](https://codecov.io/github/wppack-io/wppack)
 
-**Package:** `wppack/twig-templating`
-**Namespace:** `WPPack\Component\Templating\Bridge\Twig\`
-
-A Twig bridge for WPPack Templating. Implements `TemplateRendererInterface` using Twig, enabling `.html.twig` templates alongside PHP templates via `ChainRenderer`.
+Twig bridge for WPPack Templating. Implements `TemplateRendererInterface` using Twig, enabling `.html.twig` templates alongside PHP templates via `ChainRenderer`.
 
 ## Installation
 
@@ -36,7 +33,7 @@ echo $renderer->render('pages/about', ['title' => 'About Us']);
 
 ## Documentation
 
-See [docs/ja/components/templating/twig-templating.md](../../../../../docs/ja/components/templating/twig-templating.md) (Japanese) for details.
+See [docs/components/templating/twig-templating.md](../../../../../docs/components/templating/twig-templating.md) for details.
 
 ## Resources
 

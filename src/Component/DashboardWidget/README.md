@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=dashboard_widget)](https://codecov.io/github/wppack-io/wppack)
 
-A component for WordPress dashboard widgets. Provides `AbstractDashboardWidget` + `#[AsDashboardWidget]` attribute for widget definition, and Named Hook attributes.
+Dashboard widget for WordPress. Provides `AbstractDashboardWidget` and the `#[AsDashboardWidget]` attribute for widget definition.
 
 ## Installation
 
@@ -17,24 +17,26 @@ composer require wppack/dashboard-widget
 ```php
 use WPPack\Component\DashboardWidget\AbstractDashboardWidget;
 use WPPack\Component\DashboardWidget\Attribute\AsDashboardWidget;
+use WPPack\Component\Role\Attribute\IsGranted;
 
 #[AsDashboardWidget(
     id: 'site_stats_widget',
     label: 'Site Statistics',
-    capability: 'manage_options',
     context: 'normal',
     priority: 'high',
 )]
+#[IsGranted('manage_options')]
 class SiteStatsWidget extends AbstractDashboardWidget
 {
-    public function render(): void
+    public function __invoke(): string
     {
-        echo '<p>Total Posts: ' . wp_count_posts()->publish . '</p>';
+        return '<p>Total Posts: ' . wp_count_posts()->publish . '</p>';
     }
 
-    public function configure(): void
+    // Optional: enables the settings panel of the widget
+    public function configure(): string
     {
-        // Optional configure callback
+        return '<p><label>Limit <input type="number" name="limit"></label></p>';
     }
 }
 ```
@@ -43,19 +45,17 @@ class SiteStatsWidget extends AbstractDashboardWidget
 
 ```php
 use WPPack\Component\DashboardWidget\DashboardWidgetRegistry;
-use WPPack\Component\HttpFoundation\ArgumentResolver;
-use WPPack\Component\HttpFoundation\RequestValueResolver;
 
-$registry = new DashboardWidgetRegistry(
-    argumentResolver: new ArgumentResolver([
-        new RequestValueResolver($request),
-    ]),
-);
-$registry->register(new SiteStatsWidget());
-$registry->unregister('site_stats_widget');
+add_action('wp_dashboard_setup', function (): void {
+    $registry = new DashboardWidgetRegistry();
+    $registry->register(new SiteStatsWidget());
+    $registry->unregister('dashboard_activity'); // Widgets in the 'normal' context
+});
 ```
 
 ### Named Hook Attributes
+
+Provided by `wppack/hook`:
 
 ```php
 use WPPack\Component\Hook\Attribute\DashboardWidget\Action\WpDashboardSetupAction;
@@ -94,7 +94,7 @@ final class DashboardHooks
 
 ## Documentation
 
-See [docs/ja/components/dashboard-widget/](../../../docs/ja/components/dashboard-widget/) (Japanese) for full documentation.
+See [docs/components/dashboard-widget/](../../../docs/components/dashboard-widget/) for full documentation.
 
 ## License
 

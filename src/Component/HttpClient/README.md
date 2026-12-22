@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=http_client)](https://codecov.io/github/wppack-io/wppack)
 
-A PSR-18 compliant wrapper for the WordPress HTTP API. Provides type-safe HTTP requests with a Fluent API.
+PSR-18 HTTP client wrapping WordPress HTTP API, with a fluent API.
 
 ## Installation
 
@@ -53,7 +53,7 @@ $response = $client->get('/posts');     // https://api.example.com/v1/posts
 
 ```php
 $response->status();        // 200
-$response->headers();       // ['Content-Type' => ['application/json']]
+$response->headers();       // ['content-type' => ['application/json']]
 $response->header('Content-Type'); // 'application/json'
 $response->body();          // Response body string
 $response->json();          // JSON decoded result
@@ -82,9 +82,11 @@ function fetchData(ClientInterface $client): array
 
 ### Named Hook Attributes
 
+Provided by `wppack/hook`:
+
 ```php
-use WPPack\Component\HttpClient\Attribute\HttpRequestArgsFilter;
-use WPPack\Component\HttpClient\Attribute\HttpResponseFilter;
+use WPPack\Component\Hook\Attribute\HttpClient\Filter\HttpRequestArgsFilter;
+use WPPack\Component\Hook\Attribute\HttpClient\Filter\HttpResponseFilter;
 
 final class HttpHooks
 {
@@ -175,7 +177,7 @@ try {
 
 ## Documentation
 
-For details, see [docs/ja/components/http-client/](../../../docs/ja/components/http-client/) (Japanese).
+For details, see [docs/components/http-client/](../../../docs/components/http-client/).
 
 ## Resources
 

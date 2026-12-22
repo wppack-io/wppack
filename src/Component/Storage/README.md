@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=storage)](https://codecov.io/github/wppack-io/wppack)
 
-Storage abstraction for WordPress.
+Object storage abstraction for WordPress.
 
 ## Installation
 
@@ -63,10 +63,7 @@ function upload(StorageAdapterInterface $adapter): void
     $url = $adapter->temporaryUrl('path/to/file.txt', new \DateTimeImmutable('+1 hour'));
 
     // Get temporary upload URL (pre-signed PUT)
-    $uploadUrl = $adapter->temporaryUploadUrl('uploads/photo.jpg', new \DateTimeImmutable('+1 hour'), [
-        'Content-Type' => 'image/jpeg',
-        'Content-Length' => 1024000,
-    ]);
+    $uploadUrl = $adapter->temporaryUploadUrl('uploads/photo.jpg', new \DateTimeImmutable('+1 hour'));
 
     // Copy / Move
     $adapter->copy('source.txt', 'destination.txt');
@@ -109,6 +106,7 @@ assert($adapter->read('test.txt') === 'hello');
 Register a protocol to use standard PHP file functions with any storage adapter:
 
 ```php
+use WPPack\Component\Storage\Adapter\Storage;
 use WPPack\Component\Storage\StreamWrapper\StorageStreamWrapper;
 
 // Register a protocol
@@ -121,8 +119,8 @@ $contents = file_get_contents('s3://path/to/file.txt');
 $exists = file_exists('s3://path/to/file.txt');
 ```
 
-See [Stream Wrapper documentation](../../../docs/ja/components/storage/stream-wrapper.md) (Japanese) for details on supported functions, fopen modes, buffering strategy, and StatCache.
+See [Stream Wrapper documentation](../../../docs/components/storage/stream-wrapper.md) for details on supported functions, fopen modes, buffering strategy, and StatCache.
 
 ## Documentation
 
-- [Storage documentation](../../../docs/ja/components/storage/) (Japanese)
+- [Storage documentation](../../../docs/components/storage/)

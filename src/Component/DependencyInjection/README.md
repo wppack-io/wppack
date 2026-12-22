@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=dependency_injection)](https://codecov.io/github/wppack-io/wppack)
 
-PSR-11 compliant service container with autowiring and configuration management for WordPress.
+Dependency Injection component for WordPress. PSR-11 container with autowiring and configuration management, based on Symfony DependencyInjection.
 
 ## Installation
 
@@ -12,7 +12,7 @@ composer require wppack/dependency-injection
 
 ## ContainerValueResolver
 
-`ContainerValueResolver` resolves method parameters by looking up their type in the PSR-11 container. Used with `ArgumentResolver` from the HttpFoundation component.
+`ContainerValueResolver` resolves method parameters by looking up their type in the PSR-11 container. Used with `ArgumentResolver` from the HttpFoundation component (`wppack/http-foundation`).
 
 ```php
 use WPPack\Component\DependencyInjection\ValueResolver\ContainerValueResolver;
@@ -27,7 +27,7 @@ $argumentResolver = new ArgumentResolver([
 
 ## Documentation
 
-See [docs/ja/components/dependency-injection/](../../../docs/ja/components/dependency-injection/) (Japanese) for full documentation.
+See [docs/components/dependency-injection/](../../../docs/components/dependency-injection/) for full documentation.
 
 ## License
 

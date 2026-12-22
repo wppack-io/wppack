@@ -14,7 +14,7 @@ composer require wppack/memcached-cache
 
 - PHP 8.2+
 - `ext-memcached`
-- `wppack/cache` ^0.1
+- `wppack/cache` ^1.0
 - Memcached server
 
 ## DSN Format
@@ -47,7 +47,7 @@ define('WPPACK_CACHE_PREFIX', 'wp:');
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `host` | `127.0.0.1` | Server host |
+| `host` | — | Server host (required) |
 | `port` | `11211` | Server port |
 | `weight` | `0` | Server weight |
 | `persistent_id` | — | Persistent connection ID |
@@ -60,6 +60,8 @@ define('WPPACK_CACHE_PREFIX', 'wp:');
 | `binary_protocol` | `true` | Use binary protocol |
 | `libketama_compatible` | `true` | Consistent hashing |
 
+`wp_cache_flush()` and `wp_cache_flush_group()` delete all keys on the servers with the binary protocol (the default), including those of other applications.
+
 ## Local Development
 
 ```yaml
@@ -70,3 +72,7 @@ services:
     ports:
       - '11211:11211'
 ```
+
+## Documentation
+
+See [docs/components/cache/memcached-cache.md](../../../../../docs/components/cache/memcached-cache.md) for full documentation.

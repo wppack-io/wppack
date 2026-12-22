@@ -22,10 +22,11 @@ define('MAILER_DSN', 'sendgrid://API_KEY@default');
 define('MAILER_DSN', 'sendgrid+smtp://apikey:API_KEY@default');
 ```
 
+Pass the DSN to the mailer: `new Mailer(MAILER_DSN)`.
+
 | DSN | Transport | Method |
 |-----|-----------|--------|
 | `sendgrid://` | SendGridApiTransport | v3 Mail Send API (recommended) |
-| `sendgrid+https://` | SendGridApiTransport | Alias for `sendgrid://` |
 | `sendgrid+api://` | SendGridApiTransport | Alias for `sendgrid://` |
 | `sendgrid+smtp://` | SendGridSmtpTransport | SMTP TLS (port 587) |
 | `sendgrid+smtps://` | SendGridSmtpTransport | SMTP SSL (port 465) |
@@ -39,7 +40,7 @@ No external SDK required. API calls are made via `wppack/http-client`.
 
 ## Documentation
 
-For details, see [docs/ja/components/mailer/sendgrid-mailer.md](../../../../../docs/ja/components/mailer/sendgrid-mailer.md) (Japanese).
+For details, see [docs/components/mailer/sendgrid-mailer.md](../../../../../docs/components/mailer/sendgrid-mailer.md).
 
 ## Resources
 

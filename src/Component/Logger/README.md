@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=logger)](https://codecov.io/github/wppack-io/wppack)
 
-A PSR-3 compliant logging component. Wraps WordPress's `error_log()` with a structured interface.
+PSR-3 logging for WordPress. Wraps `error_log()` with a structured interface.
 
 ## Installation
 
@@ -23,7 +23,7 @@ $logger->info('User {username} logged in', [
     'username' => 'john',
     'ip' => '127.0.0.1',
 ]);
-// Output: [app.INFO] User john logged in {"ip":"127.0.0.1"}
+// Output: [app.INFO] User john logged in {"username":"john","ip":"127.0.0.1"}
 ```
 
 ## Channel-Based Logging
@@ -75,7 +75,7 @@ $resolver = new DefaultChannelResolver(); // always returns 'php'
 $resolver->resolve('/any/path'); // 'php'
 ```
 
-The default `WordPressChannelResolver` resolves `plugin:slug`, `theme:slug`, `wordpress`, or `php` from file paths using WordPress constants (`WP_PLUGIN_DIR`, `WPMU_PLUGIN_DIR`, `ABSPATH`).
+`WordPressChannelResolver`, which `LoggerServiceProvider` registers, resolves `plugin:slug`, `theme:slug`, `wordpress`, or `php` from file paths using WordPress constants (`WP_PLUGIN_DIR`, `WPMU_PLUGIN_DIR`, `ABSPATH`).
 
 ## Testing
 
@@ -110,11 +110,11 @@ $interceptor->addListener(function (string $level, string $message): void {
 $interceptor->collect(); // read temp file and notify listeners
 ```
 
-When used with the Debug component, entries are displayed in the debug toolbar's Logger panel. See [docs/ja/components/logger/](../../../docs/ja/components/logger/) (Japanese) for details.
+When used with the Debug component, entries are displayed in the debug toolbar's Logger panel. See [docs/components/logger/](../../../docs/components/logger/) for details.
 
 ## Documentation
 
-For details, see [docs/ja/components/logger/](../../../docs/ja/components/logger/) (Japanese).
+For details, see [docs/components/logger/](../../../docs/components/logger/).
 
 ## License
 

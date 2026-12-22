@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=console)](https://codecov.io/github/wppack-io/wppack)
 
-A WP-CLI command framework providing type-safe input/output, automatic command registration via DI, and a Symfony Console-inspired `configure()` + `execute()` pattern.
+WP-CLI command framework with type-safe input/output, automatic command registration via DI, and a Symfony Console-inspired `configure()` + `execute()` pattern.
 
 ## Installation
 
@@ -89,7 +89,7 @@ $definition->addOption(new InputOption('verbose', InputOption::VALUE_NONE, 'Verb
 // Option with required value (--format=csv)
 $definition->addOption(new InputOption('format', InputOption::VALUE_REQUIRED, 'Output format'));
 
-// Option with optional value (--role[=editor])
+// Option that can be omitted (--role=editor)
 $definition->addOption(new InputOption('role', InputOption::VALUE_OPTIONAL, 'User role', 'subscriber'));
 ```
 
@@ -146,7 +146,7 @@ self::assertStringContainsString('Import complete', $buffer->getBuffer());
 
 ## Documentation
 
-See [docs/ja/components/console/](../../../docs/ja/components/console/) (Japanese) for details.
+See [docs/components/console/](../../../docs/components/console/) for details.
 
 ## License
 

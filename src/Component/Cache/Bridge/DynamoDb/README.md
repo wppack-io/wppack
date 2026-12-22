@@ -13,7 +13,7 @@ composer require wppack/dynamodb-cache
 ## Requirements
 
 - PHP 8.2+
-- `wppack/cache` ^0.1
+- `wppack/cache` ^1.0
 - `async-aws/dynamo-db` ^3.0
 - AWS DynamoDB table with the required schema
 
@@ -25,7 +25,7 @@ Create a table with the following schema:
 |-----------|------|-----|
 | `p` | String (S) | Partition Key (HASH) |
 | `k` | String (S) | Sort Key (RANGE) |
-| `v` | String (S) | Cache value |
+| `v` | String (S) | Cache value (UTF-8 only) |
 | `t` | Number (N) | TTL timestamp (enable DynamoDB TTL on this attribute) |
 
 ### AWS CLI
@@ -57,10 +57,9 @@ aws dynamodb update-time-to-live \
 
 // Table name omitted (defaults to "cache")
 'dynamodb://ap-northeast-1'
-
-// Custom key prefix
-'dynamodb://ap-northeast-1/my_cache_table?key_prefix=mysite:'
 ```
+
+Set the key prefix with `WPPACK_CACHE_PREFIX` (below). The drop-in ignores a `key_prefix` in the DSN.
 
 ## Configuration (wp-config.php)
 
@@ -85,3 +84,7 @@ services:
 ```php
 define('CACHE_DSN', 'dynamodb://us-east-1/cache?endpoint=http://localhost:8000');
 ```
+
+## Documentation
+
+See [docs/components/cache/dynamodb-cache.md](../../../../../docs/components/cache/dynamodb-cache.md) for full documentation.

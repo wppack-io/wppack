@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=hook)](https://codecov.io/github/wppack-io/wppack)
 
-Attribute-based WordPress hook (action/filter) management.
+Attribute-based WordPress hook management.
 
 > **Note:** For new implementations, consider using the [EventDispatcher](../EventDispatcher/README.md) component instead. EventDispatcher provides a PSR-14 compliant event system backed by WordPress's `$wp_filter`, with support for custom events, `WordPressEvent` wrappers, and `#[AsEventListener]` attributes. The Hook component remains available for existing code and Named Hook attribute-based type-safe hook definitions.
 
@@ -55,8 +55,8 @@ Frequently used hooks have dedicated attributes for type safety:
 #### AJAX Actions
 
 ```php
-use WPPack\Component\Hook\Attribute\Action\WpAjaxAction;
-use WPPack\Component\Hook\Attribute\Action\WpAjaxNoprivAction;
+use WPPack\Component\Hook\Attribute\Ajax\Action\WpAjaxAction;
+use WPPack\Component\Hook\Attribute\Ajax\Action\WpAjaxNoprivAction;
 
 final class AjaxHandler
 {
@@ -80,7 +80,7 @@ final class AjaxHandler
 
 #### Component-Specific Named Hooks
 
-Each WPPack component provides its own named hook attributes. See [Named Hook Conventions](../../../docs/ja/components/hook/named-hook-conventions.md) (Japanese) for details.
+Named hook attributes for the other areas of WordPress are under `WPPack\Component\Hook\Attribute\{Component}\`. See [Named Hook Conventions](../../../docs/components/hook/named-hook-conventions.md) for details.
 
 ### Auto-Discovery
 
@@ -97,7 +97,7 @@ $registry->register();
 
 ## Documentation
 
-See [docs/ja/components/hook/README.md](../../../docs/ja/components/hook/README.md) (Japanese) for full documentation.
+See [docs/components/hook/README.md](../../../docs/components/hook/README.md) for full documentation.
 
 ## License
 

@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=mailer)](https://codecov.io/github/wppack-io/wppack)
 
-Email abstraction with pluggable transports for WordPress.
+Email abstraction with TransportInterface for WordPress.
 
 ## Installation
 
@@ -11,6 +11,8 @@ composer require wppack/mailer
 ```
 
 ## Usage
+
+WordPress loads its PHPMailer classes only when `wp_mail()` is called. [Load them first](../../../docs/components/mailer/README.md#loading-phpmailer), then create the `Mailer`:
 
 ```php
 use WPPack\Component\Mailer\Mailer;
@@ -35,9 +37,6 @@ All transports implement `TransportInterface`, which provides the transport name
 sends email through the `PhpMailer` instance:
 
 ```php
-use WPPack\Component\Mailer\Transport\TransportInterface;
-use WPPack\Component\Mailer\PhpMailer;
-
 interface TransportInterface
 {
     public function getName(): string;
@@ -51,20 +50,20 @@ Built-in transports:
 - `SmtpTransport` — SMTP delivery (`smtp://user:pass@host:port` or `smtps://user:pass@host`)
 - `NullTransport` — No-op for testing (`null://default`)
 
-For Amazon SES, install `wppack/amazon-mailer`.
+For other providers, install `wppack/amazon-mailer` (Amazon SES), `wppack/azure-mailer` or `wppack/sendgrid-mailer`.
 
 ## wp_mail() Integration
 
 Call `boot()` to redirect all `wp_mail()` calls through the configured transport:
 
 ```php
-$mailer = new Mailer(MAILER_DSN);
+$mailer = new Mailer(MAILER_DSN); // Define the constant yourself; the package does not read it
 $mailer->boot();
 ```
 
 ## Documentation
 
-See [docs/ja/components/mailer/](../../../docs/ja/components/mailer/) (Japanese) for full documentation.
+See [docs/components/mailer/](../../../docs/components/mailer/) for full documentation.
 
 ## License
 

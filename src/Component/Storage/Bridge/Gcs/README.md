@@ -48,6 +48,8 @@ $adapter = new GcsStorageAdapter(
 
 ### Temporary URLs (Signed URL V4)
 
+Requires credentials that can sign, such as a service account key:
+
 ```php
 $url = $adapter->temporaryUrl('private/document.pdf', new \DateTimeImmutable('+1 hour'));
 ```
@@ -57,9 +59,10 @@ $url = $adapter->temporaryUrl('private/document.pdf', new \DateTimeImmutable('+1
 ```php
 $url = $adapter->temporaryUploadUrl('uploads/photo.jpg', new \DateTimeImmutable('+1 hour'), [
     'Content-Type' => 'image/jpeg',
-    'Content-Length' => 1024000,
 ]);
 ```
+
+With `Content-Type`, the client must send the same content type. The size is not checked.
 
 ## DSN Format
 
@@ -90,3 +93,7 @@ gcs://{bucket}.storage.googleapis.com/{prefix}
 // With project ID
 'gcs://my-bucket?project=my-project-id'
 ```
+
+## Documentation
+
+See [docs/components/storage/gcs-storage.md](../../../../../docs/components/storage/gcs-storage.md) for full documentation.

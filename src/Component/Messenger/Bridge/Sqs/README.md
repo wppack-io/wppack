@@ -17,33 +17,38 @@ composer require wppack/sqs-messenger
 ```php
 use AsyncAws\Sqs\SqsClient;
 use WPPack\Component\Messenger\Bridge\Sqs\Transport\SqsTransport;
+use WPPack\Component\Messenger\MessageBus;
+use WPPack\Component\Messenger\Middleware\SendMessageMiddleware;
+use WPPack\Component\Messenger\Serializer\JsonSerializer;
+use WPPack\Component\Messenger\Stamp\TransportStamp;
 
 $transport = new SqsTransport(
     sqsClient: new SqsClient(['region' => 'ap-northeast-1']),
-    serializer: $serializer,
+    serializer: new JsonSerializer(),
     queueUrl: 'https://sqs.ap-northeast-1.amazonaws.com/123456789/my-queue',
 );
 
-// Use with SendMessageMiddleware
-$middleware = new SendMessageMiddleware(['sqs' => $transport]);
+$messageBus = new MessageBus([new SendMessageMiddleware(['sqs' => $transport])]);
+
+// Only messages with a TransportStamp are sent to the transport
+$messageBus->dispatch($message, [new TransportStamp('sqs')]);
 ```
 
 ### Processing SQS events in Lambda
 
 ```php
 use WPPack\Component\Messenger\Bridge\Sqs\Handler\SqsEventHandler;
+use WPPack\Component\Messenger\Serializer\JsonSerializer;
 
-$handler = new SqsEventHandler(
+// Lambda entry point; the bus needs HandleMessageMiddleware
+return new SqsEventHandler(
     wordpressPath: '/var/task/wordpress',
     messageBus: $messageBus,
-    serializer: $serializer,
+    serializer: new JsonSerializer(),
 );
-
-// Lambda entry point
-return $handler($event);
 ```
 
-The handler supports SQS partial batch failure reporting, returning failed message IDs so that only failed messages are retried.
+The handler supports SQS partial batch failure reporting, returning failed message IDs so that only failed messages are retried. Turn on `ReportBatchItemFailures` in the event source mapping.
 
 ## Dependencies
 
@@ -52,7 +57,7 @@ The handler supports SQS partial batch failure reporting, returning failed messa
 
 ## Documentation
 
-For details, see [docs/ja/components/messenger/](../../../../../docs/ja/components/messenger/) (Japanese).
+For details, see [docs/components/messenger/sqs-messenger.md](../../../../../docs/components/messenger/sqs-messenger.md).
 
 ## Resources
 

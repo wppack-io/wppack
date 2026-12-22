@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=media)](https://codecov.io/github/wppack-io/wppack)
 
-Type-safe media library and attachment management for WordPress.
+Media library and attachment management for WordPress: a wrapper for the attachment functions, and replacement of the uploads directory with object storage.
 
 ## Installation
 
@@ -11,45 +11,6 @@ composer require wppack/media
 ```
 
 ## Usage
-
-### Upload
-
-```php
-use WPPack\Component\Media\MediaManager;
-use WPPack\Component\Media\Upload\UploadedFile;
-
-$mediaManager = new MediaManager();
-
-$file = UploadedFile::fromGlobals('my_file_input');
-$attachment = $mediaManager->upload($file, parentPostId: $postId);
-```
-
-### Attachment
-
-```php
-$attachment = $mediaManager->find($attachmentId);
-
-$url = $attachment->getUrl();
-$url = $attachment->getUrl('thumbnail');
-$html = $attachment->toHtml('large', ['class' => 'featured-image']);
-```
-
-### Image Sizes
-
-```php
-use WPPack\Component\Media\ImageSize;
-
-$mediaManager->addImageSize(new ImageSize(
-    name: 'card-thumbnail',
-    width: 400,
-    height: 300,
-    crop: true,
-));
-```
-
-### S3 Integration
-
-For S3 media storage, install `wppack/s3-storage-plugin`. The Media API remains the same.
 
 ### AttachmentManager
 
@@ -82,15 +43,15 @@ Key classes:
 - `Storage\Subscriber\AttachmentSubscriber` - Handles attachment URLs, file paths, deletion, and metadata
 - `Storage\Subscriber\ImageEditorSubscriber` - Registers `StorageImageEditor` for remote image processing
 - `Storage\ImageEditor\StorageImageEditor` - Downloads to local temp, processes with Imagick, writes back
-- `Storage\Command\MigrateCommand` - WP-CLI command to migrate local uploads to object storage
+- `Storage\Command\MigrateCommand` - WP-CLI command to migrate local uploads to object storage (requires `wppack/console`)
 - `Storage\StorageConfiguration` - Storage connection configuration value object
 - `Storage\UrlResolver` - Resolves storage keys to CDN or public URLs
 
-See [Storage Integration documentation](../../../docs/ja/components/media/storage.md) (Japanese) for details.
+For a ready-made S3 setup, install `wppack/s3-storage-plugin`. See the [Storage Integration documentation](../../../docs/components/media/storage.md) for details.
 
 ## Documentation
 
-See [docs/ja/components/media/](../../../docs/ja/components/media/) (Japanese) for full documentation.
+See [docs/components/media/](../../../docs/components/media/) for full documentation.
 
 ## License
 

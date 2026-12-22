@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=filesystem)](https://codecov.io/github/wppack-io/wppack)
 
-DI-injectable wrapper around `WP_Filesystem_Base`.
+File operations for WordPress. DI-injectable wrapper around `WP_Filesystem_Base`.
 
 ## Installation
 
@@ -18,7 +18,9 @@ composer require wppack/filesystem
 use WPPack\Component\Filesystem\Filesystem;
 
 // Inject WP_Filesystem_Base (required)
-$filesystem = new Filesystem($wp_filesystem);
+require_once ABSPATH . 'wp-admin/includes/file.php';
+WP_Filesystem();
+$filesystem = new Filesystem($GLOBALS['wp_filesystem']);
 
 // Read / write
 $content = $filesystem->read('/path/to/file.txt');
@@ -68,10 +70,11 @@ $customPath = $uploadPath->subdir('exports'); // .../uploads/exports (auto-creat
 
 ### Named Hook Attributes
 
+Provided by `wppack/hook`:
+
 ```php
 use WPPack\Component\Hook\Attribute\Filesystem\Filter\UploadDirFilter;
 use WPPack\Component\Hook\Attribute\Filesystem\Filter\FilesystemMethodFilter;
-use WPPack\Component\Hook\Attribute\Filesystem\Action\WpFilesystemInitAction;
 
 final class FilesystemHooks
 {
@@ -93,7 +96,7 @@ final class FilesystemHooks
 
 ## Documentation
 
-See [docs/ja/components/filesystem/](../../../docs/ja/components/filesystem/) (Japanese) for full documentation.
+See [docs/components/filesystem/](../../../docs/components/filesystem/) for full documentation.
 
 ## License
 

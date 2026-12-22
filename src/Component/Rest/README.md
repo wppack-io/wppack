@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=rest)](https://codecov.io/github/wppack-io/wppack)
 
-REST API endpoint framework for WordPress.
+REST API framework for WordPress.
 
 ## Installation
 
@@ -11,6 +11,31 @@ composer require wppack/rest
 ```
 
 ## Usage
+
+### Controller
+
+```php
+use WPPack\Component\HttpFoundation\JsonResponse;
+use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Rest\Attribute\Permission;
+use WPPack\Component\Rest\Attribute\RestRoute;
+use WPPack\Component\Rest\HttpMethod;
+use WPPack\Component\Rest\RestRegistry;
+
+#[RestRoute('/products', namespace: 'my-plugin/v1')]
+#[Permission(public: true)]
+final class ProductController
+{
+    #[RestRoute('/{id}', methods: HttpMethod::GET, name: 'product_show', requirements: ['id' => '\d+'])]
+    public function show(int $id): JsonResponse
+    {
+        return new JsonResponse(['id' => $id, 'title' => get_the_title($id)]);
+    }
+}
+
+$registry = new RestRegistry(Request::createFromGlobals());
+$registry->register(new ProductController());
+```
 
 ### RestUrlGenerator
 
@@ -29,7 +54,7 @@ $restUrl->generate('product_show', ['id' => 42]);
 
 ## Documentation
 
-See [docs/ja/components/rest/](../../../docs/ja/components/rest/) (Japanese) for full documentation.
+See [docs/components/rest/](../../../docs/components/rest/) for full documentation.
 
 ## License
 

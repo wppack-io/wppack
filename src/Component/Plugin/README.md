@@ -2,12 +2,15 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=plugin)](https://codecov.io/github/wppack-io/wppack)
 
-Named hook attributes for WordPress plugin lifecycle, management, and update hooks.
+Plugin development framework for WordPress.
+
+> [!NOTE]
+> This package has no classes of its own. The attributes for the plugin lifecycle, management, and update hooks are in the Hook component (`wppack/hook`). For plugin bootstrapping, use `AbstractPlugin` of [`wppack/kernel`](../Kernel/).
 
 ## Installation
 
 ```bash
-composer require wppack/plugin
+composer require wppack/plugin wppack/hook
 ```
 
 ## Usage
@@ -51,7 +54,6 @@ final class PluginWatcher
 - `DeactivatedPluginAction` — `deactivated_plugin`
 - `UpgraderProcessCompleteAction` — `upgrader_process_complete`
 - `PluginLoadedAction` — `plugin_loaded`
-- `NetworkPluginsLoadedAction` — `network_plugins_loaded`
 - `MuPluginsLoadedAction` — `muplugins_loaded`
 - `AfterPluginRowAction` — `after_plugin_row`
 
@@ -65,7 +67,7 @@ final class PluginWatcher
 
 ## Documentation
 
-See [docs/ja/components/plugin/](../../../docs/ja/components/plugin/) (Japanese) for full documentation.
+See [docs/components/plugin/](../../../docs/components/plugin/) for full documentation.
 
 ## License
 

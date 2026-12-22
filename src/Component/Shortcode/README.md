@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=shortcode)](https://codecov.io/github/wppack-io/wppack)
 
-A component for defining WordPress shortcodes in an object-oriented manner. Provides shortcode definitions via `AbstractShortcode` + `#[AsShortcode]` attributes, along with Named Hook Attributes.
+Shortcode framework for WordPress. Provides shortcode definitions via `AbstractShortcode` and the `#[AsShortcode]` attribute.
 
 ## Installation
 
@@ -53,7 +53,9 @@ class RecentPostsShortcode extends AbstractShortcode
 {
     public function __construct(
         private PostRepository $postRepository,
-    ) {}
+    ) {
+        parent::__construct();
+    }
 
     protected function configureAttributes(OptionsResolver $resolver): void
     {
@@ -91,12 +93,11 @@ $registry->unregister('button');
 
 ### Named Hook Attributes
 
+Provided by `wppack/hook`:
+
 ```php
 use WPPack\Component\Hook\Attribute\Shortcode\Filter\ShortcodeAttsFilter;
 use WPPack\Component\Hook\Attribute\Shortcode\Filter\DoShortcodeTagFilter;
-use WPPack\Component\Hook\Attribute\Shortcode\Filter\PreDoShortcodeTagFilter;
-use WPPack\Component\Hook\Attribute\Shortcode\Filter\NoTexturizeShortcodesFilter;
-use WPPack\Component\Hook\Attribute\Shortcode\Filter\StripShortcodesTagNamesFilter;
 
 final class ShortcodeHooks
 {
@@ -112,25 +113,6 @@ final class ShortcodeHooks
     {
         return $output;
     }
-
-    #[PreDoShortcodeTagFilter]
-    public function preFilterShortcode(false|string $output, string $tag, array $attr): false|string
-    {
-        return $output;
-    }
-
-    #[NoTexturizeShortcodesFilter]
-    public function addNoTexturizeShortcodes(array $shortcodes): array
-    {
-        $shortcodes[] = 'code';
-        return $shortcodes;
-    }
-
-    #[StripShortcodesTagNamesFilter]
-    public function filterStripShortcodes(array $tags): array
-    {
-        return $tags;
-    }
 }
 ```
 
@@ -139,11 +121,10 @@ final class ShortcodeHooks
 - `#[DoShortcodeTagFilter]` — `do_shortcode_tag`
 - `#[PreDoShortcodeTagFilter]` — `pre_do_shortcode_tag`
 - `#[NoTexturizeShortcodesFilter]` — `no_texturize_shortcodes`
-- `#[StripShortcodesTagNamesFilter]` — `strip_shortcodes_tag_names`
 
 ## Documentation
 
-See [docs/ja/components/shortcode/](../../../docs/ja/components/shortcode/) (Japanese) for details.
+See [docs/components/shortcode/](../../../docs/components/shortcode/) for details.
 
 ## License
 

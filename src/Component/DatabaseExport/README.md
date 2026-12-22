@@ -1,13 +1,13 @@
 # WPPack Database Export
 
-Database export component for WordPress. Supports multiple output formats and source database engines.
+Database export for WordPress. Supports multiple output formats and source database engines.
 
 ## Features
 
 - Export to wpress-compatible SQL (All-in-One WP Migration import compatible)
 - Export to JSON
 - Export to CSV
-- MySQL, MariaDB, SQLite, PostgreSQL source support
+- MySQL, MariaDB, SQLite, PostgreSQL source support (SQLite and PostgreSQL with their bridge packages)
 - Multisite-aware table filtering
 - Configurable table prefix placeholder
 - Stream-based writing for memory efficiency
@@ -62,7 +62,7 @@ $config = new ExportConfiguration(
 
 ## Further Reading
 
-See [docs/ja/components/database-export/](../../../docs/ja/components/database-export/) (Japanese) for the full reference, configuration guide, and extension points.
+See [docs/components/database-export/](../../../docs/components/database-export/) for the full reference, configuration guide, and extension points.
 
 ## License
 

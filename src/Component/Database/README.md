@@ -2,16 +2,16 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=database)](https://codecov.io/github/wppack-io/wppack)
 
-Type-safe WordPress `$wpdb` replacement with exception-based error handling, native prepared statements across every supported engine, multi-engine query translation, PSR logger + PSR-14 event integration, and `dbDelta()`-based schema management.
+Database abstraction for WordPress: a type-safe `$wpdb` replacement with exception-based error handling, native prepared statements on every supported engine, multi-engine query translation, PSR logger + PSR-14 event integration, and `dbDelta()`-based schema management.
 
 ## Highlights
 
 - **WPPackWpdb** — drop-in `$wpdb` replacement used through the `db.php` drop-in. `prepare()` is WordPress's own and returns the same SQL; `query()` takes the values out of it again and binds them, so it runs as a native prepared statement.
-- **Native prepared statements everywhere** — `mysqli::prepare()` on MySQL/MariaDB, `PDO::prepare()` on SQLite, `pg_prepare()` / `pg_query_params()` on PostgreSQL, RDS Data API parameter binding on Aurora Data API + DSQL.
-- **Multi-engine query translation** — AST-guided MySQL → SQLite / PostgreSQL / Aurora DSQL rewrite covering 50+ functions (date, string, JSON, network, …), INSERT IGNORE, REPLACE INTO, ON DUPLICATE KEY UPDATE, DELETE JOIN, UPDATE/DELETE LIMIT, CREATE TABLE DDL. Unsupported features (FULLTEXT, spatial) surface as explicit `UnsupportedFeatureException` rather than silent pass-through.
+- **Native prepared statements everywhere** — `mysqli::prepare()` on MySQL/MariaDB, `PDO::prepare()` on SQLite, `pg_prepare()` / `pg_query_params()` on PostgreSQL and Aurora DSQL, RDS Data API parameter binding on the Aurora Data API.
+- **Multi-engine query translation** — AST-guided MySQL → SQLite / PostgreSQL / Aurora DSQL rewrite covering 50+ functions (date, string, JSON, network, …), INSERT IGNORE, REPLACE INTO, ON DUPLICATE KEY UPDATE, DELETE JOIN, UPDATE/DELETE LIMIT, CREATE TABLE DDL. Unsupported features (such as FULLTEXT search) surface as explicit `UnsupportedFeatureException` rather than silent pass-through.
 - **Reader/Writer affinity** — `DATABASE_READER_DSN` routes SELECT-like queries to the reader driver; any write pins subsequent reads to the writer for read-your-own-writes semantics across replication lag.
 - **Connection resilience** — both MySQLDriver and PostgreSQLDriver detect gone-away / fatal disconnect errors, drop the stale handle, and reopen transparently on the next call. Modern mysqli exception mode is honoured. See `MySQLGoneAwayTest` / `PostgreSQLGoneAwayTest` for the guaranteed error-code coverage.
-- **Aurora DSQL** — IAM token SigV4 presign, auto-refresh 120s before expiry, OCC retry with exponential backoff + decorrelated jitter, `occMaxRetries` tunable. `OccRetryTest` locks down the retry / rollback / token-refresh boundary.
+- **Aurora DSQL** — IAM token SigV4 presign, reconnection with a new token before the 60-minute session limit, OCC retry with exponential backoff + decorrelated jitter, `occMaxRetries` tunable. `OccRetryTest` locks down the retry / rollback / token-refresh boundary.
 - **RDS Data API** — AWS-side exception classification into `DriverThrottledException` / `DriverTimeoutException` / `CredentialsExpiredException` so callers can make intelligent retry decisions. Documents the 1 MB response cap. `DataApiErrorClassificationTest` pins the mapping.
 - **PostgreSQL schema isolation** — PostgreSQLDriver accepts a `searchPath` list (or the `?search_path=` / `?schema=` DSN options) and emits `SET search_path TO ...` on connect. Re-applied after transparent reconnect. Aurora DSQL inherits this via `applySearchPath()`. `PostgreSQLSearchPathTest` covers the full matrix.
 - **Observability** — PSR-3 logger (params are redacted to type+length summaries by default; `WPPACK_DB_LOG_VALUES=1` opts raw values in for local debugging), `WPPACK_DB_SLOW_QUERY_MS` threshold, PSR-14 `DatabaseQueryCompletedEvent` / `DatabaseQueryFailedEvent` for APM listeners.
@@ -75,6 +75,6 @@ try {
 
 ## Documentation
 
-- [docs/ja/components/database/README.md](../../../docs/ja/components/database/README.md) (Japanese) — full reference: DatabaseManager API, WPPackWpdb internals, production operations (observability / env vars / reconnect / transactions), exception hierarchy, bridge configuration.
-- [docs/ja/components/database/query-translation.md](../../../docs/ja/components/database/query-translation.md) (Japanese) — MySQL→SQLite / PostgreSQL function + statement + DDL translation reference.
-- [docs/ja/components/database/plugin-comparison.md](../../../docs/ja/components/database/plugin-comparison.md) (Japanese) — comparison with SQLite Database Integration, PG4WP.
+- [docs/components/database/README.md](../../../docs/components/database/README.md) — full reference: DatabaseManager API, WPPackWpdb internals, production operations (observability / env vars / reconnect / transactions), exception hierarchy, bridge configuration.
+- [docs/components/database/query-translation.md](../../../docs/components/database/query-translation.md) — MySQL→SQLite / PostgreSQL function + statement + DDL translation reference.
+- [docs/components/database/plugin-comparison.md](../../../docs/components/database/plugin-comparison.md) — comparison with SQLite Database Integration, PG4WP.

@@ -2,10 +2,10 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=comment)](https://codecov.io/github/wppack-io/wppack)
 
-Comment management utilities for WordPress.
+Comment system for WordPress.
 
 > [!WARNING]
-> This component is in the design phase. Source code implementation is not yet available. Please refer to the following as a design specification.
+> This package has no classes yet. The WordPress hooks related to comments are available through the attributes of the Hook component (`wppack/hook`).
 
 ## Installation
 
@@ -15,7 +15,7 @@ composer require wppack/comment
 
 ## Documentation
 
-See [docs/ja/components/comment.md](../../../docs/ja/components/comment.md) (Japanese) for full documentation.
+See [docs/components/comment.md](../../../docs/components/comment.md) for full documentation.
 
 ## License
 

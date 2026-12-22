@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=option)](https://codecov.io/github/wppack-io/wppack)
 
-Object-oriented wrapper for the WordPress Options API. Provides simple manager classes for option CRUD operations.
+WordPress options wrapper. Provides simple manager classes for option CRUD operations.
 
 ## Installation
 
@@ -51,6 +51,8 @@ $siteOption->delete('network_old_setting');
 
 ### Named Hook Attributes
 
+Provided by `wppack/hook`:
+
 ```php
 use WPPack\Component\Hook\Attribute\Option\Filter\PreOptionFilter;
 use WPPack\Component\Hook\Attribute\Option\Action\UpdateOptionAction;
@@ -77,7 +79,7 @@ final class OptionHooks
 
 ## Documentation
 
-See [docs/ja/components/option/](../../../docs/ja/components/option/) (Japanese) for full documentation.
+See [docs/components/option/](../../../docs/components/option/) for full documentation.
 
 ## License
 

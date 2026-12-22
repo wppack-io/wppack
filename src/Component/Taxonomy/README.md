@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=taxonomy)](https://codecov.io/github/wppack-io/wppack)
 
-Taxonomy registration and management for WordPress.
+Taxonomy management for WordPress: a repository for terms, their metadata, and their relationships with objects. Register taxonomies with `register_taxonomy()` of WordPress.
 
 ## Installation
 
@@ -32,7 +32,7 @@ $terms = $repository->getObjectTerms($postId, 'category');
 
 ## Documentation
 
-See [docs/ja/components/taxonomy/](../../../docs/ja/components/taxonomy/) (Japanese) for full documentation.
+See [docs/components/taxonomy/](../../../docs/components/taxonomy/) for full documentation.
 
 ## License
 

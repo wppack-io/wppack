@@ -17,18 +17,18 @@ composer require wppack/azure-storage
 ```php
 use WPPack\Component\Storage\Adapter\Storage;
 
-// Using account name from host
-$adapter = Storage::fromDsn('azure://myaccount.blob.core.windows.net/mycontainer/uploads');
+$adapter = Storage::fromDsn('azure://myaccount.blob.core.windows.net/mycontainer/uploads', [
+    'connection_string' => 'DefaultEndpointsProtocol=https;AccountName=myaccount;AccountKey=...;EndpointSuffix=core.windows.net',
+    'public_url' => 'https://cdn.example.com', // optional (CDN)
+]);
 
-// With explicit credentials
-$adapter = Storage::fromDsn('azure://myaccount:ACCOUNT_KEY@myaccount.blob.core.windows.net/mycontainer');
-
-// With public URL (CDN)
-$adapter = Storage::fromDsn('azure://myaccount.blob.core.windows.net/mycontainer/uploads?public_url=https://cdn.example.com');
-
-// With connection string
-$adapter = Storage::fromDsn('azure://myaccount.blob.core.windows.net/mycontainer?connection_string=DefaultEndpointsProtocol%3Dhttps%3BAccountName%3D...');
+// The same in the DSN alone (URL-encode the connection string)
+$dsn = 'azure://myaccount.blob.core.windows.net/mycontainer/uploads?connection_string='
+    . rawurlencode($connectionString);
+$adapter = Storage::fromDsn($dsn);
 ```
+
+The connection string is required. It needs `EndpointSuffix` (or `BlobEndpoint`), and `AccountKey` or `SharedAccessSignature`.
 
 ### Direct Instantiation
 
@@ -37,7 +37,7 @@ use AzureOss\Storage\Blob\BlobServiceClient;
 use WPPack\Component\Storage\Bridge\Azure\AzureBlobClient;
 use WPPack\Component\Storage\Bridge\Azure\AzureStorageAdapter;
 
-$serviceClient = BlobServiceClient::fromConnectionString('DefaultEndpointsProtocol=https;AccountName=myaccount;AccountKey=...');
+$serviceClient = BlobServiceClient::fromConnectionString('DefaultEndpointsProtocol=https;AccountName=myaccount;AccountKey=...;EndpointSuffix=core.windows.net');
 
 $adapter = new AzureStorageAdapter(
     client: new AzureBlobClient($serviceClient, 'mycontainer'),
@@ -48,6 +48,8 @@ $adapter = new AzureStorageAdapter(
 
 ### Temporary URLs (SAS Token)
 
+Requires a connection string with `AccountKey`:
+
 ```php
 $url = $adapter->temporaryUrl('private/document.pdf', new \DateTimeImmutable('+1 hour'));
 ```
@@ -55,35 +57,32 @@ $url = $adapter->temporaryUrl('private/document.pdf', new \DateTimeImmutable('+1
 ### Temporary Upload URLs (SAS Token with Write Permission)
 
 ```php
-$url = $adapter->temporaryUploadUrl('uploads/photo.jpg', new \DateTimeImmutable('+1 hour'), [
-    'Content-Type' => 'image/jpeg',
-    'Content-Length' => 1024000,
-]);
+$url = $adapter->temporaryUploadUrl('uploads/photo.jpg', new \DateTimeImmutable('+1 hour'));
 ```
+
+The content type and size of the upload are not checked.
 
 ## DSN Format
 
 ```
-azure://{account}.blob.core.windows.net/{container}/{prefix}
+azure://{account}.blob.core.windows.net/{container}/{prefix}?connection_string={connection_string}
 ```
 
 | Part | Meaning | Example |
 |------|---------|---------|
 | Host | `{account}.blob.core.windows.net` | `myaccount.blob.core.windows.net` |
 | Path | `/{container}/{prefix}` | `/mycontainer/uploads` |
-| User:Pass | Account name + access key (optional) | `myaccount:KEY@` |
-| Query | Extra options | `?public_url=https://cdn.example.com` |
+| Query | Options | `?connection_string=...` |
 
 ### Query Options
 
 | Option | Description | Example |
 |--------|-------------|---------|
 | `public_url` | Public base URL for `publicUrl()` | `https://cdn.example.com` |
-| `connection_string` | Azure connection string | `DefaultEndpointsProtocol=https;...` |
+| `connection_string` | Azure connection string (required, URL-encoded) | `DefaultEndpointsProtocol%3Dhttps%3B...` |
 
-### Alternative Host Formats
+The host can also be the plain account name: `azure://myaccount/mycontainer/uploads`.
 
-```php
-// Plain account name
-'azure://myaccount/mycontainer/uploads'
-```
+## Documentation
+
+See [docs/components/storage/azure-storage.md](../../../../../docs/components/storage/azure-storage.md) for full documentation.

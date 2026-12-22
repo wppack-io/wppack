@@ -17,7 +17,7 @@ use WPPack\Component\Mime\MimeTypes;
 
 $mimeTypes = MimeTypes::getDefault();
 
-// Guess MIME type from file content
+// Guess MIME type from the extension, or from the content if WordPress does not know it
 $mimeType = $mimeTypes->guessMimeType('/path/to/file.jpg');
 // => 'image/jpeg'
 
@@ -41,13 +41,13 @@ if ($info->isValid()) {
 }
 
 // Sanitize MIME type string
-$clean = $mimeTypes->sanitize('image/jpeg; charset=utf-8');
+$clean = $mimeTypes->sanitize('image/<jpeg>');
 // => 'image/jpeg'
 ```
 
 ## Documentation
 
-See [docs/ja/components/mime/](../../../docs/ja/components/mime/) (Japanese) for full documentation.
+See [docs/components/mime/](../../../docs/components/mime/) for full documentation.
 
 ## License
 

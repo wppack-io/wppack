@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=user)](https://codecov.io/github/wppack-io/wppack)
 
-User management utilities for WordPress.
+User management for WordPress: a repository for users and their metadata.
 
 ## Installation
 
@@ -36,7 +36,7 @@ $value = $repository->getMeta($userId, 'custom_key', single: true);
 
 ## Documentation
 
-See [docs/ja/components/user/](../../../docs/ja/components/user/) (Japanese) for full documentation.
+See [docs/components/user/](../../../docs/components/user/) for full documentation.
 
 ## License
 

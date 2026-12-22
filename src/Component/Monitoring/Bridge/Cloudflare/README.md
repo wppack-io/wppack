@@ -36,17 +36,22 @@ wafTotal, wafBlocked, wafChallenged, wafManagedChallenge
 
 ## Adaptive Time Resolution
 
-- ≤1 hour: 1-minute
-- ≤6 hours: 5-minute
-- ≤24 hours: 15-minute
-- ≤3 days: 1-hour
-- >3 days: 6-hour
+| Time range | Zone Analytics | WAF Events |
+|---|---|---|
+| ≤6 hours | 1 minute | 5 minutes |
+| ≤12 hours | 15 minutes | 15 minutes |
+| ≤24 hours | 1 hour | 15 minutes |
+| >24 hours | 1 hour | 1 hour |
 
 ## Cloudflare API Token
 
 Requires an API Token with:
 - Account > Account Analytics > Read
 - Zone > Analytics > Read
+
+## Documentation
+
+See [docs/components/monitoring/cloudflare-monitoring.md](../../../../../docs/components/monitoring/cloudflare-monitoring.md) for full documentation.
 
 ## License
 

@@ -1,6 +1,6 @@
 # Site Component
 
-The Site component provides an OOP abstraction for WordPress multisite management, including blog switching, context queries, and site repository operations.
+Multisite management for WordPress (blog switching, context, site queries).
 
 ## Installation
 
@@ -80,4 +80,4 @@ $repository->deleteMeta($blogId, 'custom_key');
 
 ## Documentation
 
-For detailed documentation in Japanese, see [docs/ja/components/site/](../../../docs/ja/components/site/).
+For detailed documentation, see [docs/components/site/](../../../docs/components/site/).

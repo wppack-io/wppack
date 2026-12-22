@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=templating)](https://codecov.io/github/wppack-io/wppack)
 
-A PHP template engine for WordPress with layout inheritance, sections, automatic escaping, and partial includes. Follows the Plates / Symfony PhpEngine pattern with an engine-agnostic interface for future Twig support.
+Template engine for WordPress. Renders PHP templates with layout inheritance, sections, escaping helpers, and partial includes, behind an engine-agnostic interface. For Twig templates, install `wppack/twig-templating`.
 
 ## Installation
 
@@ -31,8 +31,8 @@ $html = $renderer->render('partials/card', [
 
 ```php
 <div class="card">
-    <h3><?= $this->e($title) ?></h3>
-    <p><?= $this->e($body) ?></p>
+    <h3><?= $view->e($title) ?></h3>
+    <p><?= $view->e($body) ?></p>
 </div>
 ```
 
@@ -43,7 +43,7 @@ Layout template (`layouts/base.php`):
 ```php
 <html>
 <body>
-    <?= $this->section('content') ?>
+    <?= $view->section('content') ?>
 </body>
 </html>
 ```
@@ -51,38 +51,40 @@ Layout template (`layouts/base.php`):
 Child template (`pages/about.php`):
 
 ```php
-<?php $this->layout('layouts/base'); ?>
+<?php $view->layout('layouts/base'); ?>
 <article>
-    <h1><?= $this->e($title) ?></h1>
+    <h1><?= $view->e($title) ?></h1>
 </article>
 ```
 
 ### Sections
 
 ```php
-<?php $this->layout('layouts/two-column'); ?>
+<?php $view->layout('layouts/two-column'); ?>
 
-<?php $this->start('sidebar'); ?>
+<?php $view->start('sidebar'); ?>
 <nav>Sidebar content</nav>
-<?php $this->stop(); ?>
+<?php $view->stop(); ?>
 
-<article><?= $this->e($title) ?></article>
+<article><?= $view->e($title) ?></article>
 ```
 
 ### Partial Includes
 
 ```php
-<?= $this->include('partials/card', ['title' => 'Card', 'body' => 'Content']) ?>
+<?= $view->include('partials/card', ['title' => 'Card', 'body' => 'Content']) ?>
 ```
 
 ### Escaping
 
+Output is not escaped automatically. Use `$view->e()`:
+
 ```php
-<?= $this->e($title) ?>                <!-- HTML escape (default) -->
-<?= $this->e($value, 'attr') ?>        <!-- Attribute escape -->
-<?= $this->e($url, 'url') ?>           <!-- URL escape -->
-<?= $this->e($name, 'js') ?>           <!-- JavaScript escape -->
-<?= $this->raw($trustedHtml) ?>        <!-- No escaping -->
+<?= $view->e($title) ?>                <!-- HTML escape (default) -->
+<?= $view->e($value, 'attr') ?>        <!-- Attribute escape -->
+<?= $view->e($url, 'url') ?>           <!-- URL escape -->
+<?= $view->e($name, 'js') ?>           <!-- JavaScript escape -->
+<?= $view->raw($trustedHtml) ?>        <!-- No escaping -->
 ```
 
 ### Template Locator
@@ -144,13 +146,13 @@ self::assertStringContainsString('Test', $html);
 | `PhpRenderer` | PHP template engine with layouts, sections, escaping |
 | `ChainRenderer` | Delegates to first supporting renderer |
 | `TemplateLocator` | Template file resolution (WP themes + custom paths) |
-| `TemplateContext` | Template `$this` context (`e`, `raw`, `layout`, `section`, `start`, `stop`, `include`) |
+| `TemplateContext` | The `$view` object in templates (`e`, `raw`, `layout`, `section`, `start`, `stop`, `include`) |
 | `TemplatePart` | `get_template_part()` wrapper with `capture()` |
 | `TemplatingServiceProvider` | DI registration |
 
 ## Documentation
 
-See [docs/ja/components/templating/](../../../docs/ja/components/templating/) (Japanese) for details.
+See [docs/components/templating/](../../../docs/components/templating/) for details.
 
 ## License
 

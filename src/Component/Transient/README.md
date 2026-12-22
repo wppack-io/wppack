@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=transient)](https://codecov.io/github/wppack-io/wppack)
 
-Object-oriented wrapper for the WordPress Transient API. Provides manager classes for transient operations on single-site and multisite environments.
+WordPress transients wrapper. Provides manager classes for transient operations on single-site and multisite environments.
 
 ## Installation
 
@@ -42,6 +42,8 @@ $siteTransient->delete('network_status');
 
 ### Named Hook Attributes
 
+Provided by `wppack/hook`:
+
 ```php
 use WPPack\Component\Hook\Attribute\Transient\Filter\PreTransientFilter;
 use WPPack\Component\Hook\Attribute\Transient\Action\SetTransientAction;
@@ -65,7 +67,7 @@ final class TransientHooks
 
 ## Documentation
 
-See [docs/ja/components/transient/](../../../docs/ja/components/transient/) (Japanese) for full documentation.
+See [docs/components/transient/](../../../docs/components/transient/) for full documentation.
 
 ## License
 

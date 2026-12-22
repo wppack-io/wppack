@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=feed)](https://codecov.io/github/wppack-io/wppack)
 
-A component for WordPress feed management (RSS 2.0, Atom). Provides `AbstractFeed` + `#[AsFeed]` attribute for custom feed registration, and Named Hook attributes for modifying existing feeds.
+RSS/Atom feed for WordPress. Provides `AbstractFeed` and the `#[AsFeed]` attribute for custom feed registration.
 
 ## Installation
 
@@ -23,6 +23,8 @@ class ProductFeed extends AbstractFeed
 {
     public function render(): void
     {
+        query_posts(['post_type' => 'product', 'posts_per_page' => 20]);
+
         header('Content-Type: application/rss+xml; charset=' . get_option('blog_charset'));
         load_template(ABSPATH . 'wp-includes/feed-rss2.php');
     }
@@ -34,22 +36,26 @@ class ProductFeed extends AbstractFeed
 ```php
 use WPPack\Component\Feed\FeedRegistry;
 
-$registry = new FeedRegistry();
-$registry->register(new ProductFeed());
-$registry->has('products');              // true
-$registry->all();         // ['products' => ProductFeed]
+add_action('init', function (): void {
+    $registry = new FeedRegistry();
+    $registry->register(new ProductFeed()); // Calls add_feed()
+});
 ```
+
+The feed is served at `/feed/products/`. Refresh the rewrite rules after you add a feed.
 
 ### Named Hook Attributes
 
+Provided by `wppack/hook`, for modifying existing feeds:
+
 ```php
-use WPPack\Component\Hook\Attribute\Feed\Action\Rss2HeadAction;
 use WPPack\Component\Hook\Attribute\Feed\Action\Rss2ItemAction;
+use WPPack\Component\Hook\Attribute\Feed\Action\Rss2NsAction;
 use WPPack\Component\Hook\Attribute\Feed\Filter\TheContentFeedFilter;
 
 class FeedCustomizer
 {
-    #[Rss2HeadAction]
+    #[Rss2NsAction]
     public function addCustomNamespace(): void
     {
         echo 'xmlns:custom="http://example.com/custom"' . "\n";
@@ -77,11 +83,9 @@ class FeedCustomizer
 - `#[Rss2HeadAction]` — `rss2_head`
 - `#[Rss2ItemAction]` — `rss2_item`
 - `#[Rss2NsAction]` — `rss2_ns`
-- `#[RssChannelAction]` — `rss_channel`
 - `#[RssItemAction]` — `rss_item`
 - `#[AtomHeadAction]` — `atom_head`
 - `#[AtomEntryAction]` — `atom_entry`
-- `#[CommentFeedRssAction]` — `comment_feed_rss`
 
 **Filter Attributes:**
 - `#[TheContentFeedFilter]` — `the_content_feed`
@@ -89,13 +93,12 @@ class FeedCustomizer
 - `#[TheTitleRssFilter]` — `the_title_rss`
 - `#[BloginfoRssFilter]` — `bloginfo_rss`
 - `#[FeedContentTypeFilter]` — `feed_content_type`
-- `#[FeedLinksExtraFilter]` — `feed_links_extra`
 - `#[FeedLinkFilter]` — `feed_link`
 - `#[SelfLinkFilter]` — `self_link`
 
 ## Documentation
 
-See [docs/ja/components/feed/](../../../docs/ja/components/feed/) (Japanese) for full documentation.
+See [docs/components/feed/](../../../docs/components/feed/) for full documentation.
 
 ## License
 

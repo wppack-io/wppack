@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=elasticache_auth)](https://codecov.io/github/wppack-io/wppack)
 
-AWS ElastiCache IAM authentication bridge for WPPack Cache.
+AWS ElastiCache IAM authentication for WPPack Cache.
 
 ## Installation
 
@@ -66,16 +66,22 @@ define('WPPACK_CACHE_OPTIONS', [
 3. Tokens are valid for 15 minutes
 4. A new token is generated on each connection (per PHP-FPM request)
 
+Options 1 and 2 read the cache name from the endpoint, so use the `...cache.amazonaws.com` host name that AWS shows.
+
 ## AWS Credentials
 
 The generator uses `async-aws/core`'s default credential chain:
 
 1. Environment variables (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`)
 2. Web identity token (EKS IRSA)
-3. SSO credentials
-4. Shared credentials file (`~/.aws/credentials`)
+3. Shared credentials file (`~/.aws/credentials`)
+4. SSO credentials (needs `async-aws/sso`)
 5. ECS container credentials
 6. EC2 instance metadata (instance profile)
+
+## Documentation
+
+See [docs/components/cache/elasticache-auth.md](../../../../../docs/components/cache/elasticache-auth.md) for full documentation.
 
 ## License
 

@@ -12,7 +12,9 @@ composer require wppack/passkey-security
 
 - PHP 8.2+
 - `wppack/security` ^1.0
-- `web-auth/webauthn-lib` ^5.2
+- `web-auth/webauthn-lib` ^5.3
+
+For a ready-made login, install `wppack/passkey-login-plugin`. This package does not create the credentials table itself.
 
 ## Features
 
@@ -22,6 +24,10 @@ composer require wppack/passkey-security
 - Backup eligible (Synced) vs Device-bound classification
 - Signature counter validation for clone detection
 - Challenge management via WordPress Transient API
+
+## Documentation
+
+See [docs/components/security/passkey-security.md](../../../../../docs/components/security/passkey-security.md) for full documentation.
 
 ## License
 

@@ -14,7 +14,7 @@ composer require wppack/apcu-cache
 
 - PHP 8.2+
 - `ext-apcu`
-- `wppack/cache` ^0.1
+- `wppack/cache` ^1.0
 - APCu enabled in php.ini (`apc.enabled=1`)
 
 ## DSN Format
@@ -41,6 +41,10 @@ apc.enable_cli=1
 
 ## Limitations
 
-- **Local only**: APCu is per-process shared memory. Cache is not shared across servers.
-- **CLI mode**: Separate cache store from web requests unless `apc.enable_cli=1` is set.
+- **Local only**: APCu uses the shared memory of the PHP processes on one server. The cache is not shared across servers.
+- **CLI mode**: Each CLI process has its own cache store, separate from web requests.
 - **No persistence**: Cache is lost on PHP restart.
+
+## Documentation
+
+See [docs/components/cache/apcu-cache.md](../../../../../docs/components/cache/apcu-cache.md) for full documentation.

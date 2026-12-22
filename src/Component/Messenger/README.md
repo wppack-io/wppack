@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=messenger)](https://codecov.io/github/wppack-io/wppack)
 
-Async message bus for WordPress with SQS/Lambda support.
+Transport-agnostic messaging bus for WordPress.
 
 ## Installation
 
@@ -15,9 +15,6 @@ composer require wppack/messenger
 ### Define Messages
 
 ```php
-use WPPack\Component\Messenger\Attribute\AsMessage;
-
-#[AsMessage]
 final readonly class SendEmailMessage
 {
     public function __construct(
@@ -29,6 +26,8 @@ final readonly class SendEmailMessage
 ```
 
 ### Define Handlers
+
+`RegisterMessageHandlersPass` registers them in the DI container:
 
 ```php
 use WPPack\Component\Messenger\Attribute\AsMessageHandler;
@@ -46,6 +45,16 @@ final class SendEmailMessageHandler
 ### Dispatch Messages
 
 ```php
+use WPPack\Component\Messenger\Handler\HandlerLocator;
+use WPPack\Component\Messenger\MessageBus;
+use WPPack\Component\Messenger\Middleware\HandleMessageMiddleware;
+
+$messageBus = new MessageBus([
+    new HandleMessageMiddleware(new HandlerLocator([
+        SendEmailMessage::class => [new SendEmailMessageHandler()],
+    ])),
+]);
+
 $messageBus->dispatch(new SendEmailMessage(
     userId: 123,
     subject: 'Welcome!',
@@ -56,18 +65,18 @@ $messageBus->dispatch(new SendEmailMessage(
 ### Envelope & Stamps
 
 ```php
-use WPPack\Component\Messenger\Envelope;
 use WPPack\Component\Messenger\Stamp\DelayStamp;
+use WPPack\Component\Messenger\Stamp\TransportStamp;
 
-$messageBus->dispatch(new Envelope(
+$messageBus->dispatch(
     new SendEmailMessage(userId: 123, subject: 'Reminder', body: '...'),
-    stamps: [new DelayStamp(seconds: 300)],
-));
+    [new TransportStamp('sqs'), new DelayStamp(delayInMilliseconds: 300_000)],
+);
 ```
 
 ## Architecture
 
-Messages are dispatched to SQS, then consumed by Lambda (Bref) workers that bootstrap WordPress and execute the appropriate handler.
+Messages with a `TransportStamp` are sent to that transport; all others are handled immediately in the current process. With `wppack/sqs-messenger`, messages go to SQS and are consumed by Lambda (Bref) workers that bootstrap WordPress and run the handler.
 
 ## Testing
 
@@ -75,13 +84,13 @@ Messages are dispatched to SQS, then consumed by Lambda (Bref) workers that boot
 use WPPack\Component\Messenger\Test\TestMessageBus;
 
 $testBus = new TestMessageBus();
-$testBus->dispatch(new SendEmailMessage(...));
-$testBus->assertDispatched(SendEmailMessage::class);
+$testBus->dispatch(new SendEmailMessage(userId: 1, subject: 'Hi', body: '...'));
+$testBus->getDispatchedMessages(); // [SendEmailMessage]
 ```
 
 ## Documentation
 
-See [docs/ja/components/messenger/](../../../docs/ja/components/messenger/) (Japanese) for full documentation.
+See [docs/components/messenger/](../../../docs/components/messenger/) for full documentation.
 
 ## License
 

@@ -42,11 +42,11 @@ When used with the `db.php` drop-in, WordPress MySQL queries are automatically t
 
 Key translations: `NOW()` → `datetime('now')`, `AUTO_INCREMENT` → `AUTOINCREMENT`, `BIGINT` → `INTEGER`, `VARCHAR` → `TEXT`, `DATETIME` → `TEXT`, `LIMIT offset,count` → `LIMIT count OFFSET offset`, `INSERT IGNORE` → `INSERT OR IGNORE`, `ON DUPLICATE KEY UPDATE` → `ON CONFLICT DO UPDATE SET`.
 
-String literals are never transformed (guaranteed by `TokenType::String` detection). See the [Database component documentation](../../../../../docs/ja/components/database/README.md) (Japanese) for the full conversion reference.
+String literals are never transformed (guaranteed by `TokenType::String` detection). See the [Database component documentation](../../../../../docs/components/database/README.md) for the full conversion reference.
 
 ### User-Defined Functions
 
-15 MySQL-compatible functions are registered as SQLite UDFs via `SqliteDriver::registerFunctions()` — the translator prefers native SQLite functions first and only falls back to UDFs when no structural rewrite exists (keeping the query optimizer aware of indexes where possible):
+44 MySQL-compatible functions are registered as SQLite UDFs when the driver connects. The translator prefers native SQLite functions and only falls back to UDFs when no structural rewrite exists (keeping the query optimizer aware of indexes where possible). Examples:
 
 - `REGEXP(pattern, value)` — PHP `preg_match` based
 - `CONCAT(a, b, ...)` — string concatenation (NULL → empty)
@@ -58,7 +58,10 @@ String literals are never transformed (guaranteed by `TokenType::String` detecti
 - `UNHEX(hex)` — `hex2bin` hex string decoder
 - `FROM_BASE64(str)` / `TO_BASE64(str)` — Base64 codec
 - `INET_ATON(ip)` / `INET_NTOA(num)` — IPv4 ↔ integer
+- `DATE_FORMAT`, `DATEDIFF`, `TIMESTAMPDIFF`, `CONVERT_TZ`, `WEEK` — date and time
 - `GET_LOCK(name, timeout)` / `RELEASE_LOCK(name)` / `IS_FREE_LOCK(name)` — reentrant named locks backed by a `_wppack_locks` table, not a dummy `return 1`
+
+See [docs/components/database/sqlite-database.md](../../../../../docs/components/database/sqlite-database.md) for the full list.
 
 ## License
 

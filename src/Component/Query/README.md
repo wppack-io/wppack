@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=query)](https://codecov.io/github/wppack-io/wppack)
 
-A type-safe, fluent query builder for WordPress native queries (`WP_Query`, `WP_User_Query`, `WP_Term_Query`).
+Query builder for WordPress: a type-safe, fluent wrapper around the native queries (`WP_Query`, `WP_User_Query`, `WP_Term_Query`).
 
 ## Installation
 
@@ -49,11 +49,11 @@ class ProductService
 
 - **DI First** -- Inject `QueryFactory` via constructor
 - **Unified `where()` API** -- All conditions (standard fields, meta, taxonomy) via `where()` / `andWhere()` / `orWhere()`
-- **WQL (WordPress Query Language)** -- Express compound conditions in a single string with `where('(m.a = :a OR m.b = :b) AND m.c = :c')`
+- **WQL (WordPress Query Language)** -- Combine conditions with `AND` in a single string: `where('m.a = :a AND m.b = :b')`. For OR conditions, use `orWhere()`
 - **Prefix Routing** -- Each builder maps prefixes to the appropriate query type
 - **Doctrine-compatible API** -- `setParameter()`, `setParameters()`, `setMaxResults()`, `setFirstResult()`
 - **Execution Methods** -- `get()`, `first()`, `getIds()`, `count()`, `exists()`
-- **Named Hook Attributes** -- `PreGetPostsAction`, `PostsWhereFilter`, etc.
+- **Named Hook Attributes** -- `PreGetPostsAction`, `PostsWhereFilter`, etc. (provided by `wppack/hook`)
 
 ## Prefix Reference
 
@@ -143,10 +143,17 @@ $builder
     ->andWhere('m.featured = :feat')
     ->setParameters(['tax' => 'category', 'feat' => true]);
 
+// (featured OR on sale) AND in stock
+$builder
+    ->where('m.stock:numeric > :min')
+    ->orWhere('m.featured = :feat')
+    ->orWhere('m.on_sale = :sale')
+    ->setParameters(['min' => 0, 'feat' => true, 'sale' => true]);
+
 // Pagination (Doctrine-compatible)
 $builder->setMaxResults(10)->setFirstResult(20);
 ```
 
 ## Documentation
 
-For details, see [docs/ja/components/query/](../../../docs/ja/components/query/) (Japanese).
+For details, see [docs/components/query/](../../../docs/components/query/).

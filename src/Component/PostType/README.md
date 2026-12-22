@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=post_type)](https://codecov.io/github/wppack-io/wppack)
 
-Custom post type and meta registration for WordPress.
+Custom post type management for WordPress: a repository for posts and their metadata. Register post types with `register_post_type()` of WordPress.
 
 ## Installation
 
@@ -33,7 +33,7 @@ $value = $repository->getMeta($postId, 'custom_key', single: true);
 
 ## Documentation
 
-See [docs/ja/components/post-type/](../../../docs/ja/components/post-type/) (Japanese) for full documentation.
+See [docs/components/post-type/](../../../docs/components/post-type/) for full documentation.
 
 ## License
 

@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=security)](https://codecov.io/github/wppack-io/wppack)
 
-A component that provides a pluggable authentication and authorization framework on WordPress. Supports request-based authentication via the Authenticator pattern, value-object representation of authentication requirements through Passport/Badge, and Voter-based authorization checks.
+Authentication and authorization framework for WordPress. Supports request-based authentication via the Authenticator pattern, Passport / Badge value objects, and Voter-based authorization checks.
 
 ## Installation
 
@@ -17,13 +17,19 @@ composer require wppack/security
 Authenticate requests using the Authenticator pattern:
 
 ```php
+use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Security\Authentication\AuthenticatorInterface;
-use WPPack\Component\Security\Authentication\Passport\Passport;
-use WPPack\Component\Security\Authentication\Passport\Badge\UserBadge;
 use WPPack\Component\Security\Authentication\Passport\Badge\CredentialsBadge;
+use WPPack\Component\Security\Authentication\Passport\Badge\UserBadge;
+use WPPack\Component\Security\Authentication\Passport\Passport;
+use WPPack\Component\Security\Authentication\Provider\UserProviderInterface;
 
 final class MyAuthenticator implements AuthenticatorInterface
 {
+    public function __construct(
+        private readonly UserProviderInterface $userProvider,
+    ) {}
+
     public function supports(Request $request): bool
     {
         return $request->isMethod('POST')
@@ -33,11 +39,14 @@ final class MyAuthenticator implements AuthenticatorInterface
     public function authenticate(Request $request): Passport
     {
         return new Passport(
-            new UserBadge($request->post->getString('email')),
+            new UserBadge(
+                $request->post->getString('email'),
+                $this->userProvider->loadUserByIdentifier(...),
+            ),
             new CredentialsBadge($request->post->getString('password')),
         );
     }
-    // ...
+    // createToken(), onAuthenticationSuccess(), onAuthenticationFailure()
 }
 ```
 
@@ -56,6 +65,8 @@ if ($security->isGranted('ROLE_ADMINISTRATOR')) {
 ```
 
 ### Named Hook Attributes
+
+Provided by `wppack/hook`:
 
 ```php
 use WPPack\Component\Hook\Attribute\Security\Action\WpLoginAction;
@@ -89,7 +100,7 @@ if ($security->isGranted('ROLE_SUPER_ADMIN')) {
 }
 
 // Get the blog ID at the time of authentication from the token
-$blogId = $security->getToken()->getBlogId();
+$blogId = $authenticationManager->getToken()?->getBlogId();
 ```
 
 ### #[CurrentUser] Value Resolver
@@ -107,20 +118,21 @@ $argumentResolver = new ArgumentResolver([
 ]);
 ```
 
-This enables parameter injection in Admin, DashboardWidget, Setting, and Widget components:
+Routing controllers use this `ArgumentResolver` when you pass it to `RouteRegistry`. The Ajax and Rest components support `#[CurrentUser]` in handler methods without it:
 
 ```php
 use WPPack\Component\Security\Attribute\CurrentUser;
 
-public function __invoke(#[CurrentUser] \WP_User $user): string
+#[RestRoute('/me', methods: HttpMethod::GET)]
+public function me(#[CurrentUser] \WP_User $user): JsonResponse
 {
-    return 'Hello, ' . esc_html($user->display_name);
+    return new JsonResponse(['name' => $user->display_name]);
 }
 ```
 
 ## Documentation
 
-For details, see [docs/ja/components/security/](../../../docs/ja/components/security/) (Japanese).
+For details, see [docs/components/security/](../../../docs/components/security/).
 
 ## Resources
 

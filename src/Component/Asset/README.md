@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=asset)](https://codecov.io/github/wppack-io/wppack)
 
-Object-oriented wrapper for the WordPress Script and Style APIs. Provides DI-friendly asset management.
+Asset management (scripts and styles) for WordPress. An object-oriented, DI-friendly wrapper for the WordPress script and style APIs.
 
 ## Installation
 
@@ -34,6 +34,8 @@ if ($asset->scriptIs('jquery', 'enqueued')) {
 
 ## Named Hook Attributes
 
+Provided by `wppack/hook`:
+
 ```php
 use WPPack\Component\Asset\AssetManager;
 use WPPack\Component\Hook\Attribute\Admin\Action\AdminEnqueueScriptsAction;
@@ -54,7 +56,7 @@ final class AdminAssetSubscriber
 
 ## Documentation
 
-See [docs/ja/components/asset/](../../../docs/ja/components/asset/) (Japanese) for full documentation.
+See [docs/components/asset/](../../../docs/components/asset/) for full documentation.
 
 ## License
 

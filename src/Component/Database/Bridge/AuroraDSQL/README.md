@@ -152,6 +152,10 @@ tests run when `WPPACK_TEST_DSQL_DSN` is set. IAM authentication and the
 - [Differences from PostgreSQL](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-migration-guide.html#working-with-postgresql-compatibility-unsupported-limitations)
 - [Concurrency control (OCC)](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-concurrency-control.html)
 
+## Documentation
+
+See [docs/components/database/aurora-dsql-database.md](../../../../../docs/components/database/aurora-dsql-database.md) for full documentation.
+
 ## License
 
 MIT

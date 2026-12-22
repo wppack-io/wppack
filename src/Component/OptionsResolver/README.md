@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=options_resolver)](https://codecov.io/github/wppack-io/wppack)
 
-An OptionsResolver for WordPress. Extends Symfony OptionsResolver to automatically cast values from strings when a single type (`'int'`, `'float'`, `'bool'`) is specified via `setAllowedTypes()`.
+WordPress-aware options resolver extending Symfony OptionsResolver. Casts string values automatically when a single type (`'int'`, `'float'`, `'bool'`) is specified via `setAllowedTypes()`.
 
 ## Installation
 
@@ -59,7 +59,11 @@ When multiple types are specified as an array (e.g., `['int', 'string']`), autom
 
 ## Integration with the Shortcode Component
 
-When used in combination with the `wppack/shortcode` component, you can declaratively define attributes using the `configureAttributes()` method. See the [Shortcode documentation](../../../docs/ja/components/shortcode/) (Japanese) for details.
+When used in combination with the `wppack/shortcode` component, you can declaratively define attributes using the `configureAttributes()` method. See the [Shortcode documentation](../../../docs/components/shortcode/) for details.
+
+## Documentation
+
+See [docs/components/options-resolver/](../../../docs/components/options-resolver/) for full documentation.
 
 ## License
 

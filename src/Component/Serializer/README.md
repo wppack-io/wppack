@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=serializer)](https://codecov.io/github/wppack-io/wppack)
 
-Object serialization with normalizer chain for WPPack.
+Object serialization with normalizer chain.
 
 ## Installation
 
@@ -63,4 +63,4 @@ Follows Symfony Serializer's normalizer + encoder chain pattern:
 
 ## Further Reading
 
-See [docs/ja/components/serializer/](../../../docs/ja/components/serializer/) (Japanese) for the full reference and custom normalizer guide.
+See [docs/components/serializer/](../../../docs/components/serializer/) for the full reference and custom normalizer guide.

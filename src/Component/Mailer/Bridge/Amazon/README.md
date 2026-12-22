@@ -17,11 +17,15 @@ composer require wppack/amazon-mailer
 define('MAILER_DSN', 'ses://ACCESS_KEY:SECRET_KEY@default?region=ap-northeast-1');
 ```
 
+URL-encode the keys. Without keys (`ses://default?region=...`), the standard AWS credentials are used.
+
+Pass the DSN to the mailer: `new Mailer(MAILER_DSN)`.
+
 | DSN | Transport | Method |
 |-----|-----------|--------|
-| `ses://` | SesTransport | Raw MIME delivery (recommended) |
-| `ses+https://` | SesTransport | Alias for `ses://` |
-| `ses+api://` | SesApiTransport | Structured API delivery |
+| `ses://` | SesApiTransport | Structured API delivery (recommended) |
+| `ses+api://` | SesApiTransport | Same as `ses://` |
+| `ses+https://` | SesHttpTransport | Raw MIME delivery (keeps custom headers) |
 | `ses+smtp://` | SesSmtpTransport | SMTP connection |
 | `ses+smtps://` | SesSmtpTransport | SMTP SSL (port 465) |
 
@@ -32,7 +36,7 @@ define('MAILER_DSN', 'ses://ACCESS_KEY:SECRET_KEY@default?region=ap-northeast-1'
 
 ## Documentation
 
-For details, see [docs/ja/components/mailer/amazon-mailer.md](../../../../../docs/ja/components/mailer/amazon-mailer.md) (Japanese).
+For details, see [docs/components/mailer/amazon-mailer.md](../../../../../docs/components/mailer/amazon-mailer.md).
 
 ## Resources
 

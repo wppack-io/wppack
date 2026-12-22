@@ -1,6 +1,6 @@
 # WPPack Handler
 
-A modern PHP request handler for WordPress. Provides intelligent request routing, static file serving, and comprehensive security features. Designed as a front controller similar to Symfony's `index.php`.
+Modern PHP request handler for WordPress with intelligent routing and multi-platform support: static file serving, security checks, and AWS Lambda.
 
 ## Installation
 
@@ -22,7 +22,7 @@ if ($result !== null) {
 }
 ```
 
-For PHP built-in server (`php -S`), the router script should return `false` to delegate static file serving to the server:
+For the PHP built-in server (`php -S`), the router script returns `false` to delegate static files to the server. `run()` returns `null` both then and after it has sent a response of its own (a redirect or an error), so check the status code:
 
 ```php
 // web/handler.php
@@ -43,14 +43,14 @@ if ($result !== null) {
     return true;
 }
 
-return false;
+return http_response_code() !== 200;
 ```
 
 ## Features
 
 - **Front Controller Pattern** — Single entry point manages the full request lifecycle
 - **Intelligent Routing** — Automatic handling of WordPress requests, static files, PHP files, and directories
-- **Security First** — Built-in protection against directory traversal, null bytes, symlink escapes, and sensitive file access
+- **Security First** — Built-in protection against directory traversal, null bytes, and sensitive file access
 - **Multisite Support** — URL rewriting for WordPress Multisite subdirectory installations
 - **CLI Server Optimized** — Delegates static files to PHP built-in server for direct serving
 - **AWS Lambda Ready** — Automatic environment detection and `/tmp` directory setup
@@ -63,7 +63,6 @@ return false;
 ```php
 use WPPack\Component\Handler\Configuration;
 use WPPack\Component\Handler\Handler;
-use WPPack\Component\HttpFoundation\Request;
 
 $config = new Configuration([
     'web_root'        => __DIR__,
@@ -85,13 +84,13 @@ if ($result !== null) {
 |--------|------|---------|-------------|
 | `web_root` | `string` | `getcwd()` | Web root directory |
 | `wordpress_index` | `string` | `'/index.php'` | WordPress entry point |
-| `wp_directory` | `string` | `'/wp'` | WordPress core directory |
+| `wp_directory` | `string` | `'/wp'` | WordPress core directory (not read by the built-in processors) |
 | `index_files` | `string[]` | `['index.php', 'index.html', 'index.htm']` | Directory index files |
 | `multisite` | `bool\|array` | `false` | Multisite configuration |
 | `lambda` | `bool\|array` | auto-detect | Lambda environment |
 | `security.allow_directory_listing` | `bool` | `false` | Allow directory listing |
-| `security.check_symlinks` | `bool` | `true` | Validate symlinks |
-| `security.blocked_patterns` | `string[]` | *(see below)* | Blocked URL regex patterns |
+| `security.check_symlinks` | `bool` | `true` | Resolve the real path of files when validating them. Symlinks inside the web root are followed |
+| `security.blocked_patterns` | `string[]` | *(see below)* | Blocked URL regex patterns (replaces the defaults) |
 
 ### Default Blocked Patterns
 
@@ -107,7 +106,7 @@ Requests are processed through this chain in order:
 2. **MultisiteProcessor** — Rewrites multisite URLs
 3. **TrailingSlashProcessor** — Redirects directories to include trailing slash
 4. **DirectoryProcessor** — Resolves directory requests to index files
-5. **StaticFileProcessor** — Serves static files with correct MIME types
+5. **StaticFileProcessor** — Serves static files, or delegates them to the PHP built-in server
 6. **PhpFileProcessor** — Handles direct PHP file requests
 7. **WordPressProcessor** — Falls back to WordPress `index.php`
 
@@ -115,6 +114,7 @@ Requests are processed through this chain in order:
 
 ```php
 use WPPack\Component\Handler\Configuration;
+use WPPack\Component\Handler\Handler;
 use WPPack\Component\Handler\Processor\ProcessorInterface;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\HttpFoundation\Response;
@@ -132,9 +132,9 @@ class MaintenanceProcessor implements ProcessorInterface
 }
 
 $handler = new Handler($config);
-$handler->addProcessor(new MaintenanceProcessor(), priority: 1);
+$handler->addProcessor(new MaintenanceProcessor(), priority: 1); // Position in the chain, from 0
 
-$result = $handler->run($request);
+$result = $handler->run();
 if ($result !== null) {
     require $result;
 }
@@ -151,5 +151,5 @@ When `wppack/kernel` is installed, Handler automatically pre-configures the Kern
 
 ## Resources
 
-- [Documentation](../../../docs/ja/components/handler/) (Japanese)
+- [Documentation](../../../docs/components/handler/)
 - [Report Issues](https://github.com/wppack-io/wppack/issues)

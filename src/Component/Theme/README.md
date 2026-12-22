@@ -2,12 +2,15 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=theme)](https://codecov.io/github/wppack-io/wppack)
 
-Named hook attributes for WordPress theme-related hooks including assets, template output, customizer, and filters.
+Theme development framework for WordPress.
+
+> [!NOTE]
+> This package has no classes of its own. The attributes for theme-related hooks are in the Hook component (`wppack/hook`). For theme bootstrapping, use `AbstractTheme` of [`wppack/kernel`](../Kernel/).
 
 ## Installation
 
 ```bash
-composer require wppack/theme
+composer require wppack/theme wppack/hook
 ```
 
 ## Usage
@@ -66,7 +69,7 @@ final class ThemeBodyClass
 
 ## Documentation
 
-See [docs/ja/components/theme/](../../../docs/ja/components/theme/) (Japanese) for full documentation.
+See [docs/components/theme/](../../../docs/components/theme/) for full documentation.
 
 ## License
 

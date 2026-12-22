@@ -14,14 +14,17 @@ composer require wppack/azure-mailer
 
 ```php
 // wp-config.php
-define('MAILER_DSN', 'azure://my-resource.communication.azure.com:ACCESS_KEY@default');
+define('MAILER_DSN', 'azure://my-resource:ACCESS_KEY@default');
 ```
+
+The user is the resource name (`my-resource` for `my-resource.communication.azure.com`). URL-encode the access key.
+
+Pass the DSN to the mailer: `new Mailer(MAILER_DSN)`.
 
 | DSN | Transport | Method |
 |-----|-----------|--------|
-| `azure://` | AzureTransport | REST API delivery (recommended) |
-| `azure+https://` | AzureTransport | Alias for `azure://` |
-| `azure+api://` | AzureApiTransport | Structured API delivery |
+| `azure://` | AzureApiTransport | REST API delivery |
+| `azure+api://` | AzureApiTransport | Same as `azure://` |
 
 No external SDK required. Azure REST API calls are made via `wppack/http-client`.
 
@@ -32,7 +35,7 @@ No external SDK required. Azure REST API calls are made via `wppack/http-client`
 
 ## Documentation
 
-For details, see [docs/ja/components/mailer/azure-mailer.md](../../../../../docs/ja/components/mailer/azure-mailer.md) (Japanese).
+For details, see [docs/components/mailer/azure-mailer.md](../../../../../docs/components/mailer/azure-mailer.md).
 
 ## Resources
 

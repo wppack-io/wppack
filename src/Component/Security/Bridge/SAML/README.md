@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=saml_security)](https://codecov.io/github/wppack-io/wppack)
 
-SAML 2.0 Service Provider (SP) authentication bridge for WPPack Security. Wraps `onelogin/php-saml` to integrate external IdP (Okta, Azure AD, Google Workspace, etc.) SSO authentication with the WPPack Security component.
+SAML 2.0 SP authentication for WPPack Security. Wraps `litesaml/lightsaml` to integrate SSO with an external IdP (Okta, Azure AD, Google Workspace, etc.).
 
 ## Installation
 
@@ -35,34 +35,49 @@ $configuration = new SamlConfiguration($idpSettings, $spSettings);
 
 ## Usage
 
+For a ready-made setup with a settings screen, install `wppack/saml-login-plugin`.
+
 ### SP-Initiated SSO
 
 ```php
-use WPPack\Component\Security\Bridge\SAML\SamlEntryPoint;
+use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Security\AuthenticationSession;
 use WPPack\Component\Security\Bridge\SAML\Factory\SamlAuthFactory;
+use WPPack\Component\Security\Bridge\SAML\SamlEntryPoint;
+use WPPack\Component\Security\Bridge\SAML\Session\SamlMessageStore;
 
 $factory = new SamlAuthFactory($configuration);
-$entryPoint = new SamlEntryPoint($factory);
+$messageStore = new SamlMessageStore();
 
-// Redirect to IdP
+$entryPoint = new SamlEntryPoint(
+    authFactory: $factory,
+    authSession: new AuthenticationSession(),
+    request: Request::createFromGlobals(),
+    messageStore: $messageStore,
+);
+
+// Redirect to IdP (does not return)
 $entryPoint->start(returnTo: admin_url());
-
-// Get login URL only
-$loginUrl = $entryPoint->getLoginUrl();
 ```
 
 ### Assertion Consumer Service (ACS)
 
 ```php
 use WPPack\Component\Security\Bridge\SAML\SamlAuthenticator;
+use WPPack\Component\Site\BlogContext;
 
 $authenticator = new SamlAuthenticator(
     authFactory: $factory,
-    userResolver: $userResolver,
+    userResolver: $userResolver, // see User Resolution
     dispatcher: $eventDispatcher,
+    blogContext: new BlogContext(),
+    messageStore: $messageStore,
     acsPath: '/saml/acs',
+    entryPoint: $entryPoint, // restarts IdP-initiated logins as SP-initiated ones
 );
 ```
+
+Add it to `AuthenticationManager`, and assign `SamlAcsController` to the ACS route.
 
 ### SP Metadata
 
@@ -112,25 +127,25 @@ $logoutHandler->initiateLogout($nameId, $sessionIndex);
 ## User Resolution (JIT Provisioning)
 
 ```php
+use WPPack\Component\Sanitizer\Sanitizer;
 use WPPack\Component\Security\Bridge\SAML\UserResolution\SamlUserResolver;
+use WPPack\Component\User\UserRepository;
 
 $userResolver = new SamlUserResolver(
+    userRepository: new UserRepository(),
+    sanitizer: new Sanitizer(),
     autoProvision: true,
-    defaultRole: 'subscriber',
     emailAttribute: 'email',
     firstNameAttribute: 'firstName',
     lastNameAttribute: 'lastName',
-    roleMapping: [
-        'Admin' => 'administrator',
-        'Editor' => 'editor',
-    ],
-    roleAttribute: 'groups',
 );
 ```
 
+Roles are not mapped from SAML attributes. Use `wppack/role-provisioning-plugin`, or set the role in a listener of `SamlUserAttributesMappedEvent`.
+
 ## Multisite Support
 
-### Cross-Site SSO
+Pass a `CrossSiteRedirector` as the `crossSiteRedirector` argument of `SamlAuthenticator` to share one ACS URL across the sites of a network:
 
 ```php
 use WPPack\Component\Security\Bridge\SAML\Multisite\CrossSiteRedirector;
@@ -138,23 +153,16 @@ use WPPack\Component\Security\Bridge\SAML\Multisite\CrossSiteRedirector;
 $redirector = new CrossSiteRedirector(
     allowedHosts: ['site-a.example.com', 'site-b.example.com'],
 );
-
-$authenticator = new SamlAuthenticator(
-    authFactory: $factory,
-    userResolver: $userResolver,
-    dispatcher: $eventDispatcher,
-    crossSiteRedirector: $redirector,
-);
 ```
 
 ## Dependencies
 
 - `wppack/security` ^1.0
-- `onelogin/php-saml` ^4.0
+- `litesaml/lightsaml` ^4.0
 
 ## Documentation
 
-See [docs/ja/components/security/saml-security.md](../../../../../docs/ja/components/security/saml-security.md) (Japanese) for full documentation.
+See [docs/components/security/saml-security.md](../../../../../docs/components/security/saml-security.md) for full documentation.
 
 ## Resources
 

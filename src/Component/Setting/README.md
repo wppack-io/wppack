@@ -2,16 +2,34 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=setting)](https://codecov.io/github/wppack-io/wppack)
 
-**Package:** `wppack/setting`
-**Namespace:** `WPPack\Component\Setting\`
-**Category:** Admin
-
-A component for working with the WordPress Settings API using modern PHP. Provides attribute-based settings page definition and Named Hook attributes.
+Settings management for WordPress. Settings pages, sections and fields of the WordPress Settings API are defined in a class with the `#[AsSettingsPage]` attribute.
 
 ## Installation
 
 ```bash
 composer require wppack/setting
+```
+
+## Usage
+
+```php
+use WPPack\Component\Setting\AbstractSettingsPage;
+use WPPack\Component\Setting\Attribute\AsSettingsPage;
+use WPPack\Component\Setting\SettingsConfigurator;
+use WPPack\Component\Setting\SettingsRegistry;
+
+#[AsSettingsPage(slug: 'my-plugin', label: 'My Plugin Settings', optionName: 'my_plugin_options')]
+final class MyPluginSettings extends AbstractSettingsPage
+{
+    protected function configure(SettingsConfigurator $settings): void
+    {
+        $settings->section('general', 'General')
+            ->text('api_key', 'API Key')
+            ->checkbox('debug', 'Debug Mode');
+    }
+}
+
+(new SettingsRegistry())->register(new MyPluginSettings());
 ```
 
 ## Key Classes
@@ -24,8 +42,8 @@ composer require wppack/setting
 | `SectionDefinition` | Section definition |
 | `FieldDefinition` | Field definition (value object) |
 | `ValidationContext` | Notification for validation errors, warnings, and info |
-| `SettingsRegistry` | Auto-registration registry for settings pages |
+| `SettingsRegistry` | Registry that registers settings pages |
 
 ## Documentation
 
-See [docs/ja/components/setting/](../../../docs/ja/components/setting/) (Japanese) for details.
+See [docs/components/setting/](../../../docs/components/setting/) for details.

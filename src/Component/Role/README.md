@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=role)](https://codecov.io/github/wppack-io/wppack)
 
-User role and capability management for WordPress.
+User role management for WordPress.
 
 Provides attribute-based role definitions (`#[AsRole]`), role synchronization (`RoleManager`), and authorization checking (`#[IsGranted]`, `IsGrantedChecker`).
 
@@ -35,7 +35,7 @@ final class ProductController {}
 
 ## Documentation
 
-See [docs/ja/components/role/](../../../docs/ja/components/role/) (Japanese) for full documentation.
+See [docs/components/role/](../../../docs/components/role/) for full documentation.
 
 ## License
 
