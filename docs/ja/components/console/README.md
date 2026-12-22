@@ -268,8 +268,7 @@ public function boot(Container $container): void
 }
 ```
 
-> [!WARNING]
-> `RegisterCommandsPass` は、1つのコンテナに一度だけ追加してください。二度実行されると、`CommandRegistry` の生成時に `LogicException` がスローされます。
+複数のプラグインが `RegisterCommandsPass` を追加しても、コマンドは一度だけ登録されます。
 
 ### タグベースの登録
 

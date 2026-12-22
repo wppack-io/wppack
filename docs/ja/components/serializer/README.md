@@ -152,7 +152,6 @@ $message = $normalizer->denormalize(['content' => 'hello', 'userId' => 42], MyMe
 - コンストラクタの引数にないプロパティの値は復元されません。コンストラクタのないクラスは、初期状態のインスタンスになります。
 - 必須の引数に対応する値がない場合は `NotNormalizableValueException` をスローします。
 - 配列の中のオブジェクトは配列のまま渡されます。型が復元されるのは、引数の型宣言がクラスの場合だけです。
-- 引数の型が int-backed enum の場合は復元できず、`\TypeError` になります。string-backed enum は復元できます。
 
 #### DateTimeNormalizer
 

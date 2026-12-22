@@ -45,7 +45,15 @@ class HttpClient implements ClientInterface
             'body' => (string) $request->getBody(),
         ];
 
+        $address = $request->getUri()->getHost() . ($request->getUri()->getPort() !== null ? ':' . $request->getUri()->getPort() : '');
+
         foreach ($request->getHeaders() as $name => $values) {
+            // WordPress adds it from the URL. A Host header it is given is
+            // sent to the other host as well when the server redirects.
+            if (strtolower($name) === 'host' && $values === [$address]) {
+                continue;
+            }
+
             $args['headers'][$name] = implode(', ', $values);
         }
 

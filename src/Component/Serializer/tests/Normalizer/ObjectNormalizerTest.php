@@ -17,9 +17,11 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Serializer\Exception\NotNormalizableValueException;
+use WPPack\Component\Serializer\Normalizer\BackedEnumNormalizer;
 use WPPack\Component\Serializer\Normalizer\DateTimeNormalizer;
 use WPPack\Component\Serializer\Normalizer\ObjectNormalizer;
 use WPPack\Component\Serializer\Serializer;
+use WPPack\Component\Serializer\Tests\Fixtures\DummyIntEnum;
 use WPPack\Component\Serializer\Tests\Fixtures\DummyObject;
 use WPPack\Component\Serializer\Tests\Fixtures\NestedObject;
 use WPPack\Component\Serializer\Tests\Fixtures\NoConstructorObject;
@@ -408,4 +410,15 @@ final readonly class DefaultValueObject
         public string $name = 'default',
         public int $value = 0,
     ) {}
+
+    #[Test]
+    public function intBackedEnumArgument(): void
+    {
+        $object = new class (DummyIntEnum::cases()[0]) {
+            public function __construct(public readonly DummyIntEnum $value) {}
+        };
+        $serializer = new Serializer([new BackedEnumNormalizer(), new ObjectNormalizer()], []);
+
+        self::assertSame($object->value, $serializer->denormalize($serializer->normalize($object), $object::class)->value);
+    }
 }

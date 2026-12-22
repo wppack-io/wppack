@@ -268,8 +268,7 @@ public function boot(Container $container): void
 }
 ```
 
-> [!WARNING]
-> Add `RegisterCommandsPass` to a container only once. If it runs twice, a `LogicException` is thrown when `CommandRegistry` is created.
+Even if several plugins add `RegisterCommandsPass`, the commands are registered only once.
 
 ### Tag-based registration
 

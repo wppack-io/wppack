@@ -274,4 +274,28 @@ class SavePostTestEvent extends WordPressEvent
         'post' => 1,
         'update' => 2,
     ];
+
+    #[Test]
+    public function stoppedEventReachesNoFurtherListener(): void
+    {
+        $dispatcher = new EventDispatcher();
+        $event = new class extends Event {};
+        $called = [];
+        $first = static function (Event $event) use (&$called): void {
+            $called[] = 'first';
+            $event->stopPropagation();
+        };
+        $second = static function () use (&$called): void {
+            $called[] = 'second';
+        };
+        $dispatcher->addListener($event::class, $first, 10);
+        $dispatcher->addListener($event::class, $second, 20);
+
+        $dispatcher->dispatch($event);
+        self::assertSame(['first'], $called);
+
+        $dispatcher->removeListener($event::class, $first, 10);
+        $dispatcher->dispatch(new ($event::class)());
+        self::assertSame(['first', 'second'], $called);
+    }
 }

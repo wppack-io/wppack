@@ -366,4 +366,27 @@ final class HttpClientTest extends TestCase
         $json = $response->json();
         self::assertStringContainsString('httpbin.org', $json['url']);
     }
+
+    #[Test]
+    public function hostHeaderIsLeftToWordPress(): void
+    {
+        $sent = [];
+        $capture = static function (mixed $response, array $args) use (&$sent): mixed {
+            $sent[] = $args['headers'];
+
+            return $response;
+        };
+        add_filter('pre_http_request', $capture, 5, 2);
+
+        try {
+            $client = new HttpClient();
+            $client->sendRequest(new Request('GET', 'https://example.com/'));
+            $client->sendRequest(new Request('GET', 'https://127.0.0.1/', ['Host' => 'example.com']));
+        } finally {
+            remove_filter('pre_http_request', $capture, 5);
+        }
+
+        self::assertArrayNotHasKey('Host', $sent[0]);
+        self::assertSame('example.com', $sent[1]['Host']);
+    }
 }

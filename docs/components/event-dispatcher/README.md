@@ -536,7 +536,7 @@ final class PostTypeRegistrar
 
 The `Event` base class implements `StoppableEventInterface`. After you call `stopPropagation()`, `isPropagationStopped()` returns `true`.
 
-`dispatch()` does not dispatch an event whose propagation is already stopped when it is passed in. The listeners themselves, however, are called by the WordPress `do_action()`, so later listeners still run even if a listener calls `stopPropagation()`. Check `isPropagationStopped()` in the later listeners:
+When a listener of a custom event calls `stopPropagation()`, the remaining listeners are not called. `dispatch()` does not dispatch an event whose propagation is already stopped when it is passed in. For WordPress hooks (`WordPressEvent`), `stopPropagation()` has no effect on the other listeners, because WordPress calls every callback of a hook.
 
 ```php
 use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
@@ -561,17 +561,13 @@ final class PaymentHandler
     public function validatePayment(PaymentProcessingEvent $event): void
     {
         if ($this->security->isFraudulent($event->payment)) {
-            $event->stopPropagation();
+            $event->stopPropagation(); // processPayment() is not called
         }
     }
 
     #[AsEventListener(priority: 15)]
     public function processPayment(PaymentProcessingEvent $event): void
     {
-        if ($event->isPropagationStopped()) {
-            return;
-        }
-
         $this->paymentGateway->charge($event->payment);
     }
 }

@@ -536,7 +536,7 @@ final class PostTypeRegistrar
 
 `Event` 基底クラスは `StoppableEventInterface` を実装済みです。`stopPropagation()` を呼び出すと、`isPropagationStopped()` が `true` を返すようになります。
 
-`dispatch()` は、渡された時点で伝播が停止しているイベントをディスパッチしません。一方、リスナーの呼び出しは WordPress の `do_action()` が行うため、リスナーの中で `stopPropagation()` を呼んでも後続のリスナーは実行されます。後続のリスナーは `isPropagationStopped()` を確認してください：
+カスタムイベントのリスナーが `stopPropagation()` を呼ぶと、残りのリスナーは呼ばれません。`dispatch()` は、渡された時点で伝播が停止しているイベントをディスパッチしません。WordPress フック（`WordPressEvent`）では、WordPress がフックのすべてのコールバックを呼ぶため、`stopPropagation()` はほかのリスナーに影響しません。
 
 ```php
 use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
@@ -561,17 +561,13 @@ final class PaymentHandler
     public function validatePayment(PaymentProcessingEvent $event): void
     {
         if ($this->security->isFraudulent($event->payment)) {
-            $event->stopPropagation();
+            $event->stopPropagation(); // processPayment() は呼ばれない
         }
     }
 
     #[AsEventListener(priority: 15)]
     public function processPayment(PaymentProcessingEvent $event): void
     {
-        if ($event->isPropagationStopped()) {
-            return;
-        }
-
         $this->paymentGateway->charge($event->payment);
     }
 }

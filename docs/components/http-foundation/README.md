@@ -235,7 +235,7 @@ if (isset($result['error'])) {
 
 The argument of `wpHandleUpload()` is the `$overrides` argument of `wp_handle_upload()`. Without `['test_form' => false]`, WordPress checks that `$_POST['action']` is `wp_handle_upload` and rejects any other request with an error.
 
-For a field that accepts multiple files under one name (`<input type="file" name="photos[]" multiple>`), `$request->files->get('photos')` returns an array of `UploadedFile`.
+For a field that accepts multiple files under one name (`<input type="file" name="photos[]" multiple>`), `$request->files->get('photos')` returns an array of `UploadedFile`. Nested field names give nested arrays: the file of `<input type="file" name="rows[0][image]">` is `$request->files->get('rows')[0]['image']`.
 
 ### File validation
 

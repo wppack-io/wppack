@@ -17,7 +17,7 @@ use WPPack\Component\HttpFoundation\File\UploadedFile;
 
 class FileBag implements \Countable
 {
-    /** @var array<string, UploadedFile|array<string, UploadedFile>> */
+    /** @var array<string, UploadedFile|array<mixed>> */
     private array $files = [];
 
     /**
@@ -36,7 +36,7 @@ class FileBag implements \Countable
     }
 
     /**
-     * @return UploadedFile|array<string, UploadedFile>|null
+     * @return UploadedFile|array<mixed>|null
      */
     public function get(string $key): UploadedFile|array|null
     {
@@ -49,7 +49,7 @@ class FileBag implements \Countable
     }
 
     /**
-     * @return array<string, UploadedFile|array<string, UploadedFile>>
+     * @return array<string, UploadedFile|array<mixed>>
      */
     public function all(): array
     {
@@ -62,7 +62,7 @@ class FileBag implements \Countable
     }
 
     /**
-     * @return UploadedFile|array<string, UploadedFile>
+     * @return UploadedFile|array<mixed>
      */
     private static function normalize(mixed $file): UploadedFile|array
     {
@@ -84,16 +84,17 @@ class FileBag implements \Countable
             );
         }
 
-        // Multiple files: ['name' => ['a', 'b'], 'tmp_name' => ['/tmp/a', '/tmp/b'], ...]
+        // Multiple files: ['name' => ['a', 'b'], 'tmp_name' => ['/tmp/a', '/tmp/b'], ...],
+        // nested as deep as the field name: "acf[row][file]"
         if (isset($file['tmp_name']) && \is_array($file['tmp_name'])) {
             $normalized = [];
             foreach ($file['tmp_name'] as $key => $tmpName) {
-                $normalized[$key] = new UploadedFile(
-                    $tmpName,
-                    $file['name'][$key] ?? '',
-                    $file['type'][$key] ?? null,
-                    $file['error'][$key] ?? \UPLOAD_ERR_OK,
-                );
+                $normalized[$key] = self::normalize([
+                    'tmp_name' => $tmpName,
+                    'name' => $file['name'][$key] ?? '',
+                    'type' => $file['type'][$key] ?? null,
+                    'error' => $file['error'][$key] ?? \UPLOAD_ERR_OK,
+                ]);
             }
 
             return $normalized;

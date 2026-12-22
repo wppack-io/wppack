@@ -152,7 +152,6 @@ Restoring has the following limitations.
 - Values of properties that are not constructor arguments are not restored. A class without a constructor becomes an instance in its initial state.
 - If there is no value for a required argument, `NotNormalizableValueException` is thrown.
 - Objects inside an array are passed as arrays. A type is restored only when the type declaration of the argument is a class.
-- An argument whose type is an int-backed enum cannot be restored and results in a `\TypeError`. String-backed enums can be restored.
 
 #### DateTimeNormalizer
 

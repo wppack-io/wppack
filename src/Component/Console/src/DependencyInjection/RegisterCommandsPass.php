@@ -32,6 +32,11 @@ final class RegisterCommandsPass implements CompilerPassInterface
 
         $registryDefinition = $builder->findDefinition(CommandRegistry::class);
 
+        // Each plugin that registers this pass runs it on the same container
+        if (array_filter($registryDefinition->getMethodCalls(), static fn(array $call): bool => $call['method'] === 'register') !== []) {
+            return;
+        }
+
         foreach ($builder->all() as $definition) {
             $class = $definition->getClass() ?? $definition->getId();
 

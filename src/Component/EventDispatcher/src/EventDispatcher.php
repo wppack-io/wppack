@@ -62,8 +62,22 @@ final class EventDispatcher implements EventDispatcherInterface
         }
 
         if (class_exists($event) && !is_subclass_of($event, WordPressEvent::class)) {
-            // Custom event FQCN → register directly
-            add_filter($event, $listener, $priority);
+            // WordPress calls every callback of a hook; a stopped event must
+            // not reach the ones that are left (PSR-14)
+            $wrapped = static function (object $event) use ($listener): mixed {
+                if ($event instanceof StoppableEventInterface && $event->isPropagationStopped()) {
+                    return null;
+                }
+
+                return $listener($event);
+            };
+
+            $this->wrappedListeners[$event][$priority][] = [
+                'original' => $listener,
+                'wrapped' => $wrapped,
+            ];
+
+            add_filter($event, $wrapped, $priority);
         } else {
             // WordPress hook name or WordPressEvent subclass → wrap
             $isWpEventSubclass = is_subclass_of($event, WordPressEvent::class);
@@ -88,18 +102,14 @@ final class EventDispatcher implements EventDispatcherInterface
 
     public function removeListener(string $event, callable $listener, int $priority = 10): void
     {
-        if (class_exists($event) && !is_subclass_of($event, WordPressEvent::class)) {
-            @remove_filter($event, $listener, $priority);
-        } else {
-            $hookName = is_subclass_of($event, WordPressEvent::class) ? $event::HOOK_NAME : $event;
+        $hookName = is_subclass_of($event, WordPressEvent::class) ? $event::HOOK_NAME : $event;
 
-            foreach ($this->wrappedListeners[$hookName][$priority] ?? [] as $i => $entry) {
-                if ($entry['original'] === $listener) {
-                    @remove_filter($hookName, $entry['wrapped'], $priority);
-                    unset($this->wrappedListeners[$hookName][$priority][$i]);
+        foreach ($this->wrappedListeners[$hookName][$priority] ?? [] as $i => $entry) {
+            if ($entry['original'] === $listener) {
+                @remove_filter($hookName, $entry['wrapped'], $priority);
+                unset($this->wrappedListeners[$hookName][$priority][$i]);
 
-                    return;
-                }
+                return;
             }
         }
     }

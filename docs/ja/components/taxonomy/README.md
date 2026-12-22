@@ -133,7 +133,7 @@ $repository->removeObjectTerms($postId, [$termId1], 'category');
 $terms = $repository->getObjectTerms($postId, 'category');  // list<WP_Term>
 ```
 
-- `exists()` にはタクソノミー名を渡してください。省略すると、タームが存在しても `null` を返します。
+- `exists()` のタクソノミー名を省略すると、すべてのタクソノミーからタームを探します。
 - `findAll()` と `getObjectTerms()` は `WP_Term` だけを返します。`'fields' => 'ids'` などを指定すると空の配列になります。
 - `setObjectTerms()` と `addObjectTerms()` は、term taxonomy ID のリストを返します。
 

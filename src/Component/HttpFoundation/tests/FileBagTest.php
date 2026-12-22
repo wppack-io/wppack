@@ -182,4 +182,18 @@ final class FileBagTest extends TestCase
 
         self::assertSame($uploaded, $bag->get('doc'));
     }
+
+    #[Test]
+    public function nestedFieldNames(): void
+    {
+        // <input type="file" name="acf[row][file]">
+        $bag = new FileBag(['acf' => [
+            'name' => ['row' => ['file' => 'a.jpg']],
+            'type' => ['row' => ['file' => 'image/jpeg']],
+            'tmp_name' => ['row' => ['file' => __FILE__]],
+            'error' => ['row' => ['file' => \UPLOAD_ERR_OK]],
+        ]]);
+
+        self::assertSame('a.jpg', $bag->get('acf')['row']['file']->getClientOriginalName());
+    }
 }

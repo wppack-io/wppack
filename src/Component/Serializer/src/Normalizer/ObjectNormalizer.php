@@ -124,9 +124,9 @@ final class ObjectNormalizer implements NormalizerInterface, DenormalizerInterfa
     private function denormalizeValue(mixed $value, \ReflectionParameter $param, ?string $format, array $context): mixed
     {
         if ($value === null || \is_scalar($value)) {
-            if (\is_string($value)) {
+            if (\is_string($value) || \is_int($value)) {
                 $className = $this->resolveClassName($param->getType());
-                if ($className !== null && isset($this->denormalizer) && $this->denormalizer->supportsDenormalization($value, $className, $format, $context)) {
+                if ($className !== null && (\is_string($value) || is_subclass_of($className, \BackedEnum::class)) && isset($this->denormalizer) && $this->denormalizer->supportsDenormalization($value, $className, $format, $context)) {
                     return $this->denormalizer->denormalize($value, $className, $format, $context);
                 }
             }

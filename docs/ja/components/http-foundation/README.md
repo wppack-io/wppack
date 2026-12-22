@@ -235,7 +235,7 @@ if (isset($result['error'])) {
 
 `wpHandleUpload()` の引数は `wp_handle_upload()` の `$overrides` です。`['test_form' => false]` を渡さないと、WordPress は `$_POST['action']` が `wp_handle_upload` であることを確認し、それ以外のリクエストをエラーにします。
 
-同じ名前で複数のファイルを受け取るフィールド（`<input type="file" name="photos[]" multiple>`）では、`$request->files->get('photos')` は `UploadedFile` の配列を返します。
+同じ名前で複数のファイルを受け取るフィールド（`<input type="file" name="photos[]" multiple>`）では、`$request->files->get('photos')` は `UploadedFile` の配列を返します。入れ子のフィールド名は入れ子の配列になり、`<input type="file" name="rows[0][image]">` のファイルは `$request->files->get('rows')[0]['image']` で取得できます。
 
 ### ファイルバリデーション
 

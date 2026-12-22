@@ -133,7 +133,7 @@ $repository->removeObjectTerms($postId, [$termId1], 'category');
 $terms = $repository->getObjectTerms($postId, 'category');  // list<WP_Term>
 ```
 
-- Pass a taxonomy name to `exists()`. Without it, the method returns `null` even when the term exists.
+- Without a taxonomy name, `exists()` looks for the term in all taxonomies.
 - `findAll()` and `getObjectTerms()` return only `WP_Term` objects. Options such as `'fields' => 'ids'` give an empty array.
 - `setObjectTerms()` and `addObjectTerms()` return a list of term taxonomy IDs.
 

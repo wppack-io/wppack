@@ -63,7 +63,8 @@ final readonly class TermRepository implements TermRepositoryInterface
             return (int) $result['term_id'];
         }
 
-        return null;
+        // Without a taxonomy WordPress returns only the ID
+        return $result !== null && (int) $result > 0 ? (int) $result : null;
     }
 
     /**

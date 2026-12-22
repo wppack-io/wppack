@@ -337,4 +337,14 @@ final class TermRepositoryTest extends TestCase
         wp_delete_post($postId, true);
         wp_delete_term($termId, 'category');
     }
+
+    #[Test]
+    public function existsWithoutTaxonomy(): void
+    {
+        $repository = new TermRepository();
+        $term = $repository->insert('Exists without taxonomy', 'category');
+
+        self::assertSame($term['term_id'], $repository->exists('Exists without taxonomy'));
+        self::assertNull($repository->exists('No such term'));
+    }
 }
