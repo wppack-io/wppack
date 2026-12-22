@@ -25,8 +25,9 @@ final class MimeTypes implements MimeTypesInterface
      */
     public function __construct(array $guessers = [])
     {
-        $this->registerGuesser(new ExtensionMimeTypeGuesser());
+        // The last one is asked first: to fileinfo, CSS and JavaScript are text/plain
         $this->registerGuesser(new FileinfoMimeTypeGuesser());
+        $this->registerGuesser(new ExtensionMimeTypeGuesser());
 
         $wpGuesser = new WordPressMimeTypeGuesser();
         if ($wpGuesser->isGuesserSupported()) {

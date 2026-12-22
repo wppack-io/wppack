@@ -25,7 +25,9 @@ class SecurityProcessor implements ProcessorInterface
 
     public function process(Request $request, Configuration $config): Request|Response|null
     {
-        $path = $request->getPathInfo();
+        $rawPath = $request->getPathInfo();
+        // What the other processors look up: "/%2eenv" is "/.env"
+        $path = rawurldecode($rawPath);
         $webRoot = $config->get('web_root');
 
         if ($this->pathValidator === null) {
@@ -33,6 +35,7 @@ class SecurityProcessor implements ProcessorInterface
             $this->pathValidator = new PathValidator($webRoot, $checkSymlinks);
         }
 
+        $this->pathValidator->validate($rawPath);
         $this->pathValidator->validate($path);
 
         $blockedPatterns = $config->get('security.blocked_patterns', []);

@@ -258,7 +258,7 @@ Partial template (`partials/card.php`):
 
 ### Search order
 
-1. **WordPress `locate_template()`** — child theme → parent theme → `wp-includes/theme-compat/`
+1. **WordPress `locate_template()`** — child theme → parent theme → `wp-includes/theme-compat/`. Skipped while WordPress has not loaded this function yet
 2. **Custom paths** — searched in registration order
 
 All candidate files are tried in step 1 first, and step 2 runs only when none of them is found. A `partials/card.php` in the theme therefore takes precedence over a `partials/card-featured.php` in a custom path.

@@ -47,7 +47,8 @@ final class TemplateLocator
         $candidates = $this->buildCandidates($template, $variant);
 
         // 1. WordPress theme template lookup
-        $found = locate_template($candidates);
+        // An error page can be rendered before WordPress has loaded it
+        $found = \function_exists('locate_template') ? locate_template($candidates) : '';
         if ($found !== '') {
             return $found;
         }

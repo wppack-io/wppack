@@ -64,7 +64,7 @@ Each processor implements `ProcessorInterface` and returns one of the following:
 - `null` — continue to the next processor with the current request
 
 > [!NOTE]
-> `StaticFileProcessor` uses the WordPress function `wp_check_filetype()` to detect the MIME type. `run()` executes before WordPress is loaded, so outside the PHP built-in server (where file serving is delegated to the server), serve static files directly from the web server or a CDN.
+> `run()` executes before WordPress is loaded, so `StaticFileProcessor` determines the MIME type from the extension, and from the content with `finfo` only for an extension it does not know. Outside the PHP built-in server (where file serving is delegated to the server), serve static files directly from the web server or a CDN.
 
 ## Configuration
 
@@ -100,7 +100,7 @@ Values are accessible with dot notation: `$config->get('security.check_symlinks'
 | `security.check_symlinks` | `true` | Resolve the real path of files when validating them |
 | `security.blocked_patterns` | See below | Regular expressions for paths that return a 403 |
 
-The default `blocked_patterns` are `/\.git/`, `/\.env/`, `/\.htaccess/`, `/composer\.(json|lock)/`, `/wp-config\.php/`, and `/readme\.(txt|html|md)/i`. A value you set replaces the whole list; it is not added to the defaults.
+The default `blocked_patterns` are `/\.git/`, `/\.env/`, `/\.htaccess/`, `/composer\.(json|lock)/`, `/wp-config\.php/`, and `/readme\.(txt|html|md)/i`. A value you set replaces the whole list; it is not added to the defaults. The patterns are matched against the URL-decoded path, so `/%2eenv` is blocked like `/.env`.
 
 ## Multisite
 

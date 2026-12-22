@@ -26,4 +26,5 @@ if ($result !== null) {
     return true;
 }
 
-return false;
+// The server is to send the file itself, unless Handler has sent a response
+return http_response_code() !== 200;

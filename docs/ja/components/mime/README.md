@@ -93,9 +93,9 @@ $clean = $mimeTypes->sanitize('image/<jpeg>');
 
 `MimeTypes` は以下の順序で guesser を登録する（後ろが高優先）:
 
-1. **`ExtensionMimeTypeGuesser`** — ファイル拡張子から静的マップを参照（フォールバック）
-2. **`FileinfoMimeTypeGuesser`** — PHP `finfo` でファイル内容から判定
-3. **`WordPressMimeTypeGuesser`** — `wp_check_filetype()` でファイル名の拡張子から判定（WordPress が許可している型のみ）
+1. **`FileinfoMimeTypeGuesser`** — PHP `finfo` でファイル内容から判定（フォールバック）
+2. **`ExtensionMimeTypeGuesser`** — ファイル拡張子から静的マップを参照
+3. **`WordPressMimeTypeGuesser`** — `wp_check_filetype()` でファイル名の拡張子から判定（WordPress が許可している型のみ。WordPress がロードされているときだけ使われる）
 
 ### カスタム guesser の追加
 
@@ -138,11 +138,11 @@ $builder->register(CustomGuesser::class)->addTag('mime.mime_type_guesser');
 
 ## WordPress 統合
 
-このコンポーネントは WordPress がロードされていることを前提とし、以下の関数を使用する:
+このコンポーネントは以下の WordPress 関数を使用する。WordPress のロード前に使えるのは `guessMimeType()` だけで、拡張子マップと finfo で判定する。ほかのメソッドには WordPress が必要:
 
 | メソッド | WordPress 関数 | WordPress で決まらない場合 |
 |----------|---------------|---------------|
-| `guessMimeType()` | `wp_check_filetype()` | finfo + 拡張子マップ |
+| `guessMimeType()` | `wp_check_filetype()` | 拡張子マップ + finfo |
 | `getExtensions()` | `wp_get_mime_types()` | 静的マップ |
 | `getMimeTypes()` | `wp_get_mime_types()` | 静的マップ |
 | `getAllowedMimeTypes()` | `get_allowed_mime_types()` | — |

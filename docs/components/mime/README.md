@@ -93,9 +93,9 @@ This only removes characters that are not allowed, so strip parameters such as `
 
 `MimeTypes` registers guessers in the following order (later ones have higher priority):
 
-1. **`ExtensionMimeTypeGuesser`** — looks up the file extension in the static map (fallback)
-2. **`FileinfoMimeTypeGuesser`** — determines the type from the file content with PHP `finfo`
-3. **`WordPressMimeTypeGuesser`** — determines the type from the file name extension with `wp_check_filetype()` (only types that WordPress allows)
+1. **`FileinfoMimeTypeGuesser`** — determines the type from the file content with PHP `finfo` (fallback)
+2. **`ExtensionMimeTypeGuesser`** — looks up the file extension in the static map
+3. **`WordPressMimeTypeGuesser`** — determines the type from the file name extension with `wp_check_filetype()` (only types that WordPress allows; used only when WordPress is loaded)
 
 ### Adding a custom guesser
 
@@ -138,11 +138,11 @@ $builder->register(CustomGuesser::class)->addTag('mime.mime_type_guesser');
 
 ## WordPress integration
 
-This component assumes that WordPress is loaded and uses the following functions:
+This component uses the following WordPress functions. Only `guessMimeType()` works before WordPress is loaded, with the extension map and finfo; the other methods need WordPress.
 
 | Method | WordPress function | When WordPress gives no result |
 |----------|---------------|---------------|
-| `guessMimeType()` | `wp_check_filetype()` | finfo + extension map |
+| `guessMimeType()` | `wp_check_filetype()` | extension map + finfo |
 | `getExtensions()` | `wp_get_mime_types()` | Static map |
 | `getMimeTypes()` | `wp_get_mime_types()` | Static map |
 | `getAllowedMimeTypes()` | `get_allowed_mime_types()` | — |

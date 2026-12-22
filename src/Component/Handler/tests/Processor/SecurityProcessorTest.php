@@ -79,4 +79,12 @@ final class SecurityProcessorTest extends TestCase
         $this->expectException(SecurityException::class);
         $this->processor->process($request, $config);
     }
+
+    #[Test]
+    public function blocksEnvFileWrittenAnotherWay(): void
+    {
+        // The files are looked up by the decoded path
+        $this->expectException(SecurityException::class);
+        $this->processor->process(Request::create('/%2eenv'), new Configuration(['web_root' => sys_get_temp_dir()]));
+    }
 }

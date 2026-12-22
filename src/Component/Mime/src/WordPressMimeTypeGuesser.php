@@ -17,7 +17,8 @@ final class WordPressMimeTypeGuesser implements MimeTypeGuesserInterface
 {
     public function isGuesserSupported(): bool
     {
-        return true;
+        // Files are also served before WordPress is loaded (Handler)
+        return \function_exists('wp_check_filetype');
     }
 
     public function guessMimeType(string $path): ?string

@@ -94,7 +94,8 @@ final class Handler implements HandlerInterface
         $request->server->remove('SCRIPT_NAME');
 
         $requestUri = $request->server->getString('REQUEST_URI', '');
-        $phpSelf = parse_url($requestUri, \PHP_URL_PATH) ?: '/';
+        // Decoded, as web servers give it: files have names like "写真.jpg"
+        $phpSelf = rawurldecode(parse_url($requestUri, \PHP_URL_PATH) ?: '/');
         $request->server->set('PHP_SELF', $phpSelf);
 
         return $request;

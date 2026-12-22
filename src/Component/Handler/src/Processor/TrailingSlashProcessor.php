@@ -33,7 +33,7 @@ class TrailingSlashProcessor implements ProcessorInterface
             return new RedirectResponse('/', 307);
         }
 
-        $fullPath = $webRoot . $path;
+        $fullPath = $webRoot . rawurldecode($path);
 
         if (is_dir($fullPath)) {
             $url = $path . '/';

@@ -258,7 +258,7 @@ Plates パターンの `$view->layout()` でレイアウトを宣言し、子テ
 
 ### 検索順序
 
-1. **WordPress `locate_template()`** — 子テーマ → 親テーマ → `wp-includes/theme-compat/`
+1. **WordPress `locate_template()`** — 子テーマ → 親テーマ → `wp-includes/theme-compat/`。WordPress がこの関数を読み込む前は省略
 2. **カスタムパス** — 登録順に検索
 
 候補ファイルはまず 1 ですべて試し、見つからない場合だけ 2 に進みます。そのため、テーマにある `partials/card.php` はカスタムパスの `partials/card-featured.php` より優先されます。

@@ -64,7 +64,7 @@ $handler = new Handler($config, $logger);
 - `null` — 現在のリクエストのまま次のプロセッサに進む
 
 > [!NOTE]
-> `StaticFileProcessor` は MIME 型の判定に WordPress の `wp_check_filetype()` を使う。`run()` は WordPress の読み込み前に実行されるため、PHP 内蔵サーバー（ファイル配信をサーバーに委譲する）以外の環境では、静的ファイルは Web サーバーや CDN から直接配信する。
+> `run()` は WordPress の読み込み前に実行されるため、`StaticFileProcessor` は MIME 型を拡張子から判定し、知らない拡張子のときだけ `finfo` で内容から判定する。PHP 内蔵サーバー（ファイル配信をサーバーに委譲する）以外の環境では、静的ファイルは Web サーバーや CDN から直接配信する。
 
 ## 設定
 
@@ -100,7 +100,7 @@ $config = new Configuration([
 | `security.check_symlinks` | `true` | ファイルの実パスを解決して検証する |
 | `security.blocked_patterns` | 下記 | 403 を返すパスの正規表現 |
 
-`blocked_patterns` のデフォルトは `/\.git/`、`/\.env/`、`/\.htaccess/`、`/composer\.(json|lock)/`、`/wp-config\.php/`、`/readme\.(txt|html|md)/i`。指定するとデフォルトに追加されず、全体が置き換わる。
+`blocked_patterns` のデフォルトは `/\.git/`、`/\.env/`、`/\.htaccess/`、`/composer\.(json|lock)/`、`/wp-config\.php/`、`/readme\.(txt|html|md)/i`。指定するとデフォルトに追加されず、全体が置き換わる。パターンは URL デコードしたパスに適用されるため、`/%2eenv` も `/.env` と同じく拒否される。
 
 ## マルチサイト
 
