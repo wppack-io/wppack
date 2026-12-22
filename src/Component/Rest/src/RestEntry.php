@@ -13,9 +13,11 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Rest;
 
+use WPPack\Component\HttpFoundation\BinaryFileResponse;
 use WPPack\Component\HttpFoundation\Exception\HttpException;
 use WPPack\Component\HttpFoundation\JsonResponse;
 use WPPack\Component\HttpFoundation\Response;
+use WPPack\Component\Mime\MimeTypes;
 use WPPack\Component\Rest\Attribute\Permission;
 use WPPack\Component\Role\Attribute\IsGranted;
 use WPPack\Component\Role\Authorization\IsGrantedChecker;
@@ -65,6 +67,53 @@ final class RestEntry
     }
 
     /**
+     * Whether the body is for WordPress to send, which encodes it as JSON.
+     */
+    private static function isJson(Response $response): bool
+    {
+        $contentType = array_change_key_case($response->headers)['content-type'] ?? null;
+
+        return $contentType === null || preg_match('#[/+]json\b#i', $contentType) === 1;
+    }
+
+    /**
+     * A response whose body is sent as it is. WordPress sends the status and
+     * the headers, and adds its own, such as those against caching.
+     */
+    private static function createRawResponse(Response $response): \WP_REST_Response
+    {
+        $wpResponse = new \WP_REST_Response($response->content !== '' ? $response->content : null, $response->statusCode);
+
+        if ($response instanceof BinaryFileResponse) {
+            $filename = str_replace(['"', "\r", "\n"], '', $response->filename ?? basename($response->path));
+            $wpResponse->header('Content-Type', MimeTypes::getDefault()->guessMimeType($response->path) ?? 'application/octet-stream');
+            $wpResponse->header('Content-Disposition', $response->disposition . '; filename="' . $filename . '"');
+            $wpResponse->header('Content-Length', (string) filesize($response->path));
+        }
+
+        foreach ($response->headers as $name => $value) {
+            $wpResponse->header($name, $value);
+        }
+
+        add_filter('rest_pre_serve_request', static function (bool $served, \WP_HTTP_Response $result, \WP_REST_Request $request) use ($response, $wpResponse): bool {
+            // Another response, such as the envelope of "?_envelope"
+            if ($served || $result !== $wpResponse || $request->get_method() === 'HEAD') {
+                return $served;
+            }
+
+            if ($response instanceof BinaryFileResponse) {
+                readfile($response->path);
+            } else {
+                echo $response->content;
+            }
+
+            return true;
+        }, 10, 3);
+
+        return $wpResponse;
+    }
+
+    /**
      * @return \Closure(\WP_REST_Request): (\WP_REST_Response|\WP_Error)
      */
     private function createCallback(): \Closure
@@ -92,6 +141,10 @@ final class RestEntry
                     }
 
                     return $wpResponse;
+                }
+
+                if ($response instanceof BinaryFileResponse || ($response instanceof Response && !self::isJson($response))) {
+                    return self::createRawResponse($response);
                 }
 
                 if ($response instanceof Response) {

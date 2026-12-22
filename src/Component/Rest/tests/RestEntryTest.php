@@ -14,11 +14,14 @@ declare(strict_types=1);
 namespace WPPack\Component\Rest\Tests;
 
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\HttpFoundation\BinaryFileResponse;
 use WPPack\Component\HttpFoundation\Response;
 use WPPack\Component\Rest\Attribute\Permission;
 use WPPack\Component\Rest\RestEntry;
 use WPPack\Component\Rest\RestParamEntry;
+use WPPack\Component\Role\Attribute\IsGranted;
 use WPPack\Component\Role\Exception\AccessDeniedException;
 
 final class RestEntryTest extends TestCase
@@ -261,5 +264,222 @@ final class RestEntryTest extends TestCase
         self::assertSame('{"a":1}', json_encode($request('json')->get_data()));
         self::assertSame('plain', $request('text')->get_data());
         self::assertSame(403, $request('denied')->get_status());
+    }
+
+    /**
+     * A request through the REST server of WordPress, up to the output.
+     *
+     * @param array<string, string> $query
+     * @return array{body: string, headers: array<string, string>, status: int}
+     */
+    private function serve(Response $response, string $method = 'GET', array $query = [], ?RestEntry $entry = null, string $path = '/test/v1/raw'): array
+    {
+        $server = new class extends \WP_REST_Server {
+            /** @var array<string, string> */
+            public array $sent = [];
+            public int $status = 0;
+
+            public function send_header($key, $value): void
+            {
+                $this->sent[$key] = $value;
+            }
+
+            public function remove_header($key): void
+            {
+                unset($this->sent[$key]);
+            }
+
+            protected function set_status($code): void
+            {
+                $this->status = $code;
+            }
+        };
+
+        [$previousServer, $previousMethod, $previousGet] = [$GLOBALS['wp_rest_server'] ?? null, $_SERVER['REQUEST_METHOD'] ?? null, $_GET];
+        $GLOBALS['wp_rest_server'] = $server;
+        $_SERVER['REQUEST_METHOD'] = $method;
+        $_GET = $query;
+
+        try {
+            do_action('rest_api_init', $server);
+            ($entry ?? new RestEntry('test/v1', '/raw', ['GET'], new Permission(public: true), [], static fn(\WP_REST_Request $request) => $response))->register();
+
+            ob_start();
+            $server->serve_request($path);
+
+            return ['body' => (string) ob_get_clean(), 'headers' => $server->sent, 'status' => $server->status];
+        } finally {
+            [$GLOBALS['wp_rest_server'], $_SERVER['REQUEST_METHOD'], $_GET] = [$previousServer, $previousMethod, $previousGet];
+            remove_all_filters('rest_pre_serve_request');
+        }
+    }
+
+    #[Test]
+    public function responseWithAnotherContentTypeIsSentAsItIs(): void
+    {
+        $response = new Response("id,name\n1,\"A\"\n", 201, ['content-type' => 'text/csv', 'Cache-Control' => 'max-age=60']);
+
+        $served = $this->serve($response);
+        self::assertSame("id,name\n1,\"A\"\n", $served['body']);
+        self::assertSame('text/csv', $served['headers']['content-type']);
+        self::assertSame(201, $served['status']);
+
+        self::assertSame('', $this->serve($response, 'HEAD')['body']);
+        self::assertSame("id,name\n1,\"A\"\n", json_decode($this->serve($response, 'GET', ['_envelope' => '1'])['body'], true)['body']);
+    }
+
+    #[Test]
+    public function jsonResponseBodyIsStillEncoded(): void
+    {
+        self::assertSame('{"id":1}', $this->serve(new Response('{"id":1}'))['body']);
+        self::assertSame('{"id":1}', $this->serve(new Response('{"id":1}', 200, ['Content-Type' => 'application/problem+json; charset=UTF-8']))['body']);
+        self::assertSame('"text"', $this->serve(new Response('text'))['body']);
+    }
+
+    #[Test]
+    public function fileIsSent(): void
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 'wppack_rest_');
+        file_put_contents($path, "\x00\xffPDF");
+
+        try {
+            $served = $this->serve(new BinaryFileResponse($path, 'report.pdf', headers: ['Content-Type' => 'application/pdf']));
+        } finally {
+            unlink($path);
+        }
+
+        self::assertSame("\x00\xffPDF", $served['body']);
+        self::assertSame('application/pdf', $served['headers']['Content-Type']);
+        self::assertSame('attachment; filename="report.pdf"', $served['headers']['Content-Disposition']);
+        self::assertSame('5', $served['headers']['Content-Length']);
+    }
+
+    /**
+     * The body and the headers of the response must not get out, whatever the
+     * method and the form of the request.
+     *
+     * @param array<string, string> $query
+     */
+    #[Test]
+    #[TestWith(['GET'])]
+    #[TestWith(['HEAD'])]
+    #[TestWith(['OPTIONS'])]
+    #[TestWith(['POST'])]
+    #[TestWith(['PUT'])]
+    #[TestWith(['DELETE'])]
+    #[TestWith(['POST', ['_method' => 'GET']])]
+    #[TestWith(['POST', ['_method' => 'HEAD']])]
+    #[TestWith(['GET', ['_method' => 'HEAD']])]
+    #[TestWith(['HEAD', ['_method' => 'GET']])]
+    #[TestWith(['GET', ['_envelope' => '1']])]
+    #[TestWith(['GET', ['_jsonp' => 'callback']])]
+    public function rawResponseIsNotSentWithoutPermission(string $method, array $query = []): void
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 'wppack_rest_');
+        file_put_contents($path, 'SECRET');
+        $responses = [
+            new Response('SECRET', 200, ['Content-Type' => 'text/csv', 'X-Secret' => 'SECRET']),
+            new BinaryFileResponse($path, 'SECRET.pdf'),
+        ];
+        $controller = new class {
+            public function canRead(\WP_REST_Request $request): bool
+            {
+                return current_user_can('manage_options');
+            }
+        };
+        wp_set_current_user(0);
+
+        try {
+            foreach ($responses as $response) {
+                $called = false;
+                $handler = static function (\WP_REST_Request $request) use ($response, &$called): Response {
+                    $called = true;
+
+                    return $response;
+                };
+
+                $entries = [
+                    '#[Permission]' => new RestEntry('test/v1', '/raw', ['GET'], new Permission('canRead'), [], $handler, $controller),
+                    '#[IsGranted]' => new RestEntry('test/v1', '/raw', ['GET'], null, [], $handler, $controller, [new IsGranted('manage_options')]),
+                    'denyAccessUnlessGranted()' => new RestEntry('test/v1', '/raw', ['GET'], new Permission(public: true), [], static function (\WP_REST_Request $request) use ($response): Response {
+                        return current_user_can('manage_options') ? $response : throw new AccessDeniedException('No.');
+                    }),
+                ];
+
+                foreach ($entries as $name => $entry) {
+                    $served = $this->serve($response, $method, $query, $entry);
+
+                    self::assertStringNotContainsString('SECRET', $served['body'] . json_encode($served['headers']), $name);
+                    self::assertFalse($called, $name);
+
+                    // OPTIONS describes the route, and an envelope has the status in its body
+                    if ($method !== 'OPTIONS') {
+                        $status = isset($query['_envelope']) ? json_decode($served['body'], true)['status'] : $served['status'];
+                        self::assertContains($status, [401, 403, 404], $name);
+                    }
+                }
+            }
+        } finally {
+            unlink($path);
+        }
+    }
+
+    #[Test]
+    public function rawResponseIsSentWithPermissionAndNotCached(): void
+    {
+        $response = new Response('SECRET', 200, ['Content-Type' => 'text/csv', 'Cache-Control' => 'public, max-age=3600']);
+        $entry = new RestEntry('test/v1', '/raw', ['GET'], null, [], static fn(\WP_REST_Request $request) => $response, new \stdClass(), [new IsGranted('manage_options')]);
+        wp_set_current_user(1);
+
+        try {
+            $get = $this->serve($response, entry: $entry);
+            $head = $this->serve($response, 'HEAD', entry: $entry);
+        } finally {
+            wp_set_current_user(0);
+        }
+
+        self::assertSame('SECRET', $get['body']);
+        self::assertSame('', $head['body']);
+        self::assertSame(200, $head['status']);
+
+        foreach ([$get, $head] as $served) {
+            // WordPress's own header for a logged-in user wins
+            self::assertStringContainsString('no-store', $served['headers']['Cache-Control']);
+            self::assertSame('nosniff', $served['headers']['X-Content-Type-Options']);
+        }
+    }
+
+    #[Test]
+    public function rawResponseIsNotSentWhenAuthenticationFailsOrForAnotherRequest(): void
+    {
+        $response = new Response('SECRET', 200, ['Content-Type' => 'text/csv']);
+        $refuse = static fn(): \WP_Error => new \WP_Error('refused', 'No.', ['status' => 401]);
+        add_filter('rest_authentication_errors', $refuse);
+
+        try {
+            $served = $this->serve($response);
+        } finally {
+            remove_filter('rest_authentication_errors', $refuse);
+        }
+
+        self::assertSame(401, $served['status']);
+        self::assertStringNotContainsString('SECRET', $served['body']);
+
+        // A controller that calls the route itself and answers with something else
+        $entry = new RestEntry('test/v1', '/outer', ['GET'], new Permission(public: true), [], static function (\WP_REST_Request $request) use ($response): array {
+            (new RestEntry('test/v1', '/inner', ['GET'], new Permission(public: true), [], static fn(\WP_REST_Request $request) => $response))->register();
+            self::assertSame('SECRET', rest_do_request('/test/v1/inner')->get_data());
+
+            return ['ok' => true];
+        });
+        self::assertSame('{"ok":true}', $this->serve($response, entry: $entry, path: '/test/v1/outer')['body']);
+    }
+
+    #[Test]
+    public function fileNameCannotAddHeaders(): void
+    {
+        $served = $this->serve(new BinaryFileResponse(__FILE__, "a\"; x=\"b\r\nX-Injected: 1.pdf"));
+
+        self::assertSame('attachment; filename="a; x=bX-Injected: 1.pdf"', $served['headers']['Content-Disposition']);
     }
 }

@@ -231,6 +231,8 @@ capability チェックには `#[IsGranted]`（Role コンポーネントの `WP
 Controller メソッドの返り値 → WP REST API への変換
 ├── JsonResponse            → WP_REST_Response（data + status + headers）
 ├── Response                → WP_REST_Response（本文 + status + headers。JSON の本文はデコードされる）
+│   └── Content-Type が JSON 以外 → 本文をそのまま送る
+├── BinaryFileResponse      → ファイルを送る
 ├── array などその他の値    → rest_ensure_response() で変換
 ├── null                    → 204 No Content
 ├── throw HttpException     → WP_Error に変換
@@ -246,7 +248,24 @@ Controller メソッドの返り値 → WP REST API への変換
 | `noContent($headers)` | `Response` | 204 |
 | `response($data, $statusCode, $headers)` | `Response` | 200（デフォルト） |
 
-`response()` に渡した `$data` は、文字列ならそのまま、それ以外は JSON にエンコードして本文になる。REST API は本文を JSON で送る。本文が正しい JSON ならそのデータを、それ以外は JSON の文字列を返す。そのため HTML や CSV は返せない。[ルート](../routing/README.md)を使う。
+`response()` に渡した `$data` は、文字列ならそのまま、それ以外は JSON にエンコードして本文になる。`Content-Type` がなければ、REST API は本文を JSON で送る。本文が正しい JSON ならそのデータを、それ以外は JSON の文字列を返す。
+
+### JSON 以外の形式
+
+`Content-Type` が JSON 以外の `Response` は本文をそのまま送り、`BinaryFileResponse` はファイルを送る。権限チェック、ステータス、ヘッダーは、ほかの REST のレスポンスと同じ。
+
+```php
+use WPPack\Component\HttpFoundation\BinaryFileResponse;
+
+return $this->response($csv, 200, [
+    'Content-Type' => 'text/csv; charset=UTF-8',
+    'Content-Disposition' => 'attachment; filename="products.csv"',
+]);
+
+return new BinaryFileResponse('/path/to/report.pdf', 'monthly-report.pdf');
+```
+
+`BinaryFileResponse` には、[ルート](../routing/README.md)と同じく `Content-Type`、`Content-Disposition`、`Content-Length` が付く。`?_envelope` を付けたときと `rest_do_request()` では、`Response` の本文がレスポンスのデータになり、ファイルのデータは `null` になる。
 
 ### Security の利用
 

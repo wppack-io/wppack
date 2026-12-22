@@ -231,6 +231,8 @@ All `#[IsGranted]` attributes on the class and the method, and the `#[Permission
 Return value of the controller method → conversion for the WP REST API
 ├── JsonResponse            → WP_REST_Response (data + status + headers)
 ├── Response                → WP_REST_Response (body + status + headers; a JSON body is decoded)
+│   └── with a Content-Type other than JSON → the body is sent as it is
+├── BinaryFileResponse      → the file is sent
 ├── array and other values  → converted with rest_ensure_response()
 ├── null                    → 204 No Content
 ├── throw HttpException     → converted to WP_Error
@@ -246,7 +248,24 @@ Return value of the controller method → conversion for the WP REST API
 | `noContent($headers)` | `Response` | 204 |
 | `response($data, $statusCode, $headers)` | `Response` | 200 (default) |
 
-A string passed to `response()` as `$data` is used as the body as is, and any other value is encoded as JSON. The REST API sends the body as JSON: a body that is valid JSON is returned as that data, and any other body as a JSON string. So a controller cannot return HTML or CSV; use a [route](../routing/README.md) for them.
+A string passed to `response()` as `$data` is used as the body as is, and any other value is encoded as JSON. Without a `Content-Type` the REST API sends the body as JSON: a body that is valid JSON is returned as that data, and any other body as a JSON string.
+
+### Other formats than JSON
+
+A `Response` with a `Content-Type` other than JSON is sent as it is, and a `BinaryFileResponse` sends its file. The permission check, the status and the headers are those of every REST response.
+
+```php
+use WPPack\Component\HttpFoundation\BinaryFileResponse;
+
+return $this->response($csv, 200, [
+    'Content-Type' => 'text/csv; charset=UTF-8',
+    'Content-Disposition' => 'attachment; filename="products.csv"',
+]);
+
+return new BinaryFileResponse('/path/to/report.pdf', 'monthly-report.pdf');
+```
+
+`BinaryFileResponse` adds `Content-Type`, `Content-Disposition` and `Content-Length`, as in [routes](../routing/README.md). With `?_envelope`, and in `rest_do_request()`, the text of a `Response` is the data of the response, and that of a file is `null`.
 
 ### Using Security
 
