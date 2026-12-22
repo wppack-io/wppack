@@ -176,7 +176,7 @@ Two Factor プラグインの二要素認証は、SSO のログインでは `wp_
 
 認証の途中（パスポートの作成、ユーザーの読み込み、トークンの作成）で起きた `RuntimeException` は、`AuthenticationManager` が `AuthenticationException`（元の例外を `getPrevious()` で参照可能）に変えて、ログインの失敗として扱います。ユーザーを保存できない、IdP に接続できないといった実行時の失敗で、ログイン画面が致命的エラーにならないようにするためです。`LogicException` や `\Error`（型エラーなど）はバグなので、変えずにそのまま投げます。
 
-`FormLoginAuthenticator` はユーザーをログイン名またはメールアドレスで読み込みます（`UserProviderInterface`、既定は `WordPressUserProvider`）。見つからない場合は `UserNotFoundException` で認証失敗になります。`CheckCredentialsListener` はパスワード検証の前に `wp_authenticate_user` フィルターを適用します（`wp_authenticate_username_password()` と同じ）。このフィルターや `wppack_security_check_login` フィルターが `WP_Error` でログインを拒否した場合（ログイン回数の制限など）は `LoginRefusedException` になり、`AuthenticationManager` はその `WP_Error` をそのまま返します。ログイン画面にはプラグインの理由が表示されます。
+`FormLoginAuthenticator` はユーザーをログイン名またはメールアドレスで読み込みます（`UserProviderInterface`、既定は `WordPressUserProvider`）。見つからない場合は `UserNotFoundException` で認証失敗になります。ユーザー名かパスワードが空の場合は `InvalidCredentialsException` で認証失敗になります。`CheckCredentialsListener` はパスワード検証の前に `wp_authenticate_user` フィルターを適用します（`wp_authenticate_username_password()` と同じ）。このフィルターや `wppack_security_check_login` フィルターが `WP_Error` でログインを拒否した場合（ログイン回数の制限など）は `LoginRefusedException` になり、`AuthenticationManager` はその `WP_Error` をそのまま返します。ログイン画面にはプラグインの理由が表示されます。
 
 ```php
 // WordPress デフォルトフローに委譲する場合（FormLogin 等）
@@ -230,6 +230,7 @@ EntryPoint の詳細は各 Bridge ドキュメントを参照してください:
 use WPPack\Component\HttpFoundation\RedirectResponse;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\HttpFoundation\Response;
+use WPPack\Component\Security\Attribute\AsAuthenticator;
 use WPPack\Component\Security\Authentication\AuthenticatorInterface;
 use WPPack\Component\Security\Authentication\Passport\Badge\CredentialsBadge;
 use WPPack\Component\Security\Authentication\Passport\Badge\UserBadge;
@@ -241,6 +242,7 @@ use WPPack\Component\Security\Authentication\Token\TokenInterface;
 use WPPack\Component\Security\Exception\AuthenticationException;
 use WPPack\Component\Security\Exception\InvalidCredentialsException;
 
+#[AsAuthenticator]
 final class CustomLoginAuthenticator implements AuthenticatorInterface
 {
     public function __construct(
@@ -289,7 +291,7 @@ final class CustomLoginAuthenticator implements AuthenticatorInterface
 }
 ```
 
-コンテナでは `security.authenticator` タグを付けて登録します（「DI 統合」参照）。コンテナを使わない場合は `AuthenticationManager::addAuthenticator()` に渡します。
+`RegisterAuthenticatorsPass` は、コンテナのサービスのうち、クラスに `#[AsAuthenticator]` があるものと `security.authenticator` タグが付いたものを `AuthenticationManager` に追加します（「DI 統合」参照）。`#[AsAuthenticator(priority: 10)]` のように `priority`（デフォルト `0`）を指定でき、値の大きいものから先に試されます。コンテナを使わない場合は `AuthenticationManager::addAuthenticator()` に渡します。
 
 Authenticator は `authenticate` フィルターの中で試されます。`wp-login.php` 以外のパスで受け付けるときは、そのルートのハンドラーから `AuthenticationManager::handleAuthentication(null, '', '')` を呼びます。上の例のように `onAuthenticationSuccess()` で `Response` を返すと、`AuthenticationManager` が Cookie を設定します。
 
@@ -509,7 +511,7 @@ class PostController
 }
 ```
 
-`denyAccessUnlessGranted()` がスローする `WPPack\Component\Security\Exception\AccessDeniedException` は、Role コンポーネントの `AccessDeniedException` を継承しています。
+`denyAccessUnlessGranted()` がスローする `WPPack\Component\Security\Exception\AccessDeniedException` は、Role コンポーネントの `AccessDeniedException` を継承しています。Routing、Rest、Ajax のコントローラーでは 403 のレスポンスになります。
 
 `AbstractController`（Routing）、`AbstractRestController`（Rest）、`AbstractAjaxController`（Ajax）は `SecurityAwareTrait` を使っており、`$this->getUser()`、`$this->getUserId()`、`$this->isGranted()`、`$this->denyAccessUnlessGranted()` を直接呼べます。`Security` が渡されていない場合、`getUserId()` は `get_current_user_id()` の値を返し、ほかの 3 つは `LogicException` をスローします。
 
@@ -539,6 +541,7 @@ Rest と Ajax のハンドラーでは、リゾルバーを用意しなくても
 ```php
 use WPPack\Component\DependencyInjection\Reference;
 use WPPack\Component\EventDispatcher\DependencyInjection\EventDispatcherServiceProvider;
+use WPPack\Component\EventDispatcher\DependencyInjection\RegisterEventListenersPass;
 use WPPack\Component\Security\Authentication\Provider\UserProviderInterface;
 use WPPack\Component\Security\DependencyInjection\RegisterAuthenticatorsPass;
 use WPPack\Component\Security\DependencyInjection\RegisterVotersPass;
@@ -549,14 +552,14 @@ $builder->addServiceProvider(new EventDispatcherServiceProvider());
 $builder->addServiceProvider(new SecurityServiceProvider());
 
 // Authenticator と Voter の登録
-$builder->register(CustomLoginAuthenticator::class)
-    ->addArgument(new Reference(UserProviderInterface::class))
-    ->addTag('security.authenticator');
+$builder->register(CustomLoginAuthenticator::class)   // #[AsAuthenticator]
+    ->addArgument(new Reference(UserProviderInterface::class));
 $builder->register(PostOwnerVoter::class);   // #[AsVoter]
 
 // コンパイラパス登録
-$builder->addCompilerPass(new RegisterAuthenticatorsPass());  // security.authenticator タグ
+$builder->addCompilerPass(new RegisterAuthenticatorsPass());  // #[AsAuthenticator] / security.authenticator タグ
 $builder->addCompilerPass(new RegisterVotersPass());          // #[AsVoter] / security.voter タグ
+$builder->addCompilerPass(new RegisterEventListenersPass());  // #[AsEventListener]
 ```
 
 `SecurityServiceProvider` は `AuthenticationManager`、`AuthenticationSession`、`WordPressUserProvider`、`AccessDecisionManager`、`CapabilityVoter`、`RoleVoter`、`AuthorizationChecker`、`Security`、`IsGrantedChecker`、`CheckCredentialsListener` を登録します。`Request` のサービスは別に登録してください。
@@ -569,18 +572,7 @@ use WPPack\Component\Security\Authentication\AuthenticationManager;
 $container->get(AuthenticationManager::class)->register();
 ```
 
-パスワードで認証する Authenticator（`FormLoginAuthenticator` など、`CredentialsBadge` を使うもの）では、`CheckCredentialsListener` を `CheckPassportEvent` のリスナーとして登録してください。登録しないと `CredentialsBadge` が解決されず、認証は必ず失敗します:
-
-```php
-use WPPack\Component\EventDispatcher\EventDispatcher;
-use WPPack\Component\Security\Event\CheckPassportEvent;
-use WPPack\Component\Security\EventListener\CheckCredentialsListener;
-
-$container->get(EventDispatcher::class)->addListener(
-    CheckPassportEvent::class,
-    $container->get(CheckCredentialsListener::class),
-);
-```
+パスワードで認証する Authenticator（`FormLoginAuthenticator` など、`CredentialsBadge` を使うもの）では、`CheckCredentialsListener` が `CheckPassportEvent` を受け取る必要があります。このリスナーは `RegisterEventListenersPass` が登録します。登録されていないと `CredentialsBadge` が解決されず、認証は必ず失敗します。
 
 ## マルチサイト対応
 

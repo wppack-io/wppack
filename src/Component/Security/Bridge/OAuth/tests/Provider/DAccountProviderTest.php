@@ -88,10 +88,10 @@ final class DAccountProviderTest extends TestCase
     {
         $provider = new DAccountProvider($this->configuration);
 
-        self::assertSame('https://conf.uw.docomo.ne.jp/common/token', $provider->getTokenEndpoint());
-        self::assertSame('https://conf.uw.docomo.ne.jp/common/userinfo', $provider->getUserInfoEndpoint());
+        self::assertSame('https://conf.uw.docomo.ne.jp/token', $provider->getTokenEndpoint());
+        self::assertSame('https://conf.uw.docomo.ne.jp/userinfo', $provider->getUserInfoEndpoint());
         // dAccount does not publish a JWKS URI; provider returns empty string.
-        self::assertSame('', $provider->getJwksUri());
+        self::assertSame('https://fr-end.oidc.if.cilite.docomo.ne.jp/oft/external/ofrnt/v1.0/jwksget', $provider->getJwksUri());
         self::assertSame('https://conf.uw.docomo.ne.jp/', $provider->getIssuer());
         self::assertNull($provider->getEndSessionEndpoint());
         self::assertTrue($provider->supportsOidc());

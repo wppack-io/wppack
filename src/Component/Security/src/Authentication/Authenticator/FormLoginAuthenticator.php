@@ -25,6 +25,7 @@ use WPPack\Component\Security\Authentication\Provider\WordPressUserProvider;
 use WPPack\Component\Security\Authentication\Token\PostAuthenticationToken;
 use WPPack\Component\Security\Authentication\Token\TokenInterface;
 use WPPack\Component\Security\Exception\AuthenticationException;
+use WPPack\Component\Security\Exception\InvalidCredentialsException;
 use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Component\User\UserRepository;
 
@@ -48,12 +49,17 @@ final class FormLoginAuthenticator implements AuthenticatorInterface
         $password = $request->post->getString('pwd');
         $remember = $request->post->getBoolean('rememberme', false);
 
-        return new Passport(
-            // An unknown login or email fails as a UserNotFoundException
-            new UserBadge($username, $this->userProvider->loadUserByIdentifier(...)),
-            new CredentialsBadge($password),
-            $remember ? [new RememberMeBadge(true)] : [],
-        );
+        try {
+            return new Passport(
+                // An unknown login or email fails as a UserNotFoundException
+                new UserBadge($username, $this->userProvider->loadUserByIdentifier(...)),
+                new CredentialsBadge($password),
+                $remember ? [new RememberMeBadge(true)] : [],
+            );
+        } catch (\InvalidArgumentException) {
+            // Empty or malformed
+            throw new InvalidCredentialsException();
+        }
     }
 
     public function createToken(Passport $passport): TokenInterface

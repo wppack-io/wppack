@@ -263,7 +263,7 @@ AAGUID（Authenticator Attestation Globally Unique Identifier）からデバイ�
 | `aaguid` | `char(36)` | AAGUID |
 | `backup_eligible` | `tinyint(1)` | バックアップ対応（Synced パスキー） |
 | `created_at` | `datetime` | 登録日時 |
-| `last_used_at` | `datetime` | 最終使用日時 |
+| `last_used_at` | `datetime` | 最終使用日時（UTC） |
 
 ## セキュリティ考慮事項
 

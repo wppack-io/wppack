@@ -176,7 +176,7 @@ Inside the `authenticate` filter (through `wp_signon()`), `wp_signon()` does all
 
 A `RuntimeException` during authentication (creating the passport, loading the user, creating the token) is turned by `AuthenticationManager` into an `AuthenticationException` (the original exception is available from `getPrevious()`) and treated as a failed login. This keeps runtime failures, such as a user that cannot be saved or an IdP that cannot be reached, from becoming a fatal error on the login page. A `LogicException` or an `\Error` (such as a type error) is a bug and is thrown unchanged.
 
-`FormLoginAuthenticator` loads the user by login name or email address (`UserProviderInterface`, by default `WordPressUserProvider`). If no user is found, authentication fails with a `UserNotFoundException`. `CheckCredentialsListener` applies the `wp_authenticate_user` filter before it checks the password (as `wp_authenticate_username_password()` does). When this filter or the `wppack_security_check_login` filter refuses the login with a `WP_Error` (a login attempt limit, for example), a `LoginRefusedException` is thrown and `AuthenticationManager` returns that `WP_Error` as it is. The login page shows the plugin's reason.
+`FormLoginAuthenticator` loads the user by login name or email address (`UserProviderInterface`, by default `WordPressUserProvider`). If no user is found, authentication fails with a `UserNotFoundException`. An empty user name or password fails with an `InvalidCredentialsException`. `CheckCredentialsListener` applies the `wp_authenticate_user` filter before it checks the password (as `wp_authenticate_username_password()` does). When this filter or the `wppack_security_check_login` filter refuses the login with a `WP_Error` (a login attempt limit, for example), a `LoginRefusedException` is thrown and `AuthenticationManager` returns that `WP_Error` as it is. The login page shows the plugin's reason.
 
 ```php
 // Leaving it to the default WordPress flow (FormLogin and so on)
@@ -230,6 +230,7 @@ For details on the entry points, see the documentation of each Bridge:
 use WPPack\Component\HttpFoundation\RedirectResponse;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\HttpFoundation\Response;
+use WPPack\Component\Security\Attribute\AsAuthenticator;
 use WPPack\Component\Security\Authentication\AuthenticatorInterface;
 use WPPack\Component\Security\Authentication\Passport\Badge\CredentialsBadge;
 use WPPack\Component\Security\Authentication\Passport\Badge\UserBadge;
@@ -241,6 +242,7 @@ use WPPack\Component\Security\Authentication\Token\TokenInterface;
 use WPPack\Component\Security\Exception\AuthenticationException;
 use WPPack\Component\Security\Exception\InvalidCredentialsException;
 
+#[AsAuthenticator]
 final class CustomLoginAuthenticator implements AuthenticatorInterface
 {
     public function __construct(
@@ -289,7 +291,7 @@ final class CustomLoginAuthenticator implements AuthenticatorInterface
 }
 ```
 
-In a container, register it with the `security.authenticator` tag (see "DI integration"). Without a container, pass it to `AuthenticationManager::addAuthenticator()`.
+`RegisterAuthenticatorsPass` adds to `AuthenticationManager` the services of the container whose class has `#[AsAuthenticator]` or that have the `security.authenticator` tag (see "DI integration"). You can set a `priority` (default `0`), as in `#[AsAuthenticator(priority: 10)]`; authenticators with a higher priority are tried first. Without a container, pass it to `AuthenticationManager::addAuthenticator()`.
 
 Authenticators are tried inside the `authenticate` filter. To accept logins on a path other than `wp-login.php`, call `AuthenticationManager::handleAuthentication(null, '', '')` from the handler of that route. When `onAuthenticationSuccess()` returns a `Response`, as in the example above, `AuthenticationManager` sets the cookies.
 
@@ -509,7 +511,7 @@ class PostController
 }
 ```
 
-The `WPPack\Component\Security\Exception\AccessDeniedException` thrown by `denyAccessUnlessGranted()` extends the `AccessDeniedException` of the Role component.
+The `WPPack\Component\Security\Exception\AccessDeniedException` thrown by `denyAccessUnlessGranted()` extends the `AccessDeniedException` of the Role component. In a Routing, Rest or Ajax controller, it becomes a 403 response.
 
 `AbstractController` (Routing), `AbstractRestController` (Rest) and `AbstractAjaxController` (Ajax) use `SecurityAwareTrait`, so you can call `$this->getUser()`, `$this->getUserId()`, `$this->isGranted()` and `$this->denyAccessUnlessGranted()` directly. Without a `Security` instance, `getUserId()` returns the value of `get_current_user_id()`, and the other three throw a `LogicException`.
 
@@ -539,6 +541,7 @@ In Rest and Ajax handlers, `#[CurrentUser]` works without setting up a resolver.
 ```php
 use WPPack\Component\DependencyInjection\Reference;
 use WPPack\Component\EventDispatcher\DependencyInjection\EventDispatcherServiceProvider;
+use WPPack\Component\EventDispatcher\DependencyInjection\RegisterEventListenersPass;
 use WPPack\Component\Security\Authentication\Provider\UserProviderInterface;
 use WPPack\Component\Security\DependencyInjection\RegisterAuthenticatorsPass;
 use WPPack\Component\Security\DependencyInjection\RegisterVotersPass;
@@ -549,14 +552,14 @@ $builder->addServiceProvider(new EventDispatcherServiceProvider());
 $builder->addServiceProvider(new SecurityServiceProvider());
 
 // Register the Authenticator and the voter
-$builder->register(CustomLoginAuthenticator::class)
-    ->addArgument(new Reference(UserProviderInterface::class))
-    ->addTag('security.authenticator');
+$builder->register(CustomLoginAuthenticator::class)   // #[AsAuthenticator]
+    ->addArgument(new Reference(UserProviderInterface::class));
 $builder->register(PostOwnerVoter::class);   // #[AsVoter]
 
 // Register the compiler passes
-$builder->addCompilerPass(new RegisterAuthenticatorsPass());  // security.authenticator tag
+$builder->addCompilerPass(new RegisterAuthenticatorsPass());  // #[AsAuthenticator] / security.authenticator tag
 $builder->addCompilerPass(new RegisterVotersPass());          // #[AsVoter] / security.voter tag
+$builder->addCompilerPass(new RegisterEventListenersPass());  // #[AsEventListener]
 ```
 
 `SecurityServiceProvider` registers `AuthenticationManager`, `AuthenticationSession`, `WordPressUserProvider`, `AccessDecisionManager`, `CapabilityVoter`, `RoleVoter`, `AuthorizationChecker`, `Security`, `IsGrantedChecker` and `CheckCredentialsListener`. Register the `Request` service separately.
@@ -569,18 +572,7 @@ use WPPack\Component\Security\Authentication\AuthenticationManager;
 $container->get(AuthenticationManager::class)->register();
 ```
 
-For Authenticators that verify a password (those that use `CredentialsBadge`, such as `FormLoginAuthenticator`), register `CheckCredentialsListener` as a listener of `CheckPassportEvent`. Without it, the `CredentialsBadge` is never resolved and authentication always fails:
-
-```php
-use WPPack\Component\EventDispatcher\EventDispatcher;
-use WPPack\Component\Security\Event\CheckPassportEvent;
-use WPPack\Component\Security\EventListener\CheckCredentialsListener;
-
-$container->get(EventDispatcher::class)->addListener(
-    CheckPassportEvent::class,
-    $container->get(CheckCredentialsListener::class),
-);
-```
+For Authenticators that verify a password (those that use `CredentialsBadge`, such as `FormLoginAuthenticator`), `CheckCredentialsListener` has to listen to `CheckPassportEvent`. `RegisterEventListenersPass` registers it. Without this listener, the `CredentialsBadge` is never resolved and authentication always fails.
 
 ## Multisite support
 

@@ -72,7 +72,7 @@ final class DatabaseCredentialRepository implements CredentialRepositoryInterfac
     {
         $this->db->wpdb()->update(
             $this->tableName(),
-            ['last_used_at' => current_time('mysql')],
+            ['last_used_at' => current_time('mysql', true)],
             ['id' => $id],
         );
     }

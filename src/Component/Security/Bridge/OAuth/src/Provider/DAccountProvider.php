@@ -27,8 +27,9 @@ final class DAccountProvider implements ProviderInterface
 {
     private const DISCOVERY_URL = 'https://conf.uw.docomo.ne.jp/.well-known/openid-configuration';
     private const AUTHORIZATION_ENDPOINT = 'https://id.smt.docomo.ne.jp/cgi8/oidc/authorize';
-    private const TOKEN_ENDPOINT = 'https://conf.uw.docomo.ne.jp/common/token';
-    private const USERINFO_ENDPOINT = 'https://conf.uw.docomo.ne.jp/common/userinfo';
+    private const TOKEN_ENDPOINT = 'https://conf.uw.docomo.ne.jp/token';
+    private const USERINFO_ENDPOINT = 'https://conf.uw.docomo.ne.jp/userinfo';
+    private const JWKS_URI = 'https://fr-end.oidc.if.cilite.docomo.ne.jp/oft/external/ofrnt/v1.0/jwksget';
     private const ISSUER = 'https://conf.uw.docomo.ne.jp/';
 
     private ?DiscoveryDocument $discoveryDocument = null;
@@ -100,7 +101,7 @@ final class DAccountProvider implements ProviderInterface
     {
         return $this->discoveryDocument?->getJwksUri()
             ?? $this->configuration->getJwksUri()
-            ?? '';
+            ?? self::JWKS_URI;
     }
 
     public function getIssuer(): string

@@ -32,6 +32,7 @@ final class OAuthLogoutHandler
      */
     public function initiateLogout(?string $idToken = null, ?string $returnTo = null): ?string
     {
+        $userId = $this->authSession->getCurrentUserId();
         $this->handleLocalLogout();
 
         $endSessionEndpoint = $this->provider->getEndSessionEndpoint();
@@ -57,7 +58,7 @@ final class OAuthLogoutHandler
 
             do_action(
                 'wppack_oauth_logout',
-                $this->authSession->getCurrentUserId(),
+                $userId,
                 true,
             );
 
@@ -66,7 +67,7 @@ final class OAuthLogoutHandler
 
         do_action(
             'wppack_oauth_logout',
-            $this->authSession->getCurrentUserId(),
+            $userId,
             false,
         );
 

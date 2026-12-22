@@ -273,7 +273,7 @@ $provider = new DAccountProvider(configuration: $configuration);
 
 - OIDC 対応
 - Discovery URL: `https://conf.uw.docomo.ne.jp/.well-known/openid-configuration`
-- JWKS URI の組み込み値はないため、上記の Discovery Document を渡すか、`OAuthConfiguration` の `jwksUri` を指定する（どちらもないと ID トークンの検証に失敗する）
+- エンドポイントと JWKS URI は組み込み。`OAuthConfiguration` の `jwksUri` か Discovery Document を渡すと、組み込みの JWKS URI より優先される
 
 ### AmazonProvider
 
@@ -878,7 +878,7 @@ WordPress アクションフック:
 | `wppack_oauth_authentication_failed` | 認証失敗時 | `$exception` |
 | `wppack_oauth_authentication_error` | IdP がコールバックでエラーを返したとき | `$errorCode`, `$errorDescription` |
 | `wppack_oauth_cross_site_redirect` | クロスサイトリダイレクト時 | `$targetUrl` |
-| `wppack_oauth_logout` | `OAuthLogoutHandler::initiateLogout()` の実行時。ローカルログアウトの後なので `$userId` は `0` | `$userId`, `$remote` |
+| `wppack_oauth_logout` | `OAuthLogoutHandler::initiateLogout()` の実行時。`$userId` はログアウトしたユーザーの ID | `$userId`, `$remote` |
 
 EventDispatcher イベント（`WPPack\Component\Security\Bridge\OAuth\Event\`）:
 

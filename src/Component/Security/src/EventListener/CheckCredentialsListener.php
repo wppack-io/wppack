@@ -13,11 +13,13 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Security\EventListener;
 
+use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
 use WPPack\Component\Security\Authentication\Passport\Badge\CredentialsBadge;
 use WPPack\Component\Security\Event\CheckPassportEvent;
 use WPPack\Component\Security\Exception\InvalidCredentialsException;
 use WPPack\Component\Security\Exception\LoginRefusedException;
 
+#[AsEventListener(event: CheckPassportEvent::class)]
 final class CheckCredentialsListener
 {
     public function __invoke(CheckPassportEvent $event): void

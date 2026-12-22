@@ -265,7 +265,7 @@ The `wp_wppack_passkey_credentials` table is created automatically when the plug
 | `aaguid` | `char(36)` | AAGUID |
 | `backup_eligible` | `tinyint(1)` | Backup eligible (synced passkey) |
 | `created_at` | `datetime` | Registration date |
-| `last_used_at` | `datetime` | Last use |
+| `last_used_at` | `datetime` | Last use (UTC) |
 
 ## Security considerations
 
