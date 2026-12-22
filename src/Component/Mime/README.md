@@ -47,7 +47,7 @@ $clean = $mimeTypes->sanitize('image/jpeg; charset=utf-8');
 
 ## Documentation
 
-See [docs/components/mime/](../../../docs/components/mime/) for full documentation.
+See [docs/ja/components/mime/](../../../docs/ja/components/mime/) (Japanese) for full documentation.
 
 ## License
 

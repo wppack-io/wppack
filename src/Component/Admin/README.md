@@ -12,7 +12,7 @@ composer require wppack/admin
 
 ## Documentation
 
-See [docs/components/admin/](../../../docs/components/admin/) for full documentation.
+See [docs/ja/components/admin/](../../../docs/ja/components/admin/) (Japanese) for full documentation.
 
 ## License
 

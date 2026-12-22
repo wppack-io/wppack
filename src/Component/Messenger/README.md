@@ -81,7 +81,7 @@ $testBus->assertDispatched(SendEmailMessage::class);
 
 ## Documentation
 
-See [docs/components/messenger.md](../../docs/components/messenger.md) for full documentation.
+See [docs/ja/components/messenger/](../../../docs/ja/components/messenger/) (Japanese) for full documentation.
 
 ## License
 

@@ -64,7 +64,7 @@ $mailer->boot();
 
 ## Documentation
 
-See [docs/components/mailer/](../../../docs/components/mailer/) for full documentation.
+See [docs/ja/components/mailer/](../../../docs/ja/components/mailer/) (Japanese) for full documentation.
 
 ## License
 

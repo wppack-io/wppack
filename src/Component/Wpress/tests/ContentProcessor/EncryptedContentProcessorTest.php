@@ -97,7 +97,7 @@ final class EncryptedContentProcessorTest extends TestCase
     public function wrongPasswordCannotRecoverOriginal(): void
     {
         // The .wpress format (AI1WM) is specified as AES-256-CBC with
-        // PKCS#7 padding (see docs/components/wpress/README.md). With
+        // PKCS#7 padding (see docs/ja/components/wpress/README.md). With
         // that scheme + a wrong key, PKCS#7 validation detects the bad
         // plaintext roughly 99.6% of the time — but in ~0.4% of runs the
         // decrypted garbage happens to end with bytes that look like

@@ -151,5 +151,5 @@ When `wppack/kernel` is installed, Handler automatically pre-configures the Kern
 
 ## Resources
 
-- [Documentation](../../docs/components/handler/)
+- [Documentation](../../../docs/ja/components/handler/) (Japanese)
 - [Report Issues](https://github.com/wppack-io/wppack/issues)

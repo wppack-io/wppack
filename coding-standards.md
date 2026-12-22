@@ -174,13 +174,27 @@ as individual repositories via `splitsh-lite`.
 - `src/Component/{Name}/README.md` — concise package overview only: a
   one-paragraph description, install command, one or two minimal usage
   snippets, and a pointer to the full docs. Keep under ~60 lines.
-- `docs/components/{name}.md` (or `docs/components/{name}/`) —
+- `docs/ja/components/{name}.md` (or `docs/ja/components/{name}/`) —
   authoritative reference: scope, grammar / API detail, corner cases,
-  integration examples, design notes.
+  integration examples, design notes. Japanese only for now; an English
+  version goes to the same path under `docs/components/`.
 
 The package README is the first thing a user sees on Packagist. Keep it
 scannable. Everything that someone might want to look up twice belongs in
 `docs/`.
+
+## Documentation Languages
+
+- English lives in `docs/`, Japanese in `docs/ja/`, at the same relative path
+  (`docs/plugins/x.md` ↔ `docs/ja/plugins/x.md`). No Japanese text outside
+  `docs/ja/`.
+- `README.md` (Japanese: `docs/ja/introduction.md`), `plugins/`, `guides/`,
+  `architecture/` and `components/README.md` exist in both languages. Change
+  both in the same commit; each page links to the other under its title.
+- Japanese only: the component references, `wordpress/`,
+  `architecture/maintainer-notes.md` and `project-evaluation.md`. English pages
+  that link to them mark the link "(Japanese)".
+- Package READMEs (`src/**/README.md`) are English.
 
 ## Parsing DSN Strings
 
@@ -285,8 +299,11 @@ via `wp-phpunit`. `tests/bootstrap.php` always loads WordPress, so Docker
 services must be up.
 
 ```bash
-# Default: MySQL via legacy wpdb
+# Default: MySQL through the WPPack driver
 vendor/bin/phpunit
+
+# The plain wpdb, without the drop-in
+DATABASE_DSN='wpdb://' vendor/bin/phpunit
 
 # Target a specific database engine
 DATABASE_DSN='sqlite:///tmp/wppack-test.db' vendor/bin/phpunit
@@ -341,15 +358,13 @@ Create `src/Component/{Name}/` with:
 - `.gitignore` — `vendor/`, `composer.lock`, `phpunit.xml`
 - `phpunit.xml.dist` — PHPUnit configuration
 - `.github/PULL_REQUEST_TEMPLATE.md` — subtree-split PR template
-- `.github/workflows/close-pull-request.yml` — auto-close PRs on the
-  read-only split repo
 
 If the package's `src/` calls WordPress functions, constants, or classes
 directly, declare the dependency in its `composer.json`:
 
 ```json
 "require": {
-  "wordpress/core-implementation": "^7.0"
+  "wordpress/core-implementation": "^7.2"
 }
 ```
 
@@ -360,8 +375,9 @@ Register the new package in:
 
 - Root `composer.json` — `autoload.psr-4`, `autoload-dev.psr-4`, `replace`
 - `codecov.yml` — `individual_components` entry
-- `docs/components/README.md` — catalogue table under the correct layer
-- `docs/components/{name}/` — component documentation (if introducing one)
+- `docs/components/README.md` and `docs/ja/components/README.md` — catalogue
+  table under the correct category
+- `docs/ja/components/{name}/` — component documentation (if introducing one)
 
 ## Adding a Plugin
 
@@ -369,7 +385,7 @@ Create `src/Plugin/{Name}/` with:
 
 - `wppack-{slug}.php` — bootstrap (`Kernel::registerPlugin(...)`)
 - `src/`, `tests/`, `composer.json`, `README.md`, `LICENSE`, `.gitignore`
-- `.github/` — PR template and workflows (copy from an existing plugin)
+- `.github/` — PR template (copy from an existing plugin)
 
 Symlink into WordPress plugin discovery and commit the symlink:
 
@@ -383,4 +399,5 @@ Register the new plugin in:
 
 - Root `composer.json` — `autoload.psr-4`, `autoload-dev.psr-4`, `replace`
 - `codecov.yml`
-- `docs/plugins/README.md`
+- `docs/plugins/README.md` and `docs/ja/plugins/README.md`
+- `docs/plugins/{slug}.md` and `docs/ja/plugins/{slug}.md` — plugin documentation

@@ -21,7 +21,7 @@ $idpSettings = new IdpSettings(
     entityId: 'https://idp.example.com/metadata',
     ssoUrl: 'https://idp.example.com/sso',
     sloUrl: 'https://idp.example.com/slo',
-    x509Cert: '-----BEGIN CERTIFICATE-----...-----END CERTIFICATE-----',
+    x509Cert: 'MIIC...', // Base64 body only, without the PEM BEGIN/END lines
 );
 
 $spSettings = new SpSettings(
@@ -154,7 +154,7 @@ $authenticator = new SamlAuthenticator(
 
 ## Documentation
 
-See [docs/components/security/saml-security.md](../../../../docs/components/security/saml-security.md) for full documentation.
+See [docs/ja/components/security/saml-security.md](../../../../../docs/ja/components/security/saml-security.md) (Japanese) for full documentation.
 
 ## Resources
 

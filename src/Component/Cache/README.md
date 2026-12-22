@@ -98,7 +98,7 @@ The drop-in uses the Adapter/Bridge pattern — `ObjectCache` handles runtime ca
 
 ## Documentation
 
-See [docs/components/cache/](../../../docs/components/cache/) for full documentation.
+See [docs/ja/components/cache/](../../../docs/ja/components/cache/) (Japanese) for full documentation.
 
 ## License
 

@@ -1,124 +1,129 @@
 # OAuthLoginPlugin
 
-OAuth 2.0 / OpenID Connect マルチプロバイダー認証を WordPress に統合するプラグイン。`wppack/oauth-security` コンポーネントを利用し、環境変数ベースの設定・DI コンテナ統合・ルーティングを提供する。
+English | [日本語](../ja/plugins/oauth-login-plugin.md)
 
-## 概要
+A plugin that integrates multi-provider OAuth 2.0 / OpenID Connect authentication into WordPress. It uses the `wppack/oauth-security` component and provides configuration through constants or the admin, DI container integration and routing.
 
-OAuthLoginPlugin は `wppack/oauth-security` の OAuth/OIDC 認証機能を WordPress プラグインとして使えるようにするパッケージです:
+## Overview
 
-- **マルチプロバイダー対応**: Google、Microsoft Entra ID、GitHub、LINE、Yahoo! JAPAN など 17 種以上の IdP を同時に利用可能
-- **SSO 統合**: wp-login.php に OAuth ログインボタンを追加、または完全置き換え
-- **環境変数設定**: `wp-config.php` の `define()` で設定
-- **JIT プロビジョニング**: ID トークン / UserInfo からWordPress ユーザーを自動作成
-- **ロールマッピング**: トークンクレームから WordPress ロールへのマッピング
-- **PKCE 対応**: Authorization Code Flow with PKCE でセキュアな認証
+OAuthLoginPlugin makes the OAuth/OIDC authentication of `wppack/oauth-security` available as a WordPress plugin:
 
-## アーキテクチャ
+- **Multiple providers**: Use 18 IdPs, including Google, Microsoft Entra ID, GitHub, LINE and Yahoo! JAPAN, and generic OpenID Connect (`oidc`) at the same time
+- **SSO integration**: Adds OAuth login buttons to wp-login.php, or replaces it entirely
+- **Configuration**: Through `define()` in `wp-config.php` or the admin (environment variables are not read)
+- **JIT provisioning**: Creates WordPress users automatically from the ID token / UserInfo
+- **Account linking**: Links existing users to an OAuth account at login or on the profile screen
+- **PKCE support**: Authorization Code Flow with PKCE (except GitHub and Facebook)
 
-### パッケージ構成
+## Architecture
+
+### Packages
 
 ```
-wppack/security            ← 認証基盤（AuthenticationManager, AuthenticatorInterface）
+wppack/security            ← Authentication foundation (AuthenticationManager, AuthenticatorInterface)
     ^
-wppack/oauth-security      ← OAuth 2.0 / OIDC 実装（OAuthAuthenticator, OAuthEntryPoint, ...）
+wppack/oauth-security      ← OAuth 2.0 / OIDC implementation (OAuthAuthenticator, OAuthEntryPoint, ...)
     ^
-wppack/oauth-login-plugin  ← WordPress 統合（DI, ルーティング, 環境変数設定）
+wppack/oauth-login-plugin  ← WordPress integration (DI, routing, settings)
 ```
 
-### レイヤー構成
+### Layers
 
 ```
 src/Plugin/OAuthLoginPlugin/
-├── wppack-oauth-login.php                        ← Bootstrap（Kernel::registerPlugin）
+├── wppack-oauth-login.php                        ← Bootstrap (Kernel::registerPlugin)
 ├── src/
-│   ├── OAuthLoginPlugin.php                      ← PluginInterface 実装
-│   ├── OAuthLoginForm.php                        ← ログインフォーム（ボタン描画）
+│   ├── OAuthLoginPlugin.php                      ← PluginInterface implementation
+│   ├── OAuthLoginForm.php                        ← Login form (renders the buttons)
+│   ├── OAuthAccountLinks.php                     ← Linking and unlinking on the profile screen
+│   ├── Admin/
+│   │   ├── OAuthLoginSettingsPage.php            ← Settings page
+│   │   └── OAuthLoginSettingsController.php      ← Settings REST API
 │   ├── Configuration/
-│   │   ├── OAuthLoginConfiguration.php           ← 設定 VO（環境変数）
-│   │   └── ProviderConfiguration.php             ← プロバイダー別設定 VO
-│   ├── Controller/
-│   │   ├── AuthorizeController.php               ← 認可リクエスト開始
-│   │   ├── CallbackController.php                ← IdP コールバック処理
-│   │   └── VerifyController.php                  ← クロスサイトトークン検証
+│   │   ├── OAuthLoginConfiguration.php           ← Settings VO (constants / options)
+│   │   └── ProviderConfiguration.php             ← Per-provider settings VO
 │   └── DependencyInjection/
-│       └── OAuthLoginPluginServiceProvider.php   ← サービス登録
+│       └── OAuthLoginPluginServiceProvider.php   ← Service registration
 └── tests/
 ```
 
-### 認証フロー
+The controllers of the endpoints (`OAuthAuthorizeController`, `OAuthCallbackController`, `OAuthVerifyController`) are in `wppack/oauth-security`.
 
-#### SP-Initiated OAuth（Authorization Code Flow with PKCE）
+### Authentication flow
+
+#### SP-initiated OAuth (Authorization Code Flow with PKCE)
 
 ```
-┌─ ブラウザ ─────────────────────────────────────────────────┐
+┌─ Browser ──────────────────────────────────────────────────┐
 │                                                            │
-│  1. /wp-login.php にアクセス                                │
-│     → OAuthLoginForm が OAuth ログインボタンを表示           │
-│     （SSO-only + 単一プロバイダーの場合は直接リダイレクト）    │
+│  1. Open /wp-login.php                                     │
+│     → OAuthLoginForm shows the OAuth login buttons         │
+│     (SSO-only with one provider: redirects directly)       │
 │                                                            │
-│  2. "Login with Google" ボタンをクリック                     │
+│  2. Click the "Login with Google" button                   │
 │     → /oauth/google/authorize                              │
-│     → AuthorizeController                                  │
-│     → OAuthEntryPoint が state + PKCE code_verifier を生成  │
-│     → IdP の Authorization Endpoint にリダイレクト           │
+│     → OAuthAuthorizeController                             │
+│     → OAuthEntryPoint creates state + PKCE code_verifier   │
+│     → Redirect to the IdP's Authorization Endpoint         │
 │                                                            │
-│  3. IdP で認証（ユーザー名/パスワード、MFA 等）              │
+│  3. Authenticate at the IdP (username/password, MFA, etc.) │
 │                                                            │
-│  4. IdP が /oauth/google/callback に認可コードを返却         │
-│     → CallbackController                                   │
-│     → AuthenticationManager → OAuthAuthenticator            │
-│     → TokenExchanger で認可コードをトークンに交換            │
-│     → ID トークン検証 / UserInfo 取得                       │
-│     → OAuthUserResolver でユーザー解決                      │
-│     → セッション確立、リダイレクト                           │
+│  4. The IdP returns an authorization code to               │
+│     /oauth/google/callback                                 │
+│     → OAuthCallbackController                              │
+│     → AuthenticationManager → OAuthAuthenticator           │
+│     → TokenExchanger exchanges the code for tokens         │
+│     → Validate the ID token / fetch UserInfo               │
+│     → OAuthUserResolver resolves the user                  │
+│     → Start the session and redirect                       │
 │                                                            │
 └────────────────────────────────────────────────────────────┘
 ```
 
-#### マルチサイトのクロスサイト認証
+#### Cross-site authentication on a multisite
 
 ```
-┌─ マルチサイト環境 ────────────────────────────────────────────────┐
+┌─ Multisite ──────────────────────────────────────────────────────┐
 │                                                                  │
-│  1. サブサイト（blog2.example.com）でログインボタンをクリック      │
-│     → /oauth/google/authorize → IdP にリダイレクト                │
+│  1. Click a login button on a subsite (blog2.example.com)        │
+│     → /oauth/google/authorize → redirect to the IdP              │
 │                                                                  │
-│  2. IdP が メインサイト の /oauth/google/callback にコールバック   │
-│     （redirect_uri は常にメインサイトの URL で構築）               │
+│  2. The IdP calls back /oauth/google/callback on the main site   │
+│     (redirect_uri is always built from the main site's URL)      │
 │                                                                  │
-│  3. メインサイトでトークン交換・ユーザー解決                      │
-│     → CrossSiteRedirector がワンタイムトークンを生成              │
-│     → サブサイトの /oauth/google/verify に POST リダイレクト      │
+│  3. The main site exchanges the token and resolves the user      │
+│     → CrossSiteRedirector creates a one-time token               │
+│     → POST redirect to /oauth/google/verify on the subsite       │
 │                                                                  │
-│  4. サブサイトの VerifyController がトークンを検証                │
-│     → セッション確立、元のページにリダイレクト                    │
+│  4. OAuthVerifyController on the subsite verifies the token      │
+│     → Start the session and redirect to the original page        │
 │                                                                  │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-## 依存パッケージ
+## Dependencies
 
-| パッケージ | 用途 |
+| Package | Purpose |
 |-----------|------|
-| wppack/oauth-security | OAuth 2.0 / OIDC 認証（OAuthAuthenticator, OAuthEntryPoint, TokenExchanger） |
-| wppack/security | 認証基盤（AuthenticationManager, AuthenticatorInterface, AuthenticationSession） |
-| wppack/event-dispatcher | イベントシステム |
-| wppack/dependency-injection | DI コンテナ |
-| wppack/kernel | プラグインブートストラップ（PluginInterface） |
+| wppack/oauth-security | OAuth 2.0 / OIDC authentication (OAuthAuthenticator, OAuthEntryPoint, TokenExchanger) |
+| wppack/security | Authentication foundation (AuthenticationManager, AuthenticatorInterface, AuthenticationSession) |
+| wppack/event-dispatcher | Event system |
+| wppack/dependency-injection | DI container |
+| wppack/kernel | Plugin bootstrap (PluginInterface) |
 
-## 名前空間
+## Namespace
 
 ```
 WPPack\Plugin\OAuthLoginPlugin\
 ```
 
-## 設定
+## Settings
 
 ### OAUTH_PROVIDERS
 
-`wp-config.php` で `OAUTH_PROVIDERS` 定数に配列を定義します。キーがプロバイダー名（URL パスに使用）、値がプロバイダー設定です。
+Define the `OAUTH_PROVIDERS` constant as an array in `wp-config.php`. The keys are the provider names (used in the URL paths) and the values are the provider settings. They can be combined with providers added in the admin; for the same name, the constant takes precedence. A provider that lacks a required item is not used.
 
-プロバイダー名は小文字英数字とハイフンのみ使用可能です（`/^[a-z0-9\-]+$/`）。
+Provider names may contain only lowercase letters, digits and hyphens (`/^[a-z0-9\-]+$/`).
 
 #### Google
 
@@ -128,8 +133,8 @@ define('OAUTH_PROVIDERS', [
         'type'          => 'google',
         'client_id'     => 'your-client-id.apps.googleusercontent.com',
         'client_secret' => 'GOCSPX-...',
-        'hosted_domain' => 'example.com',  // オプション: Google Workspace ドメインに制限
-        'label'         => 'Google',       // オプション: ボタン表示名
+        'hosted_domain' => 'example.com',  // Optional: restrict to a Google Workspace domain
+        'label'         => 'Google',       // Optional: button label
     ],
 ]);
 ```
@@ -142,7 +147,7 @@ define('OAUTH_PROVIDERS', [
         'type'          => 'entra-id',
         'client_id'     => 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
         'client_secret' => 'your-client-secret',
-        'tenant_id'     => 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', // 必須
+        'tenant_id'     => 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', // Required
         'label'         => 'Entra ID',
     ],
 ]);
@@ -156,7 +161,7 @@ define('OAUTH_PROVIDERS', [
         'type'          => 'github',
         'client_id'     => 'Iv1.xxxxxxxxxxxx',
         'client_secret' => 'your-client-secret',
-        'scopes'        => ['user:email'],  // デフォルト: ['user:email']
+        'scopes'        => ['user:email'],  // Default: ['user:email']
         'label'         => 'GitHub',
     ],
 ]);
@@ -176,7 +181,7 @@ define('OAUTH_PROVIDERS', [
 ]);
 ```
 
-#### 複数プロバイダーの同時利用
+#### Using several providers at once
 
 ```php
 define('OAUTH_PROVIDERS', [
@@ -203,103 +208,106 @@ define('OAUTH_PROVIDERS', [
 ]);
 ```
 
-### プロバイダー設定パラメータ
+### Provider parameters
 
-#### 必須
+#### Required
 
-| パラメータ | 説明 |
+| Parameter | Description |
 |-----------|------|
-| `type` | プロバイダー種別（`google`, `entra-id`, `github`, `oidc` 等。`ProviderRegistry::types()` で全一覧取得可） |
+| `type` | Provider type (`google`, `entra-id`, `github`, `oidc`, etc.; see the list below) |
 | `client_id` | OAuth Client ID |
 | `client_secret` | OAuth Client Secret |
 
-#### オプション
+The available types are `amazon`, `apple`, `auth0`, `cognito`, `d-account`, `discord`, `entra-id`, `facebook`, `github`, `google`, `keycloak`, `line`, `microsoft` (personal accounts), `oidc`, `okta`, `onelogin`, `slack`, `yahoo` and `yahoo-japan`.
 
-| パラメータ | デフォルト | 説明 |
+#### Optional
+
+| Parameter | Default | Description |
 |-----------|-----------|------|
-| `label` | プロバイダー名 | ログインボタンの表示名 |
-| `tenant_id` | - | Microsoft Entra ID テナント ID（`entra-id` タイプで必須） |
-| `hosted_domain` | `null` | Google Workspace ドメイン制限（`google` タイプ用） |
-| `discovery_url` | `null` | OIDC Discovery URL（`oidc` タイプで必須） |
-| `scopes` | タイプ依存 | OAuth スコープ。デフォルト: OIDC は `['openid', 'email', 'profile']`、GitHub は `['user:email']` |
-| `auto_provision` | グローバル値 | プロバイダー別の JIT プロビジョニング設定 |
-| `link_existing_users` | `verified_email` | ログインで既存ユーザーに結び付ける条件（`verified_email` / `email` / `never`） |
-| `default_role` | グローバル値 | プロバイダー別のデフォルトロール |
-| `role_claim` | `null` | ロールマッピングに使用するトークンクレーム名 |
-| `role_mapping` | `null` | クレーム値から WordPress ロールへのマッピング |
-| `domain` | - | プロバイダードメイン（`okta`, `auth0`, `onelogin`, `keycloak`, `cognito` タイプで必須） |
-| `button_style` | `null` | ボタンスタイルバリアント（`ProviderIcons::styles()` のキー） |
+| `label` | Provider name | Label of the login button |
+| `tenant_id` | - | Microsoft Entra ID tenant ID (required for the `entra-id` type). A GUID or `common` / `organizations` / `consumers` |
+| `hosted_domain` | `null` | Google Workspace domain restriction (for the `google` type) |
+| `discovery_url` | `null` | OIDC Discovery URL (required for the `oidc` type) |
+| `scopes` | Depends on the type | OAuth scopes, as an array. `['openid', 'email', 'profile']` for most types, `['user:email']` for GitHub |
+| `auto_provision` | Global value | JIT provisioning for this provider |
+| `link_existing_users` | `verified_email` | When a login is linked to an existing user (`verified_email` / `email` / `never`) |
+| `domain` | - | Provider domain (required for the `okta`, `auth0`, `onelogin`, `keycloak` and `cognito` types) |
+| `button_style` | `null` | Button style (`light`, `dark`, `brand`, etc.; the available values depend on the type) |
 
-### グローバル設定
+### Global settings
 
-| 定数 | デフォルト | 説明 |
+| Constant | Default | Description |
 |------|-----------|------|
-| `OAUTH_SSO_ONLY` | `false` | `true` の場合、wp-login.php を OAuth ログインに置き換え。単一プロバイダーの場合は直接 IdP にリダイレクト、複数プロバイダーの場合はプロバイダー選択画面を表示 |
-| `OAUTH_AUTO_PROVISION` | `false` | JIT ユーザープロビジョニング（プロバイダー別の `auto_provision` でオーバーライド可能） |
-| `OAUTH_DEFAULT_ROLE` | `subscriber` | 新規ユーザーのデフォルトロール（プロバイダー別の `default_role` でオーバーライド可能） |
-| `OAUTH_AUTHORIZE_PATH` | `/oauth/{provider}/authorize` | 認可エンドポイントパス |
-| `OAUTH_CALLBACK_PATH` | `/oauth/{provider}/callback` | コールバックエンドポイントパス |
-| `OAUTH_VERIFY_PATH` | `/oauth/{provider}/verify` | 検証エンドポイントパス |
-| `OAUTH_BUTTON_DISPLAY` | `icon-text` | ログインボタン表示モード（`icon-text`, `icon-left`, `icon-only`, `text-only`） |
+| `OAUTH_SSO_ONLY` | `false` | If `true`, replaces wp-login.php with the OAuth login. With one provider it redirects directly to the IdP; with several it shows only the provider buttons. Password logins are refused (see [Linking existing users](#linking-existing-users)) |
+| `OAUTH_AUTO_PROVISION` | `false` | JIT user provisioning (can be overridden by each provider's `auto_provision`) |
+| `OAUTH_AUTHORIZE_PATH` | `/oauth/{provider}/authorize` | Path of the authorization endpoint |
+| `OAUTH_CALLBACK_PATH` | `/oauth/{provider}/callback` | Path of the callback endpoint |
+| `OAUTH_VERIFY_PATH` | `/oauth/{provider}/verify` | Path of the verification endpoint |
+| `OAUTH_BUTTON_DISPLAY` | `icon-text` | How the login buttons are displayed (`icon-text`, `icon-left`, `icon-only`, `text-only`) |
 
-## マルチサイト対応
+The precedence is **constant > option (network option on a multisite) > default**.
 
-設定はネットワークオプション（`get_site_option` / `update_site_option`）に保存し、すべてのサイトで同じ設定を使います。マルチサイトで設定を変更できるのは `manage_network_options` 権限を持つユーザー（スーパー管理者）だけで、サイトの管理者（`manage_options`）は変更できません。サイトの管理者が自分のサイトに別の IdP を設定し、ネットワークのユーザー（スーパー管理者を含む）としてログインすることを防ぐためです。設定画面は、プラグインをネットワークで有効にしたかサイトごとに有効にしたかに関係なく、ネットワーク管理画面に置きます。シングルサイトでは、これまでどおり `wp_options` に保存し、サイトの管理画面から `manage_options` で変更できます。
+## Multisite support
 
-マルチサイト環境では、OAuth の `redirect_uri` はメインサイトの URL から構築されます。これは IdP 側に登録する Callback URL を 1 つに統一するためです。
+The settings are stored in a network option (`get_site_option` / `update_site_option`) and every site uses the same settings. On a multisite, only users with the `manage_network_options` capability (super admins) can change them; site administrators (`manage_options`) cannot. This prevents a site administrator from setting another IdP on their own site and logging in as a user of the network, including a super admin. The settings page is in the network admin, whether the plugin is activated for the network or per site. On a single site, the settings are stored in `wp_options` and can be changed in the site's admin with `manage_options`.
+
+On a multisite, the OAuth `redirect_uri` is built from the main site's URL, so that only one Callback URL has to be registered with the IdP.
 
 ```
 redirect_uri = get_home_url(main_site_id, '/oauth/{provider}/callback')
 ```
 
-### クロスサイトリダイレクト
+### Cross-site redirect
 
-サブサイトからの認証リクエストは以下のフローで処理されます:
+An authentication request from a subsite is handled as follows:
 
-1. サブサイトの `/oauth/{provider}/authorize` で認可リクエストを開始（`return_to` に元の URL を含む）
-2. IdP がメインサイトの `/oauth/{provider}/callback` にコールバック
-3. `CrossSiteRedirector` がワンタイムトークンをネットワーク共有のサイトトランジェントに保存
-4. サブサイトの `/oauth/{provider}/verify` に自動フォーム POST でリダイレクト
-5. `VerifyController` がトークンとサブサイトのバインディング Cookie を検証し、サブサイトでセッションを確立
+1. The authorization request starts at the subsite's `/oauth/{provider}/authorize` (with the original URL in `return_to`)
+2. The IdP calls back the main site's `/oauth/{provider}/callback`
+3. `CrossSiteRedirector` stores a one-time token in a site transient shared by the network
+4. The browser is redirected to the subsite's `/oauth/{provider}/verify` with an automatic form POST
+5. `OAuthVerifyController` verifies the token and the subsite's binding cookie, and starts the session on the subsite
 
-state もネットワーク共有のサイトトランジェントに保存するため、サブサイトで始めたログインのコールバックをメインサイトで受け取れます。
+The state is also stored in a site transient shared by the network, so the main site can receive the callback of a login started on a subsite.
 
-## ユーザープロビジョニング
+## User provisioning
 
-### JIT プロビジョニング
+### JIT provisioning
 
-`OAUTH_AUTO_PROVISION` を `true` に設定する（またはプロバイダー別に `auto_provision` を設定する）と、IdP で認証済みの未登録ユーザーを自動作成します:
+With `OAUTH_AUTO_PROVISION` set to `true` (or `auto_provision` set for a provider), users authenticated by the IdP who do not exist yet are created automatically:
 
 ```php
 define('OAUTH_AUTO_PROVISION', true);
-define('OAUTH_DEFAULT_ROLE', 'subscriber');
 ```
 
-ID トークン / UserInfo から以下のユーザー情報が同期されます:
-- `email` → `user_email`
-- `name` / `given_name` + `family_name` → `display_name`
+The following user data is set from the ID token / UserInfo:
+- `email` → `user_email` (on creation only)
+- `name` → `display_name`
 - `given_name` → `first_name`
 - `family_name` → `last_name`
 
-### 既存ユーザーとの紐付け
+Everything except `user_email` is also synced each time an existing user logs in.
 
-ログインで既存の WordPress ユーザーに結び付けるかは、プロバイダーごとの `link_existing_users` で決めます。設定画面では各プロバイダーの「既存ユーザーとの紐付け」で選びます。
+New users get the "New User Default Role" of the site that handles the login (the main site on a multisite). To assign roles by claims, use the [Role Provisioning plugin](./role-provisioning-plugin.md).
 
-| 値 | 動作 |
+### Linking existing users
+
+Each provider's `link_existing_users` decides whether a login is linked to an existing WordPress user. On the settings page, choose it under "Link Existing Users by Email" for each provider.
+
+| Value | Behaviour |
 |---|---|
-| `verified_email`（既定） | プロバイダーが `email_verified: true` でメールアドレスを返し、そのアドレスのユーザーにまだサブジェクト ID がないときだけ結び付ける |
-| `email` | メールアドレスが一致すれば結び付ける。IdP 側でメールアドレスを確認しているときだけ使う |
-| `never` | ログインでは結び付けない。ユーザーがログイン後にプロフィールで紐付ける |
+| `verified_email` (default) | Links only when the provider returns the email address with `email_verified: true` and the user with that address has no subject ID yet |
+| `email` | Links when the email address matches. Use it only when the IdP verifies email addresses |
+| `never` | A login does not link. Users link their account on their profile after logging in |
 
-ログイン名の一致では結び付けません。`email_verified` を返さない GitHub などは、`verified_email` では既存ユーザーと結び付かないので、ログイン後の紐付けを使います。
+A matching login name does not link. Providers that do not return `email_verified`, such as GitHub, are not linked to existing users with `verified_email`; use linking after login instead.
 
 > [!WARNING]
-> SSO のみのサイト（`OAUTH_SSO_ONLY`）では、ログインで結び付かない既存ユーザー（SSO を入れる前からいたユーザーや、SCIM で作られたユーザー）はログインできません。パスワードでもログインできないため、プロフィールから紐付けることもできません。Entra ID は `email_verified` を送らないので、既定の `verified_email` では結び付きません。`tenant_id` に自分のテナント ID（`common` や `organizations` ではなく）を指定し、メールアドレスをテナントの管理者が管理しているなら、`email` にしてください。マルチテナント（`common` など）で `email` にすると、ほかのテナントの利用者が任意のメールアドレスを名乗れます。
+> On an SSO-only site (`OAUTH_SSO_ONLY`), existing users whom a login does not link (users who existed before SSO was introduced, or users created by SCIM) cannot log in. They cannot log in with a password either, so they cannot link their account from their profile. Entra ID does not send `email_verified`, so the default `verified_email` does not link its users. If `tenant_id` is your own tenant ID (not `common` or `organizations`) and the tenant's administrators manage the email addresses, use `email`. With `email` on a multi-tenant setup (such as `common`), users of other tenants can claim any email address.
 >
-> SAML と違い、SCIM で作られたユーザーを特別に結び付けることはしません。OAuth のサブジェクト ID は SCIM の `userName` と別の値で、照合に使える IdP 管理の値がないためです。
+> Unlike SAML, there is no special linking for users created by SCIM. The OAuth subject ID is a different value from the SCIM `userName`, and there is no IdP-managed value to match them by.
 
 > [!NOTE]
-> `OAUTH_SSO_ONLY` を有効にすると、`wp-login.php` への直接の送信、XML-RPC、ほかのプラグインのログインフォームを含め、ユーザー名とメールアドレスのどちらでもパスワードではログインできません。アプリケーションパスワード（REST API と XML-RPC）は使えます。IdP の障害などで入れなくなったときは、`wp-config.php` に `define('OAUTH_SSO_ONLY', false);` と書くと、設定画面の値より優先され、パスワードでログインできるようになります。
+> With `OAUTH_SSO_ONLY` enabled, nobody can log in with a password, by username or by email address. This includes direct submissions to `wp-login.php`, XML-RPC and the login forms of other plugins. Application passwords (REST API and XML-RPC) still work. If you are locked out, for example because the IdP is down, add `define('OAUTH_SSO_ONLY', false);` to `wp-config.php`: it takes precedence over the settings page and lets you log in with a password again. Remove the line once the IdP is back.
 
 ```php
 define('OAUTH_PROVIDERS', [
@@ -312,39 +320,18 @@ define('OAUTH_PROVIDERS', [
 ]);
 ```
 
-### ログイン後の紐付け
+### Linking after login
 
-ログイン中のユーザーは、プロフィール画面（`profile.php`）の「Linked Accounts」で、プロバイダーごとに OAuth アカウントを紐付け・解除できます。「Link」は nonce 付きで認可エンドポイントへ進み、IdP での認証後に、ログイン中のユーザーへサブジェクト ID を保存します。そのアカウントがほかのユーザーに紐付いている場合や、同じプロバイダーの別アカウントが紐付いている場合は、プロフィールにエラーを表示します。「Unlink」は保存したサブジェクト ID を削除します。紐付けではログインし直しません。SSO のみのサイト（`OAUTH_SSO_ONLY`）では、紐付けがログイン手段になるため、「Unlink」を表示しません。
+Logged-in users can link and unlink an OAuth account for each provider under "Linked Accounts" on their profile screen (`profile.php`). "Link" goes to the authorization endpoint with a nonce and, after authentication at the IdP, stores the subject ID for the logged-in user. If the account is linked to another user, or the user is linked to another account of the same provider, the profile shows an error. "Unlink" deletes the stored subject ID. Linking does not log the user in again. On an SSO-only site (`OAUTH_SSO_ONLY`) the link is how the user logs in, so "Unlink" is not shown.
 
-### ロールマッピング
-
-トークンクレームから WordPress ロールへのマッピング:
-
-```php
-define('OAUTH_PROVIDERS', [
-    'entra-id' => [
-        'type'          => 'entra-id',
-        'client_id'     => 'your-client-id',
-        'client_secret' => 'your-client-secret',
-        'tenant_id'     => 'your-tenant-id',
-        'role_claim'    => 'roles',
-        'role_mapping'  => [
-            'Admin'  => 'administrator',
-            'Editor' => 'editor',
-            'Author' => 'author',
-        ],
-    ],
-]);
-```
-
-## IdP 設定ガイド
+## IdP setup guide
 
 ### Google
 
-1. [Google Cloud Console](https://console.cloud.google.com/) → API とサービス → 認証情報
-2. OAuth 2.0 クライアント ID を作成
-3. 承認済みのリダイレクト URI: `https://your-site.com/oauth/google/callback`
-4. OAuth 同意画面でスコープ `email`, `profile`, `openid` を設定
+1. [Google Cloud Console](https://console.cloud.google.com/) → APIs & Services → Credentials
+2. Create an OAuth 2.0 Client ID
+3. Authorized redirect URI: `https://your-site.com/oauth/google/callback`
+4. Set the scopes `email`, `profile` and `openid` on the OAuth consent screen
 
 ```php
 define('OAUTH_PROVIDERS', [
@@ -352,17 +339,17 @@ define('OAUTH_PROVIDERS', [
         'type'          => 'google',
         'client_id'     => 'your-client-id.apps.googleusercontent.com',
         'client_secret' => 'GOCSPX-...',
-        'hosted_domain' => 'example.com', // Google Workspace ドメイン制限
+        'hosted_domain' => 'example.com', // Google Workspace domain restriction
     ],
 ]);
 ```
 
 ### Microsoft Entra ID
 
-1. [Azure Portal](https://portal.azure.com/) → Microsoft Entra ID → アプリの登録 → 新規登録
-2. リダイレクト URI: `https://your-site.com/oauth/entra-id/callback`（Web プラットフォーム）
-3. 証明書とシークレット → 新しいクライアントシークレットを作成
-4. API のアクセス許可 → `openid`, `email`, `profile` を追加
+1. [Azure Portal](https://portal.azure.com/) → Microsoft Entra ID → App registrations → New registration
+2. Redirect URI: `https://your-site.com/oauth/entra-id/callback` (Web platform)
+3. Certificates & secrets → create a new client secret
+4. API permissions → add `openid`, `email` and `profile`
 
 ```php
 define('OAUTH_PROVIDERS', [
@@ -379,7 +366,7 @@ define('OAUTH_PROVIDERS', [
 
 1. [GitHub Settings](https://github.com/settings/developers) → OAuth Apps → New OAuth App
 2. Authorization callback URL: `https://your-site.com/oauth/github/callback`
-3. Client ID と Client Secret を取得
+3. Get the Client ID and Client Secret
 
 ```php
 define('OAUTH_PROVIDERS', [
@@ -392,15 +379,15 @@ define('OAUTH_PROVIDERS', [
 ```
 
 > [!NOTE]
-> GitHub は OAuth 2.0 のみ対応（OpenID Connect 非対応）。ID トークンは発行されず、UserInfo API（`/user` および `/user/emails`）からユーザー情報を取得します。
+> GitHub supports OAuth 2.0 only (not OpenID Connect). It issues no ID token, so the user data comes from the UserInfo API (`/user`). Only an email address that is public on the GitHub profile is available.
 
 ### Keycloak
 
-1. Keycloak 管理コンソール → Clients → Create client
+1. Keycloak admin console → Clients → Create client
 2. Client type: OpenID Connect
-3. Client ID: 任意（例: `wordpress`）
+3. Client ID: any (e.g. `wordpress`)
 4. Valid redirect URIs: `https://your-site.com/oauth/keycloak/callback`
-5. Client authentication: On → Credentials タブで Client Secret を取得
+5. Client authentication: On → get the Client Secret on the Credentials tab
 
 ```php
 define('OAUTH_PROVIDERS', [
@@ -413,34 +400,34 @@ define('OAUTH_PROVIDERS', [
 ]);
 ```
 
-### 管理画面設定
+### Settings in the admin
 
-プラグインの設定は管理画面（ネットワーク管理者 → Settings → OAuth Login）からも行えます:
+The plugin can also be configured in the admin (Settings → OAuth Login; on a multisite, Settings in the network admin):
 
-- **プロバイダー管理**: GUI でプロバイダーの追加・削除・並び替え
-- **ブランドスタイル**: プロバイダーごとにボタンスタイル（ライト/ダーク/ブランド等）を選択
-- **ボタン表示モード**: アイコン+テキスト / アイコン左寄せ+テキスト / アイコンのみ / テキストのみ
-- **ボタンプレビュー**: 選択したスタイルのリアルタイムプレビュー
+- **Providers**: Add, delete and reorder providers
+- **Brand styles**: Choose a button style (light, dark, brand, etc.) for each provider
+- **Button display**: Icon + Text / Icon Left + Text / Icon Only / Text Only
+- **Button preview**: A live preview of the selected style
 
-定数（`OAUTH_PROVIDERS` 等）で定義されたプロバイダーは管理画面から編集できません（読み取り専用として表示されます）。オプション（マルチサイトではネットワークオプション）で定義されたプロバイダーは GUI から編集可能です。
+Providers defined by a constant (`OAUTH_PROVIDERS`) cannot be edited in the admin (they are shown as read-only). Providers defined in the option (the network option on a multisite) can be edited there.
 
-## セキュリティ考慮事項
+## Security considerations
 
-- **PKCE（Proof Key for Code Exchange）**: すべてのプロバイダーで Authorization Code Flow with PKCE を使用。認可コードの横取り攻撃を防止
-- **state パラメータ検証**: CSRF 攻撃を防止するため、state パラメータの生成・検証を実施。state はサイトトランジェントに保存され、コールバック時に照合
-- **ブラウザバインディング**: ログインを始めたブラウザに `wppack_oauth_binding` Cookie を発行し、コールバックは同じ Cookie を持つブラウザでだけ完了します。他人が始めたログインのコールバック URL を開かされても、そのアカウントでログインしません（ログイン CSRF 対策）
-- **HTTPS 強制**: 本番環境では HTTPS を使用すること。OAuth の redirect_uri は IdP 側でも HTTPS を要求するのが一般的
-- **`#[\SensitiveParameter]`**: `client_secret` は `#[\SensitiveParameter]` 属性でスタックトレースからの漏洩を防止
-- **hostedDomain 検証**: Google プロバイダーで `hosted_domain` を設定すると、指定ドメインのアカウントのみ認証を許可。ID トークンの `hd` クレームをサーバー側で検証
-- **ID トークン検証**: OIDC プロバイダーでは JWKS エンドポイントから公開鍵を取得し、ID トークンの署名・issuer・audience・有効期限を検証
-- **シークレット管理**: `client_secret` を `wp-config.php` に直接記述する代わりに、環境変数やシークレット管理サービス（AWS Secrets Manager 等）の利用を推奨
+- **PKCE (Proof Key for Code Exchange)**: Authorization Code Flow with PKCE is used for every provider except GitHub and Facebook. It protects against interception of the authorization code
+- **State validation**: A state parameter is generated and validated to prevent CSRF attacks. It is kept in a site transient for 10 minutes, and checked and deleted at the callback
+- **Browser binding**: The browser that starts a login gets a `wppack_oauth_binding` cookie, and the callback completes only in a browser with the same cookie. Someone tricked into opening the callback URL of a login another person started is not logged in to that account (login CSRF protection). On a site without HTTPS, this protection does not apply to logins that return with a POST from another origin (Apple, or another domain of a multisite), and accounts cannot be linked that way
+- **HTTPS**: Use HTTPS in production. IdPs generally require HTTPS for the OAuth redirect_uri as well
+- **`#[\SensitiveParameter]`**: `client_secret` is protected from leaking into stack traces with the `#[\SensitiveParameter]` attribute
+- **hostedDomain validation**: With `hosted_domain` set for the Google provider, only accounts of that domain can authenticate. The `hd` claim of the ID token is checked on the server
+- **ID token validation**: For OIDC providers, the public keys are fetched from the JWKS endpoint, and the ID token's signature, issuer, audience, expiry and nonce are validated
+- **Secret management**: Instead of writing `client_secret` directly in `wp-config.php`, use environment variables or a secret management service (such as AWS Secrets Manager)
 
-## エンドポイント一覧
+## Endpoints
 
-| メソッド | パス | 説明 |
+| Method | Path | Description |
 |---------|------|------|
-| GET | `/oauth/{provider}/authorize` | 認可リクエストを開始。state と PKCE code_verifier を生成し、IdP の Authorization Endpoint にリダイレクト |
-| GET | `/oauth/{provider}/callback` | IdP からのコールバック。認可コードをトークンに交換し、ユーザー認証を完了 |
-| POST | `/oauth/{provider}/verify` | マルチサイトのクロスサイトトークン検証。メインサイトで発行されたワンタイムトークンを検証し、サブサイトでセッションを確立 |
+| GET | `/oauth/{provider}/authorize` | Starts the authorization request. Generates the state and the PKCE code_verifier and redirects to the IdP's Authorization Endpoint |
+| GET, POST | `/oauth/{provider}/callback` | Callback from the IdP. Exchanges the authorization code for tokens and completes the user's authentication. POST is for Apple (`response_mode=form_post`) |
+| POST | `/oauth/{provider}/verify` | Cross-site token verification on a multisite. Verifies the one-time token issued by the main site and starts the session on the subsite |
 
-パスはデフォルトで `/oauth/{provider}/...` 形式です。`OAUTH_AUTHORIZE_PATH`, `OAUTH_CALLBACK_PATH`, `OAUTH_VERIFY_PATH` で個別に変更可能です。
+The paths have the form `/oauth/{provider}/...` by default. They can be changed individually with `OAUTH_AUTHORIZE_PATH`, `OAUTH_CALLBACK_PATH` and `OAUTH_VERIFY_PATH`.

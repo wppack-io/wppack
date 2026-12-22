@@ -29,7 +29,7 @@ ScimPlugin implements `PluginInterface` and bootstraps via `Kernel::registerPlug
 
 ## Configuration
 
-Set environment variables in `wp-config.php`:
+Set constants in `wp-config.php`, environment variables, or the settings page. Priority: constant > environment variable > option > default.
 
 ```php
 // Required
@@ -43,12 +43,13 @@ define('SCIM_ALLOW_USER_DELETION', false);
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `SCIM_BEARER_TOKEN` | Yes | — | Bearer token for SCIM API authentication |
-| `SCIM_AUTO_PROVISION` | No | `true` | Enable automatic user provisioning |
-| `SCIM_DEFAULT_ROLE` | No | `subscriber` | Default role for provisioned users |
-| `SCIM_ALLOW_GROUP_MANAGEMENT` | No | `true` | Allow SCIM to manage WordPress roles |
+| `SCIM_AUTO_PROVISION` | No | `true` | Allow SCIM to create users |
+| `SCIM_DEFAULT_ROLE` | No | `subscriber` | Role given on creation and reactivation |
+| `SCIM_ALLOW_GROUP_MANAGEMENT` | No | `true` | Allow SCIM to create, update and delete groups (WordPress roles) |
 | `SCIM_ALLOW_USER_DELETION` | No | `false` | Allow permanent user deletion (false = deactivate only) |
-| `SCIM_MAX_RESULTS` | No | `100` | Maximum results per list request |
-| `SCIM_BLOG_ID` | No | — | Target blog ID for multisite |
+| `SCIM_MAX_RESULTS` | No | `100` | Maximum results per list request (1-1000) |
+
+On a multisite, the endpoints are on the main site. A deactivated user is logged out everywhere and refused by password, SSO and passkey logins on every site.
 
 ## Endpoints
 
@@ -67,14 +68,14 @@ define('SCIM_ALLOW_USER_DELETION', false);
 The plugin provides a settings page at **Settings > SCIM** in the WordPress admin. Built with WordPress Components (`@wordpress/components`), it allows:
 
 - Configuring Bearer token, default role, and provisioning options
-- Viewing the SCIM API base URL
+- Viewing the SCIM endpoint URLs
 - Toggling group management and user deletion
 
 Settings sourced from PHP constants or environment variables are displayed as readonly. The Bearer token is masked in API responses.
 
 ## Documentation
 
-See [full documentation](../../docs/plugins/scim-plugin.md) for details.
+See [full documentation](../../../docs/plugins/scim-plugin.md) for details.
 
 ## License
 

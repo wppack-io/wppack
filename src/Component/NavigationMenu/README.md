@@ -94,7 +94,7 @@ final class MenuCustomizer
 
 ## Documentation
 
-See [docs/components/navigation-menu.md](../../../docs/components/navigation-menu.md) for details.
+See [docs/ja/components/navigation-menu/](../../../docs/ja/components/navigation-menu/) (Japanese) for details.
 
 ## License
 

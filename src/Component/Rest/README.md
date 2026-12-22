@@ -29,7 +29,7 @@ $restUrl->generate('product_show', ['id' => 42]);
 
 ## Documentation
 
-See [docs/components/rest/](../../../docs/components/rest/) for full documentation.
+See [docs/ja/components/rest/](../../../docs/ja/components/rest/) (Japanese) for full documentation.
 
 ## License
 

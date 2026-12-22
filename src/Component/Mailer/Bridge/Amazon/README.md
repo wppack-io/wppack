@@ -32,7 +32,7 @@ define('MAILER_DSN', 'ses://ACCESS_KEY:SECRET_KEY@default?region=ap-northeast-1'
 
 ## Documentation
 
-For details, see [docs/components/mailer/amazon-mailer.md](../../../docs/components/mailer/amazon-mailer.md).
+For details, see [docs/ja/components/mailer/amazon-mailer.md](../../../../../docs/ja/components/mailer/amazon-mailer.md) (Japanese).
 
 ## Resources
 

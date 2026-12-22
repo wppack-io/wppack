@@ -28,22 +28,29 @@ composer require wppack/debug-plugin
 - PHP 8.2+
 - WordPress 7.2 or higher
 - `WP_DEBUG` must be `true`
+- The environment type (`WP_ENVIRONMENT_TYPE`) must not be `production`, which is the WordPress default
 
 ## Configuration
 
-The plugin automatically enables the debug toolbar when `WP_DEBUG` is `true`. No additional configuration is required.
+The plugin enables the debug toolbar when `WP_DEBUG` is `true` and the environment type is not `production`:
+
+```php
+// wp-config.php
+define('WP_DEBUG', true);
+define('WP_ENVIRONMENT_TYPE', 'local');
+```
 
 The toolbar is displayed for administrators accessing from localhost (`127.0.0.1` / `::1`) by default. These defaults come from `DebugConfig` in the Debug component.
 
 ### Fatal Error Handler Drop-in
 
-On activation, the plugin copies `fatal-error-handler.php` to `wp-content/`. This drop-in registers three services at early boot:
+On activation, the plugin installs `fatal-error-handler.php` in `wp-content/` (a symbolic link, or a copy where linking fails). This drop-in registers three services at early boot:
 
 1. **ExceptionHandler** — registered via `set_exception_handler()` at drop-in load time (without DI dependencies). Catches uncaught exceptions thrown during plugin loading, DI container compilation, and `Kernel::boot()`. Once `DebugPlugin::boot()` runs, the full `ExceptionHandler` (with DI dependencies) overwrites it, keeping the early instance as the previous handler.
 2. **RedirectHandler** — intercepts redirects via `wp_redirect` filter at drop-in load time (lightweight mode without toolbar). Once `DebugPlugin::boot()` runs, the full `RedirectHandler` (with toolbar rendering) replaces it.
 3. **FatalErrorHandler** — returned as the `WP_Fatal_Error_Handler` implementation. Catches fatal PHP errors (E_ERROR, E_PARSE, etc.) at shutdown.
 
-Both use the Debug component's `ErrorRenderer` for detailed error pages.
+`ExceptionHandler` and `FatalErrorHandler` use the Debug component's `ErrorRenderer` for detailed error pages.
 
 On deactivation, the drop-in is removed (only if it was installed by WPPack).
 
@@ -60,22 +67,21 @@ define('WPPACK_DEBUG_ENABLED', false);
 |-------|----------|
 | Not defined + `WP_DEBUG=true` | Enabled (custom handler) |
 | Not defined + `WP_DEBUG=false` | Disabled (WordPress default) |
-| `= false` | Force disabled (kill switch) |
+| `= false` | Force disabled (kill switch; stops the drop-in only) |
 | `= true` + `WP_DEBUG=true` | Enabled |
 | `= true` + `WP_DEBUG=false` | Disabled (`WP_DEBUG` takes precedence) |
 
 ### Safety Guards
 
-The plugin will **not** load when:
+The plugin does **not** load when `WP_DEBUG` is `false`. It shows neither the toolbar nor error pages when:
 
-- `WP_DEBUG` is `false` or not defined
 - `wp_get_environment_type()` returns `'production'`
 - The request is from a non-whitelisted IP
 - The current user does not have an allowed role
 
 ## Documentation
 
-See [full documentation](../../docs/plugins/debug-plugin.md) for details.
+See [full documentation](../../../docs/plugins/debug-plugin.md) for details.
 
 ## License
 

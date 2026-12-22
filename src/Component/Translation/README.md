@@ -12,4 +12,4 @@ composer require wppack/translation
 
 ## Documentation
 
-See [docs/components/translation/README.md](../../../docs/components/translation/README.md) for details.
+See [docs/ja/components/translation/README.md](../../../docs/ja/components/translation/README.md) (Japanese) for details.

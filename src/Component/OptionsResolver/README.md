@@ -59,7 +59,7 @@ When multiple types are specified as an array (e.g., `['int', 'string']`), autom
 
 ## Integration with the Shortcode Component
 
-When used in combination with the `wppack/shortcode` component, you can declaratively define attributes using the `configureAttributes()` method. See the [Shortcode documentation](../../../docs/components/shortcode/) for details.
+When used in combination with the `wppack/shortcode` component, you can declaratively define attributes using the `configureAttributes()` method. See the [Shortcode documentation](../../../docs/ja/components/shortcode/) (Japanese) for details.
 
 ## License
 

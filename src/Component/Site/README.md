@@ -80,4 +80,4 @@ $repository->deleteMeta($blogId, 'custom_key');
 
 ## Documentation
 
-For detailed documentation in Japanese, see [docs/components/site/](../../../docs/components/site/).
+For detailed documentation in Japanese, see [docs/ja/components/site/](../../../docs/ja/components/site/).

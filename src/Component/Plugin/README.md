@@ -65,7 +65,7 @@ final class PluginWatcher
 
 ## Documentation
 
-See [docs/components/plugin/](../../../docs/components/plugin/) for full documentation.
+See [docs/ja/components/plugin/](../../../docs/ja/components/plugin/) (Japanese) for full documentation.
 
 ## License
 

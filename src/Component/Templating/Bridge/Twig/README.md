@@ -36,7 +36,7 @@ echo $renderer->render('pages/about', ['title' => 'About Us']);
 
 ## Documentation
 
-See [docs/components/templating/twig-templating.md](../../../../docs/components/templating/twig-templating.md) for details.
+See [docs/ja/components/templating/twig-templating.md](../../../../../docs/ja/components/templating/twig-templating.md) (Japanese) for details.
 
 ## Resources
 

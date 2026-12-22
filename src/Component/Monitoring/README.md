@@ -85,7 +85,7 @@ interface MonitoringProviderInterface
 
 ## Further Reading
 
-See [docs/components/monitoring/](../../../docs/components/monitoring/) for the full provider catalogue and integration guide.
+See [docs/ja/components/monitoring/](../../../docs/ja/components/monitoring/) (Japanese) for the full provider catalogue and integration guide.
 
 ## License
 

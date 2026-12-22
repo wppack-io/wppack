@@ -1,6 +1,6 @@
 # wppack/oauth-login-plugin
 
-WordPress plugin for OAuth 2.0 / OpenID Connect multi-provider login. Integrates the `wppack/oauth-security` component as a WordPress plugin with DI, routing, and environment-based configuration.
+WordPress plugin for OAuth 2.0 / OpenID Connect multi-provider login. Integrates the `wppack/oauth-security` component as a WordPress plugin with DI, routing, and configuration by constants or the settings page.
 
 ## Installation
 
@@ -23,15 +23,16 @@ wppack/security            <- Authentication framework (AuthenticationManager, A
     ^
 wppack/oauth-security      <- OAuth 2.0 / OIDC implementation (OAuthAuthenticator, OAuthEntryPoint, ...)
     ^
-wppack/oauth-login-plugin  <- WordPress integration (DI, routing, environment config)
+wppack/oauth-login-plugin  <- WordPress integration (DI, routing, settings)
 ```
 
 1. **Bootstrap** (`wppack-oauth-login.php`) registers the plugin with the Kernel
 2. **ServiceProvider** registers per-provider authenticators, entry points, and route services in the DI container
 3. **AuthenticationManager** registers `authenticate` and `determine_current_user` filters
-4. **OAuthEntryPoint** initiates the Authorization Code flow with PKCE
+4. **OAuthEntryPoint** initiates the Authorization Code flow, with PKCE except for GitHub and Facebook
 5. **RouteRegistry** handles `/oauth/{provider}/authorize`, `/oauth/{provider}/callback`, and `/oauth/{provider}/verify` endpoints
 6. **OAuthLoginForm** renders OAuth login buttons on the wp-login.php page
+7. **OAuthAccountLinks** lets users link and unlink accounts on their profile
 
 ## Configuration
 
@@ -50,8 +51,11 @@ define('OAUTH_PROVIDERS', [
 // Optional
 define('OAUTH_SSO_ONLY', true);         // Replace wp-login.php, refuse passwords
 define('OAUTH_AUTO_PROVISION', true);    // JIT user provisioning
-define('OAUTH_DEFAULT_ROLE', 'subscriber');
 ```
+
+With SSO only, nobody can log in with a password (application passwords for the APIs still work). If the IdP is down, `define('OAUTH_SSO_ONLY', false);` in `wp-config.php` overrides the settings page and lets passwords in again.
+
+New users get the site's default role; use `wppack/role-provisioning-plugin` to assign roles by claims.
 
 ### Supported Provider Types
 
@@ -77,11 +81,11 @@ define('OAUTH_DEFAULT_ROLE', 'subscriber');
 | `d-account` | d Account | `client_id`, `client_secret` |
 | `oidc` | Generic OIDC | `client_id`, `client_secret`, `discovery_url` |
 
-Settings page available at **Settings > OAuth Login** in the WordPress admin.
+Settings page available at **Settings > OAuth Login** in the WordPress admin (the network admin on a multisite).
 
 ## Documentation
 
-See [full documentation](../../docs/plugins/oauth-login-plugin.md) for details.
+See [full documentation](../../../docs/plugins/oauth-login-plugin.md) for details.
 
 ## License
 

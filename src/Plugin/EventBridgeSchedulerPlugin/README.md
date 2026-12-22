@@ -2,81 +2,21 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=eventbridge_scheduler_plugin)](https://codecov.io/github/wppack-io/wppack)
 
-WordPress plugin for EventBridge-based scheduling. Provides Symfony Scheduler-like declarative schedule definitions with real-time synchronization to AWS EventBridge Scheduler.
+> **Not implemented yet.** This package is a definition only (`composer.json`) and contains no PHP code. Installing it does not give you a working WordPress plugin.
 
-## Installation
+It is reserved for a WordPress plugin for EventBridge-based scheduling.
 
-```bash
-composer require wppack/eventbridge-scheduler-plugin
-```
+## What to use today
 
-## Requirements
-
-- PHP 8.2+
-- WordPress 7.2 or higher
-- Action Scheduler 3.x
-- AWS account with EventBridge Scheduler and SQS
-
-## Usage
-
-### Define a Schedule
-
-```php
-use WPPack\Component\Scheduler\Attribute\AsSchedule;
-use WPPack\Component\Scheduler\RecurringMessage;
-use WPPack\Component\Scheduler\Schedule;
-use WPPack\Component\Scheduler\ScheduleProviderInterface;
-
-#[AsSchedule]
-final class MaintenanceScheduleProvider implements ScheduleProviderInterface
-{
-    public function getSchedule(): Schedule
-    {
-        return (new Schedule())
-            ->add(RecurringMessage::cron('@daily', new CleanupMessage()))
-            ->add(RecurringMessage::every('1 hour', new SyncMessage()));
-    }
-}
-```
-
-### Define a Handler
-
-```php
-use WPPack\Component\Messenger\Attribute\AsMessageHandler;
-
-#[AsMessageHandler]
-final class CleanupMessageHandler
-{
-    public function __invoke(CleanupMessage $message): void
-    {
-        // Your cleanup logic
-    }
-}
-```
-
-### WP-CLI
+Use the bridge package [`wppack/eventbridge-scheduler`](../../Component/Scheduler/Bridge/EventBridge/), which registers WP-Cron events, Action Scheduler actions and your own messages with Amazon EventBridge Scheduler:
 
 ```bash
-wp wppack scheduler sync          # Sync schedules to EventBridge
-wp wppack scheduler status        # Show schedule status
-```
-
-## Configuration
-
-Set environment variables:
-
-```bash
-AWS_ACCESS_KEY_ID=your-access-key
-AWS_SECRET_ACCESS_KEY=your-secret-key
-AWS_REGION=ap-northeast-1
-EVENTBRIDGE_SCHEDULER_GROUP=wppack-scheduler
-EVENTBRIDGE_SCHEDULER_ROLE_ARN=arn:aws:iam::123456789:role/EventBridgeSchedulerRole
-SQS_QUEUE_URL=https://sqs.ap-northeast-1.amazonaws.com/123456789/wppack-scheduler
+composer require wppack/eventbridge-scheduler wppack/sqs-messenger
 ```
 
 ## Documentation
 
-See [full documentation](../../docs/plugins/eventbridge-scheduler-plugin.md) for details.
+See [full documentation](../../../docs/plugins/eventbridge-scheduler-plugin.md) for how to set up the bridge in your own code, the preparation on AWS, and the limitations.
 
 ## License
 

@@ -95,7 +95,7 @@ class FeedCustomizer
 
 ## Documentation
 
-See [docs/components/feed/](../../../docs/components/feed/) for full documentation.
+See [docs/ja/components/feed/](../../../docs/ja/components/feed/) (Japanese) for full documentation.
 
 ## License
 

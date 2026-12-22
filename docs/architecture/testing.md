@@ -1,64 +1,89 @@
-# テスト
+# Testing
 
-WPPack のテスト戦略と実行方法。
+English | [日本語](../ja/architecture/testing.md)
 
-## 概要
+The testing strategy of WPPack and how to run the tests.
 
-WPPack は **PHPUnit 11 + wp-phpunit + MySQL** による WordPress 統合テスト環境を採用しています。`tests/bootstrap.php` は常に WordPress をフルロードするため、すべてのテストで WordPress 関数が利用可能です。
+## Overview
 
-| 項目 | 内容 |
+WPPack uses a WordPress integration test environment built on **PHPUnit 11 + wp-phpunit + MySQL**. `tests/bootstrap.php` always loads WordPress in full, so WordPress functions are available in every test.
+
+| Item | Details |
 |------|------|
-| テストフレームワーク | PHPUnit 11（アトリビュートベース） |
-| WordPress 統合 | wp-phpunit + roots/wordpress-no-content |
-| 必須サービス | MySQL 8.4 |
-| オプションサービス | Valkey, DynamoDB Local, Memcached, Valkey Cluster, Valkey Sentinel, PostgreSQL, AWS Emulator, dsqlproxy |
+| Test framework | PHPUnit 11 (attribute-based) |
+| WordPress integration | wp-phpunit + roots/wordpress-full |
+| Required service | MySQL 8.4 |
+| Optional services | Valkey, DynamoDB Local, Memcached, Valkey Cluster, Valkey Sentinel, PostgreSQL, AWS Emulator, dsqlproxy |
 
-## テスト実行
+## Running the Tests
 
-### ローカル実行
+### Running Locally
 
 ```bash
-# 1. サービス起動（Apple container を使う）
+# 1. Start the services (uses Apple container)
 bin/test-services up
-eval "$(bin/test-services env)"   # AWS Emulator と dsqlproxy のテストを有効にする
+eval "$(bin/test-services env)"   # sets the DB host and enables the AWS Emulator and dsqlproxy tests
 
-# 2. テスト実行
+# 2. Run the tests
 vendor/bin/phpunit
 
-# 3. サービス停止
+# 3. Stop the services
 bin/test-services down
 ```
 
-### 特定のテストスイート・ファイルのみ実行
+### Running a Specific Test Suite or File
 
 ```bash
-# スイート指定
+# By suite
 vendor/bin/phpunit --testsuite Component
 
-# ファイル指定
+# By file
 vendor/bin/phpunit src/Component/HttpClient/tests/HttpClientTest.php
 ```
 
-## アーキテクチャ
+### Environment Variables
 
-### ブートストラップ
+| Variable | Default | Purpose |
+|------|--------|------|
+| `DATABASE_DSN` | (none; connects to the MySQL in `DB_*` with the WPPack driver) | Selects the database engine that runs all of WordPress. With `wpdb://`, WordPress's own `$wpdb` is used |
+| `WP_MULTISITE` | `0` | Set to `1` to install and run WordPress as a multisite |
+| `WPPACK_TEST_DB_HOST` | (none) | MySQL address (`host:port`). Takes precedence over `WPPACK_TEST_DB_PORT` |
+| `WPPACK_TEST_DB_PORT` | `3307` | Port of MySQL on `127.0.0.1` |
+| `WPPACK_TEST_PGSQL_HOST` / `_PORT` / `_USER` / `_PASSWORD` / `_DATABASE` | (no host) / `5432` / `wppack` / `wppack` / `wppack_test` | Tests that connect to PostgreSQL directly. Skipped without a host |
+| `WPPACK_TEST_AWS_ENDPOINT` / `WPPACK_TEST_AWS_CA` | (none) | URL and CA certificate of AWS Emulator |
+| `WPPACK_TEST_DSQL_DSN` | (none) | DSN of dsqlproxy |
 
-`tests/bootstrap.php` は以下の処理を行います:
+```bash
+# Choose the database engine
+DATABASE_DSN='wpdb://' vendor/bin/phpunit   # WordPress's own $wpdb
+DATABASE_DSN='sqlite:///tmp/wppack-test.db' vendor/bin/phpunit
+DATABASE_DSN='mysql://root:password@127.0.0.1:3307/wppack_test' vendor/bin/phpunit
+DATABASE_DSN='pgsql://wppack:wppack@127.0.0.1:5433/wppack_test' vendor/bin/phpunit
 
-1. Composer オートローダーをロード
-2. `WP_PHPUNIT__TESTS_CONFIG` に `tests/wp-config.php` を設定
-3. wp-phpunit の `functions.php` と `bootstrap.php` をロードし、WordPress を初期化
-4. テストに必要な追加の admin includes をロード
+# Run as a multisite
+WP_MULTISITE=1 vendor/bin/phpunit
+```
+
+## Architecture
+
+### Bootstrap
+
+`tests/bootstrap.php` does the following:
+
+1. Loads the Composer autoloader
+2. Sets `WP_PHPUNIT__TESTS_CONFIG` to `tests/wp-config.php`
+3. Loads `functions.php` and `bootstrap.php` from wp-phpunit, which initialises WordPress
+4. Loads the additional admin includes the tests need
 
 ```php
-// tests/bootstrap.php（抜粋）
+// tests/bootstrap.php (excerpt)
 putenv('WP_PHPUNIT__TESTS_CONFIG=' . __DIR__ . '/wp-config.php');
 
 $_tests_dir = dirname(__DIR__) . '/vendor/wp-phpunit/wp-phpunit';
 require_once $_tests_dir . '/includes/functions.php';
 require_once $_tests_dir . '/includes/bootstrap.php';
 
-// Admin includes（DashboardWidget, Filesystem 等のテストに必要）
+// Admin includes (needed by the DashboardWidget, Filesystem, and other tests)
 $extraIncludes = [
     ABSPATH . 'wp-admin/includes/dashboard.php',
     ABSPATH . 'wp-admin/includes/template.php',
@@ -68,66 +93,67 @@ $extraIncludes = [
 ];
 ```
 
-### テスト依存パッケージ
+### Test Dependencies
 
-| パッケージ | バージョン | 用途 |
+| Package | Version | Purpose |
 |-----------|-----------|------|
-| `phpunit/phpunit` | `^11.5` | テストフレームワーク |
-| `wp-phpunit/wp-phpunit` | `>=7.2 <8.0` | WordPress テストブートストラップ |
-| `yoast/phpunit-polyfills` | `^4.0` | PHPUnit バージョン互換性 |
-| `roots/wordpress-full` | `>=7.2 <8.0` | WordPress コアファイル（ABSPATH）。`-full` variant を使うことで beta/RC タグ（7.3-beta1 など）の解決が可能 |
+| `phpunit/phpunit` | `^11.5` | Test framework |
+| `wp-phpunit/wp-phpunit` | `>=7.2 <8.0` | WordPress test bootstrap |
+| `yoast/phpunit-polyfills` | `^4.0` | Compatibility between PHPUnit versions |
+| `roots/wordpress-full` | `>=7.2 <8.0` | WordPress core files (ABSPATH). The `-full` variant makes it possible to resolve beta/RC tags (such as 7.3-beta1) |
 
-### データベース・サービス設定
+### Database and Service Configuration
 
-`tests/wp-config.php` はリポジトリに直接コミットされています（`.dist` + コピー運用ではありません）。
+`tests/wp-config.php` is committed to the repository directly (there is no `.dist` file to copy).
 
 ```php
-// tests/wp-config.php（抜粋）
+// tests/wp-config.php (excerpt)
 define('ABSPATH', dirname(__DIR__) . '/web/wp/');
 define('DB_NAME', 'wppack_test');
 define('DB_USER', 'root');
 define('DB_PASSWORD', 'password');
-define('DB_HOST', '127.0.0.1');
+define('DB_HOST', ($_SERVER['WPPACK_TEST_DB_HOST'] ?? '') ?: '127.0.0.1:' . ($_SERVER['WPPACK_TEST_DB_PORT'] ?? '3307'));
 
-// WP 6.8+: wp_is_block_theme() の _doing_it_wrong notice を回避
+// WP 6.8+: avoid the _doing_it_wrong notice from wp_is_block_theme()
 $GLOBALS['wp_theme_directories'] = [
     __DIR__ . '/../vendor/wp-phpunit/wp-phpunit/data/themedir1',
 ];
 ```
 
-### テスト用サービス
+### Test Services
 
-`bin/test-services` が [Apple container](https://github.com/apple/container) で起動します。コンテナ名はすべて `wppack-test-*` で、他のコンテナには触りません。ポートは `127.0.0.1` だけに公開し、データはメモリ上に置きます。
+`bin/test-services` starts them with [Apple container](https://github.com/apple/container). All containers are named `wppack-test-*`, and no other container is touched. Ports are published on `127.0.0.1` only, and data is kept in memory.
 
-| サービス | イメージ | ポート | 用途 |
+| Service | Image | Port | Purpose |
 |---------|---------|--------|------|
-| mysql | `mysql:8.4` | 3307 | WordPress DB（必須） |
-| postgres | `postgres:17` | 5433 | PostgreSQL ドライバ |
+| mysql | `mysql:8.4` | 3307 | WordPress DB (required) |
+| postgres | `postgres:17` | 5433 | PostgreSQL driver |
 | valkey | `valkey/valkey:8` | 6379 | RedisCache |
-| valkey-cluster | `valkey/valkey:8` | 7010-7012 | RedisCache の Cluster モード（3 ノード、レプリカなし） |
-| valkey-sentinel | `valkey/valkey:8` | 6380-6381, 26379-26381 | RedisCache の Sentinel モード（master 1、replica 1、sentinel 3） |
+| valkey-cluster | `valkey/valkey:8` | 7010-7012 | RedisCache in Cluster mode (3 nodes, no replicas) |
+| valkey-sentinel | `valkey/valkey:8` | 6380-6381, 26379-26381 | RedisCache in Sentinel mode (1 master, 1 replica, 3 sentinels) |
 | memcached | `memcached:1.6` | 11211 | MemcachedCache |
 | dynamodb | `amazon/dynamodb-local` | 8000 | DynamoDbCache |
-| aws-emulator | `docker/aws-emulator` | 9297 | S3、SQS、SES、EventBridge Scheduler、CloudWatch、RDS Data API |
-| dsql | `docker/dsqlproxy` | 5434 | Aurora DSQL ドライバ |
+| aws-emulator | `docker/aws-emulator` | 9297 | S3, SQS, SES, EventBridge Scheduler, CloudWatch, RDS Data API |
+| dsql | `docker/dsqlproxy` | 5434 | Aurora DSQL driver |
 
-Apple container が無い環境では `docker compose up -d --wait` を使います。`docker-compose.yml` には aws-emulator と dsql が無いため、そのテストは skip されます。CI も同じです。
+Where Apple container is not available, use `docker compose up -d --wait`. `docker-compose.yml` has no aws-emulator or dsql, so their tests are skipped. The same applies to CI.
 
-#### AWS のテスト
+#### AWS Tests
 
-`WPPack\Tests\Support\AwsEmulatorTrait` が [AWS Emulator](https://github.com/aws/aws-emulator) に接続する async-aws クライアントを作ります。環境変数 `WPPACK_TEST_AWS_ENDPOINT` と `WPPACK_TEST_AWS_CA` が無ければ skip します。テストクラスの名前は `*EmulatorTest` です。
+`WPPack\Tests\Support\AwsEmulatorTrait` creates async-aws clients that connect to [AWS Emulator](https://github.com/aws/aws-emulator). The tests are skipped without the environment variables `WPPACK_TEST_AWS_ENDPOINT` and `WPPACK_TEST_AWS_CA`. The test classes are named `*EmulatorTest`.
 
-AWS Emulator は本人確認の済んでいないアドレスへの SES 送信や、ACL が無効なバケットへの ACL 設定を、実際の AWS と同じエラーで拒否します。一方、RDS Data API の SQL エンジンは Aurora の一部の構文しか受け付けず、署名は検査していません（`--auth off`）。
+AWS Emulator refuses SES sending to unverified addresses, and ACL settings on buckets with ACLs disabled, with the same errors as real AWS. On the other hand, the SQL engine of its RDS Data API accepts only part of Aurora's syntax, and signatures are not checked (`--auth off`).
 
-## テストスイート構成
+## Test Suites
 
-`phpunit.xml.dist` で 3 つのテストスイートを定義しています:
+`phpunit.xml.dist` defines 4 test suites:
 
-| スイート | ディレクトリ | 対象 |
+| Suite | Directory | Scope |
 |---------|-------------|------|
-| Component | `src/Component/*/tests` | コンポーネントテスト |
-| Bridge | `src/Component/*/Bridge/*/tests` | ブリッジパッケージテスト |
-| Plugin | `src/Plugin/*/tests` | プラグインテスト |
+| Component | `src/Component/*/tests` | Component tests |
+| Bridge | `src/Component/*/Bridge/*/tests` | Bridge package tests |
+| Plugin | `src/Plugin/*/tests` | Plugin tests |
+| MuPlugin | `src/MuPlugin/*/tests` | Must-use plugin tests |
 
 ```xml
 <testsuites>
@@ -140,14 +166,17 @@ AWS Emulator は本人確認の済んでいないアドレスへの SES 送信�
     <testsuite name="Plugin">
         <directory>src/Plugin/*/tests</directory>
     </testsuite>
+    <testsuite name="MuPlugin">
+        <directory>src/MuPlugin/*/tests</directory>
+    </testsuite>
 </testsuites>
 ```
 
-## テストの書き方
+## Writing Tests
 
-### ファイル配置
+### File Layout
 
-各コンポーネントのテストは `src/Component/{Name}/tests/` に配置します:
+The tests of each component go in `src/Component/{Name}/tests/`:
 
 ```
 src/Component/HttpClient/
@@ -168,9 +197,9 @@ src/Component/Mailer/
                 └── AzureApiTransportTest.php
 ```
 
-### テストクラスの基本構成
+### Basic Structure of a Test Class
 
-PHPUnit 11 のアトリビュート（`#[Test]`, `#[CoversClass]`）を使用し、`PHPUnit\Framework\TestCase` を拡張します。WordPress はブートストラップでフルロードされるため、`function_exists()` ガードは不要です。
+Use PHPUnit 11 attributes (`#[Test]`, `#[CoversClass]`) and extend `PHPUnit\Framework\TestCase`. The bootstrap loads WordPress in full, so `function_exists()` guards are unnecessary.
 
 ```php
 <?php
@@ -205,9 +234,9 @@ final class MenuRegistryTest extends TestCase
 }
 ```
 
-### HTTP 呼び出しのモック
+### Mocking HTTP Calls
 
-WordPress の `pre_http_request` フィルターを使用して HTTP 呼び出しをモックします。
+Mock HTTP calls with the WordPress `pre_http_request` filter.
 
 ```php
 final class MyTransportTest extends TestCase
@@ -258,6 +287,9 @@ final class MyTransportTest extends TestCase
             'filename' => null,
         ];
 
+        $phpMailer = new PhpMailer(true); // WPPack\Component\Mailer\PhpMailer
+        $phpMailer->addAddress('user@example.com');
+
         $transport = new MyTransport();
         $transport->send($phpMailer);
 
@@ -267,14 +299,14 @@ final class MyTransportTest extends TestCase
 }
 ```
 
-**重要**: `HttpClient` を匿名クラスで拡張してモックするパターンは使用しないでください。`HttpClient` は clone ベースの immutability を採用しており、`withHeaders()` や `timeout()` などのメソッドがクローンを返します。匿名クラスでオーバーライドした `post()` のキャプチャ変数はクローン先に設定されるため、元のインスタンスでは参照できません。
+**Important**: do not mock `HttpClient` by extending it with an anonymous class. `HttpClient` uses clone-based immutability, and methods such as `withHeaders()` and `timeout()` return a clone. Variables captured in an overridden `post()` of the anonymous class are set on the clone, so the original instance cannot see them.
 
-### モックレスポンスの形式
+### Format of Mock Responses
 
-`pre_http_request` フィルターから返すレスポンスは WordPress の内部形式に準拠します:
+Responses returned from the `pre_http_request` filter follow the internal format of WordPress:
 
 ```php
-// 成功レスポンス
+// Successful response
 [
     'headers'  => ['content-type' => 'application/json'],
     'body'     => '{"id": "msg-123"}',
@@ -283,7 +315,7 @@ final class MyTransportTest extends TestCase
     'filename' => null,
 ]
 
-// エラーレスポンス（HTTP ステータスエラー）
+// Error response (HTTP status error)
 [
     'headers'  => [],
     'body'     => '{"error": "Bad Request"}',
@@ -292,54 +324,58 @@ final class MyTransportTest extends TestCase
     'filename' => null,
 ]
 
-// 接続エラー（WP_Error）
+// Connection error (WP_Error)
 new \WP_Error('http_request_failed', 'Could not resolve host')
 ```
 
-### テストユーティリティ
+### Test Utilities
 
-| ユーティリティ | 用途 |
+| Utility | Purpose |
 |--------------|------|
-| `EventDispatcherTestTrait` | EventDispatcher のテスト支援（リスナー登録・イベントディスパッチの検証） |
+| `WPPack\Component\EventDispatcher\Test\EventDispatcherTestTrait` | Dispatches events and asserts whether they were dispatched |
+| `WPPack\Component\Messenger\Test\TestMessageBus` | Message bus for tests |
+| `WPPack\Component\Mailer\Test\TestMailer`, `MailerAssertions` | Mailer for tests, and assertions on what was sent |
+| `WPPack\Component\Logger\Test\TestHandler` | Log handler for tests |
+| `WPPack\Component\Storage\Test\InMemoryStorageAdapter` | In-memory storage adapter |
 
-## カバレッジ方針
+## Coverage Policy
 
-### 目標値
+### Targets
 
-- **全体**: 85% 以上を維持（現在 約 86%）
-- **新規コード**: 触れたファイル単位で 90% 以上
-- **Component 層のコア**: インターフェース / サービス / ユースケースは 95% 以上
-- **Bridge 層**: エンジン固有実装。unit で 80%、integration で互換性を担保
+- **Overall**: keep at 85% or higher
+- **New code**: 90% or higher for each file you touch
+- **Component core**: 95% or higher for interfaces / services / use cases
+- **Bridge**: engine-specific implementations. 80% with unit tests; integration tests ensure compatibility
 
-Codecov には per-component のフラグで coverage が記録されます
-（`codecov.yml` の `individual_components` 参照）。
+Codecov also records coverage per component
+(see `individual_components` in `codecov.yml`).
 
-### 意図的に低カバレッジな領域
+### Areas with Intentionally Low Coverage
 
-以下は**実行時環境／外部サービスに依存するため unit テストの価値が
-低い**領域で、意図的にカバレッジを低く保っています。代替として
-integration / smoke / 手動検証でカバーします。
+The following areas **depend on the runtime environment or external services, so unit tests
+have little value** there. Coverage is kept low on purpose, and integration tests, smoke
+tests, or manual checks cover them instead.
 
-| 領域 | 典型的な未カバー比率 | 理由と代替手段 |
+| Area | Typical uncovered ratio | Reason and alternative |
 |------|-------------------|--------------|
-| **AWS Bridge のライブコール** (`S3StorageAdapter`, `CloudWatchMetricProvider`, `DataApiDriver`, `SesApiTransport`) | 60-80% | unit では「呼び出しパラメータの構築」「エラー分類」「retry loop」を mock でカバー。リクエストが受け付けられるかどうかはローカルの `*EmulatorTest` で確認する。CI には AWS Emulator が無いので skip される。署名とリージョン解決は AWS SDK 側のテストに任せる |
-| **WebAuthn crypto flow** (`Security/Bridge/Passkey/Ceremony/*`) | 50-70% | WebAuthn の ECDSA / RSA 検証は `web-auth/webauthn-lib` 側で担保。WPPack 側はユーザ解決・セッション管理・RP ID マッピング等の business logic のみテスト |
-| **PHP 拡張依存アダプタ** (`ApcuAdapter`, `RelayAdapter`) | 30-50% | `ext-apcu`, `ext-relay` がホストに入っていないと `skipIfExtensionMissing()` で skip。CI では Valkey 系のみ必ず走らせる |
-| **マルチサイト専用分岐** (`Site`, `Security/Bridge/SAML/Multisite`) | single-site CI は 60% 程度 | `tests/phpunit/multisite.xml` で別途走る。メインの matrix は single-site のみ |
-| **`exit()` / `wp_die()` を含む handler** (`WpDieHandler`, SAML `EntryPoint`) | 例外到達テストで fully cover 不可 | 到達直前までをテスト。`@runInSeparateProcess` は `exit` を PHPUnit が捕捉できないため使わない |
-| **DB Driver の低レベル I/O** (`MySQLDriver::doConnect`, `PostgreSQLDriver::gone-away 判定`) | 70-80% | `mysqli_connect` / `pg_connect` のモックは unit では困難。`WpdbIntegrationTestTrait` による各エンジン実接続の integration test でカバー |
-| **Drop-in / bootstrap スクリプト** (`db.php`, `object-cache.php`, `fatal-error-handler.php`) | N/A | PHP の require 順・定数解決が `tests/bootstrap.php` とは異なるため従来型 unit test で扱えない。動作確認は smoke / 手動 |
+| **Live calls of AWS bridges** (`S3StorageAdapter`, `CloudWatchMetricProvider`, `MySQLDataApiDriver` / `PostgreSQLDataApiDriver`, `SesApiTransport`) | 60-80% | Unit tests use mocks to cover building the call parameters, classifying errors, and the retry loop. Whether a request is accepted is checked locally with `*EmulatorTest`; CI has no AWS Emulator, so they are skipped there. Signing and region resolution are left to the AWS SDK's own tests |
+| **WebAuthn crypto flow** (`Security/Bridge/Passkey/src/Ceremony/*`) | 50-70% | `web-auth/webauthn-lib` is responsible for WebAuthn ECDSA / RSA verification. WPPack tests only its own business logic, such as user resolution, session management, and RP ID mapping |
+| **Adapters that depend on PHP extensions** (`ApcuAdapter`, `RelayAdapter`) | 30-50% | Skipped if `ext-apcu` (which also needs `apc.enable_cli=1`) or `ext-relay` is not installed on the host. CI installs both and runs them |
+| **Multisite-only branches** (`Site`, `Security/Bridge/SAML/src/Multisite`) | About 60% in a single-site run | Run by the multisite job in CI (PHP 8.2 × wpdb, `WP_MULTISITE=1`). The other jobs are single-site |
+| **Handlers that contain `exit()` / `wp_die()`** (`WpDieHandler`, `SamlEntryPoint`) | Cannot be fully covered by tests that reach the exception | Tested up to the point just before. `@runInSeparateProcess` is not used because PHPUnit cannot catch `exit` |
+| **Low-level I/O of DB drivers** (`MySQLDriver::doConnect`, gone-away detection in `PostgreSQLDriver`) | 70-80% | `mysqli_connect` / `pg_connect` are hard to mock in unit tests. Covered by integration tests that connect to each engine with `WpdbIntegrationTestTrait` |
+| **Drop-in / bootstrap scripts** (`db.php`, `object-cache.php`, `fatal-error-handler.php`) | N/A | The PHP require order and constant resolution differ from `tests/bootstrap.php`, so conventional unit tests cannot handle them. `db.php` is loaded from `tests/wp-content/db.php` and exercised by the integration tests that set `DATABASE_DSN`. The others are checked by smoke tests or by hand |
 
-### カバレッジ測定方法
+### Measuring Coverage
 
-ローカルで unit coverage を見るには Xdebug を入れて:
+To see unit coverage locally, install Xdebug and run:
 
 ```bash
 XDEBUG_MODE=coverage vendor/bin/phpunit --coverage-html var/coverage
 open var/coverage/index.html
 ```
 
-Component 単位の生の Clover も出力可能:
+You can also output raw Clover for a single component:
 
 ```bash
 XDEBUG_MODE=coverage vendor/bin/phpunit \
@@ -347,50 +383,56 @@ XDEBUG_MODE=coverage vendor/bin/phpunit \
     --coverage-clover var/coverage-database.xml
 ```
 
-CI が Codecov にアップロードするのは `coverage.xml`（全体 Clover）と
-`junit.xml`（test results）です。PR 上の Codecov コメントで差分ベースの
-coverage change が確認できます。
+CI uploads `coverage.xml` (Clover for everything) and `junit.xml` (test results)
+to Codecov. The Codecov comment on a PR shows the coverage change for the diff.
 
-### 新規テストを書く指針
+### Guidelines for New Tests
 
-- **ユースケース（public API）優先**: インターフェース実装の contract を
-  テスト。private / protected は public 経由で自然にカバーされる
-- **Framework の dependency は mock**: `$wpdb`, `WP_Query`,
-  `WP_Filesystem_Base` などは DI で注入して mock に差し替え可能な形で
-  利用する（該当 Subscriber / Repository のテストを参照）
-- **Integration は sparingly**: 可能な限り unit。どうしても現実のエンジン
-  挙動が必要な場合のみ `WpdbIntegrationTestTrait` / `wpdb://` DSN で本物を
-  叩く
-- **低カバレッジ許容の領域**: 上表の領域を触る場合は、新規関数でも unit
-  カバレッジは必須ではない。代わりに統合 / smoke / 手動確認を PR で示す
+- **Use cases (public API) first**: test the contract of interface implementations.
+  Private / protected code is covered naturally through the public API
+- **Mock framework dependencies**: inject `$wpdb`, `WP_Query`, `WP_Filesystem_Base`,
+  and so on through DI, so that they can be replaced with mocks
+  (see the tests of the relevant Subscriber / Repository)
+- **Use integration tests sparingly**: prefer unit tests wherever possible. Use
+  `WpdbIntegrationTestTrait` / the `wpdb://` DSN to reach the real thing only when you
+  need the behaviour of a real engine
+- **Areas where low coverage is acceptable**: when you touch an area in the table above,
+  unit coverage is not required even for new functions. Show integration, smoke, or
+  manual checks in the PR instead
 
 ## CI
 
-GitHub Actions（`.github/workflows/ci.yml`）で 3 つのジョブを実行します。
+The GitHub Actions workflow (`.github/workflows/ci.yml`) runs on pushes to `1.x` and on PRs that target `1.x`.
 
-### ジョブ構成
+### Jobs
 
-| ジョブ | 内容 | PHP バージョン |
+| Job | Details | PHP version |
 |-------|------|---------------|
-| PHPStan | 静的解析 | 8.2 |
-| Code Style | php-cs-fixer チェック | 8.2 |
-| Tests | PHPUnit テスト + カバレッジ | 8.2 / 8.3 / 8.4 / 8.5 |
+| PHPStan | Static analysis | 8.2 |
+| Code Style | php-cs-fixer check | 8.2 |
+| Compute test matrix | Builds the matrix for Tests | — |
+| Tests | PHPUnit tests + coverage | 8.2 / 8.3 / 8.4 / 8.5 |
 
-### Tests ジョブの詳細
+In addition, `.github/workflows/verify-lockfile.yml` verifies that `actions.lock` matches the workflows.
 
-**サービスコンテナ:**
+### Details of the Tests Job
 
-| サービス | イメージ |
+**Matrix (17 jobs):** 16 jobs for WordPress 7.2 with PHP 8.2 / 8.3 / 8.4 / 8.5 × DB (wpdb / sqlite / mysql / postgresql), plus 1 multisite job (PHP 8.2 × wpdb, `WP_MULTISITE=1`). While `prerelease` in `ci.yml` is set to the next WordPress version, 1 more job (PHP 8.2 × wpdb) checks it. A manual run (`workflow_dispatch`) covers every combination of PHP × DB × WordPress. Jobs for databases other than wpdb do not fail the whole CI run when they fail (`continue-on-error`).
+
+**Service containers:**
+
+| Service | Image |
 |---------|---------|
 | MySQL | `mysql:8.4` |
 | Valkey | `valkey/valkey:8` |
 | DynamoDB Local | `amazon/dynamodb-local:latest` |
 | Memcached | `memcached:1.6-alpine` |
+| PostgreSQL | `postgres:17` |
 
-**PHP 拡張:** redis, relay, memcached, apcu
+**PHP extensions:** redis, relay, memcached, apcu, pgsql, pdo_sqlite
 
-**追加セットアップ:**
-- Valkey Cluster: 3 ノードを `docker run` で個別起動し、`valkey-cli --cluster create` でクラスタ構成
-- Valkey Sentinel: master + replica を起動後、3 つの Sentinel プロセスを起動し、master 検出を待機
+**Additional setup:**
+- Valkey Cluster: starts 3 nodes individually with `docker run` and forms a cluster with `valkey-cli --cluster create`
+- Valkey Sentinel: starts a master and a replica, then 3 Sentinel processes, and waits for them to discover the master
 
-**カバレッジ:** Xdebug でカバレッジを取得し、Codecov OIDC（`use_oidc: true`）でアップロード。テスト結果（JUnit XML）も同様にアップロード。
+**Coverage:** collected with Xdebug and uploaded with Codecov OIDC (`use_oidc: true`). Test results (JUnit XML) are uploaded the same way.

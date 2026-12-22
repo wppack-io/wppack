@@ -45,7 +45,7 @@ final class NonceLifetimeCustomizer
 
 ## Documentation
 
-See [docs/components/nonce/](../../../docs/components/nonce/) for full documentation.
+See [docs/ja/components/nonce/](../../../docs/ja/components/nonce/) (Japanese) for full documentation.
 
 ## License
 

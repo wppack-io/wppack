@@ -121,8 +121,8 @@ $contents = file_get_contents('s3://path/to/file.txt');
 $exists = file_exists('s3://path/to/file.txt');
 ```
 
-See [Stream Wrapper documentation](../../docs/components/storage/stream-wrapper.md) for details on supported functions, fopen modes, buffering strategy, and StatCache.
+See [Stream Wrapper documentation](../../../docs/ja/components/storage/stream-wrapper.md) (Japanese) for details on supported functions, fopen modes, buffering strategy, and StatCache.
 
 ## Documentation
 
-- [Storage documentation](../../docs/components/storage/)
+- [Storage documentation](../../../docs/ja/components/storage/) (Japanese)

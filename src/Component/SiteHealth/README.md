@@ -54,7 +54,7 @@ $registry
 
 ## Documentation
 
-See [docs/components/site-health/](../../../docs/components/site-health/) for full documentation.
+See [docs/ja/components/site-health/](../../../docs/ja/components/site-health/) (Japanese) for full documentation.
 
 ## License
 

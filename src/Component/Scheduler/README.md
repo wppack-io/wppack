@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=scheduler)](https://codecov.io/github/wppack-io/wppack)
 
-Symfony-like task scheduler with AWS EventBridge sync for WordPress.
+Symfony-like task scheduler for WordPress, with WP-Cron, Action Scheduler and AWS EventBridge backends.
 
 ## Installation
 
@@ -15,19 +15,27 @@ composer require wppack/scheduler
 ### Define Schedules
 
 ```php
-use WPPack\Component\Scheduler\Attribute\AsSchedule;
+use WPPack\Component\Scheduler\Message\RecurringMessage;
 use WPPack\Component\Scheduler\Schedule;
-use WPPack\Component\Scheduler\RecurringMessage;
 use WPPack\Component\Scheduler\ScheduleProviderInterface;
 
-#[AsSchedule]
 final class MaintenanceScheduleProvider implements ScheduleProviderInterface
 {
     public function getSchedule(): Schedule
     {
         return (new Schedule())
-            ->add(RecurringMessage::cron('@daily', new CleanupMessage()))
-            ->add(RecurringMessage::every('1 hour', new SyncMessage()));
+            ->add(RecurringMessage::cron('@daily', new CleanupMessage())->name('cleanup'))
+            ->add(RecurringMessage::every('1 hour', new SyncMessage())->name('sync'));
+    }
+}
+```
+
+Providers are not registered automatically. Pass each message to a backend (see below):
+
+```php
+foreach ((new MaintenanceScheduleProvider())->getSchedule()->getMessages() as $message) {
+    if (!$scheduler->has($message->getName())) {
+        $scheduler->schedule($message->getName(), $message);
     }
 }
 ```
@@ -62,7 +70,7 @@ The EventBridge bridge also provides **opt-in takeover interceptors** (`WpCronIn
 
 ## Documentation
 
-See [docs/components/scheduler.md](../../docs/components/scheduler.md) for full documentation.
+See [docs/ja/components/scheduler/](../../../docs/ja/components/scheduler/) (Japanese) for full documentation.
 
 ## License
 

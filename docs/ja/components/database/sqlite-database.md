@@ -58,7 +58,7 @@ sqlite://<path>
 
 15 個の MySQL 互換関数を SQLite UDF として登録します: `REGEXP`, `CONCAT`, `CONCAT_WS`, `CHAR_LENGTH`, `FIELD`, `MD5`, `LOG`, `UNHEX`, `FROM_BASE64`, `TO_BASE64`, `INET_ATON`, `INET_NTOA`, `GET_LOCK`, `RELEASE_LOCK`, `IS_FREE_LOCK`。
 
-詳細は [src/Component/Database/Bridge/Sqlite/README.md](../../../src/Component/Database/Bridge/Sqlite/README.md) と [query-translation.md](./query-translation.md) 参照。
+詳細は [src/Component/Database/Bridge/Sqlite/README.md](../../../../src/Component/Database/Bridge/Sqlite/README.md) と [query-translation.md](./query-translation.md) 参照。
 
 ## ユースケース
 

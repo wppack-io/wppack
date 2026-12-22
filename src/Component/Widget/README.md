@@ -141,7 +141,7 @@ final class WidgetHooks
 
 ## Documentation
 
-See [docs/components/widget/](../../../docs/components/widget/) for full documentation.
+See [docs/ja/components/widget/](../../../docs/ja/components/widget/) (Japanese) for full documentation.
 
 ## License
 

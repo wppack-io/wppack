@@ -12,7 +12,7 @@ composer require wppack/sanitizer
 
 ## Documentation
 
-See [docs/components/sanitizer/](../../../docs/components/sanitizer/) for full documentation.
+See [docs/ja/components/sanitizer/](../../../docs/ja/components/sanitizer/) (Japanese) for full documentation.
 
 ## License
 

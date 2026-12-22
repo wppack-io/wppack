@@ -1,219 +1,225 @@
-# WordPress プラグイン脆弱性パターンと WPPack の対策
+# WordPress Plugin Vulnerability Patterns and How WPPack Addresses Them
 
-## はじめに
+English | [日本語](../ja/guides/security.md)
 
-WordPress プラグインのセキュリティ脆弱性は、WordPress エコシステム全体で最も頻繁に報告されるセキュリティリスクです。Patchstack や WPScan の年次レポートによれば、報告される WordPress 脆弱性の 90% 以上がプラグインに起因しており、XSS・CSRF・認可の不備が上位を占めています。
+## Introduction
 
-このガイドでは、WordPress プラグインで頻出する脆弱性パターンを OWASP Top 10 ベースで体系的に整理し、WPPack の各コンポーネントがどのように対処しているかを示します。
+Security vulnerabilities in WordPress plugins are the most frequently reported security risk in the whole WordPress ecosystem. According to the annual reports of Patchstack and WPScan, more than 90% of reported WordPress vulnerabilities come from plugins, with XSS, CSRF and broken authorization at the top.
 
-**対象読者**: WPPack を利用するプロフェッショナル開発者、セキュリティレビュアー
+This guide organizes the vulnerability patterns common in WordPress plugins, based on the OWASP Top 10, and shows how each WPPack component addresses them.
 
-> **注意**: WPPack のセキュリティコンポーネントは「安全なデフォルト」を提供しますが、すべての脆弱性を自動的に防ぐわけではありません。各セクションの「開発者の責任」を必ず確認してください。
+**Audience**: professional developers who use WPPack, and security reviewers
+
+> **Note**: WPPack's security components provide "safe defaults", but they do not prevent every vulnerability automatically. Always read "Developer Responsibilities" in each section.
 
 ---
 
-## 1. SQL インジェクション
+## 1. SQL Injection
 
-### 概要
+### Overview
 
-SQL インジェクションは、ユーザー入力がそのまま SQL クエリに結合されることで、攻撃者が任意の SQL を実行できる脆弱性です。データの窃取・改ざん・削除、認証バイパス、さらにはサーバー全体の侵害に繋がります。
+SQL injection is a vulnerability in which user input is concatenated directly into a SQL query, letting an attacker run arbitrary SQL. It leads to theft, tampering or deletion of data, authentication bypass, and even compromise of the whole server.
 
-### 典型的な脆弱パターン
+### Typical Vulnerable Patterns
 
 ```php
-// ❌ 危険: ユーザー入力を直接結合
+// ❌ Unsafe: user input concatenated directly
 $id = $_GET['id'];
 $wpdb->query("SELECT * FROM {$wpdb->posts} WHERE ID = {$id}");
 
-// ❌ 危険: LIKE 句でのワイルドカード未処理
+// ❌ Unsafe: input put into a LIKE clause without binding or escaping wildcards
 $search = $_GET['s'];
 $wpdb->query($wpdb->prepare(
     "SELECT * FROM {$wpdb->posts} WHERE post_title LIKE '%{$search}%'"
 ));
 
-// ❌ 危険: IN 句の動的生成
+// ❌ Unsafe: IN clause built from raw input
 $ids = implode(',', $_GET['ids']);
 $wpdb->query("SELECT * FROM {$wpdb->posts} WHERE ID IN ({$ids})");
 ```
 
-### WPPack の対策
+### How WPPack Addresses It
 
-**Database コンポーネント** はネイティブの Prepared Statements を提供します。MySQL 環境では `mysqli_prepare()` + `bind_param()` によるパラメータバインディングを使用し、非 MySQL 環境では `$wpdb->prepare()` にフォールバックします。
+The **Database component** provides native prepared statements. Values are not embedded in the SQL; they are bound the way each engine does it (mysqli's `bind_param()` for MySQL / MariaDB, `pg_query_params()` for PostgreSQL, PDO's `bindValue()` for SQLite). Placeholders can be written either as `%s` / `%d` / `%f` or as `?`, but mixing both in one query throws an `InvalidArgumentException`.
 
 ```php
 use WPPack\Component\Database\DatabaseManager;
 
-// ✅ 安全: パラメータバインディング（%s = string, %d = integer, %f = float）
+// ✅ Safe: parameter binding (%s = string, %d = integer, %f = float)
 $db->fetchAllAssociative(
     "SELECT * FROM {$db->posts} WHERE ID = %d",
     [$id]
 );
 
-// ✅ 安全: LIKE 句もパラメータバインディング
-// $wpdb->esc_like() でワイルドカード文字をエスケープしてからバインド
+// ✅ Safe: LIKE clauses use parameter binding too
+// Escape wildcard characters with $wpdb->esc_like(), then bind
 $db->fetchAllAssociative(
     "SELECT * FROM {$db->posts} WHERE post_title LIKE %s",
     ['%' . $wpdb->esc_like($search) . '%']
 );
 ```
 
-**Query コンポーネント** は `WP_Query` ラッパーとして、ホワイトリストベースのプレフィクス検証を提供します。
+`$wpdb->prepare()` is a WordPress core function that returns a SQL string with the escaped values embedded. Where the `db.php` drop-in of the Database component is in use, the strings in that SQL that stand for values (in comparisons, `IN`, assignments, `VALUES` and so on) are bound to a native prepared statement again when the query runs. This does not make input that was concatenated without escaping safe.
+
+The **Query component** wraps `WP_Query` and validates prefixes against an allowlist.
 
 ```php
-use WPPack\Component\Query\PostQueryBuilder;
+use WPPack\Component\Query\Builder\PostQueryBuilder;
 
-// ✅ 安全: ビルダーパターンで安全なクエリ構築
-$posts = $builder
-    ->where('meta.price > :price')
-    ->where('tax.category IN :category')
+// ✅ Safe: build the query with the builder
+$posts = (new PostQueryBuilder())
+    ->where('meta.price:numeric > :price')
+    ->andWhere('tax.category:slug IN :category')
     ->setParameters(['price' => 1000, 'category' => ['news']])
     ->get();
 ```
 
-各ビルダーは許可されたプレフィクスのみを受け付けます:
+Each builder accepts only its allowed prefixes:
 
-| ビルダー | 許可プレフィクス |
+| Builder | Allowed prefixes |
 |---------|----------------|
 | `PostQueryBuilder` | `meta`, `tax`, `post` |
 | `UserQueryBuilder` | `meta`, `user` |
 | `TermQueryBuilder` | `meta`, `term` |
 
-不正なプレフィクスが使用された場合は `InvalidArgumentException` がスローされます。
+The short forms `m` (`meta`), `t` (`tax` in `PostQueryBuilder`, `term` in `TermQueryBuilder`), `p` (`post`) and `u` (`user`), and `taxonomy` (`tax`), work too.
 
-### ⚠ 開発者の責任
+An invalid prefix throws an `InvalidArgumentException`.
 
-- Database コンポーネント経由で**必ず**パラメータバインディングを使用すること
-- `$wpdb->query()` や `$wpdb->get_results()` を直接使用しないこと
-- テーブル名やカラム名はバインディングできないため、`quoteIdentifier()` でエスケープするか、ホワイトリストで検証すること
+### ⚠ Developer Responsibilities
+
+- **Always** use parameter binding through the Database component
+- Do not pass SQL with concatenated user input to `$wpdb->query()` or `$wpdb->get_results()`
+- Table and column names cannot be bound: escape them with `quoteIdentifier()` or validate them against an allowlist
 
 ---
 
-## 2. クロスサイトスクリプティング（XSS）
+## 2. Cross-Site Scripting (XSS)
 
-### 概要
+### Overview
 
-XSS は、攻撃者が悪意のある JavaScript をページに注入し、他のユーザーのブラウザで実行させる脆弱性です。セッションハイジャック、管理者権限の奪取、フィッシングなどに利用されます。WordPress プラグイン脆弱性の中で最も報告件数が多いカテゴリです。
+XSS is a vulnerability in which an attacker injects malicious JavaScript into a page and has it run in other users' browsers. It is used for session hijacking, taking over administrator privileges, phishing and more. It is the most frequently reported category of WordPress plugin vulnerabilities.
 
-### 典型的な脆弱パターン
+### Typical Vulnerable Patterns
 
 ```php
-// ❌ 危険: ユーザー入力をエスケープせず出力
+// ❌ Unsafe: user input printed without escaping
 echo $_GET['q'];
 
-// ❌ 危険: データベースの値をそのまま出力
+// ❌ Unsafe: database value printed as is
 echo get_post_meta($post_id, 'custom_field', true);
 
-// ❌ 危険: 属性値のエスケープ漏れ
+// ❌ Unsafe: attribute value not escaped
 echo '<input value="' . $user_input . '">';
 
-// ❌ 危険: URL の未検証出力
-echo '<a href="' . $url . '">Link</a>'; // javascript: スキームが通る
+// ❌ Unsafe: URL printed without validation
+echo '<a href="' . $url . '">Link</a>'; // the javascript: scheme gets through
 ```
 
-### WPPack の対策
+### How WPPack Addresses It
 
-**Escaper コンポーネント** はコンテキスト別のエスケープメソッドを提供します。
+The **Escaper component** provides an escaping method for each context.
 
 ```php
 use WPPack\Component\Escaper\Escaper;
 
-// ✅ HTML 本文コンテキスト（&, <, >, ", ' をエスケープ）
+// ✅ HTML body context (escapes &, <, >, ", ')
 echo $escaper->html($value);
 
-// ✅ HTML 属性コンテキスト
+// ✅ HTML attribute context
 echo '<input value="' . $escaper->attr($value) . '">';
 
-// ✅ URL コンテキスト（スキーム検証 + エンティティエンコード）
+// ✅ URL context (scheme validation + entity encoding)
 echo '<a href="' . $escaper->url($value) . '">';
 
-// ✅ JavaScript コンテキスト（クォート・バックスラッシュのエスケープ）
+// ✅ JavaScript context (escapes quotes and backslashes)
 echo '<script>var x = "' . $escaper->js($value) . '";</script>';
 
-// ✅ textarea コンテキスト（二重エンコード対応）
+// ✅ textarea context (double-encodes existing entities)
 echo '<textarea>' . $escaper->textarea($value) . '</textarea>';
 
-// ✅ 動的コンテキスト選択
+// ✅ Choose the context at run time
 echo $escaper->escape($value, 'html');
 ```
 
-不正なストラテジー名が指定された場合は `InvalidArgumentException` がスローされます。
+An unknown strategy name throws an `InvalidArgumentException`.
 
-**Sanitizer コンポーネント** は入力時のサニタイズを提供します。
+The **Sanitizer component** sanitizes input.
 
 ```php
 use WPPack\Component\Sanitizer\Sanitizer;
 
-$sanitizer->text($input);      // HTML タグ除去、UTF-8 検証、余分な空白除去
-$sanitizer->textarea($input);  // 改行を保持した上でサニタイズ
-$sanitizer->ksesPost($input);  // 投稿に許可された HTML タグのみ保持
-$sanitizer->url($input);       // URL サニタイズ（DB 保存用）
-$sanitizer->email($input);     // メールアドレスサニタイズ
-$sanitizer->filename($input);  // ファイル名サニタイズ
-$sanitizer->htmlClass($input); // HTML クラス名（英数字・ハイフン・アンダースコアのみ）
+$sanitizer->text($input);      // Strips HTML tags, validates UTF-8, removes extra whitespace
+$sanitizer->textarea($input);  // Sanitizes while keeping line breaks
+$sanitizer->ksesPost($input);  // Keeps only the HTML tags allowed in posts
+$sanitizer->url($input);       // Sanitizes a URL (for database storage)
+$sanitizer->email($input);     // Sanitizes an email address
+$sanitizer->filename($input);  // Sanitizes a file name
+$sanitizer->htmlClass($input); // HTML class name (letters, digits, hyphens and underscores only)
 ```
 
-**Templating コンポーネント** の Twig ブリッジでは、自動エスケープが有効です。
+The Twig bridge of the **Templating component** has auto-escaping enabled.
 
 ```twig
-{# ✅ 自動的に HTML エスケープされる #}
+{# ✅ Escaped for HTML automatically #}
 {{ post.title }}
 
-{# ✅ WordPressExtension のフィルターも利用可能 #}
+{# ✅ The filters of WordPressExtension are available too #}
 {{ value|esc_attr }}
 {{ value|esc_html }}
 {{ value|wp_kses_post }}
 ```
 
-### ⚠ 開発者の責任
+### ⚠ Developer Responsibilities
 
-- **出力時に適切なコンテキストのエスケーパーを選択すること** — `html()` と `attr()` を混同しないこと
-- **Sanitizer（入力用）と Escaper（出力用）を正しく使い分けること** — サニタイズは入力を正規化するもの、エスケープは出力を安全にするもの。両方を適切なタイミングで使用すること
-- `wp_kses_post()` での許可タグが要件に合っているか確認すること
+- **Choose the escaper for the right context on output** — do not confuse `html()` with `attr()`
+- **Use Sanitizer (for input) and Escaper (for output) for their own purposes** — sanitizing normalizes input; escaping makes output safe. Use both, each at the right time
+- Check that the tags `wp_kses_post()` allows meet your requirements
 
 ---
 
-## 3. クロスサイトリクエストフォージェリ（CSRF）
+## 3. Cross-Site Request Forgery (CSRF)
 
-### 概要
+### Overview
 
-CSRF は、認証済みユーザーに意図しないリクエストを送信させる攻撃です。管理者がフォーラム投稿やメールのリンクをクリックしただけで、プラグイン設定の変更やデータ削除が実行される可能性があります。
+CSRF is an attack that makes an authenticated user send a request they did not intend. Just by clicking a link in a forum post or an email, an administrator may change plugin settings or delete data.
 
-### 典型的な脆弱パターン
+### Typical Vulnerable Patterns
 
 ```php
-// ❌ 危険: admin_post ハンドラで nonce チェックなし
+// ❌ Unsafe: admin_post handler without a nonce check
 add_action('admin_post_delete_item', function () {
     $id = $_POST['id'];
     $wpdb->delete('items', ['id' => $id]);
     wp_redirect(admin_url());
 });
 
-// ❌ 危険: AJAX ハンドラで referer チェックなし
+// ❌ Unsafe: AJAX handler without a referer check
 add_action('wp_ajax_update_settings', function () {
     update_option('my_setting', $_POST['value']);
 });
 ```
 
-### WPPack の対策
+### How WPPack Addresses It
 
-**Nonce コンポーネント** は WordPress の nonce メカニズムをラップします。
+The **Nonce component** wraps the WordPress nonce mechanism.
 
 ```php
 use WPPack\Component\Nonce\NonceManager;
 
-// nonce フィールドの出力
+// Print the nonce field
 echo $nonce->field('delete_item_' . $id);
 
-// nonce 検証
-if (!$nonce->verify($_POST['_wpnonce'], 'delete_item_' . $id)) {
+// Verify the nonce
+if (!$nonce->verify($_POST['_wpnonce'] ?? '', 'delete_item_' . $id)) {
     wp_die('Invalid nonce.');
 }
 
-// URL に nonce を付加
+// Add a nonce to a URL
 $url = $nonce->url(admin_url('admin-post.php?action=delete'), 'delete_action');
 ```
 
-**Ajax コンポーネント** は `#[Ajax]` アトリビュートで宣言的に CSRF 保護を適用します。
+The **Ajax component** applies CSRF protection declaratively with the `#[Ajax]` attribute.
 
 ```php
 use WPPack\Component\Ajax\Attribute\Ajax;
@@ -221,63 +227,64 @@ use WPPack\Component\Ajax\Access;
 
 class ItemController
 {
-    // ✅ checkReferer で自動的に nonce 検証
+    // ✅ checkReferer verifies the nonce automatically
     #[Ajax(action: 'delete_item', access: Access::Authenticated, checkReferer: 'delete_item')]
     public function delete(): void
     {
-        // check_ajax_referer() が自動的に呼ばれる
+        // check_ajax_referer() has already been called
     }
 }
 ```
 
-**Rest コンポーネント** の REST API エンドポイントは WordPress の REST nonce メカニズム（`X-WP-Nonce` ヘッダ）を使用します。
+REST API endpoints of the **Rest component** use the WordPress REST nonce mechanism (the `X-WP-Nonce` header).
 
-### ⚠ 開発者の責任
+### ⚠ Developer Responsibilities
 
-- フォーム送信・状態変更操作で**必ず** nonce を検証すること
-- Ajax ハンドラでは `checkReferer` パラメータを設定すること
-- nonce のアクション名はリソース固有にすること（例: `delete_item_{$id}`）
+- **Always** verify a nonce for form submissions and state-changing operations
+- Set the `checkReferer` parameter on Ajax handlers
+- Make nonce action names specific to the resource (e.g. `delete_item_{$id}`)
 
 ---
 
-## 4. 認証・認可の不備（Broken Access Control）
+## 4. Broken Authentication and Authorization (Broken Access Control)
 
-### 概要
+### Overview
 
-認証・認可の不備は、権限のないユーザーが保護されたリソースや機能にアクセスできてしまう脆弱性です。管理者のみが利用すべき機能が一般ユーザーや未認証者に公開されるなど、WordPress プラグインでは XSS に次いで多く報告されています。
+Broken access control is a vulnerability that lets unauthorized users reach protected resources or features, for example when a feature meant only for administrators is open to ordinary users or guests. In WordPress plugins it is the most reported category after XSS.
 
-### 典型的な脆弱パターン
+### Typical Vulnerable Patterns
 
 ```php
-// ❌ 危険: nopriv で管理操作が可能
+// ❌ Unsafe: an administrative action open to nopriv
 add_action('wp_ajax_nopriv_delete_all_posts', 'handle_delete_all');
 
-// ❌ 危険: current_user_can() チェック漏れ
+// ❌ Unsafe: missing current_user_can() check
 add_action('wp_ajax_export_users', function () {
-    // 権限チェックなしでユーザーデータをエクスポート
+    // Exports user data without a permission check
     $users = get_users();
     wp_send_json($users);
 });
 
-// ❌ 危険: REST API で permission_callback なし
+// ❌ Unsafe: REST route without a permission_callback
 register_rest_route('myplugin/v1', '/settings', [
     'callback' => 'update_settings',
-    // permission_callback が未設定
+    // permission_callback is not set
 ]);
 ```
 
-### WPPack の対策
+### How WPPack Addresses It
 
-**Security コンポーネント** は Voter パターンによる DENY-first の認可システムを提供します。
+The **Security component** provides a DENY-first authorization system based on the voter pattern.
 
 ```php
+use WPPack\Component\Security\Authentication\Token\TokenInterface;
 use WPPack\Component\Security\Authorization\Voter\VoterInterface;
 
 class ArticleVoter implements VoterInterface
 {
     public function vote(TokenInterface $token, string $attribute, mixed $subject = null): int
     {
-        // 認証されていないユーザーは拒否
+        // Deny users who are not authenticated
         if (!$token->isAuthenticated()) {
             return self::ACCESS_DENIED;
         }
@@ -291,132 +298,146 @@ class ArticleVoter implements VoterInterface
 }
 ```
 
-組み込みの `CapabilityVoter` は WordPress の `user_can()` に委任します。`RoleVoter` は `ROLE_` プレフィクスのロールチェックを処理します。
+Register a custom voter as a service with the `security.voter` tag, and let `RegisterVotersPass` add it to the `AccessDecisionManager`. Adding `#[AsVoter]` alone does not add it.
 
-**`#[IsGranted]` アトリビュート** は宣言的に権限チェックを適用します。
+The built-in `CapabilityVoter` delegates to WordPress's `user_can()`. `RoleVoter` handles role checks with the `ROLE_` prefix. Write your own attributes with uppercase letters, digits and `_` only, like `'EDIT'`. `CapabilityVoter` treats any other attribute as a capability and denies it when the user does not have it.
+
+The **`#[IsGranted]` attribute** applies permission checks declaratively.
 
 ```php
-use WPPack\Component\Security\Attribute\IsGranted;
+use WPPack\Component\Role\Attribute\IsGranted;
 
 class AdminController
 {
     #[IsGranted('manage_options')]
     public function updateSettings(): void
     {
-        // manage_options 権限がないユーザーはアクセス不可
+        // Users without the manage_options capability cannot get here
     }
 }
 ```
 
-**Rest コンポーネント** は `#[Permission]` と `#[IsGranted]` の 2 層で認可を制御します。
+`#[IsGranted]` is evaluated for handlers called by the Rest, Ajax and Routing components, and for the pages and widgets of Admin, Setting and DashboardWidget. It has no effect on ordinary method calls.
+
+The **Rest component** controls authorization in two layers, `#[Permission]` and `#[IsGranted]`. The `callback` of `#[Permission]` is the name of a public method of the controller itself.
 
 ```php
+use WPPack\Component\HttpFoundation\JsonResponse;
+use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Rest\Attribute\RestRoute;
 use WPPack\Component\Rest\Attribute\Permission;
-use WPPack\Component\Security\Attribute\IsGranted;
+use WPPack\Component\Rest\HttpMethod;
+use WPPack\Component\Role\Attribute\IsGranted;
 
+#[RestRoute(route: '/settings', namespace: 'myplugin/v1')]
 class SettingsController
 {
-    // ✅ Permission + IsGranted の AND 条件
-    #[RestRoute(route: '/settings', methods: HttpMethod::POST, namespace: 'myplugin/v1')]
-    #[Permission(callback: '__return_true')]
+    // ✅ Permission AND IsGranted
+    #[RestRoute(methods: HttpMethod::POST)]
+    #[Permission(callback: 'canUpdate')]
     #[IsGranted('manage_options')]
     public function update(Request $request): JsonResponse
     {
-        // Permission callback と capability チェックの両方を通過する必要がある
+        // The request must pass both the permission callback and the capability check
+    }
+
+    public function canUpdate(\WP_REST_Request $request): bool
+    {
+        return !get_option('myplugin_settings_locked');
     }
 }
 ```
 
-**Ajax コンポーネント** は `Access` enum でアクセス範囲を制御します。
+The **Ajax component** controls who has access with the `Access` enum.
 
 ```php
 use WPPack\Component\Ajax\Access;
 
-// Authenticated: 認証済みユーザーのみ（wp_ajax_ のみ登録）
+// Authenticated: logged-in users only (registers wp_ajax_ only)
 #[Ajax(action: 'admin_action', access: Access::Authenticated)]
 
-// Public: 認証済み + 未認証（wp_ajax_ + wp_ajax_nopriv_ 両方登録）
+// Public: logged-in users and guests (registers both wp_ajax_ and wp_ajax_nopriv_)
 #[Ajax(action: 'public_action', access: Access::Public)]
 
-// Guest: 未認証ユーザーのみ（wp_ajax_nopriv_ のみ登録）
+// Guest: guests only (registers wp_ajax_nopriv_ only)
 #[Ajax(action: 'guest_action', access: Access::Guest)]
 ```
 
-**AuthenticationException** は `getSafeMessage()` により、ユーザー列挙攻撃を防ぐ汎用的なエラーメッセージを返します。
+**AuthenticationException** returns a generic error message from `getSafeMessage()` to prevent user enumeration attacks.
 
 ```php
-// 内部的な詳細メッセージ（ログ用）
-$exception->getMessage(); // "User 'admin' not found."
+// Detailed internal message (for logs)
+$exception->getMessage(); // 'User "jane" not found and auto-provisioning is disabled.'
 
-// 安全なメッセージ（ユーザー向け）
+// Safe message (for users)
 $exception->getSafeMessage(); // "Authentication failed."
 ```
 
-### ⚠ 開発者の責任
+### ⚠ Developer Responsibilities
 
-- **すべてのエンドポイントに適切な権限チェックを付与すること**
-- REST API では `#[Permission]` を省略しないこと（省略時は `LogicException`）
-- Ajax では `Access::Public` を使用する際に、本当に未認証アクセスが必要か確認すること
-- Voter のカスタム実装では、未知の `$attribute` に対して `ACCESS_ABSTAIN` を返すこと
+- **Add an appropriate permission check to every endpoint**
+- Always add `#[Permission]` or `#[IsGranted]` to REST routes. **A route with neither is public: anyone can access it**. State it with `#[Permission(public: true)]` when a route is meant to be public
+- The `access` of an Ajax handler defaults to `Access::Public`. For actions that need a login, set `Access::Authenticated` and require the capability with `#[IsGranted]`
+- When using `Access::Public` for Ajax, check that guests really need access
+- In a custom voter, return `ACCESS_ABSTAIN` for an unknown `$attribute`
 
 ---
 
-## 5. 安全でないデシリアライゼーション
+## 5. Insecure Deserialization
 
-### 概要
+### Overview
 
-安全でないデシリアライゼーションは、PHP の `unserialize()` で信頼できないデータを処理することで、任意のクラスのインスタンス化や、マジックメソッド（`__wakeup()`, `__destruct()`）の悪用によるリモートコード実行に繋がる脆弱性です。
+Insecure deserialization is a vulnerability in which processing untrusted data with PHP's `unserialize()` leads to instantiation of arbitrary classes, and to remote code execution through magic methods (`__wakeup()`, `__destruct()`).
 
-### 典型的な脆弱パターン
+### Typical Vulnerable Patterns
 
 ```php
-// ❌ 危険: ユーザー入力を直接 unserialize
+// ❌ Unsafe: unserialize() on user input
 $data = unserialize($_POST['data']);
 
-// ❌ 危険: maybe_unserialize() で任意クラスのインスタンス化
+// ❌ Unsafe: maybe_unserialize() can instantiate any class
 $options = maybe_unserialize(get_option('plugin_data'));
 
-// ❌ 危険: Cookie からのデシリアライズ
+// ❌ Unsafe: deserializing a cookie
 $cart = unserialize($_COOKIE['cart']);
 ```
 
-### WPPack の対策
+### How WPPack Addresses It
 
-**Serializer コンポーネント** は PHP の `unserialize()` を一切使用しません。`ObjectNormalizer` はコンストラクタベースのデシリアライゼーションを行い、公開プロパティのみを処理します。
+The **Serializer component** never uses PHP's `unserialize()`. `ObjectNormalizer` normalizes public properties only, and restores objects through constructor arguments.
 
 ```php
 use WPPack\Component\Serializer\Normalizer\ObjectNormalizer;
 
 $normalizer = new ObjectNormalizer();
 
-// ✅ 安全: コンストラクタ引数ベースでオブジェクトを復元
-// ReflectionClass を使用し、コンストラクタパラメータとデータをマッチング
+// ✅ Safe: the object is restored through its constructor arguments
+// ReflectionClass is used to match the data to the constructor parameters
 $object = $normalizer->denormalize($data, MyClass::class);
 ```
 
-`ObjectNormalizer` のセキュリティ特性:
-- `public` プロパティのみ正規化/復元対象
-- クラス存在チェック（`class_exists()` で不明なクラスを拒否）
-- コンストラクタの型宣言に基づく型安全な復元
-- `private` / `protected` プロパティは無視
+Security properties of `ObjectNormalizer`:
+- Only `public` properties are normalized (`private` / `protected` ones are not output)
+- When restoring, only data with the same name as a constructor argument is passed; properties are never written directly
+- Class existence check (`class_exists()` rejects unknown classes)
+- `NotNormalizableValueException` when there is no data for a required argument
 
-**Messenger コンポーネント** の `JsonSerializer` は JSON ベースのシリアライゼーションを使用します。
+`JsonSerializer` of the **Messenger component** uses JSON-based serialization.
 
 ```php
 use WPPack\Component\Messenger\Serializer\JsonSerializer;
 
-// ✅ JSON エンコード/デコード（unserialize 不使用）
+// ✅ JSON encoding/decoding (no unserialize)
 $encoded = $serializer->encode($envelope);
 // ['headers' => ['type' => 'App\Message\SendEmail', ...], 'body' => '{"to":"..."}']
 
 $decoded = $serializer->decode($encoded);
 ```
 
-`JsonSerializer` はデコード時にメッセージクラスとスタンプクラスの存在を検証します:
+When decoding, `JsonSerializer` checks that the message class and the stamp classes exist. Stamp classes that do not exist are ignored:
 
 ```php
-// クラスが存在しない場合は MessageDecodingFailedException をスロー
+// Throws MessageDecodingFailedException when the class does not exist
 if (!class_exists($messageClass)) {
     throw new MessageDecodingFailedException(
         sprintf('Message class "%s" not found.', $messageClass)
@@ -424,45 +445,45 @@ if (!class_exists($messageClass)) {
 }
 ```
 
-### ⚠ 開発者の責任
+### ⚠ Developer Responsibilities
 
-- PHP の `unserialize()` をユーザー入力に対して使用しないこと
-- Messenger のメッセージクラスは `class_exists()` チェックのみでクラスホワイトリストは組み込まれていないため、信頼境界外（外部キューなど）からのメッセージを処理する場合は、メッセージクラスの許可リストを別途実装することを検討すること
-- `maybe_unserialize()` の使用を避け、JSON や Serializer コンポーネントを使用すること
+- Do not use PHP's `unserialize()` on user input
+- Messenger checks message classes only with `class_exists()` and has no built-in class allowlist. If you process messages from outside the trust boundary (an external queue, for example), consider adding your own allowlist of message classes
+- Avoid `maybe_unserialize()`; use JSON or the Serializer component
 
 ---
 
-## 6. サーバーサイドリクエストフォージェリ（SSRF）
+## 6. Server-Side Request Forgery (SSRF)
 
-### 概要
+### Overview
 
-SSRF は、サーバーが攻撃者の指定した URL にリクエストを送信させられる脆弱性です。内部ネットワークへのアクセス、クラウドメタデータサービス（`169.254.169.254`）からのクレデンシャル窃取、ポートスキャンなどに悪用されます。
+SSRF is a vulnerability in which the server is made to send requests to a URL chosen by an attacker. It is abused to reach internal networks, steal credentials from the cloud metadata service (`169.254.169.254`), scan ports and more.
 
-### 典型的な脆弱パターン
+### Typical Vulnerable Patterns
 
 ```php
-// ❌ 危険: ユーザー入力 URL を直接リクエスト
+// ❌ Unsafe: request to a user-supplied URL
 $url = $_POST['url'];
 $response = wp_remote_get($url);
 
-// ❌ 危険: リダイレクト先の未検証
+// ❌ Unsafe: redirect target not validated
 $response = wp_remote_get($url, ['redirection' => 5]);
-// 攻撃者が http://example.com → http://169.254.169.254/ にリダイレクト
+// The attacker redirects http://example.com → http://169.254.169.254/
 
-// ❌ 危険: URL パラメータの部分的な検証
+// ❌ Unsafe: partial validation of a URL parameter
 $host = parse_url($_GET['url'], PHP_URL_HOST);
 if ($host === 'api.example.com') { /* OK? */ }
-// DNS リバインディングで回避可能
+// Can be bypassed with DNS rebinding
 ```
 
-### WPPack の対策
+### How WPPack Addresses It
 
-**HttpClient コンポーネント** は WordPress の `wp_remote_request()` をラップし、WordPress のデフォルト SSL 検証とタイムアウト制御を提供します。
+The **HttpClient component** wraps WordPress's `wp_remote_request()` and provides the WordPress defaults for SSL verification and timeouts.
 
 ```php
 use WPPack\Component\HttpClient\HttpClient;
 
-// ✅ WordPress のデフォルトセキュリティ設定を継承
+// ✅ Inherits the WordPress default security settings
 $client = (new HttpClient())
     ->baseUri('https://api.example.com')
     ->timeout(10)
@@ -471,48 +492,48 @@ $client = (new HttpClient())
 $response = $client->get('/endpoint');
 ```
 
-WordPress の `wp_remote_request()` は以下のデフォルト保護を提供します:
-- SSL 証明書検証（`sslverify` デフォルト `true`）
-- リダイレクト回数制限（デフォルト 5 回）
-- タイムアウト制御
+WordPress's `wp_remote_request()` provides the following protection by default:
+- SSL certificate verification (`sslverify` defaults to `true`)
+- A limit on the number of redirects (5 by default)
+- Timeouts
 
-#### SSRF 防止: `safe()` メソッドと `SafeHttpClient`
+#### Preventing SSRF: The `safe()` Method and `SafeHttpClient`
 
-ユーザー提供の URL にリクエストを送信する場合、`safe()` メソッドまたは `SafeHttpClient` を使用して SSRF 攻撃を防止できます。内部的に WordPress の `reject_unsafe_urls` オプション（`wp_http_validate_url()` による検証）を有効化し、以下の保護を提供します:
+When you send a request to a user-supplied URL, use the `safe()` method or `SafeHttpClient` to prevent SSRF. Internally they turn on WordPress's `reject_unsafe_urls` option (validation with `wp_http_validate_url()`), which provides the following protection:
 
-- プライベート IP・予約済み IP 範囲へのリクエストをブロック（`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16` — クラウドメタデータエンドポイント含む）
-- 許可ポートの制限（80, 443, 8080 のみ）
-- URL に埋め込まれた認証情報の拒否（例: `http://user:pass@host/`）
-- リダイレクト先の検証（間接的な SSRF を防止）
+- Blocks requests to private and reserved IP ranges (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16`, which includes the cloud metadata endpoint, and others). The site's own host is allowed
+- Limits the ports (80, 443 and 8080, plus the site's own port on the site's own host)
+- Rejects credentials embedded in the URL (e.g. `http://user:pass@host/`)
+- Validates redirect targets (prevents indirect SSRF)
 
-ブロックされた場合は `ConnectionException`（PSR-18 `NetworkExceptionInterface` 実装）がスローされます。
+A blocked request throws a `ConnectionException` (which implements PSR-18's `NetworkExceptionInterface`).
 
-**`safe()` fluent メソッド — アドホックな利用に最適:**
+**The fluent `safe()` method — best for ad hoc use:**
 
 ```php
 use WPPack\Component\HttpClient\HttpClient;
 
 $http = new HttpClient();
 
-// ✅ ユーザー提供 URL に対して safe() で SSRF 防止
+// ✅ safe() prevents SSRF for user-supplied URLs
 $response = $http->safe()->get($userProvidedUrl);
 
-// ✅ 他のオプションと組み合わせ可能
+// ✅ Can be combined with other options
 $response = $http
     ->safe()
     ->timeout(10)
     ->asJson()
-    ->post($userProvidedUrl, $data);
+    ->post($userProvidedUrl, ['json' => $data]);
 ```
 
-**`SafeHttpClient` — DI 注入パターンに最適:**
+**`SafeHttpClient` — best for dependency injection:**
 
-`SafeHttpClient` は `reject_unsafe_urls` を常に強制する改ざん不可能なサブクラスです。`withOptions()` で保護を無効化できないため、サービスコンテナからの注入に適しています。
+`SafeHttpClient` is a subclass that always turns `reject_unsafe_urls` on. `withOptions()` cannot turn the protection off, which makes it suitable for injection from the service container.
 
 ```php
 use WPPack\Component\HttpClient\SafeHttpClient;
 
-// ✅ DI コンテナで SafeHttpClient を注入（保護を無効化不可）
+// ✅ SafeHttpClient injected by the DI container (the protection cannot be turned off)
 final class WebhookService
 {
     public function __construct(
@@ -521,340 +542,342 @@ final class WebhookService
 
     public function send(string $userProvidedUrl, array $payload): void
     {
-        // reject_unsafe_urls が常に有効 — 安全が保証される
-        $this->http->asJson()->post($userProvidedUrl, $payload);
+        // reject_unsafe_urls is always on
+        $this->http->asJson()->post($userProvidedUrl, ['json' => $payload]);
     }
 }
 ```
 
-### ⚠ 開発者の責任
+### ⚠ Developer Responsibilities
 
-- **ユーザー提供 URL を扱う場合は `SafeHttpClient` または `safe()` を使用すること** — SSRF 保護が自動的に適用されます
-- **`HttpClient`（safe なし）は信頼できる固定 URL 専用** — 自社 API や既知の外部サービスなど、URL がコード内でハードコードされている場合に使用
-- **ドメインホワイトリストが必要な場合は別途実装すること** — `reject_unsafe_urls` はパブリック IP の外部ドメインをすべて許可するため、特定のドメインのみを許可したい場合はアプリケーション側で検証が必要
+- **Use `SafeHttpClient` or `safe()` for user-supplied URLs** — the SSRF protection is applied automatically
+- **Use `HttpClient` (without safe) only for trusted, fixed URLs** — when the URL is hard-coded, such as your own API or a known external service
+- **Implement your own domain allowlist if you need one** — `reject_unsafe_urls` allows every external domain with a public IP address, so to allow only certain domains you must validate them in the application
 
 ---
 
-## 7. ファイルアップロード・パストラバーサル
+## 7. File Uploads and Path Traversal
 
-### 概要
+### Overview
 
-ファイルアップロードの不備は、悪意のあるファイル（PHP シェルなど）のアップロードやパストラバーサル（`../` を含むパス）によるサーバー上の任意ファイルの読み取り・上書きに繋がります。
+Flaws in file uploads let attackers upload malicious files (such as PHP shells), or read and overwrite arbitrary files on the server through path traversal (paths containing `../`).
 
-### 典型的な脆弱パターン
+### Typical Vulnerable Patterns
 
 ```php
-// ❌ 危険: アップロードファイルのパスを未検証で使用
+// ❌ Unsafe: upload path used without validation
 $path = $_POST['path'];
 move_uploaded_file($_FILES['file']['tmp_name'], ABSPATH . $path);
 
-// ❌ 危険: ファイル名を未サニタイズで使用
+// ❌ Unsafe: file name used without sanitizing
 $name = $_FILES['file']['name'];
 file_put_contents(wp_upload_dir()['basedir'] . '/' . $name, $content);
 
-// ❌ 危険: MIME タイプをクライアント申告のまま信頼
+// ❌ Unsafe: trusting the MIME type the client declares
 if ($_FILES['file']['type'] === 'image/png') { /* OK? */ }
 ```
 
-### WPPack の対策
+### How WPPack Addresses It
 
-**Sanitizer コンポーネント** の `filename()` メソッドは、ファイル名から危険な文字を除去します。
+The `filename()` method of the **Sanitizer component** removes dangerous characters from a file name.
 
 ```php
 use WPPack\Component\Sanitizer\Sanitizer;
 
-// ✅ 特殊文字除去、スペースをダッシュに置換
+// ✅ Removes special characters, replaces spaces with dashes
 $safeName = $sanitizer->filename($userInput);
-// "../../../etc/passwd" → "etc-passwd"
+// "../../../etc/passwd" → "etcpasswd"
 
-// ✅ MIME タイプ検証
+// Removes invalid characters from a MIME type string (checks neither the format nor whether it is allowed)
 $safeMime = $sanitizer->mimeType($userInput);
-// "image/png; charset=utf-8" → "" (不正な形式)
+// "image/png; charset=utf-8" → "image/pngcharsetutf-8"
 ```
 
-**Storage コンポーネント** はクラウドストレージ抽象化を提供し、ローカルファイルシステムへの直接アクセスを回避します。
+`mimeType()` does not validate, so always compare the result with a list of allowed MIME types.
+
+The **Storage component** provides a cloud storage abstraction, which avoids direct access to the local file system. `LocalStorageAdapter`, the adapter for local files, rejects paths containing `..` or a NULL byte.
 
 ```php
 use WPPack\Component\Storage\Adapter\Storage;
 
-// ✅ クラウドストレージ経由（ローカルパストラバーサルのリスクなし）
-$adapter = Storage::fromDsn('s3://bucket-name');
+// ✅ Through cloud storage (no risk of local path traversal)
+$adapter = Storage::fromDsn('s3://my-bucket.s3.ap-northeast-1.amazonaws.com');
 $adapter->write('uploads/document.pdf', $content, [
-    'ContentType' => 'application/pdf',
+    'Content-Type' => 'application/pdf',
 ]);
 ```
 
-**S3StoragePlugin** は以下のセキュリティ対策を実装しています:
+**S3StoragePlugin** implements the following security measures:
 
-| 対策 | 詳細 |
+| Measure | Details |
 |------|------|
-| 権限チェック | `#[IsGranted('upload_files')]` — WordPress の `upload_files` 権限を要求 |
-| MIME ホワイトリスト | WordPress の `get_allowed_mime_types()` に基づく厳格な検証 |
-| ファイルサイズ制限 | デフォルト 100 MB、`UploadPolicy` で設定可能 |
-| Pre-Signed URL | サーバーを経由せずにクライアントから直接 S3 にアップロード |
-| 登録前検証 | ファイルが S3 に実際に存在するか確認してからアタッチメント登録 |
-| リサイズ画像の拒否 | リサイズ済み画像の重複登録を防止 |
+| Permission check | `#[IsGranted('upload_files')]` — requires the WordPress `upload_files` capability |
+| MIME allowlist | The type is determined from the file extension with WordPress's `wp_check_filetype()` / `get_allowed_mime_types()`, and types that are not allowed are rejected. The type declared by the browser is not used |
+| File size limit | 100 MB (the default of `UploadPolicy`) |
+| Signed uploads | The client uploads directly to S3 without going through the server. S3 checks the key, Content-Type and size against a POST policy |
+| Check before registration | The attachment is registered only after checking that the key is in the uploads of the current site and that the file exists in S3 |
+| Rejection of resized images | Prevents resized images from being registered as separate attachments |
 
-### ⚠ 開発者の責任
+### ⚠ Developer Responsibilities
 
-- Filesystem コンポーネントを使用する場合、パスの検証は呼び出し側の責任
-- Wpress コンポーネントの `extractTo()` はアーカイブエントリのパスを直接使用するため、信頼できないアーカイブを展開する場合はパストラバーサルに注意すること
-- アップロードされたファイルの MIME タイプは、クライアント申告値ではなくサーバー側で検証すること
-- ローカルファイルシステムに書き込む場合は `realpath()` でパスを正規化し、意図したディレクトリ内であることを確認すること
+- When you use the Filesystem component, validating paths is the caller's responsibility
+- `extractTo()` of the Wpress component uses the paths of the archive entries as they are, so beware of path traversal when extracting an untrusted archive
+- Check the MIME type of uploaded files on the server, not by the value the client declares
+- When writing to the local file system, normalize the path with `realpath()` and check that it is inside the intended directory
 
 ---
 
-## 8. メールヘッダーインジェクション
+## 8. Mail Header Injection
 
-### 概要
+### Overview
 
-メールヘッダーインジェクションは、メールアドレスやヘッダー値に改行文字（CR/LF）を挿入することで、追加のヘッダーや本文を注入する攻撃です。スパム送信、BCC によるメール窃取、フィッシングメールの送信に悪用されます。
+Mail header injection is an attack that inserts line breaks (CR/LF) into an email address or header value to inject additional headers or body text. It is abused to send spam, steal mail through BCC, and send phishing mail.
 
-### 典型的な脆弱パターン
+### Typical Vulnerable Patterns
 
 ```php
-// ❌ 危険: ユーザー入力をヘッダーに直接使用
+// ❌ Unsafe: user input used directly in a header
 $from = $_POST['from'];
 wp_mail($to, $subject, $message, "From: {$from}");
-// 攻撃者: "attacker@evil.com\r\nBcc: victim@example.com"
+// Attacker: "attacker@evil.com\r\nBcc: victim@example.com"
 
-// ❌ 危険: 件名の未検証
+// ❌ Unsafe: subject not validated
 $subject = $_POST['subject'];
 wp_mail($to, $subject, $message);
-// 攻撃者: "Hello\r\nBcc: spam-list@evil.com\r\n\r\nSpam body"
+// Attacker: "Hello\r\nBcc: spam-list@evil.com\r\n\r\nSpam body"
 ```
 
-### WPPack の対策
+### How WPPack Addresses It
 
-**Mailer コンポーネント** は多層的なインジェクション防止を実装しています。
+The **Mailer component** prevents injection at several layers.
 
-**Address クラス** — メールアドレスと表示名の検証:
+**Address class** — validates the email address and display name:
 
 ```php
 use WPPack\Component\Mailer\Address;
 
-// ✅ CR/LF/NULL を含むアドレスは InvalidArgumentException
-new Address("user@example.com\r\nBcc: victim@test.com", 'Name');
+// ✅ An address containing CR/LF/NULL throws InvalidArgumentException
+new Address("user@example.com\r\nBcc: victim@example.com", 'Name');
 // → InvalidArgumentException: Address contains invalid control characters.
 
-// ✅ FILTER_VALIDATE_EMAIL による形式検証
+// ✅ Format validated with FILTER_VALIDATE_EMAIL
 new Address('not-an-email');
 // → InvalidArgumentException: "not-an-email" is not a valid email address.
 ```
 
-**Headers クラス** — ヘッダー値のインジェクション防止:
+**Headers class** — prevents injection through header values:
 
 ```php
 use WPPack\Component\Mailer\Header\Headers;
 
-// ✅ ヘッダー名・値に CR/LF/NULL が含まれると拒否
+// ✅ Rejected when the header name or value contains CR/LF/NULL
 $headers->add('X-Custom', "value\r\nBcc: attacker@evil.com");
 // → InvalidArgumentException: Header contains invalid control characters.
 ```
 
-**DSN クレデンシャル保護** — DSN のパスワードは `getPassword()` getter 経由でのみアクセスされるため、DSN オブジェクトを誤ってログに出力してもクレデンシャルが露出しにくい設計になっています。
+**DSN credential protection** — the password arguments of `Dsn` and `SmtpTransport` have `#[\SensitiveParameter]`, so their values do not appear in exception stack traces. The exception for a malformed DSN, however, contains the whole DSN string in its message. Printing a `Dsn` object with `var_dump()` or `print_r()` does show the password, so do not log the object or the DSN string.
 
-**TLS デフォルト** — SMTP 送信はポート 587（STARTTLS）をデフォルトで使用します。
+**TLS by default** — `smtp://` uses port 587 (STARTTLS) and `smtps://` uses port 465 (SSL/TLS) by default.
 
-> 詳細: [Mailer セキュリティガイド](../components/mailer/security.md)
+> Details: [Mailer security guide](../ja/components/mailer/security.md) (Japanese)
 
-### ⚠ 開発者の責任
+### ⚠ Developer Responsibilities
 
-- `wp_mail()` を直接使用せず、Mailer コンポーネント経由でメールを送信すること
-- DSN クレデンシャルは環境変数で管理し、コードに埋め込まないこと
-- 可能であれば IAM ロール認証（クレデンシャルレス）を使用すること
+- Send mail through the Mailer component instead of calling `wp_mail()` directly
+- Keep DSN credentials in environment variables; do not embed them in code
+- Use IAM role authentication (no credentials) where possible
 
 ---
 
-## 9. 機密情報の漏洩
+## 9. Sensitive Data Exposure
 
-### 概要
+### Overview
 
-機密情報の漏洩は、エラーメッセージ・ログ・レスポンスに含まれるデータベースクレデンシャル、API キー、内部パスなどが攻撃者に露出する脆弱性です。本番環境での `WP_DEBUG = true` は最も一般的な原因の一つです。
+Sensitive data exposure is a vulnerability in which database credentials, API keys, internal paths and so on reach an attacker through error messages, logs or responses. `WP_DEBUG = true` in production is one of the most common causes.
 
-### 典型的な脆弱パターン
+### Typical Vulnerable Patterns
 
 ```php
-// ❌ 危険: デバッグ情報をそのまま出力
+// ❌ Unsafe: debug information printed as is
 var_dump($wpdb->last_query);
 echo $wpdb->last_error;
 
-// ❌ 危険: 例外メッセージをユーザーに表示
+// ❌ Unsafe: exception message shown to users
 try {
     $db->query($sql);
 } catch (\Exception $e) {
-    echo $e->getMessage(); // DB クレデンシャルが含まれる可能性
+    echo $e->getMessage(); // may contain database credentials
 }
 
-// ❌ 危険: error_log に機密情報
+// ❌ Unsafe: sensitive data in error_log
 error_log("API Key: {$apiKey}, Response: {$response}");
 ```
 
-### WPPack の対策
+### How WPPack Addresses It
 
-**Mailer DSN** — DSN のパスワードは `getPassword()` getter 経由でのみアクセスされるため、DSN オブジェクトを誤ってログに出力してもクレデンシャルが露出しにくい設計になっています。
+**`#[\SensitiveParameter]`** — added to arguments that receive passwords, API keys, tokens and so on, so their values are hidden in exception stack traces. It does not cover the exception message itself. The message of a `TransportException` contains the response of the SMTP server or mail API, and the message of a `QueryException` contains the database error and the first 200 characters of the SQL, so do not show them to users as they are.
 
-**TransportException** — メール送信失敗時の例外メッセージからクレデンシャルを除去します。
-
-**Security コンポーネント** — `AuthenticationException::getSafeMessage()` でユーザー向けの安全なエラーメッセージを返し、内部詳細を隠蔽します。
+**Security component** — `AuthenticationException::getSafeMessage()` returns an error message that is safe to show to users and hides the internal details.
 
 ```php
 use Psr\Log\LoggerInterface;
 
-// ✅ Logger コンポーネントでの安全なログ出力
+// ✅ Safe logging with the Logger component
 $logger->error('Authentication failed', [
     'exception' => $e,
-    // クレデンシャルや個人情報をコンテキストに含めない
+    // Do not put credentials or personal data in the context
 ]);
 ```
 
-**OAuthSecurity / SamlSecurity** — 認証エラー時のメッセージは一律のエラーページに統一し、ユーザー列挙攻撃を防止します。
+**OAuthSecurity / SamlSecurity** — a failed login returns to a common error display (the login screen with `oauth_error` / `saml_error`) that does not give the reason, which prevents user enumeration attacks.
 
-### ⚠ 開発者の責任
+### ⚠ Developer Responsibilities
 
-- 本番環境で `WP_DEBUG` を `false` に設定すること
-- `error_log()` を直接使用せず、Logger コンポーネント経由でログを出力すること
-- 例外をキャッチした際、ユーザー向けには汎用的なエラーメッセージを返すこと
-- API キーやトークンをログに出力しないこと
+- Set `WP_DEBUG` to `false` in production
+- Log through the Logger component instead of calling `error_log()` directly
+- When you catch an exception, return a generic error message to users
+- Do not log API keys or tokens
 
 ---
 
-## 10. OAuth / SSO 実装の不備
+## 10. Flaws in OAuth / SSO Implementations
 
-### 概要
+### Overview
 
-OAuth 2.0 / OpenID Connect および SAML の実装不備は、アカウント乗っ取り、セッションハイジャック、権限昇格に繋がります。特に state パラメータの未検証やリダイレクト URI の未制限は深刻な脆弱性となります。
+Flaws in an OAuth 2.0 / OpenID Connect or SAML implementation lead to account takeover, session hijacking and privilege escalation. A state parameter that is not validated and unrestricted redirect URIs are especially serious.
 
-### 典型的な脆弱パターン
+### Typical Vulnerable Patterns
 
 ```php
-// ❌ 危険: state パラメータ未検証（CSRF）
+// ❌ Unsafe: state parameter not validated (CSRF)
 $code = $_GET['code'];
 $token = $provider->getAccessToken($code);
 
-// ❌ 危険: リダイレクト先の未検証（Open Redirect）
+// ❌ Unsafe: redirect target not validated (open redirect)
 $redirect = $_GET['redirect_to'];
 wp_redirect($redirect);
 
-// ❌ 危険: ID トークンの署名未検証
+// ❌ Unsafe: ID token signature not verified
 $claims = json_decode(base64_decode(explode('.', $idToken)[1]));
 
-// ❌ 危険: email のみでアカウントを紐付け
+// ❌ Unsafe: account linked by email alone
 $user = get_user_by('email', $claims['email']);
 wp_set_auth_cookie($user->ID);
 ```
 
-### WPPack の対策
+### How WPPack Addresses It
 
-**OAuthSecurity コンポーネント** は以下の保護を提供します:
+The **OAuthSecurity component** provides the following protection:
 
-| 脅威 | 対策 |
+| Threat | Measure |
 |------|------|
-| 認可コード傍受 | PKCE（RFC 7636）S256 がデフォルト有効 |
-| CSRF | state パラメータのワンタイム検証（Transient ベース） |
-| トークン偽造 | JWKS による JWT 署名検証 + claims 検証 |
-| リプレイ攻撃 | nonce + state の消費（使い捨て） |
-| オープンリダイレクト | 同一オリジンチェック + `wp_validate_redirect()` |
-| アカウント乗っ取り | Subject ID バインディング（email 一致だけでは紐付けない） |
-| タイミング攻撃 | `hash_equals()` による定時間比較 |
-| セッション固定 | 認証成功時にセッション再生成 |
-| XSS / プロフィール改ざん | OAuth claims のサニタイズ |
-| MITM / ダウングレード | HTTPS 強制 |
+| Authorization code interception | PKCE (RFC 7636) with S256, enabled by default |
+| CSRF (login CSRF) | One-time validation of the state parameter (site transient, expires after 10 minutes), and a match with a cookie of the browser that started the login (on a site without HTTPS, a login the IdP returns with a POST cannot be matched) |
+| Token forgery | JWT signature verification with JWKS + claims validation (OIDC ID tokens) |
+| Replay attacks | nonce and state are consumed (single use) |
+| Open redirect | Same-origin check + `wp_validate_redirect()` |
+| Account takeover | Subject ID binding. By default an existing user is linked automatically only when an email address the IdP reports as verified (`email_verified`) matches |
+| Timing attacks | The nonce and the HMAC of cross-site tokens are compared with `hash_equals()` |
+| Session fixation | Existing auth cookies are cleared and reissued on successful login |
+| XSS / profile tampering | OAuth claims are sanitized |
+| MITM / downgrade | Only `https://` token, JWKS, UserInfo and discovery URLs are allowed |
 
-```php
-// ✅ Subject ID バインディング — email だけでなく IdP の sub クレームでアカウントを紐付け
-// これにより、同じメールアドレスを持つ別の IdP ユーザーによる乗っ取りを防止
-```
+Users are identified by the IdP's `sub` claim. `ExistingUserLinking` decides whether an existing user who is not linked yet is linked to a login with the same email address:
 
-**SamlSecurity コンポーネント** は以下の保護を提供します:
+| Value | Behavior |
+|----|------|
+| `Never` (`never`) | Never links automatically. Users link the account themselves after logging in |
+| `VerifiedEmail` (`verified_email`, the default for OAuth) | Links only when an email address the IdP reports as verified matches |
+| `Email` (`email`) | Links whenever the email address matches. Use it only when the IdP controls the email addresses |
 
-| 脅威 | 対策 |
+SAML has nothing that says an email address is verified, so the default for SAML is `Never`.
+
+The **SamlSecurity component** provides the following protection:
+
+| Threat | Measure |
 |------|------|
-| リプレイ攻撃 | `onelogin/php-saml` の InResponseTo 検証 |
-| 署名偽造 | Assertion 署名検証 |
-| NameID 傍受 | NameID 暗号化（オプション） |
-| アカウント乗っ取り | NameID バインディング |
-| 権限昇格 | デフォルトロール制限 |
-| 情報漏洩 | エラーメッセージのサニタイズ |
+| Replay attacks | InResponseTo validation (once per request) and rejection of Assertions that were already used |
+| Signature forgery | Signature verification of the Response or the Assertion with the IdP certificate |
+| Responses for another SP, or expired | Validation of Destination, Issuer, Audience, Recipient and validity period |
+| Login CSRF | A match with a cookie of the browser that started the login (HTTPS sites only). An IdP-initiated Response does not log the user in; an SP-initiated login is started instead |
+| Account takeover | NameID binding. Automatic linking to existing users is off by default (except users created by SCIM whose login name equals the NameID) |
+| Privilege escalation | Roles are not set from SAML attributes. New users get the WordPress default role |
+| Information disclosure | The reason for a failure is not shown on the login screen |
 
-署名・InResponseTo などの検証は、設定にかかわらず常に行います。
+Signatures, InResponseTo and the rest are always validated, whatever the settings. A Response without a signature is not accepted.
 
-**CrossSiteRedirector**（マルチサイト SSO）は HMAC 署名 + ホストホワイトリスト + HTTPS でクロスサイトリダイレクトを保護します。
+**CrossSiteRedirector** (multisite SSO) redirects only to the domains of sites in the network and to the hosts given in `allowedHosts`. It never sends from an HTTPS site to HTTP. For OAuth, it passes a single-use token with an HMAC signature that is valid for 120 seconds, and also checks that it comes from the browser that started the login. For SAML, it passes the received Response to the ACS of the target site, which validates it again.
 
-```php
-// ✅ allowedHosts で許可するホストを明示的に指定
-// HMAC トークンにより改ざんを防止
-```
+> Details: [OAuth Security](../ja/components/security/oauth-security.md) (Japanese) / [SAML Security](../ja/components/security/saml-security.md) (Japanese)
 
-> 詳細: [OAuth Security](../components/security/oauth-security.md) / [SAML Security](../components/security/saml-security.md)
+### ⚠ Developer Responsibilities
 
-### ⚠ 開発者の責任
-
-- OAuth/SAML の設定で IdP のエンドポイント URL を正しく設定すること
-- JIT（Just-In-Time）ユーザープロビジョニング時のデフォルトロールを最小権限に設定すること
-- マルチサイトでは `allowedHosts` を明示的に設定すること
+- Set the correct IdP endpoint URLs in the OAuth/SAML configuration
+- When you use JIT (just-in-time) user provisioning, set WordPress's "New User Default Role" (`default_role`) to the least privileged role
+- Use `ExistingUserLinking::Email` only when users cannot freely change their email address at the IdP
+- Put only the hosts outside the network that need access in `allowedHosts` (sites in the network are allowed automatically)
 
 ---
 
-## セキュリティチェックリスト
+## Security Checklist
 
-開発時に確認すべき項目の一覧です。
+Items to check during development.
 
-### 入力処理
+### Input Handling
 
-- [ ] すべてのユーザー入力を Sanitizer コンポーネントでサニタイズしているか
-- [ ] SQL クエリは Database コンポーネントのパラメータバインディングを使用しているか
-- [ ] ファイルアップロードで MIME タイプとファイルサイズを検証しているか
-- [ ] ユーザー提供 URL へのリクエストに `SafeHttpClient` または `safe()` を使用しているか
+- [ ] Is all user input sanitized with the Sanitizer component?
+- [ ] Do SQL queries use the parameter binding of the Database component?
+- [ ] Are the MIME type and file size validated for file uploads?
+- [ ] Do requests to user-supplied URLs use `SafeHttpClient` or `safe()`?
 
-### 出力処理
+### Output Handling
 
-- [ ] すべての出力を Escaper コンポーネントの適切なコンテキストでエスケープしているか
-- [ ] エラーメッセージに機密情報（クレデンシャル、SQL クエリ、パス）が含まれていないか
-- [ ] ログ出力に API キーやパスワードが含まれていないか
+- [ ] Is all output escaped with the Escaper component for the right context?
+- [ ] Are error messages free of sensitive data (credentials, SQL queries, paths)?
+- [ ] Are logs free of API keys and passwords?
 
-### 認証・認可
+### Authentication and Authorization
 
-- [ ] すべてのエンドポイントに `#[Permission]` または `#[IsGranted]` が付与されているか
-- [ ] Ajax ハンドラで `Access` enum が適切に設定されているか
-- [ ] 管理者向け機能が一般ユーザーや未認証者からアクセスできないか
+- [ ] Does every endpoint have `#[Permission]` or `#[IsGranted]`?
+- [ ] Is the `Access` enum set appropriately on Ajax handlers?
+- [ ] Are administrator features out of reach of ordinary users and guests?
 
-### CSRF 対策
+### CSRF Protection
 
-- [ ] 状態変更操作（POST/PUT/DELETE）で nonce を検証しているか
-- [ ] Ajax ハンドラで `checkReferer` を設定しているか
+- [ ] Is a nonce verified for state-changing operations (POST/PUT/DELETE)?
+- [ ] Is `checkReferer` set on Ajax handlers?
 
 ### SSO
 
-- [ ] OAuth で PKCE が有効になっているか（デフォルト有効）
-- [ ] リダイレクト先が `wp_validate_redirect()` で検証されているか
+- [ ] Is PKCE enabled for OAuth (enabled by default)?
+- [ ] Are redirect targets validated with `wp_validate_redirect()`?
 
-### インフラストラクチャ
+### Infrastructure
 
-- [ ] 本番環境で `WP_DEBUG` が `false` に設定されているか
-- [ ] クレデンシャルが環境変数または IAM ロールで管理されているか
-- [ ] HTTPS が強制されているか
+- [ ] Is `WP_DEBUG` set to `false` in production?
+- [ ] Are credentials managed with environment variables or IAM roles?
+- [ ] Is HTTPS enforced?
 
 ---
 
-## WPPack セキュリティコンポーネント横断マトリクス
+## WPPack Security Component Matrix
 
-脆弱性カテゴリと対応するコンポーネントの関係を示します。
+How the vulnerability categories map to components.
 
-| 脆弱性カテゴリ | 主要コンポーネント | 補助コンポーネント |
+| Vulnerability category | Primary components | Supporting components |
 |--------------|------------------|------------------|
-| SQL インジェクション | Database, Query | — |
+| SQL injection | Database, Query | — |
 | XSS | Escaper, Sanitizer | Templating (Twig) |
 | CSRF | Nonce | Ajax, Rest |
-| 認証・認可の不備 | Security (Voter) | Rest, Ajax, Role |
-| デシリアライゼーション | Serializer | Messenger |
+| Broken access control | Security (Voter) | Rest, Ajax, Role |
+| Deserialization | Serializer | Messenger |
 | SSRF | HttpClient (SafeHttpClient) | — |
-| ファイルアップロード | Sanitizer, Storage | S3StoragePlugin |
-| メールヘッダーインジェクション | Mailer | — |
-| 機密情報の漏洩 | Security, Mailer | Logger |
+| File uploads | Sanitizer, Storage | S3StoragePlugin |
+| Mail header injection | Mailer | — |
+| Sensitive data exposure | Security, Mailer | Logger |
 | OAuth/SSO | OAuthSecurity, SamlSecurity | Security |
 
-### 凡例
+### Legend
 
-- **主要コンポーネント**: 脆弱性に対する直接的な防御機能を提供
-- **補助コンポーネント**: 組み合わせて使用することで防御を強化
+- **Primary components**: provide direct protection against the vulnerability
+- **Supporting components**: strengthen the protection when used together

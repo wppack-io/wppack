@@ -88,7 +88,7 @@ final class VideoEmbedCustomizer
 
 ## Documentation
 
-See [docs/components/oembed/](../../../docs/components/oembed/) for details.
+See [docs/ja/components/oembed/](../../../docs/ja/components/oembed/) (Japanese) for details.
 
 ## License
 

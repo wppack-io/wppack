@@ -18,7 +18,7 @@ composer require wppack/kernel
 
 ## Documentation
 
-See [docs/components/kernel/](../../../docs/components/kernel/) for full documentation.
+See [docs/ja/components/kernel/](../../../docs/ja/components/kernel/) (Japanese) for full documentation.
 
 ## License
 

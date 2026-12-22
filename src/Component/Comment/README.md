@@ -15,7 +15,7 @@ composer require wppack/comment
 
 ## Documentation
 
-See [docs/components/comment/](../../../docs/components/comment/) for full documentation.
+See [docs/ja/components/comment.md](../../../docs/ja/components/comment.md) (Japanese) for full documentation.
 
 ## License
 

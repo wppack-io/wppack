@@ -12,7 +12,7 @@ composer require wppack/routing
 
 ## Documentation
 
-See [docs/components/routing/](../../../docs/components/routing/) for full documentation.
+See [docs/ja/components/routing/](../../../docs/ja/components/routing/) (Japanese) for full documentation.
 
 ## License
 

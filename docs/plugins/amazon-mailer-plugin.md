@@ -1,150 +1,172 @@
 # AmazonMailerPlugin
 
-WordPress のメール送信を Amazon SES に置き換えるプラグイン。`wppack/amazon-mailer` が提供する SES トランスポートを利用し、`wp_mail()` の自動置き換えとバウンス/苦情通知の処理を行う。
+English | [日本語](../ja/plugins/amazon-mailer-plugin.md)
 
-## 概要
+A plugin that sends WordPress mail through Amazon SES. Using the SES transports provided by `wppack/amazon-mailer`, it takes over `wp_mail()` automatically and records bounces and complaints.
 
-AmazonMailerPlugin は `wppack/amazon-mailer` の SES トランスポートを WordPress で実際に使えるようにするプラグインです:
+## Overview
 
-- **wp_mail() 自動置き換え**: プラグイン有効化だけで `wp_mail()` が SES 経由に変更
-- **DSN 設定**: `wp-config.php` の `MAILER_DSN` で SES トランスポートを有効化
-- **バウンス/苦情処理**: SNS → SQS 経由でバウンスと苦情通知を非同期処理
-- **送信抑制リスト**: Permanent バウンスと苦情を自動記録
+AmazonMailerPlugin makes the SES transports of `wppack/amazon-mailer` ready to use in WordPress:
 
-## アーキテクチャ
+- **Automatic `wp_mail()` replacement**: Set a DSN and activate the plugin, and `wp_mail()` goes through SES
+- **DSN configuration**: Enable an SES transport with `MAILER_DSN` as a constant or environment variable, or on the settings page
+- **Bounce/complaint handling**: Handlers that turn SES notifications into messages and process them (receiving the notifications and passing them on is up to you)
+- **Suppression list**: Records the addresses of permanent bounces and complaints (it does not stop sending)
 
-### パッケージ構成
+## Architecture
+
+### Packages
 
 ```
-wppack/mailer              ← トランスポート基盤（Mailer, TransportInterface, DSN, Factory）
+wppack/mailer              ← Transport foundation (Mailer, TransportInterface, DSN, Factory)
     ↑
-wppack/amazon-mailer       ← SES トランスポート実装（SesApiTransport, SesTransportFactory）
+wppack/amazon-mailer       ← SES transport implementation (SesApiTransport, SesTransportFactory)
     ↑
-wppack/amazon-mailer-plugin   ← WordPress 統合（wp_mail 置き換え, バウンス処理, DI）
+wppack/amazon-mailer-plugin   ← WordPress integration (wp_mail replacement, bounce handling, settings page, DI)
 ```
 
-### レイヤー構成
+### Layers
 
 ```
 src/Plugin/AmazonMailerPlugin/
-├── wppack-amazon-mailer.php                     ← Bootstrap（Kernel::registerPlugin）
+├── wppack-amazon-mailer.php                     ← Bootstrap (Kernel::registerPlugin)
 ├── src/
-│   ├── AmazonMailerPlugin.php                   ← PluginInterface 実装
+│   ├── AmazonMailerPlugin.php                   ← PluginInterface implementation
 │   ├── Admin/
-│   │   ├── AmazonMailerSettingsPage.php         ← 設定ページ UI（WordPress Components）
-│   │   └── AmazonMailerSettingsController.php   ← 設定 REST API
+│   │   ├── AmazonMailerSettingsPage.php         ← Settings page UI (WordPress Components)
+│   │   └── AmazonMailerSettingsController.php   ← Settings REST API
 │   ├── Configuration/
-│   │   └── AmazonMailerConfiguration.php        ← 設定 VO（MAILER_DSN）
+│   │   └── AmazonMailerConfiguration.php        ← Settings VO (MAILER_DSN or the saved settings)
 │   ├── DependencyInjection/
-│   │   └── AmazonMailerPluginServiceProvider.php ← サービス登録
+│   │   └── AmazonMailerPluginServiceProvider.php ← Service registration
 │   ├── Message/
-│   │   ├── SesBounceMessage.php                 ← バウンス DTO
-│   │   ├── SesComplaintMessage.php              ← 苦情 DTO
-│   │   └── SesNotificationNormalizer.php        ← SNS JSON パーサー
+│   │   ├── SesBounceMessage.php                 ← Bounce DTO
+│   │   ├── SesComplaintMessage.php              ← Complaint DTO
+│   │   └── SesNotificationNormalizer.php        ← SES notification JSON parser
 │   ├── Handler/
-│   │   ├── BounceHandler.php                    ← バウンス処理
-│   │   └── ComplaintHandler.php                 ← 苦情処理
-│   └── SuppressionList.php                      ← 送信抑制リスト管理
+│   │   ├── BounceHandler.php                    ← Bounce handling
+│   │   └── ComplaintHandler.php                 ← Complaint handling
+│   └── SuppressionList.php                      ← Suppression list
 └── tests/
 ```
 
-### 送信フロー
+### Sending flow
 
 ```
-┌─ メール送信 ────────────────────────────────┐
+┌─ Sending mail ──────────────────────────────┐
 │                                              │
 │  wp_mail() / $mailer->send()                 │
 │    → WPPack\Component\Mailer\Mailer          │
-│    → Transport::fromDsn(MAILER_DSN)          │
+│    → Transport::fromDsn(DSN)                 │
 │      → SesTransportFactory::create()         │
-│        → SesApiTransport / SesTransport      │
+│        → SesApiTransport / SesHttpTransport  │
 │          → AsyncAWS SES API                  │
+│        → SesSmtpTransport                    │
+│          → SMTP endpoint of SES              │
 │                                              │
 └──────────────────────────────────────────────┘
 ```
 
-`Mailer::boot()` が `wp_mail` フィルタを登録し、WordPress のグローバル `$phpmailer` を WPPack の `PhpMailer`（SES トランスポート付き）に差し替えます。以降の `wp_mail()` 呼び出しはすべて SES 経由で送信されます。
+`Mailer::boot()` registers a `wp_mail` filter and replaces the WordPress global `$phpmailer` with the WPPack `PhpMailer` (which has the SES transport). From then on, every `wp_mail()` call is sent through SES.
 
-### バウンス/苦情通知フロー
+### Bounce/complaint notification flow
 
 ```
-┌─ SES 通知 ──────────────────────────────────┐
+┌─ SES notification ──────────────────────────┐
 │                                              │
-│  SES → SNS → SQS                            │
+│  SES → SNS → SQS                             │
 │                                              │
 └──────────────────────────────────────────────┘
-            ↓ WPPack\Component\Messenger
-┌─ 通知処理 ──────────────────────────────────┐
-│ Lambda (Bref WordPress)                      │
+            ↓ Your consumer (Lambda, etc.)
+┌─ Notification handling ─────────────────────┐
 │                                              │
 │ SesNotificationNormalizer                    │
-│   → SNS JSON → SesBounceMessage / ...        │
+│   → SES notification → SesBounceMessage / ...│
+│ MessageBus::dispatch()                       │
 │                                              │
 │ BounceHandler                                │
-│   → バウンスメールアドレスの記録              │
-│   → Permanent バウンスを送信抑制リストに追加  │
+│   → Adds permanent bounces to the            │
+│     suppression list                         │
 │                                              │
 │ ComplaintHandler                             │
-│   → 苦情メールアドレスの記録                  │
-│   → 送信抑制リストに追加                      │
+│   → Adds to the suppression list             │
 │                                              │
 └──────────────────────────────────────────────┘
 ```
 
-## 依存パッケージ
+## Dependencies
 
-| パッケージ | 用途 |
+| Package | Purpose |
 |-----------|------|
-| wppack/amazon-mailer | SES トランスポート（SesApiTransport, SesTransportFactory） |
-| wppack/mailer | メール送信基盤（Mailer, TransportInterface） |
-| wppack/dependency-injection | DI コンテナ |
-| wppack/kernel | プラグインブートストラップ（PluginInterface） |
-| wppack/hook | WordPress フック統合 |
-| wppack/option | WordPress options ラッパー（`SiteOptionManager`、送信抑制リスト保存） |
-| wppack/messenger | メッセージバス（バウンス/苦情ハンドラ） |
+| wppack/amazon-mailer | SES transports (SesApiTransport, SesTransportFactory) |
+| wppack/mailer | Mail sending foundation (Mailer, TransportInterface) |
+| wppack/dependency-injection | DI container |
+| wppack/kernel | Plugin bootstrap (PluginInterface) |
+| wppack/hook | WordPress hook integration |
+| wppack/option | WordPress options wrapper (`SiteOptionManager`, stores the suppression list) |
+| wppack/messenger | Message bus (bounce/complaint handlers) |
+| wppack/admin, wppack/rest, wppack/role, wppack/site, wppack/http-foundation | Settings page and settings REST API |
+| wppack/dsn | DSN parsing |
 
-## 名前空間
+To choose Azure Communication Services or SendGrid on the settings page, you need `wppack/azure-mailer` or `wppack/sendgrid-mailer` respectively.
+
+## Namespace
 
 ```
 WPPack\Plugin\AmazonMailerPlugin\
 ```
 
-## 設定
+## Configuration
 
-`wp-config.php` で `MAILER_DSN` を定義して SES を有効にします。
+Enable SES by defining `MAILER_DSN` as a constant or environment variable, or by saving it on the [settings page](#settings-page). The order of precedence is constant, environment variable, settings page. If none of them is set, the plugin leaves `wp_mail()` alone.
 
 ```php
 // wp-config.php
 define('MAILER_DSN', 'ses+api://ACCESS_KEY:SECRET_KEY@default?region=ap-northeast-1');
 ```
 
-AWS の認証情報は DSN に含めるか、環境変数で設定します。
+Put the AWS credentials in the DSN or set them in environment variables.
 
 ```bash
-# 環境変数で認証情報を設定する場合（DSN に含めない場合）
+# To set the credentials in environment variables (instead of the DSN)
 AWS_ACCESS_KEY_ID=your-access-key
 AWS_SECRET_ACCESS_KEY=your-secret-key
 ```
 
-IAM ロール認証を使う場合は、DSN にキーを含めず `default` ホストのみ指定します:
+To authenticate with an IAM role, leave the keys out of the DSN and give only the `default` host:
 
 ```php
 define('MAILER_DSN', 'ses+api://default?region=ap-northeast-1');
 ```
 
-### 対応 DSN スキーム
+URL-encode the access key and the secret key if they contain characters such as `/` or `+`.
 
-| スキーム | トランスポート | 説明 |
+### DSN options
+
+| Option | Description |
+|-----------|------|
+| `region` | AWS region (default: `us-east-1`) |
+| `configuration_set` | Name of the SES configuration set (`ses` / `ses+api` / `ses+https`) |
+| `session_token` | Session token of temporary credentials (`ses` / `ses+api` / `ses+https`) |
+
+With `ses` / `ses+api` / `ses+https`, a host other than `default` is used as the host of the endpoint.
+
+### Supported DSN schemes
+
+| Scheme | Transport | Description |
 |---------|--------------|------|
-| `ses`, `ses+api` | SesApiTransport | SES API（SendEmail） |
-| `ses+https` | SesHttpTransport | SES v2 API（SendRawEmail） |
-| `ses+smtp`, `ses+smtps` | SesSmtpTransport | SES SMTP |
+| `ses`, `ses+api` | SesApiTransport | `SendEmail` of the SES v2 API (sends structured content) |
+| `ses+https` | SesHttpTransport | `SendEmail` of the SES v2 API (sends the MIME message as it is) |
+| `ses+smtp` | SesSmtpTransport | SES SMTP (STARTTLS, port 587) |
+| `ses+smtps` | SesSmtpTransport | SES SMTP (TLS, port 465) |
 
-## 主要クラス
+A `ses+smtp` / `ses+smtps` DSN needs the SMTP user name and password of SES.
+
+## Main classes
 
 ### AmazonMailerPlugin
 
-`PluginInterface` 実装。`Kernel::registerPlugin()` で登録される。
+Implementation of `PluginInterface`. It is registered with `Kernel::registerPlugin()`.
 
 ```php
 namespace WPPack\Plugin\AmazonMailerPlugin;
@@ -152,48 +174,50 @@ namespace WPPack\Plugin\AmazonMailerPlugin;
 final class AmazonMailerPlugin extends AbstractPlugin
 {
     public function register(ContainerBuilder $builder): void;
-    public function getCompilerPasses(): array;  // RegisterHookSubscribersPass, RegisterTransportFactoriesPass
-    public function boot(Container $container): void;  // Mailer::boot() を呼ぶ
-    public function onActivate(): void;
-    public function onDeactivate(): void;
+    public function getCompilerPasses(): array;  // RegisterMessageHandlersPass, RegisterHookSubscribersPass, RegisterTransportFactoriesPass
+    public function boot(Container $container): void;  // Registers the settings page and calls Mailer::boot()
 }
 ```
 
-`boot()` で `Container` から `Mailer` を取得して `boot()` を呼び、`wp_mail` フィルタを登録します。
+`boot()` registers the settings page and the settings REST API. When a DSN is configured, it gets the `Mailer` from the `Container` and calls its `boot()`, which registers the `wp_mail` filter.
 
 ### Configuration\AmazonMailerConfiguration
 
-設定 VO。`MAILER_DSN` を PHP 定数または環境変数から読み込みます。
+Settings VO. It reads `MAILER_DSN` from the PHP constant or the environment variable; if neither is set, it uses the DSN saved on the settings page (option `wppack_mailer`).
 
 ```php
 namespace WPPack\Plugin\AmazonMailerPlugin\Configuration;
 
 final readonly class AmazonMailerConfiguration
 {
+    public const OPTION_NAME = 'wppack_mailer';
+
     public function __construct(public string $dsn);
 
-    public static function fromEnvironment(): self;  // MAILER_DSN 定数 or 環境変数
+    public static function fromEnvironment(): self;  // MAILER_DSN constant or environment variable
+    public static function fromEnvironmentOrOptions(): self;  // constant → environment variable → saved settings
+    public static function hasConfiguration(): bool;
+    public static function saved(): array;
 }
 ```
 
 ### DependencyInjection\AmazonMailerPluginServiceProvider
 
-DI サービスプロバイダ。以下のサービスを登録します:
+DI service provider. `registerAdmin()` always registers the services of the settings page and the settings REST API. `register()` is called only when a DSN is configured, and registers these services:
 
-- `AmazonMailerConfiguration` — 設定 VO（fromEnvironment ファクトリ）
-- `SesTransportFactory` — SES トランスポートファクトリ（`mailer.transport_factory` タグ）
-- `NativeTransportFactory` — ネイティブトランスポートファクトリ（フォールバック）
-- `Transport` — トランスポートルーター（RegisterTransportFactoriesPass でファクトリ注入）
-- `TransportInterface` — DSN から解決されたトランスポート
-- `Mailer` — メーラー
-- `SesNotificationNormalizer` — SNS JSON パーサー
-- `OptionManager` — WordPress options ラッパー
-- `SuppressionList` — 送信抑制リスト（`SiteOptionManager` を使う）
-- `BounceHandler` / `ComplaintHandler` — メッセージハンドラ（`SuppressionList` を注入、`messenger.message_handler` タグ）
+- `MessageBusInterface` — synchronous message bus (if not registered yet)
+- `AmazonMailerConfiguration` — settings VO (fromEnvironmentOrOptions factory)
+- `SesTransportFactory` — SES transport factory (`mailer.transport_factory` tag)
+- `NativeTransportFactory` — native and SMTP transport factory
+- `Transport` — transport router (the factories are injected by RegisterTransportFactoriesPass)
+- `Mailer` — mailer (`createMailer()` creates the transport from the DSN)
+- `SesNotificationNormalizer` — SES notification JSON parser
+- `SuppressionList` — suppression list (uses `SiteOptionManager`)
+- `BounceHandler` / `ComplaintHandler` — message handlers (`SuppressionList` injected, `messenger.message_handler` tag)
 
 ### Message\SesBounceMessage / SesComplaintMessage
 
-SES から SNS → SQS 経由で配信されるバウンスおよび苦情通知メッセージ DTO。
+Message DTOs of SES bounce and complaint notifications.
 
 ```php
 namespace WPPack\Plugin\AmazonMailerPlugin\Message;
@@ -202,7 +226,7 @@ final readonly class SesBounceMessage
 {
     public function __construct(
         public string $messageId,
-        public string $bounceType,        // 'Permanent' | 'Transient'
+        public string $bounceType,        // 'Permanent' | 'Transient' | 'Undetermined'
         public string $bounceSubType,
         /** @var list<string> */
         public array $bouncedRecipients,
@@ -224,7 +248,7 @@ final readonly class SesComplaintMessage
 
 ### Message\SesNotificationNormalizer
 
-SES SNS 通知 JSON をメッセージオブジェクトに変換します。
+Converts SES notification JSON into message objects. Pass it the SES notification itself, not the outer JSON of SNS (the one that has `Message`). A notification whose `notificationType` is not `Bounce` or `Complaint` gives an empty array.
 
 ```php
 namespace WPPack\Plugin\AmazonMailerPlugin\Message;
@@ -236,7 +260,7 @@ final readonly class SesNotificationNormalizer
 }
 ```
 
-入力フォーマット（SES SNS 通知）:
+Input format:
 
 ```json
 {
@@ -253,7 +277,7 @@ final readonly class SesNotificationNormalizer
 
 ### Handler\BounceHandler
 
-バウンス通知を処理し、バウンスしたメールアドレスを記録します。Permanent バウンスの場合は送信抑制リスト（ネットワークオプション `wppack_ses_suppression_list`）に追加します。
+Handles bounce notifications. For a permanent bounce, it adds the bounced addresses to the suppression list (network option `wppack_ses_suppression_list`).
 
 ```php
 namespace WPPack\Plugin\AmazonMailerPlugin\Handler;
@@ -271,7 +295,7 @@ final readonly class BounceHandler
 
 ### Handler\ComplaintHandler
 
-苦情通知を処理し、苦情を申し立てたメールアドレスを送信抑制リストに追加します。
+Handles complaint notifications and adds the addresses that complained to the suppression list.
 
 ```php
 namespace WPPack\Plugin\AmazonMailerPlugin\Handler;
@@ -287,11 +311,11 @@ final readonly class ComplaintHandler
 }
 ```
 
-## 使用例
+## Usage examples
 
-### プラグイン有効化で wp_mail() を自動置き換え
+### Replacing wp_mail() by activating the plugin
 
-`MAILER_DSN` を設定してプラグインを有効化するだけで完了します。
+All you need to do is set a DSN and activate the plugin.
 
 ```php
 // wp-config.php
@@ -299,24 +323,50 @@ define('MAILER_DSN', 'ses+api://ACCESS_KEY:SECRET_KEY@default?region=ap-northeas
 ```
 
 ```php
-// 既存のコードを変更する必要はない
+// No need to change existing code
 wp_mail('user@example.com', 'Subject', 'Message body');
 ```
 
-### バウンス/苦情通知の処理
+### Handling bounce/complaint notifications
 
-SES の通知設定で SNS トピックを作成し、SQS キューにサブスクライブします。WPPack Messenger が SQS メッセージを受信し、対応するハンドラを自動的に実行します。
+Receive the SES notifications through SNS → SQS and dispatch them to the `MessageBus`, and the matching handler runs. Receiving from SQS is not part of the plugin. `SqsEventHandler` of `wppack/sqs-messenger` handles only messages in the format sent by `SqsTransport`, so provide a consumer that turns the notifications into messages.
 
-#### SES SNS 通知の設定手順
+#### Setting up the SES SNS notifications
 
-1. **SNS トピック作成**: AWS コンソールで SNS トピック（例: `ses-notifications`）を作成
-2. **SES 通知設定**: SES の Configuration Set または Identity 設定で、バウンスと苦情通知を SNS トピックに送信するよう設定
-3. **SQS キュー作成**: SQS キュー（例: `ses-notifications-queue`）を作成し、SNS トピックをサブスクライブ
-4. **Messenger 設定**: WPPack Messenger の SQS トランスポートでキューを設定
+1. **Create an SNS topic**: Create an SNS topic (for example `ses-notifications`) in the AWS console
+2. **Configure the SES notifications**: In the notifications (feedback notifications) of the SES identity, send bounces and complaints to the SNS topic. Event publishing of a configuration set puts the type in `eventType` instead of `notificationType`, so `SesNotificationNormalizer` cannot read it
+3. **Create an SQS queue**: Create an SQS queue (for example `ses-notifications-queue`) and subscribe it to the SNS topic
+4. **Create a consumer**: In a Lambda function or similar that reads the queue, load WordPress and dispatch the notifications
 
 ```php
-// カスタムバウンスハンドラの例
+use WPPack\Component\Kernel\Kernel;
+use WPPack\Component\Messenger\MessageBusInterface;
+use WPPack\Plugin\AmazonMailerPlugin\Message\SesNotificationNormalizer;
+
+// Run this after WordPress is loaded (after init). $sqsEvent is the SQS event Lambda received
+$container = Kernel::getInstance()->getContainer();
+$normalizer = $container->get(SesNotificationNormalizer::class);
+$bus = $container->get(MessageBusInterface::class);
+
+foreach ($sqsEvent['Records'] as $record) {
+    // Message in the outer JSON of SNS holds the SES notification as a JSON string
+    // (if raw message delivery is enabled on the subscription, the body itself is the notification)
+    $sns = json_decode($record['body'], true, flags: JSON_THROW_ON_ERROR);
+    $notification = json_decode($sns['Message'], true, flags: JSON_THROW_ON_ERROR);
+
+    foreach ($normalizer->normalize($notification) as $message) {
+        $bus->dispatch($message);
+    }
+}
+```
+
+#### Custom handlers
+
+You can add your own handler for the same messages. Register it in the container as a service with the `messenger.message_handler` tag (`#[AsMessageHandler]` alone does not register it).
+
+```php
 use Psr\Log\LoggerInterface;
+use WPPack\Component\DependencyInjection\Reference;
 use WPPack\Component\Messenger\Attribute\AsMessageHandler;
 use WPPack\Plugin\AmazonMailerPlugin\Message\SesBounceMessage;
 
@@ -335,46 +385,54 @@ final readonly class CustomBounceHandler
         }
     }
 }
+
+// Register it in register(ContainerBuilder $builder) of your own plugin
+// (LoggerInterface is registered by LoggerServiceProvider of wppack/logger)
+$builder->register(CustomBounceHandler::class)
+    ->addArgument(new Reference(LoggerInterface::class))
+    ->addTag('messenger.message_handler');
 ```
 
-## 送信抑制リスト
+## Suppression list
 
-バウンス/苦情ハンドラは `wppack_ses_suppression_list` オプションに JSON 配列でメールアドレスを保存します。マルチサイトではネットワークオプションです（すべてのサイトが同じアカウントで送信するため）。
+The bounce and complaint handlers save mail addresses to the `wppack_ses_suppression_list` option as a JSON array. On multisite it is a network option (because every site sends through the same account).
 
-- **Permanent バウンス**: アドレスを小文字に正規化して追加
-- **苦情**: すべての苦情タイプでアドレスを追加
-- **Transient バウンス**: ログに記録するのみ（抑制リストには追加しない）
+- **Permanent bounces**: The address is normalized to lower case and added
+- **Complaints**: The address is added for every complaint type
+- **Transient / Undetermined bounces**: Not added to the suppression list
 
-このリストは記録用で、プラグインは送信前にこのリストを確認しません。載っているアドレスにも `wp_mail()` は送信を試みます。送信を止めたい場合は、SES のアカウント単位の抑制リスト（アカウントレベルのサプレッションリスト）を有効にしてください。SES はそこに載っているアドレスへの配信を落とします。
+The handlers can take a PSR-3 logger, but the service registration of the plugin does not pass one, so the content of the notifications is not logged.
 
-## 設定ページ
+This list is a record only: the plugin does not check it before sending. `wp_mail()` still tries to send to the addresses on it. To stop sending, enable the account-level suppression list of SES. SES drops delivery to the addresses on that list.
 
-管理画面の **設定 > Mail** に設定ページを提供します。マルチサイトでは、設定はネットワーク全体で 1 つ（ネットワークオプション）で、設定ページはネットワーク管理画面に置かれます。以前の版でサイトごとに保存した設定は読まれないため、ネットワーク管理画面で保存し直してください。WordPress Components（`@wordpress/components`）で構築され、カスタム REST API エンドポイント（`/wppack/v1/mailer/settings`）を使用します。
+## Settings page
 
-### 機能
+The settings page is at **Settings > Mail** in the admin. On multisite, there is one set of settings for the whole network (a network option), and the settings page is in the network admin. Settings saved per site by an earlier version are not read; save them again in the network admin. The page is built with WordPress Components (`@wordpress/components`) and uses a custom REST API endpoint (`/wppack/v1/mailer/settings`).
 
-- **トランスポート選択**: SES、Azure Communication Services、SendGrid、SMTP、または直接 DSN 入力から選択
-- **プロバイダ固有のフィールド**: 各トランスポートの `TransportDefinition` から動的にフィールドを生成
-- **テストメール送信**: 管理者メールアドレスにテストメールを送信（`/wppack/v1/mailer/test`）
-- **送信抑制リスト表示**: バウンス/苦情で追加されたアドレスを確認
+### Features
 
-### セキュリティ
+- **Transport selection**: Choose from SES (API / HTTP / SMTP), Azure Communication Services, SendGrid, SMTP, PHP `mail()`, or direct DSN input (Azure and SendGrid are shown only when their package is installed)
+- **Provider-specific fields**: The fields are generated dynamically from the `TransportDefinition` of each transport
+- **Test mail**: Sends a test mail to the administrator's address (`/wppack/v1/mailer/test`)
+- **Suppression list**: Shows the addresses added by bounces and complaints (when an SES transport is selected). The page has a remove button, but there is no matching REST endpoint, so removing fails. To remove an address, edit the `wppack_ses_suppression_list` option directly
 
-- `#[IsGranted('manage_options')]` による権限チェック
-- マルチサイトでは `manage_network_options` も必要（`#[Permission(callback: 'mayChangeNetworkSettings')]`）。サイトの管理者は変更できません
-- `MAILER_DSN` が定数/環境変数で設定されている場合は readonly 表示
-- パスワード部分は API レスポンスでマスク（`AmazonMailerConfiguration::MASKED_VALUE`）
-- マスク値がそのまま送信された場合は既存値を保持
+### Security
 
-### REST API エンドポイント
+- Capability check with `#[IsGranted('manage_options')]`
+- On multisite, `manage_network_options` is also required (`#[Permission(callback: 'mayChangeNetworkSettings')]`). Administrators of a single site cannot change the settings
+- Shown read-only when `MAILER_DSN` is set by a constant or environment variable
+- The whole DSN and the password fields are masked in the API response (`AmazonMailerConfiguration::MASKED_VALUE`)
+- When the masked value is sent back unchanged, the existing value is kept
 
-| メソッド | エンドポイント | 説明 |
+### REST API endpoints
+
+| Method | Endpoint | Description |
 |---------|--------------|------|
-| GET | `/wppack/v1/mailer/settings` | 現在の設定を取得 |
-| POST | `/wppack/v1/mailer/settings` | 設定を保存 |
-| POST | `/wppack/v1/mailer/test` | テストメールを送信 |
+| GET | `/wppack/v1/mailer/settings` | Gets the current settings |
+| POST | `/wppack/v1/mailer/settings` | Saves the settings |
+| POST | `/wppack/v1/mailer/test` | Sends a test mail |
 
-## 将来の拡張（未実装）
+## Related documentation
 
-- `Command\VerifyIdentityCommand` — Identity 検証 WP-CLI コマンド
-- `Command\TestEmailCommand` — テストメール WP-CLI コマンド
+- [Mailer component](../ja/components/mailer/README.md) (Japanese)
+- [AmazonMailer component](../ja/components/mailer/amazon-mailer.md) (Japanese)

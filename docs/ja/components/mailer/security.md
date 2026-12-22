@@ -57,9 +57,9 @@ define('MAILER_DSN', 'ses://default?region=ap-northeast-1');
 
 async-aws が自動的に Instance Profile や ECS タスクロールから認証情報を取得します。
 
-### TransportException のクレデンシャル保護
+### TransportException のメッセージ
 
-AWS SDK の例外をラップし、クレデンシャルをメッセージから除去します。`wp_mail_failed` アクションに渡されるエラーデータにもクレデンシャルは含まれません。
+送信に失敗すると、元の例外を `TransportException` でラップします。メッセージには送信先のサーバーや API の応答がそのまま入ります。クレデンシャルを取り除く処理はないので、ログの閲覧権限を絞り、ユーザーにはそのまま表示しないでください。
 
 ## SMTP セキュリティ
 
@@ -150,13 +150,12 @@ add_action('wp_mail_failed', function (\WP_Error $error) use ($logger) {
 
 ### TransportException
 
-内部例外をチェーンし、ユーザーに見せるメッセージからはクレデンシャルを除去します。
+内部例外をチェーンします。メッセージには送信先の応答が含まれるため、ユーザーにはそのまま表示せず、ログにだけ残してください。
 
 ```php
 try {
     $mailer->send($email);
 } catch (TransportException $e) {
-    // メッセージにクレデンシャルは含まれない
     $logger->error('Mail transport failed', ['exception' => $e]);
 }
 ```

@@ -33,7 +33,7 @@ $value = $repository->getMeta($postId, 'custom_key', single: true);
 
 ## Documentation
 
-See [docs/components/post-type/](../../../docs/components/post-type/) for full documentation.
+See [docs/ja/components/post-type/](../../../docs/ja/components/post-type/) (Japanese) for full documentation.
 
 ## License
 

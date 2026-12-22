@@ -63,4 +63,4 @@ Follows Symfony Serializer's normalizer + encoder chain pattern:
 
 ## Further Reading
 
-See [docs/components/serializer/](../../../docs/components/serializer/) for the full reference and custom normalizer guide.
+See [docs/ja/components/serializer/](../../../docs/ja/components/serializer/) (Japanese) for the full reference and custom normalizer guide.

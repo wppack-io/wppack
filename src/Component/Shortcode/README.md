@@ -143,7 +143,7 @@ final class ShortcodeHooks
 
 ## Documentation
 
-See [docs/components/shortcode/](../../../docs/components/shortcode/) for details.
+See [docs/ja/components/shortcode/](../../../docs/ja/components/shortcode/) (Japanese) for details.
 
 ## License
 

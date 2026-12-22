@@ -27,7 +27,7 @@ $argumentResolver = new ArgumentResolver([
 
 ## Documentation
 
-See [docs/components/dependency-injection/](../../../docs/components/dependency-injection/) for full documentation.
+See [docs/ja/components/dependency-injection/](../../../docs/ja/components/dependency-injection/) (Japanese) for full documentation.
 
 ## License
 

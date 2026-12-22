@@ -49,7 +49,7 @@ $archive->close();
 
 ## Documentation
 
-See [docs/components/wpress/](../../../docs/components/wpress/) for full documentation.
+See [docs/ja/components/wpress/](../../../docs/ja/components/wpress/) (Japanese) for full documentation.
 
 ## License
 

@@ -1,27 +1,29 @@
-# テーマ開発ガイド
+# Theme Development Guide
 
-WPPack を使って WordPress テーマを一から開発するための実践ガイドです。クラシックテーマと FSE（ブロックテーマ）の両方式について、Kernel・DependencyInjection・Hook を組み合わせた開発方法を解説します。
+English | [日本語](../ja/guides/theme-development.md)
 
-## 使用するコンポーネント
+This is a practical guide to building a WordPress theme from scratch with WPPack. It covers both classic themes and FSE (block) themes, built with a combination of Kernel, DependencyInjection and Hook.
 
-| コンポーネント | 役割 |
+## Components Used
+
+| Component | Role |
 |--------------|------|
-| [Kernel](../components/kernel/README.md) | アプリケーションブートストラップ、ライフサイクル管理 |
-| [DependencyInjection](../components/dependency-injection/README.md) | サービスコンテナ、自動検出 |
-| [EventDispatcher](../components/event-dispatcher/README.md) | PSR-14 イベントシステム（**新規実装で推奨**） |
-| [Hook](../components/hook/README.md) | アトリビュートベースのアクション/フィルター登録 |
-| [Theme Named Hooks](../components/hook/theme.md) | テーマ関連の Named Hook アトリビュート（Hook コンポーネント内） |
+| [Kernel](../ja/components/kernel/README.md) (Japanese) | Application bootstrap and lifecycle management |
+| [DependencyInjection](../ja/components/dependency-injection/README.md) (Japanese) | Service container, auto-discovery |
+| [EventDispatcher](../ja/components/event-dispatcher/README.md) (Japanese) | PSR-14 event system (**recommended for new code**) |
+| [Hook](../ja/components/hook/README.md) (Japanese) | Attribute-based action/filter registration |
+| [Theme Named Hooks](../ja/components/hook/theme.md) (Japanese) | Named Hook attributes for themes (in the Hook component) |
 
 > [!NOTE]
-> 新規実装では **EventDispatcher** を優先して使用してください。詳細は[プラグイン開発ガイドのイベント・フック登録](plugin-development.md#イベントフック登録)を参照してください。
+> Prefer **EventDispatcher** for new code. For details, see [Registering Events and Hooks in the plugin development guide](plugin-development.md#registering-events-and-hooks).
 
-## 共通パート
+## Common Part
 
-クラシックテーマと FSE テーマの両方に共通する基盤部分を解説します。
+This section covers the foundation shared by classic and FSE themes.
 
-### functions.php でのブートストラップ
+### Bootstrapping in functions.php
 
-`functions.php` で Composer オートロードの読み込みと Kernel への登録を行います。
+`functions.php` loads the Composer autoloader and registers the theme with the Kernel.
 
 ```php
 <?php
@@ -36,14 +38,14 @@ use WPPack\Component\Kernel\Kernel;
 Kernel::registerTheme(new MyTheme(__FILE__));
 ```
 
-`Kernel::registerTheme()` は `Kernel::registerPlugin()` と同様に、初回呼び出し時に Kernel インスタンスを自動生成し、`init` フック（priority 0）で `boot()` をスケジュールします。
+Like `Kernel::registerPlugin()`, the first call to `Kernel::registerTheme()` creates the Kernel instance and schedules `boot()` on the `init` hook (priority 0).
 
 > [!NOTE]
-> プラグインが常にテーマより先に登録・ブートされます。テーマはプラグインが登録したサービスをオーバーライドしたり拡張したりできます。
+> Plugins are always registered and booted before themes. A theme can override or extend the services registered by plugins.
 
-### ThemeInterface の実装
+### Implementing ThemeInterface
 
-`ThemeInterface` は `ServiceProviderInterface` を拡張し、テーマのライフサイクルを定義します。プラグインとの主な違いは `onActivate()` / `onDeactivate()` がない点です。
+`ThemeInterface` extends `ServiceProviderInterface` and defines the lifecycle of a theme. The main difference from a plugin is that it has no `onActivate()` / `onDeactivate()`.
 
 ```php
 <?php
@@ -52,13 +54,20 @@ declare(strict_types=1);
 
 namespace MyTheme;
 
+use MyTheme\Hook\AssetLoader;
 use WPPack\Component\DependencyInjection\Container;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
-use WPPack\Component\Hook\DependencyInjection\RegisterHookSubscribersPass;
+use WPPack\Component\Hook\HookDiscovery;
+use WPPack\Component\Hook\HookRegistry;
 use WPPack\Component\Kernel\AbstractTheme;
 
 final class MyTheme extends AbstractTheme
 {
+    /** List every hook subscriber the theme uses */
+    private const HOOK_SUBSCRIBERS = [
+        AssetLoader::class,
+    ];
+
     public function __construct(string $themeFile)
     {
         parent::__construct($themeFile);
@@ -69,16 +78,11 @@ final class MyTheme extends AbstractTheme
         $builder->loadConfig(__DIR__ . '/../config/services.php');
     }
 
-    public function getCompilerPasses(): array
-    {
-        return [
-            new RegisterHookSubscribersPass(),
-        ];
-    }
-
     public function boot(Container $container): void
     {
-        // テーマサポートの宣言
+        $this->registerHooks($container);
+
+        // Declare theme support
         add_theme_support('post-thumbnails');
         add_theme_support('title-tag');
         add_theme_support('html5', [
@@ -87,71 +91,105 @@ final class MyTheme extends AbstractTheme
         add_theme_support('custom-logo');
         add_theme_support('automatic-feed-links');
 
-        // ナビゲーションメニューの登録
+        // Register the navigation menus
         register_nav_menus([
             'primary' => 'Primary Navigation',
             'footer' => 'Footer Navigation',
         ]);
 
-        // コンテンツ幅の設定
+        // Set the content width
         if (!isset($GLOBALS['content_width'])) {
             $GLOBALS['content_width'] = 1200;
         }
     }
+
+    private function registerHooks(Container $container): void
+    {
+        $registry = new HookRegistry();
+        $discovery = new HookDiscovery($registry);
+
+        foreach (self::HOOK_SUBSCRIBERS as $subscriber) {
+            $discovery->register($container->get($subscriber));
+        }
+
+        $registry->register();
+    }
 }
 ```
 
-### 各メソッドの役割
+To use `#[AsEventListener]` listeners, do the same as in a plugin: add `EventDispatcherServiceProvider` in `register()`, return `RegisterEventListenersPass` from `getCompilerPasses()`, and call `$container->get(EventDispatcher::class)` in `boot()`.
 
-| メソッド | フェーズ | 説明 |
+### What Each Method Does
+
+| Method | Phase | Description |
 |---------|---------|------|
-| `register()` | 登録 | ContainerBuilder にサービス・パラメータを登録 |
-| `getCompilerPasses()` | コンパイル | コンパイラーパスを返す |
-| `boot()` | ブート | `add_theme_support()`、`register_nav_menus()` 等のセットアップ |
+| `register()` | Registration | Registers services and parameters in the ContainerBuilder |
+| `getCompilerPasses()` | Compilation | Returns compiler passes |
+| `boot()` | Boot | Setup such as `add_theme_support()` and `register_nav_menus()` |
 
-`boot()` はコンテナが確定した後に呼ばれるため、コンテナからサービスを取得して利用することも可能です。
+`boot()` is called after the container is compiled, so you can also get services from the container and use them.
 
-### PluginInterface との違い
+### Differences from PluginInterface
 
-| 項目 | PluginInterface | ThemeInterface |
+| Item | PluginInterface | ThemeInterface |
 |------|----------------|---------------|
-| `register()` | あり | あり |
-| `getCompilerPasses()` | あり | あり |
-| `boot()` | あり | あり |
-| `onActivate()` | あり | **なし** |
-| `onDeactivate()` | あり | **なし** |
+| `register()` | Yes | Yes |
+| `getCompilerPasses()` | Yes | Yes |
+| `boot()` | Yes | Yes |
+| `onActivate()` | Yes | **No** |
+| `onDeactivate()` | Yes | **No** |
 
-テーマの切り替えイベントに応じた処理が必要な場合は、`#[AfterSetupThemeAction]` 等のフックを使用します。
+If you need to act when the theme is switched, use a hook such as `#[Action('after_switch_theme')]` or `#[Action('switch_theme')]`. `boot()` is called on `init`, so hooks on `after_setup_theme` (`#[AfterSetupThemeAction]`), which fires earlier, never run when registered through a subscriber.
 
-### サービス登録・イベント・フック登録・設定管理
+### Registering Services, Events and Hooks, and Managing Configuration
 
-プラグインと同じパターンで `#[AsEventListener]`（推奨）または `#[AsHookSubscriber]`、`#[Env]`、`#[Option]`、`#[Constant]` を使用します。サービスはディレクトリスキャンにより自動登録されるため、個別のアトリビュート指定は不要です。
+Use `#[AsEventListener]` (recommended) or `#[AsHookSubscriber]`, `#[Env]`, `#[Option]` and `#[Constant]` in the same way as in a plugin. The directory scan registers services automatically, so they need no attribute of their own.
 
-→ 詳細: [プラグイン開発ガイド](plugin-development.md) のサービス登録・イベント・フック登録・設定管理セクション
+```php
+<?php
+// config/services.php
+
+declare(strict_types=1);
+
+use WPPack\Component\DependencyInjection\Configurator\ContainerConfigurator;
+
+return static function (ContainerConfigurator $services): void {
+    $services->defaults()
+        ->autowire()
+        ->public();
+
+    // Exclude the theme class: its constructor argument cannot be resolved
+    $services->load('MyTheme\\', __DIR__ . '/../src/')
+        ->exclude('MyTheme.php');
+};
+```
+
+→ Details: the sections on registering services, registering events and hooks, and managing configuration in the [plugin development guide](plugin-development.md)
 
 ---
 
-## クラシックテーマ
+## Classic Themes
 
-PHP テンプレートファイルと WordPress テンプレート階層を使用する従来型のテーマです。
+A traditional theme that uses PHP template files and the WordPress template hierarchy.
 
-### ディレクトリ構成
+### Directory Structure
 
 ```
 my-classic-theme/
-├── style.css              # テーマヘッダー（必須）
-├── functions.php          # エントリーポイント
+├── style.css              # Theme header (required)
+├── functions.php          # Entry point
 ├── composer.json
 ├── config/
-│   └── services.php       # サービス設定
+│   └── services.php       # Service configuration
 ├── src/
-│   ├── MyTheme.php        # ThemeInterface 実装
+│   ├── MyTheme.php        # ThemeInterface implementation
 │   ├── Service/
 │   └── Hook/
 │       ├── AssetLoader.php
+│       ├── ThemeOutput.php
 │       ├── ThemeCustomizer.php
 │       └── WidgetAreas.php
-├── index.php              # フォールバックテンプレート（必須）
+├── index.php              # Fallback template (required)
 ├── single.php
 ├── page.php
 ├── archive.php
@@ -165,7 +203,7 @@ my-classic-theme/
     └── js/
 ```
 
-`style.css` のテーマヘッダー：
+Theme header in `style.css`:
 
 ```css
 /*
@@ -173,17 +211,20 @@ Theme Name: My Classic Theme
 Description: A WPPack-powered classic theme.
 Version: 1.0.0
 Requires PHP: 8.2
+Requires at least: 7.2
 Text Domain: my-classic-theme
 */
 ```
 
-### テーマセットアップ
+### Theme Setup
 
-`boot()` で WordPress テーマ機能を宣言します。
+Declare WordPress theme features in `boot()`.
 
 ```php
 public function boot(Container $container): void
 {
+    $this->registerHooks($container);
+
     add_theme_support('post-thumbnails');
     add_theme_support('title-tag');
     add_theme_support('custom-logo', [
@@ -207,14 +248,14 @@ public function boot(Container $container): void
 }
 ```
 
-### テーマ関連フック
+### Theme Hooks
 
 > [!NOTE]
-> 新規実装では EventDispatcher の `#[AsEventListener]` を優先してください。以下の Hook コンポーネントの例は EventDispatcher でも同様に実装できます（`#[AsEventListener(event: 'wp_enqueue_scripts')]` 等）。EventDispatcher パターンの詳細は[プラグイン開発ガイド](plugin-development.md#イベントフック登録)を参照してください。
+> Prefer `#[AsEventListener]` of EventDispatcher for new code. The Hook component examples below can be written the same way with EventDispatcher (`#[AsEventListener(event: 'wp_enqueue_scripts')]`, etc.). For the EventDispatcher pattern, see the [plugin development guide](plugin-development.md#registering-events-and-hooks).
 
-Hook コンポーネントの Theme Named Hook アトリビュート（`Hook\Attribute\Theme\`）を使って、テーマ固有のフックを宣言的に扱います。
+The Theme Named Hook attributes of the Hook component (`Hook\Attribute\Theme\`) let you declare theme-specific hooks.
 
-#### アセット読み込み
+#### Loading Assets
 
 ```php
 <?php
@@ -259,7 +300,7 @@ final class AssetLoader
 }
 ```
 
-#### テンプレート出力フック
+#### Template Output Hooks
 
 ```php
 <?php
@@ -302,7 +343,7 @@ final class ThemeOutput
 }
 ```
 
-#### カスタマイザー
+#### Customizer
 
 ```php
 <?php
@@ -321,13 +362,13 @@ final class ThemeCustomizer
     #[CustomizeRegisterAction]
     public function register(\WP_Customize_Manager $wp_customize): void
     {
-        // セクション追加
+        // Add a section
         $wp_customize->add_section('my_theme_options', [
             'title' => __('Theme Options', 'my-classic-theme'),
             'priority' => 130,
         ]);
 
-        // カラースキーム設定
+        // Color scheme setting
         $wp_customize->add_setting('color_scheme', [
             'default' => 'light',
             'sanitize_callback' => 'sanitize_text_field',
@@ -359,7 +400,7 @@ final class ThemeCustomizer
 }
 ```
 
-#### ウィジェットエリア
+#### Widget Areas
 
 ```php
 <?php
@@ -369,12 +410,12 @@ declare(strict_types=1);
 namespace MyTheme\Hook;
 
 use WPPack\Component\Hook\Attribute\AsHookSubscriber;
-use WPPack\Component\Hook\Attribute\Action;
+use WPPack\Component\Hook\Attribute\Widget\Action\WidgetsInitAction;
 
 #[AsHookSubscriber]
 final class WidgetAreas
 {
-    #[Action('widgets_init')]
+    #[WidgetsInitAction]
     public function registerSidebars(): void
     {
         register_sidebar([
@@ -398,11 +439,11 @@ final class WidgetAreas
 }
 ```
 
-→ 詳細: [Theme Named Hooks](../components/hook/theme.md)
+→ Details: [Theme Named Hooks](../ja/components/hook/theme.md) (Japanese)
 
-### 実践例：カスタマイザー対応クラシックテーマ
+### Full Example: A Classic Theme with Customizer Support
 
-以下のファイル構成で、カラースキームの切り替えとウィジェットエリアを備えたクラシックテーマを構築できます。
+With the following files you can build a classic theme that has a switchable color scheme and widget areas.
 
 ```
 my-classic-theme/
@@ -410,14 +451,14 @@ my-classic-theme/
 ├── functions.php
 ├── composer.json
 ├── config/
-│   └── services.php             # サービス設定
+│   └── services.php             # Service configuration
 ├── src/
-│   ├── MyTheme.php              # ThemeInterface 実装（上記参照）
+│   ├── MyTheme.php              # ThemeInterface implementation (see above)
 │   └── Hook/
-│       ├── AssetLoader.php      # アセット読み込み
-│       ├── ThemeOutput.php      # head/footer 出力、body_class フィルター
-│       ├── ThemeCustomizer.php  # カスタマイザー設定
-│       └── WidgetAreas.php      # サイドバー登録
+│       ├── AssetLoader.php      # Asset loading
+│       ├── ThemeOutput.php      # head/footer output, body_class filter
+│       ├── ThemeCustomizer.php  # Customizer settings
+│       └── WidgetAreas.php      # Sidebar registration
 ├── index.php
 ├── header.php
 ├── footer.php
@@ -430,43 +471,43 @@ my-classic-theme/
         └── customizer-preview.js
 ```
 
-`functions.php` で `Kernel::registerTheme()` を呼ぶだけで、すべてのフックサブスクライバーが自動検出・登録されます。
+List `AssetLoader`, `ThemeOutput`, `ThemeCustomizer` and `WidgetAreas` in `MyTheme::HOOK_SUBSCRIBERS`, and `Kernel::registerTheme()` in `functions.php` is all it takes to register every hook.
 
 ---
 
-## FSE（ブロックテーマ）
+## FSE (Block Themes)
 
-WordPress 5.9 以降で利用可能な Full Site Editing（FSE）方式のテーマです。PHP テンプレートの代わりに HTML テンプレートと `theme.json` を使用します。
+A theme that uses Full Site Editing (FSE), available since WordPress 5.9. It uses HTML templates and `theme.json` instead of PHP templates.
 
-### ディレクトリ構成
+### Directory Structure
 
 ```
 my-block-theme/
-├── style.css              # テーマヘッダー（必須）
-├── functions.php          # エントリーポイント
+├── style.css              # Theme header (required)
+├── functions.php          # Entry point
 ├── composer.json
-├── theme.json             # グローバルスタイル・設定
+├── theme.json             # Global styles and settings
 ├── config/
-│   └── services.php       # サービス設定
+│   └── services.php       # Service configuration
 ├── src/
-│   ├── MyTheme.php        # ThemeInterface 実装
+│   ├── MyTheme.php        # ThemeInterface implementation
 │   ├── Service/
 │   └── Hook/
 │       ├── BlockAssets.php
 │       ├── BlockPatterns.php
 │       └── BlockStyles.php
-├── templates/             # ブロックテンプレート（HTML）
+├── templates/             # Block templates (HTML)
 │   ├── index.html
 │   ├── single.html
 │   ├── page.html
 │   ├── archive.html
 │   ├── search.html
 │   └── 404.html
-├── parts/                 # テンプレートパーツ（HTML）
+├── parts/                 # Template parts (HTML)
 │   ├── header.html
 │   ├── footer.html
 │   └── sidebar.html
-├── patterns/              # ブロックパターン（PHP）
+├── patterns/              # Block patterns (PHP)
 │   └── hero.php
 └── assets/
     ├── css/
@@ -475,7 +516,7 @@ my-block-theme/
 
 ### theme.json
 
-`theme.json` でグローバルスタイルと設定を宣言的に定義します。カスタマイザーの代わりにサイトエディタで編集可能になります。
+`theme.json` declares global styles and settings. They can be edited in the Site Editor instead of the Customizer.
 
 ```json
 {
@@ -563,24 +604,28 @@ my-block-theme/
 }
 ```
 
-### テーマセットアップ（FSE 固有）
+### Theme Setup (FSE-Specific)
 
 ```php
 public function boot(Container $container): void
 {
-    // ブロックテーマ固有のサポート
+    $this->registerHooks($container);
+
+    // Support specific to block themes
     add_theme_support('wp-block-styles');
     add_theme_support('editor-styles');
     add_editor_style('assets/css/editor.css');
 
-    // title-tag はブロックテーマでは自動的にサポートされるが、明示しても可
+    // Block themes support title-tag automatically, but declaring it is fine
     add_theme_support('title-tag');
     add_theme_support('post-thumbnails');
     add_theme_support('automatic-feed-links');
 }
 ```
 
-### ブロックパターン登録
+### Registering Block Patterns
+
+WordPress automatically registers PHP files in the `patterns/` directory that have `Title` and `Slug` headers as patterns. Use PHP to register your own category, or to register a pattern from a file without those headers. If `patterns/hero.php` has the headers shown below, the `register_block_pattern()` call in this example can be left out.
 
 ```php
 <?php
@@ -619,7 +664,7 @@ final class BlockPatterns
 }
 ```
 
-`patterns/hero.php` の例：
+Example `patterns/hero.php`:
 
 ```php
 <?php
@@ -644,7 +689,7 @@ final class BlockPatterns
 <!-- /wp:cover -->
 ```
 
-### ブロックスタイルバリエーション
+### Block Style Variations
 
 ```php
 <?php
@@ -680,9 +725,9 @@ final class BlockStyles
 }
 ```
 
-### Block コンポーネントとの連携
+### Working with the Block Component
 
-Hook コンポーネントの [Block Named Hooks](../components/hook/block.md) を使って、ブロックエディタ固有のアセットを管理できます。
+Use the [Block Named Hooks](../ja/components/hook/block.md) (Japanese) of the Hook component to manage assets specific to the block editor.
 
 ```php
 <?php
@@ -701,7 +746,7 @@ final class BlockAssets
     #[EnqueueBlockEditorAssetsAction]
     public function enqueueEditorAssets(): void
     {
-        // エディタ専用のスクリプトとスタイル
+        // Scripts and styles for the editor only
         wp_enqueue_script(
             'my-theme-editor',
             get_template_directory_uri() . '/assets/js/editor.js',
@@ -721,7 +766,7 @@ final class BlockAssets
     #[EnqueueBlockAssetsAction]
     public function enqueueBlockAssets(): void
     {
-        // フロントエンドとエディタの両方で使用するアセット
+        // Assets used on both the front end and in the editor
         wp_enqueue_style(
             'my-theme-blocks',
             get_template_directory_uri() . '/assets/css/blocks.css',
@@ -732,7 +777,7 @@ final class BlockAssets
 }
 ```
 
-### HTML テンプレートの例
+### Example HTML Template
 
 `templates/index.html`:
 
@@ -762,35 +807,35 @@ final class BlockAssets
 <!-- wp:template-part {"slug":"footer","area":"footer"} /-->
 ```
 
-### クラシックテーマとの違い
+### Differences from Classic Themes
 
-| 項目 | クラシックテーマ | FSE（ブロックテーマ） |
+| Item | Classic theme | FSE (block theme) |
 |------|---------------|---------------------|
-| テンプレートファイル | PHP（`single.php` 等） | HTML（`templates/single.html`） |
-| テンプレートパーツ | `get_header()` / `get_footer()` | `parts/header.html` / `parts/footer.html` |
-| スタイル設定 | カスタマイザー + CSS | `theme.json` + サイトエディタ |
-| カラーパレット | `add_theme_support('editor-color-palette', ...)` | `theme.json` の `settings.color.palette` |
-| レイアウト | PHP + CSS | `theme.json` の `settings.layout` |
-| ウィジェット | `register_sidebar()` + ウィジェット画面 | ブロックウィジェット / テンプレートパーツ |
-| メニュー | `register_nav_menus()` + メニュー画面 | ナビゲーションブロック |
-| WPPack 共通 | `ThemeInterface`、`#[AsHookSubscriber]`、`ContainerConfigurator` | 同じ |
+| Template files | PHP (`single.php`, etc.) | HTML (`templates/single.html`) |
+| Template parts | `get_header()` / `get_footer()` | `parts/header.html` / `parts/footer.html` |
+| Styling | Customizer + CSS | `theme.json` + Site Editor |
+| Color palette | `add_theme_support('editor-color-palette', ...)` | `settings.color.palette` in `theme.json` |
+| Layout | PHP + CSS | `settings.layout` in `theme.json` |
+| Widgets | `register_sidebar()` + Widgets screen | Block widgets / template parts |
+| Menus | `register_nav_menus()` + Menus screen | Navigation block |
+| Shared WPPack features | `ThemeInterface`, `#[AsHookSubscriber]`, `ContainerConfigurator` | Same |
 
-### 実践例：ブロックパターン付き FSE テーマ
+### Full Example: An FSE Theme with Block Patterns
 
 ```
 my-block-theme/
 ├── style.css
 ├── functions.php
 ├── composer.json
-├── theme.json                    # グローバルスタイル・設定
+├── theme.json                    # Global styles and settings
 ├── config/
-│   └── services.php              # サービス設定
+│   └── services.php              # Service configuration
 ├── src/
-│   ├── MyTheme.php               # ThemeInterface 実装
+│   ├── MyTheme.php               # ThemeInterface implementation
 │   └── Hook/
-│       ├── BlockAssets.php        # エディタ・フロントエンドアセット
-│       ├── BlockPatterns.php      # パターン登録
-│       └── BlockStyles.php       # スタイルバリエーション登録
+│       ├── BlockAssets.php        # Editor and front-end assets
+│       ├── BlockPatterns.php      # Pattern registration
+│       └── BlockStyles.php       # Style variation registration
 ├── templates/
 │   ├── index.html
 │   ├── single.html
@@ -809,34 +854,34 @@ my-block-theme/
         └── editor.js
 ```
 
-`functions.php` と ThemeInterface 実装はクラシックテーマと同じパターンです。違いは `boot()` で FSE 固有のサポートを宣言する点と、フックサブスクライバーがブロック関連の処理を行う点です。
+`functions.php` and the ThemeInterface implementation follow the same pattern as a classic theme. The differences are that `boot()` declares FSE-specific support and that the hook subscribers (`HOOK_SUBSCRIBERS`) handle block-related work.
 
 ---
 
-## テーマの選択指針
+## Choosing a Theme Type
 
-### クラシックテーマが適している場合
+### When a Classic Theme Fits
 
-- PHP でテンプレートロジックを細かく制御したい
-- カスタマイザーを使った設定 UI が必要
-- 既存のクラシックテーマから移行する
-- ウィジェットやサイドバーを多用する
-- プログラマティックなテンプレート制御が重要
+- You want fine control over template logic in PHP
+- You need a settings UI in the Customizer
+- You are migrating from an existing classic theme
+- You use many widgets and sidebars
+- Programmatic control of templates matters
 
-### FSE（ブロックテーマ）が適している場合
+### When FSE (a Block Theme) Fits
 
-- サイトエディタでの視覚的な編集を重視する
-- `theme.json` によるデザイントークンの一元管理が必要
-- ブロックパターンでレイアウトを提供したい
-- PHP テンプレートのメンテナンスコストを減らしたい
-- WordPress の最新機能を活用したい
+- Visual editing in the Site Editor is a priority
+- You need design tokens managed in one place with `theme.json`
+- You want to provide layouts as block patterns
+- You want to reduce the cost of maintaining PHP templates
+- You want to use the latest WordPress features
 
-### 共通のメリット
+### Shared Benefits
 
-どちらの方式でも、WPPack の以下の機能を同じように利用できます：
+With either type, you can use these WPPack features in the same way:
 
-- **ThemeInterface** によるライフサイクル管理
-- **ContainerConfigurator** / **services.php** によるサービスの自動検出
-- **#[AsHookSubscriber]** によるフックの宣言的登録
-- **#[Env]** / **#[Option]** / **#[Constant]** による型安全な設定管理
-- **RegisterHookSubscribersPass** によるコンパイラーパスの自動処理
+- **ThemeInterface** for lifecycle management
+- **ContainerConfigurator** / **services.php** for service auto-discovery
+- **#[AsHookSubscriber]** for declarative hook registration
+- **#[Env]** / **#[Option]** / **#[Constant]** for type-safe configuration
+- **HookDiscovery** / **HookRegistry** for registering all hooks at once

@@ -150,7 +150,7 @@ self::assertStringContainsString('Test', $html);
 
 ## Documentation
 
-See [docs/components/templating/](../../../docs/components/templating/) for details.
+See [docs/ja/components/templating/](../../../docs/ja/components/templating/) (Japanese) for details.
 
 ## License
 

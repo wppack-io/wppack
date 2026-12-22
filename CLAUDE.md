@@ -5,7 +5,7 @@ This file provides guidance for Claude Code when working in this repository.
 Coding conventions live in [coding-standards.md](coding-standards.md).
 Contribution process lives in [CONTRIBUTING.md](CONTRIBUTING.md). Deep
 per-component maintainer notes live in
-[docs/architecture/maintainer-notes.md](docs/architecture/maintainer-notes.md).
+[docs/ja/architecture/maintainer-notes.md](docs/ja/architecture/maintainer-notes.md).
 This file is Claude-specific navigation + session hygiene, nothing
 duplicated from those.
 
@@ -105,7 +105,7 @@ commit.
 ### Named Hook Conventions
 
 All Named Hook attributes are centralized in the Hook component.
-Details: [docs/components/hook/named-hook-conventions.md](docs/components/hook/named-hook-conventions.md).
+Details: [docs/ja/components/hook/named-hook-conventions.md](docs/ja/components/hook/named-hook-conventions.md).
 
 - Namespace: `WPPack\Component\Hook\Attribute\{ComponentName}\Action\` / `Filter\`
 - Directory: `src/Component/Hook/src/Attribute/{ComponentName}/Action/` / `Filter/`
@@ -164,21 +164,24 @@ time. Apply pre-emptively when touching the listed surface:
   `getHost()` / `getUser()` / `getPassword()` — malformed DSN would
   leak creds to localhost or send empty-USER to the wire. Throw on
   missing host; pass `?string` through to the driver. Details in
-  [maintainer-notes § DSN fallbacks](docs/architecture/maintainer-notes.md#dsn-fallbacks-must-fail-loud).
+  [maintainer-notes § DSN fallbacks](docs/ja/architecture/maintainer-notes.md#dsn-fallbacks-must-fail-loud).
 
 ### Consistency Checks for Documentation & Component Updates
 
-- **When updating documentation**: verify link targets in
-  `docs/components/README.md` actually exist. Path format
-  consistency — files: `./name.md`, directories: `./name/`.
+- **When updating documentation**: English is `docs/`, Japanese is
+  `docs/ja/` at the same path; change both together
+  ([coding-standards § Documentation Languages](coding-standards.md#documentation-languages)).
+  Verify link targets actually exist. Path format consistency —
+  files: `./name.md`, directories: `./name/`.
 - **When updating components**: ensure component names, package names,
   and descriptions stay consistent across
-  `docs/components/README.md`, `src/Component/{Name}/README.md`, and
+  `docs/components/README.md`, `docs/ja/components/README.md`,
+  `src/Component/{Name}/README.md`, and
   the implementation (namespaces, directory names, `composer.json`).
 
 ### Deeper maintainer references
 
-See [docs/architecture/maintainer-notes.md](docs/architecture/maintainer-notes.md)
+See [docs/ja/architecture/maintainer-notes.md](docs/ja/architecture/maintainer-notes.md)
 for:
 - Monorepo development workflow + full CI matrix definition
 - Backward compatibility policy (pre-release flexibility)
@@ -289,8 +292,8 @@ prune dead sections.
 When updating: **edit, don't append**. Replace stale guidance
 outright. Keep this document under ~250 lines. Contributor-facing
 rules go to [CONTRIBUTING.md](CONTRIBUTING.md); new packages get
-registered in `docs/components/README.md` or `docs/plugins/README.md`,
-not here.
+registered in `docs/components/README.md` or `docs/plugins/README.md`
+(and the `docs/ja/` counterparts), not here.
 
 **Meta-rule**: this file supersedes training-data defaults for this
 repository. If you catch yourself applying a rule that isn't written

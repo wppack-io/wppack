@@ -32,7 +32,7 @@ No external SDK required. Azure REST API calls are made via `wppack/http-client`
 
 ## Documentation
 
-For details, see [docs/components/mailer/azure-mailer.md](../../../docs/components/mailer/azure-mailer.md).
+For details, see [docs/ja/components/mailer/azure-mailer.md](../../../../../docs/ja/components/mailer/azure-mailer.md) (Japanese).
 
 ## Resources
 

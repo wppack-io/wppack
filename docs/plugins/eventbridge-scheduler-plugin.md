@@ -1,252 +1,145 @@
 # EventBridgeSchedulerPlugin
 
-Symfony Scheduler ライクなスケジュール定義と AWS EventBridge Scheduler 同期を提供する WordPress プラグイン。
+English | [日本語](../ja/plugins/eventbridge-scheduler-plugin.md)
 
-## 概要
+> [!WARNING]
+> **This plugin is not implemented yet.** `wppack/eventbridge-scheduler-plugin` is a package definition (`composer.json`) only and contains no PHP code. Installing it does not give you a working WordPress plugin, and there is no admin page, no WP-CLI command and no configuration by environment variables.
+>
+> You can use EventBridge Scheduler today by assembling the bridge package [`wppack/eventbridge-scheduler`](../ja/components/scheduler/eventbridge-scheduler.md) (Japanese) in your own code. This page explains how.
 
-EventBridgeSchedulerPlugin は PHP アトリビュートによる宣言的なスケジュール定義を WordPress に導入します。定義されたスケジュールは [Action Scheduler](https://actionscheduler.org/)（Automattic 社製のサードパーティライブラリ）を一次データソースとし、EventBridge Scheduler にリアルタイム同期されます。指定時刻に SQS 経由でメッセージが配信され、Lambda (Bref) 上でハンドラが実行されます。
+## Overview
 
-> [!NOTE]
-> Action Scheduler は WordPress コアには含まれていません。WooCommerce に同梱されているほか、単独でも利用可能です。EventBridgeSchedulerPlugin は Action Scheduler をバンドルしています。
-
-## アーキテクチャ
-
-```
-┌─ スケジュール定義 ────────────────────────────┐
-│                                              │
-│  #[AsSchedule]                               │
-│  class MyScheduleProvider                    │
-│      RecurringMessage::cron('@daily', $msg)  │
-│                                              │
-│  #[AsMessageHandler]                         │
-│  class MyMessageHandler                      │
-│      public function __invoke($msg): void    │
-│                                              │
-└──────────────────────────────────────────────┘
-            ↓ EventBridgeSchedulerPlugin が収集・同期
-┌─ 一次データ ────────────────────────────────┐
-│ Action Scheduler DB（一次データソース）       │
-└──────────────────────────────────────────────┘
-            ↓ リアルタイム同期
-┌─ スケジュール管理 ─────────────────────────┐
-│ AWS EventBridge Scheduler                   │
-│ （分単位の正確な時刻管理）                    │
-└──────────────────────────────────────────────┘
-            ↓ 指定時刻にトリガー
-┌─ メッセージキュー ─────────────────────────┐
-│ Amazon SQS                                   │
-└──────────────────────────────────────────────┘
-            ↓ WPPack\Component\Messenger
-┌─ 実行 ──────────────────────────────────────┐
-│ Lambda (Bref WordPress)                      │
-│ #[AsMessageHandler] を実行                   │
-└──────────────────────────────────────────────┘
-```
-
-## 依存パッケージ
-
-| パッケージ | 用途 |
-|-----------|------|
-| wppack/scheduler | スケジュール定義（RecurringMessage, Schedule） |
-| wppack/messenger | メッセージバス・ハンドラ基盤 |
-| async-aws/scheduler | EventBridge Scheduler API |
-| async-aws/sqs | SQS メッセージ送受信 |
-| bref/bref | Lambda ランタイム |
-
-## 名前空間
+`wppack/eventbridge-scheduler` registers WP-Cron events, Action Scheduler actions and your own messages with Amazon EventBridge Scheduler. At the scheduled time, EventBridge sends a message to SQS, and a consumer such as Lambda (Bref) runs the handler.
 
 ```
-WPPack\Plugin\EventBridgeSchedulerPlugin\
+WP-Cron / Action Scheduler / SchedulerInterface::schedule()
+  → EventBridgeScheduler (creates the schedule)
+  → Amazon EventBridge Scheduler
+  → Amazon SQS (delivered at the scheduled time)
+  → SqsEventHandler (Lambda) → MessageBus → handler
 ```
 
-## 主要クラス
+Main classes (in the namespace `WPPack\Component\Scheduler\Bridge\EventBridge\`):
 
-### Plugin
+| Class | Role |
+|-------|------|
+| `EventBridgeScheduler` | Implementation of `SchedulerInterface`. Creates, updates and deletes schedules |
+| `Interceptor\WpCronInterceptor` | Registers WP-Cron events with EventBridge and stops local WP-Cron execution |
+| `Interceptor\ActionSchedulerInterceptor` | Registers Action Scheduler actions with EventBridge and stops the queue runner |
+| `Handler\WpCronMessageHandler` / `Handler\ActionSchedulerMessageHandler` | Receive the delivered messages and run the hooks |
+| `MultisiteScheduleGroupResolver` | Decides the schedule group name of each site |
 
-プラグインのエントリポイント。WordPress のアクティベーション・ディアクティベーション処理、各コンポーネントの初期化を行う。
-
-```php
-namespace WPPack\Plugin\EventBridgeSchedulerPlugin;
-
-final class Plugin
-{
-    public function boot(): void;
-    public function activate(): void;
-    public function deactivate(): void;
-}
-```
-
-### ScheduleDiscovery
-
-`#[AsSchedule]` アトリビュートが付与されたクラスを自動検出し、スケジュールプロバイダーとして登録する。
-
-```php
-namespace WPPack\Plugin\EventBridgeSchedulerPlugin;
-
-final class ScheduleDiscovery
-{
-    /** @return list<ScheduleProviderInterface> */
-    public function discover(): array;
-}
-```
-
-### HandlerDiscovery
-
-`#[AsMessageHandler]` アトリビュートが付与されたクラスを自動検出し、メッセージハンドラとして登録する。
-
-```php
-namespace WPPack\Plugin\EventBridgeSchedulerPlugin;
-
-final class HandlerDiscovery
-{
-    /** @return array<class-string, callable> */
-    public function discover(): array;
-}
-```
-
-### WpCronInterceptor
-
-WordPress の WP-Cron イベントをインターセプトし、Action Scheduler に変換する。
-
-```php
-namespace WPPack\Plugin\EventBridgeSchedulerPlugin;
-
-final class WpCronInterceptor
-{
-    public function intercept(): void;
-    public function isEnabled(): bool;
-}
-```
-
-### ActionSchedulerInterceptor
-
-Action Scheduler の自動実行を無効化し、EventBridge 経由の実行に切り替える。
-
-```php
-namespace WPPack\Plugin\EventBridgeSchedulerPlugin;
-
-final class ActionSchedulerInterceptor
-{
-    public function disableAutoRunner(): void;
-}
-```
-
-### EventBridgeSynchronizer
-
-Action Scheduler のスケジュールデータを EventBridge Scheduler にリアルタイム同期する。
-
-```php
-namespace WPPack\Plugin\EventBridgeSchedulerPlugin;
-
-final class EventBridgeSynchronizer
-{
-    public function sync(): SyncResult;
-    public function syncSchedule(string $scheduleId): void;
-    public function removeSchedule(string $scheduleId): void;
-}
-```
-
-## WP-CLI コマンド
-
-### SyncCommand
-
-Action Scheduler のスケジュールを EventBridge に手動同期する。
+## Installation
 
 ```bash
-# 全スケジュールを同期
-wp wppack scheduler sync
-
-# 同期状態をドライランで確認
-wp wppack scheduler sync --dry-run
+composer require wppack/eventbridge-scheduler wppack/sqs-messenger
 ```
 
-### StatusCommand
+`wppack/sqs-messenger` is used on the side that receives from SQS. If you use Action Scheduler, provide it separately (it is not bundled).
 
-スケジュールの状態を表示する。
+## Preparation on AWS
 
-```bash
-# 全スケジュールの状態を表示
-wp wppack scheduler status
+1. Create an SQS queue and make it a trigger of the consumer Lambda function. Enable `ReportBatchItemFailures`, because the handler reports partial failures
+2. Create the EventBridge Scheduler schedule groups. By default, `MultisiteScheduleGroupResolver` names them `wppack` for the main site and `wppack_{blog ID}` for the other sites. The groups are not created automatically
+3. Prepare an IAM role that lets EventBridge send to SQS, and an IAM policy that lets WordPress manage the schedules. See [AWS IAM policies](../ja/components/scheduler/eventbridge-scheduler.md#aws-iam-ポリシー) (Japanese) for their content
 
-# EventBridge との同期状態を含めて表示
-wp wppack scheduler status --show-eventbridge
-```
+## Usage
 
-## 管理画面 UI
+### Running WP-Cron with EventBridge
 
-`WPPack > Scheduler` メニューで以下の情報を表示:
-
-- 登録済みスケジュール一覧
-- 各スケジュールの次回実行時刻
-- EventBridge との同期状態
-- 直近の実行履歴
-
-## Lambda ハンドラ (Bref)
-
-SQS メッセージを受信し、対応するメッセージハンドラを実行する Lambda 関数。Bref の WordPress ブートストラップを使用して WordPress 環境を初期化する。
-
-```yaml
-# serverless.yml
-functions:
-  scheduler-worker:
-    handler: vendor/wppack/eventbridge-scheduler-plugin/handler.php
-    runtime: php-81
-    events:
-      - sqs:
-          arn: !GetAtt SchedulerQueue.Arn
-```
-
-## マルチサイト対応
-
-- サイトごとに独立したスケジュールグループを作成
-- EventBridge スケジュール名にサイト ID を含める
-- `switch_to_blog()` による正しいサイトコンテキストでのハンドラ実行
-
-## 環境変数
-
-```bash
-# AWS 認証情報
-AWS_ACCESS_KEY_ID=your-access-key
-AWS_SECRET_ACCESS_KEY=your-secret-key
-AWS_REGION=ap-northeast-1
-
-# EventBridge Scheduler 設定
-EVENTBRIDGE_SCHEDULER_GROUP=wppack-scheduler
-EVENTBRIDGE_SCHEDULER_ROLE_ARN=arn:aws:iam::123456789:role/EventBridgeSchedulerRole
-
-# SQS 設定
-SQS_QUEUE_URL=https://sqs.ap-northeast-1.amazonaws.com/123456789/wppack-scheduler
-
-# WP-Cron を Action Scheduler に変換（デフォルト: true）
-WPPACK_CONVERT_WP_CRON=true
-
-# EventBridge 同期を有効化（デフォルト: true、開発環境では false）
-WPPACK_USE_EVENTBRIDGE=true
-```
-
-## 使用例
-
-### スケジュール定義
+Register `WpCronInterceptor`, for example in a mu-plugin. From then on, events scheduled with the existing API, such as `wp_schedule_event()`, are created in EventBridge.
 
 ```php
-use WPPack\Component\Scheduler\Attribute\AsSchedule;
-use WPPack\Component\Scheduler\RecurringMessage;
-use WPPack\Component\Scheduler\Schedule;
-use WPPack\Component\Scheduler\ScheduleProviderInterface;
+<?php
+// wp-content/mu-plugins/eventbridge-scheduler.php
+// The vendor/autoload.php of Composer must be loaded
 
-#[AsSchedule]
-final class MaintenanceScheduleProvider implements ScheduleProviderInterface
-{
-    public function getSchedule(): Schedule
-    {
-        return (new Schedule())
-            ->add(RecurringMessage::cron('@daily', new CleanupMessage()))
-            ->add(RecurringMessage::every('1 hour', new SyncMessage()));
-    }
-}
+use AsyncAws\Scheduler\SchedulerClient;
+use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
+use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduler;
+use WPPack\Component\Scheduler\Bridge\EventBridge\Interceptor\WpCronInterceptor;
+use WPPack\Component\Scheduler\Bridge\EventBridge\MultisiteScheduleGroupResolver;
+use WPPack\Component\Scheduler\Bridge\EventBridge\SqsPayloadFactory;
+
+$scheduleFactory = new EventBridgeScheduleFactory();
+$payloadFactory = new SqsPayloadFactory();
+
+$scheduler = new EventBridgeScheduler(
+    schedulerClient: new SchedulerClient(['region' => 'ap-northeast-1']),
+    scheduleFactory: $scheduleFactory,
+    payloadFactory: $payloadFactory,
+    groupResolver: new MultisiteScheduleGroupResolver(prefix: 'wppack'),
+    targetArn: 'arn:aws:sqs:ap-northeast-1:123456789012:wppack-scheduler',
+    roleArn: 'arn:aws:iam::123456789012:role/EventBridgeSchedulerRole',
+);
+
+(new WpCronInterceptor($scheduler, $scheduleFactory, $payloadFactory))->register();
 ```
 
-### メッセージハンドラ
+To create the events that are already scheduled in EventBridge, call `WpCronInterceptor::synchronize()` once. It returns the number of events synchronized.
+
+`register()` defines `DISABLE_WP_CRON` and stops the local execution of WP-Cron. Get the consumer (Lambda, etc.) running before you register it. Even if registering with EventBridge fails, the event is saved in WordPress. To be told about failures, pass a PSR-3 logger as the fourth constructor argument.
+
+### Running Action Scheduler with EventBridge
+
+Register `ActionSchedulerInterceptor` instead of, or together with, `WpCronInterceptor`. The constructor arguments are the same.
+
+```php
+use WPPack\Component\Scheduler\Bridge\EventBridge\Interceptor\ActionSchedulerInterceptor;
+
+(new ActionSchedulerInterceptor($scheduler, $scheduleFactory, $payloadFactory))->register();
+```
+
+### Scheduling your own messages
+
+You can also pass messages to `EventBridgeScheduler` directly. Calling it with the same ID updates the existing schedule.
+
+```php
+use WPPack\Component\Scheduler\Message\RecurringMessage;
+
+$scheduler->schedule('daily-cleanup', RecurringMessage::cron('0 3 * * *', new CleanupMessage()));
+$scheduler->schedule('hourly-sync', RecurringMessage::every('1 hour', new SyncMessage()));
+
+$scheduler->has('daily-cleanup');        // true
+$scheduler->unschedule('daily-cleanup');
+```
+
+Nothing collects and registers `ScheduleProviderInterface` classes with `#[AsSchedule]` automatically yet.
+
+### Receiving messages in Lambda
+
+`SqsEventHandler` loads WordPress and passes the messages to their handlers. Register a handler for each message you use.
+
+```php
+<?php
+// scheduler-worker.php (Lambda handler)
+
+use WPPack\Component\Messenger\Bridge\Sqs\Handler\SqsEventHandler;
+use WPPack\Component\Messenger\Handler\HandlerLocator;
+use WPPack\Component\Messenger\MessageBus;
+use WPPack\Component\Messenger\Middleware\HandleMessageMiddleware;
+use WPPack\Component\Messenger\Serializer\JsonSerializer;
+use WPPack\Component\Scheduler\Bridge\EventBridge\Handler\ActionSchedulerMessageHandler;
+use WPPack\Component\Scheduler\Bridge\EventBridge\Handler\WpCronMessageHandler;
+use WPPack\Component\Scheduler\Message\ActionSchedulerMessage;
+use WPPack\Component\Scheduler\Message\WpCronMessage;
+
+require __DIR__ . '/vendor/autoload.php';
+
+$handlers = new HandlerLocator([
+    WpCronMessage::class => [new WpCronMessageHandler()],
+    ActionSchedulerMessage::class => [new ActionSchedulerMessageHandler()],
+    CleanupMessage::class => [new CleanupMessageHandler()],
+]);
+
+return new SqsEventHandler(
+    wordpressPath: '/var/task/web/wp',
+    messageBus: new MessageBus([new HandleMessageMiddleware($handlers)]),
+    serializer: new JsonSerializer(),
+);
+```
+
+Your own handler is a class with an `__invoke()` that takes the message:
 
 ```php
 use WPPack\Component\Messenger\Attribute\AsMessageHandler;
@@ -256,7 +149,21 @@ final class CleanupMessageHandler
 {
     public function __invoke(CleanupMessage $message): void
     {
-        // クリーンアップ処理
+        // Clean up
     }
 }
 ```
+
+## Limitations
+
+- **Time zone**: Schedules are created in UTC. Write cron expressions in UTC
+- **Minimum interval**: 1 minute. An interval shorter than 1 minute becomes 1 minute, and a fraction of a minute is rounded up
+- **Start of recurring events**: WP-Cron events and Action Scheduler actions with a fixed interval run counting from the time the schedule was created in EventBridge. The first run time (`$timestamp` of `wp_schedule_event()`) is not used. To run at a fixed time, schedule a message with a cron expression
+- **Day of the week**: The day of the week in a cron expression is passed on without conversion. In EventBridge numbers Sunday is 1, one day off from standard cron (Sunday is 0), so use names such as `MON`
+- **Multisite**: Schedule groups are separate per site, but the WP-Cron and Action Scheduler messages carry no site information. Events of a subsite also run on the main site in the consumer, so this cannot be used for the subsites of a multisite
+
+## Related documentation
+
+- [EventBridgeScheduler component](../ja/components/scheduler/eventbridge-scheduler.md) (Japanese)
+- [Scheduler component](../ja/components/scheduler/README.md) (Japanese)
+- [SqsMessenger component](../ja/components/messenger/sqs-messenger.md) (Japanese)

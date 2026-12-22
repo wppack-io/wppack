@@ -35,7 +35,7 @@ final class ProductController {}
 
 ## Documentation
 
-See [docs/components/role/](../../../docs/components/role/) for full documentation.
+See [docs/ja/components/role/](../../../docs/ja/components/role/) (Japanese) for full documentation.
 
 ## License
 

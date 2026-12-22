@@ -42,7 +42,7 @@ When used with the `db.php` drop-in, WordPress MySQL queries are automatically t
 
 Key translations: `NOW()` → `datetime('now')`, `AUTO_INCREMENT` → `AUTOINCREMENT`, `BIGINT` → `INTEGER`, `VARCHAR` → `TEXT`, `DATETIME` → `TEXT`, `LIMIT offset,count` → `LIMIT count OFFSET offset`, `INSERT IGNORE` → `INSERT OR IGNORE`, `ON DUPLICATE KEY UPDATE` → `ON CONFLICT DO UPDATE SET`.
 
-String literals are never transformed (guaranteed by `TokenType::String` detection). See the [Database component documentation](../../../docs/components/database/README.md) for the full conversion reference.
+String literals are never transformed (guaranteed by `TokenType::String` detection). See the [Database component documentation](../../../../../docs/ja/components/database/README.md) (Japanese) for the full conversion reference.
 
 ### User-Defined Functions
 

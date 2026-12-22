@@ -77,7 +77,7 @@ final class OptionHooks
 
 ## Documentation
 
-See [docs/components/option/](../../../docs/components/option/) for full documentation.
+See [docs/ja/components/option/](../../../docs/ja/components/option/) (Japanese) for full documentation.
 
 ## License
 

@@ -120,7 +120,7 @@ public function __invoke(#[CurrentUser] \WP_User $user): string
 
 ## Documentation
 
-For details, see [docs/components/security.md](../../docs/components/security.md).
+For details, see [docs/ja/components/security/](../../../docs/ja/components/security/) (Japanese).
 
 ## Resources
 

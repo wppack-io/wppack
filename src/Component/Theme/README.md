@@ -66,7 +66,7 @@ final class ThemeBodyClass
 
 ## Documentation
 
-See [docs/components/theme/](../../../docs/components/theme/) for full documentation.
+See [docs/ja/components/theme/](../../../docs/ja/components/theme/) (Japanese) for full documentation.
 
 ## License
 

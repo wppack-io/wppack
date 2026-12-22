@@ -36,7 +36,7 @@ $value = $repository->getMeta($userId, 'custom_key', single: true);
 
 ## Documentation
 
-See [docs/components/user/](../../../docs/components/user/) for full documentation.
+See [docs/ja/components/user/](../../../docs/ja/components/user/) (Japanese) for full documentation.
 
 ## License
 

@@ -54,7 +54,7 @@ final class AdminAssetSubscriber
 
 ## Documentation
 
-See [docs/components/asset/](../../../docs/components/asset/) for full documentation.
+See [docs/ja/components/asset/](../../../docs/ja/components/asset/) (Japanese) for full documentation.
 
 ## License
 

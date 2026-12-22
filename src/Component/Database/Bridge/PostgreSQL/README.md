@@ -81,7 +81,7 @@ The work is split by what is translated:
 
 Pass the driver to `PostgreSQLQueryTranslator`. Without it, the target of an upsert is guessed, `MODIFY` restates the whole column, and `lastInsertId()` falls back to `lastval()`.
 
-The text of a string literal is never translated; its escapes are read as MySQL reads them, so escape values with `esc_sql()` or `$wpdb->prepare()`, not with `pg_escape_string()`. Comparisons with `=`, sorting and unique keys are case-sensitive, unlike with MySQL's default collation. See the [Database component documentation](../../../docs/components/database/README.md) for the full conversion reference.
+The text of a string literal is never translated; its escapes are read as MySQL reads them, so escape values with `esc_sql()` or `$wpdb->prepare()`, not with `pg_escape_string()`. Comparisons with `=`, sorting and unique keys are case-sensitive, unlike with MySQL's default collation. See the [Database component documentation](../../../../../docs/ja/components/database/README.md) (Japanese) for the full conversion reference.
 
 ## License
 

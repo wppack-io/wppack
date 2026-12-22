@@ -1,69 +1,71 @@
-# WPPack ドキュメント
+# WPPack Documentation
 
-WPPack の設計思想・コンポーネント仕様・運用ガイドをまとめたドキュメントです。プロジェクト概要と採用理由はリポジトリルートの [README.md](../README.md) を参照してください。
+English | [日本語](./ja/README.md)
 
-## ドキュメント構成
+This documentation covers the design of WPPack, its component specifications, and operational guides. For a project overview and the reasons to adopt WPPack, see the [README.md](../README.md) at the repository root.
 
-### [architecture/](./architecture/) - アーキテクチャ
+## Documentation Structure
 
-プロジェクト全体の設計思想と構造。4 層モデル、マルチクラウド戦略、サーバーレス対応、モノレポ構造。詳細は [architecture/README.md](./architecture/README.md)。
+### [architecture/](./architecture/README.md) - Architecture
 
-### [components/](./components/) - コンポーネント
+The design and structure of the whole project: component categories, multi-cloud strategy, serverless support, and monorepo layout. See [architecture/README.md](./architecture/README.md).
 
-各コンポーネントパッケージの詳細ドキュメント。Infrastructure / Abstraction / Feature / Application の各層に分類。詳細は [components/README.md](./components/README.md)。
+### [components/](./components/README.md) - Components
 
-### [plugins/](./plugins/) - プラグイン
+Detailed documentation for each component package, grouped into 8 categories: Substrate / Data / Content / Identity & Security / HTTP / Presentation / Admin / Utility. See [components/README.md](./components/README.md). The page for each component is available in Japanese only.
 
-WordPress プラグインパッケージの詳細ドキュメント。詳細は [plugins/README.md](./plugins/README.md)。
+### [plugins/](./plugins/README.md) - Plugins
 
-### [guides/](./guides/) - ガイド
+Detailed documentation for the WordPress plugin packages. See [plugins/README.md](./plugins/README.md).
 
-実践的な開発ガイド。詳細は [guides/README.md](./guides/README.md)。
+### [guides/](./guides/README.md) - Guides
 
-### [wordpress/](./wordpress/) - WordPress コア仕様
+Practical development guides. See [guides/README.md](./guides/README.md).
 
-WordPress 内部実装のリファレンス。詳細は [wordpress/README.md](./wordpress/README.md)。
+### [wordpress/](./ja/wordpress/README.md) (Japanese) - WordPress Core Specifications
+
+A reference on WordPress internals. See [wordpress/README.md](./ja/wordpress/README.md) (Japanese).
 
 ## Getting Started
 
-### 必要要件
+### Requirements
 
-- PHP 8.2 以上
+- PHP 8.2 or higher
 - Composer 2.x
-- WordPress 7.2 以上
+- WordPress 7.2 or higher
 
-### インストール
+### Installation
 
-必要なコンポーネントを個別にインストールします:
+Install the components you need individually:
 
 ```bash
-# 単独ユーティリティ (既存プラグインに組み込む)
+# A single utility (inside an existing plugin)
 composer require wppack/option
 
-# スタックとしてまとめて
+# A composed stack
 composer require wppack/kernel wppack/dependency-injection wppack/event-dispatcher
 
-# 配布可能プラグイン
+# A distributable plugin
 composer require wppack/saml-login-plugin
 ```
 
-各コンポーネントの利用例は、それぞれの `components/{name}/` ドキュメントまたは `src/Component/{Name}/README.md` にあります。
+Usage examples for each component are in its `components/{name}/` documentation or in `src/Component/{Name}/README.md`.
 
-### 開発環境セットアップ
+### Setting Up a Development Environment
 
 ```bash
 git clone https://github.com/wppack-io/wppack.git
 cd wppack
 composer install
-docker compose up -d --wait
+docker compose up -d --wait   # with Apple container: bin/test-services up
 ```
 
-### CI コマンド
+### CI Commands
 
 ```bash
-vendor/bin/phpstan analyse                      # 静的解析 (level: 6)
-vendor/bin/php-cs-fixer fix --dry-run --diff    # コードスタイルチェック (PER Coding Style)
-vendor/bin/phpunit                              # テスト実行
+vendor/bin/phpstan analyse                      # static analysis (level: 8)
+vendor/bin/php-cs-fixer fix --dry-run --diff    # code style check (PER Coding Style)
+vendor/bin/phpunit                              # run the tests
 ```
 
-コーディング規約・コミットメッセージ形式・コンポーネント追加チェックリストは [coding-standards.md](../coding-standards.md) に、Issue / PR のプロセスは [CONTRIBUTING.md](../CONTRIBUTING.md) に集約しています。
+Coding conventions, the commit message format, and the checklist for adding a component are in [coding-standards.md](../coding-standards.md). The issue and pull request process is in [CONTRIBUTING.md](../CONTRIBUTING.md).

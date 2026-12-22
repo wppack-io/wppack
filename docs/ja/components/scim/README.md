@@ -130,7 +130,7 @@ SCIM で作ったユーザーには、ユーザーメタ `_wppack_provisioned`�
 use WPPack\Component\Scim\Mapping\ScimAttributeMapping;
 
 // コンストラクタ: ScimAttributeMapping(string $scimPath, string $metaKey)
-new ScimAttributeMapping('urn:ietf:params:scim:schemas:extension:enterprise:2.0:User.department', 'department');
+new ScimAttributeMapping('userType', 'user_type');
 ```
 
 DI でカスタムマッピングを `UserAttributeMapper` に注入します:
@@ -141,10 +141,12 @@ use WPPack\Component\Scim\Mapping\UserAttributeMapper;
 
 $builder->findDefinition(UserAttributeMapper::class)
     ->setArgument('$customMappings', [
-        new ScimAttributeMapping('urn:ietf:params:scim:schemas:extension:enterprise:2.0:User.department', 'department'),
-        new ScimAttributeMapping('urn:ietf:params:scim:schemas:extension:enterprise:2.0:User.employeeNumber', 'employee_number'),
+        new ScimAttributeMapping('userType', 'user_type'),
+        new ScimAttributeMapping('preferredLanguage', 'preferred_language'),
     ]);
 ```
+
+使えるのは、リソース直下にあって値が文字列の属性だけです。Enterprise 拡張のような入れ子の属性は、次のイベントで処理してください。
 
 #### イベントによるカスタマイズ
 

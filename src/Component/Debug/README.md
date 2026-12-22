@@ -232,7 +232,7 @@ When the Logger component is installed, `ErrorLogInterceptor` redirects `error_l
 
 ## Documentation
 
-See [docs/components/debug/](../../../docs/components/debug/) for full documentation.
+See [docs/ja/components/debug/](../../../docs/ja/components/debug/) (Japanese) for full documentation.
 
 ## Third-party Notices
 

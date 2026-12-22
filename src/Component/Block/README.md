@@ -15,7 +15,7 @@ composer require wppack/block
 
 ## Documentation
 
-See [docs/components/block/](../../../docs/components/block/) for full documentation.
+See [docs/ja/components/block.md](../../../docs/ja/components/block.md) (Japanese) for full documentation.
 
 ## License
 

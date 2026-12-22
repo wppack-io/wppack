@@ -1,7 +1,9 @@
-# ガイド
+# Guides
 
-実践的な開発ガイド。
+English | [日本語](../ja/guides/README.md)
 
-- [plugin-development.md](./plugin-development.md) - プラグイン開発ガイド
-- [theme-development.md](./theme-development.md) - テーマ開発ガイド
-- [security.md](./security.md) - WordPress プラグイン脆弱性パターンと WPPack の対策
+Practical development guides.
+
+- [plugin-development.md](./plugin-development.md) - Plugin development guide
+- [theme-development.md](./theme-development.md) - Theme development guide
+- [security.md](./security.md) - WordPress plugin vulnerability patterns and how WPPack addresses them

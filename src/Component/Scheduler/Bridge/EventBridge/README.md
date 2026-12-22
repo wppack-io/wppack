@@ -15,22 +15,28 @@ composer require wppack/eventbridge-scheduler
 ### Register the Scheduler
 
 ```php
+use AsyncAws\Scheduler\SchedulerClient;
+use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
 use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduler;
+use WPPack\Component\Scheduler\Bridge\EventBridge\MultisiteScheduleGroupResolver;
+use WPPack\Component\Scheduler\Bridge\EventBridge\SqsPayloadFactory;
 
 $scheduler = new EventBridgeScheduler(
-    eventBridgeClient: $eventBridgeClient,
-    sqsPayloadFactory: $sqsPayloadFactory,
-    scheduleGroupResolver: $scheduleGroupResolver,
-    scheduleIdGenerator: $scheduleIdGenerator,
+    schedulerClient: new SchedulerClient(),
+    scheduleFactory: new EventBridgeScheduleFactory(),
+    payloadFactory: new SqsPayloadFactory(),
+    groupResolver: new MultisiteScheduleGroupResolver(),
+    targetArn: 'arn:aws:sqs:ap-northeast-1:123456789012:wppack-scheduler',
+    roleArn: 'arn:aws:iam::123456789012:role/EventBridgeSchedulerRole',
 );
 ```
 
 ### How It Works
 
-Schedules defined via `wppack/scheduler` are synced to AWS EventBridge Scheduler. At the scheduled time, EventBridge sends a message to SQS, which is consumed by Lambda workers via `wppack/messenger`.
+Calling `$scheduler->schedule($scheduleId, $message)` creates or updates a schedule in AWS EventBridge Scheduler. At the scheduled time, EventBridge sends a message to SQS, which is consumed by Lambda workers via `wppack/messenger`.
 
 ```
-Schedule Provider → EventBridge Scheduler → SQS → Lambda (wppack/messenger)
+ScheduledMessage → EventBridge Scheduler → SQS → Lambda (wppack/messenger)
 ```
 
 ### Multisite Support
@@ -45,7 +51,7 @@ The bridge resolves schedule groups per site using `ScheduleGroupResolverInterfa
 
 ## Documentation
 
-See [docs/components/scheduler.md](../../../../docs/components/scheduler.md) for full documentation.
+See [docs/ja/components/scheduler/](../../../../../docs/ja/components/scheduler/) (Japanese) for full documentation.
 
 ## License
 

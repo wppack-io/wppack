@@ -1,50 +1,54 @@
-# ターゲットインフラストラクチャ
+# Target Infrastructure
 
-## マルチクラウド対応（AWS / GCP / Azure）
+English | [日本語](../ja/architecture/infrastructure.md)
 
-### 設計方針
+## Multi-Cloud Support (AWS / GCP / Azure)
 
-- コアインターフェース（Data / Substrate の基底抽象）はクラウド非依存
-- プロバイダ固有の実装は Bridge パッケージとして分離
-- AWS ファーストで開発し、GCP・Azure に順次拡大
-- Symfony の Transport / Adapter パターンに従う
+### Design Policy
 
-### Bridge パッケージ命名規約
+- Core interfaces (the base abstractions in Data / Substrate) are cloud-agnostic
+- Provider-specific implementations are separated into Bridge packages
+- Development is AWS-first and expands to GCP and Azure step by step
+- It follows Symfony's Transport / Adapter patterns
 
-- `wppack/{provider}-{component}`（例: amazon-mailer, azure-mailer）
-- クラウド非依存のバックエンドは機能名のみ（例: redis-cache, memcached-cache）
+### Bridge Package Naming
 
-### 対応状況
+- `wppack/{provider}-{component}` (e.g. amazon-mailer, azure-mailer, s3-storage, sqs-messenger)
+- Cloud-agnostic backends use the product name (e.g. redis-cache, memcached-cache)
 
-| 機能 | コアインターフェース | AWS | GCP | Azure | その他 |
+### Support Status
+
+| Feature | Core interface | AWS | GCP | Azure | Other |
 |------|---------------------|-----|-----|-------|--------|
-| メール送信 | Mailer | Amazon SES (API, SMTP) | — | Azure Communication Services (API) | SendGrid (API, SMTP) |
-| キャッシュ | Cache | Amazon DynamoDB, Amazon ElastiCache (Redis/Valkey, Memcached) | — | — | Redis/Valkey, Memcached, APCu |
-| メッセージング | Messenger | Amazon SQS + AWS Lambda | — | — | — |
-| スケジューラー | Scheduler | Amazon EventBridge | — | — | — |
-| ストレージ | Media/Filesystem | Amazon S3 | — | — | — |
+| Email | Mailer | Amazon SES (API, SMTP) | — | Azure Communication Services (API) | SendGrid (API, SMTP) |
+| Cache | Cache | Amazon DynamoDB, Amazon ElastiCache (Redis/Valkey, Memcached; IAM authentication available for Redis/Valkey) | — | — | Redis/Valkey, Memcached, APCu |
+| Messaging | Messenger | Amazon SQS + AWS Lambda | — | — | — |
+| Scheduler | Scheduler | Amazon EventBridge | — | — | — |
+| Storage | Storage | Amazon S3 | Google Cloud Storage | Azure Blob Storage | Local filesystem |
+| Database | Database | Aurora MySQL / PostgreSQL (Data API), Aurora DSQL | — | — | MySQL, PostgreSQL, SQLite |
+| Monitoring | Monitoring | Amazon CloudWatch | — | — | Cloudflare |
 
 ### AWS SDK
 
-AWS SDK として AsyncAWS を採用。詳細は [serverless.md](serverless.md) を参照。
+WPPack uses AsyncAWS as its AWS SDK. See [serverless.md](serverless.md) for details.
 
-## サーバーレス環境対応
+## Serverless Support
 
-### 設計方針
+### Design Policy
 
-- Lambda・Cloud Functions・Azure Functions 等のサーバーレス環境をファーストクラスでサポート
-- ローカル / サーバーフル環境でも動作する（グレースフルフォールバック）
-- 環境変数でクラウドサービスの利用を切り替え
+- Serverless environments such as Lambda, Cloud Functions, and Azure Functions are primary targets. Dedicated support currently exists for AWS Lambda (the SQS event handler, and environment detection in Handler)
+- It also works in local and server-based environments (graceful fallback)
+- The services in use are switched with DSNs (`DATABASE_DSN`, `CACHE_DSN`, `STORAGE_DSN`, `MAILER_DSN`). `DATABASE_DSN` must be a constant; the others can be a constant or an environment variable
 
-### 対応状況
+### Support Status
 
-| 機能 | サーバーレス（本番） | フォールバック（開発/サーバーフル） |
+| Feature | Serverless (production) | Fallback (development / server-based) |
 |------|---------------------|-----------------------------------|
-| 非同期メッセージ | SQS → Lambda (Bref) | 同期実行 |
-| スケジュール | EventBridge → SQS → Lambda | Action Scheduler + WP-Cron |
-| ストレージ | S3 (Pre-signed URL) | ローカルファイルシステム |
-| メール | SES | wp_mail() デフォルト |
+| Asynchronous messages | SQS → Lambda (Bref) | Synchronous execution |
+| Schedules | EventBridge → SQS → Lambda | WP-Cron or Action Scheduler |
+| Storage | S3 (signed POST form) | Local filesystem |
+| Email | SES | Default wp_mail() |
 
-### AWS サーバーレスの詳細
+### AWS Serverless Details
 
-各サービスのフロー図・実装詳細は [serverless.md](serverless.md) を参照。
+See [serverless.md](serverless.md) for flow diagrams and implementation details of each service.

@@ -30,7 +30,7 @@ Parse failures raise `WPPack\Component\Dsn\Exception\InvalidDsnException`.
 ## Documentation
 
 Grammar, full API reference, supported formats, and integration examples
-live at [`docs/components/dsn.md`](../../../docs/components/dsn.md).
+live at [`docs/ja/components/dsn.md`](../../../docs/ja/components/dsn.md) (Japanese).
 
 ## License
 

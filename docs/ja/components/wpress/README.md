@@ -97,7 +97,7 @@ archive.wpress
 | `prefix` | 4096 bytes | ディレクトリパス（ルートは `.`） |
 
 > [!NOTE]
-> 詳細なバイナリフォーマット仕様は [.wpress ファイルフォーマット仕様](../../specifications/wpress-format.md) を参照してください。
+> 詳細なバイナリフォーマット仕様は [.wpress ファイルフォーマット仕様](../../../specifications/wpress-format.md) を参照してください。
 
 ## WpressArchive
 
@@ -837,9 +837,9 @@ try {
 
 ## 関連仕様書
 
-- [.wpress ファイルフォーマット仕様](../../specifications/wpress-format.md) — バイナリ形式の詳細
-- [All-in-One WP Migration バックアップ仕様](../../specifications/all-in-one-wp-migration/all-in-one-wp-migration.md) — package.json / DB ダンプ仕様
-- [マルチサイトシナリオ別仕様](../../specifications/all-in-one-wp-migration/multisite-scenarios.md) — multisite.json / シナリオ別仕様
+- [.wpress ファイルフォーマット仕様](../../../specifications/wpress-format.md) — バイナリ形式の詳細
+- [All-in-One WP Migration バックアップ仕様](../../../specifications/all-in-one-wp-migration/all-in-one-wp-migration.md) — package.json / DB ダンプ仕様
+- [マルチサイトシナリオ別仕様](../../../specifications/all-in-one-wp-migration/multisite-scenarios.md) — multisite.json / シナリオ別仕様
 
 ## 依存関係
 

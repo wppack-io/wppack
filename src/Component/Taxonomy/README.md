@@ -32,7 +32,7 @@ $terms = $repository->getObjectTerms($postId, 'category');
 
 ## Documentation
 
-See [docs/components/taxonomy/](../../../docs/components/taxonomy/) for full documentation.
+See [docs/ja/components/taxonomy/](../../../docs/ja/components/taxonomy/) (Japanese) for full documentation.
 
 ## License
 

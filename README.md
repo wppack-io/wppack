@@ -1,5 +1,7 @@
 # WPPack — Modern WordPress Component Library
 
+[日本語](docs/ja/introduction.md)
+
 [![CI](https://img.shields.io/github/actions/workflow/status/wppack-io/wppack/ci.yml?branch=1.x)](https://github.com/wppack-io/wppack/actions/workflows/ci.yml)
 [![Codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack)](https://codecov.io/gh/wppack-io/wppack)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -38,13 +40,13 @@ and theme ecosystem.
   PSR-16 / PSR-18 contracts, so they mock cleanly and swap cleanly. IDE
   autocomplete, PHPStan guarantees, and refactoring safety you can't get
   from WordPress core alone.
-- **Quality you can depend on.** **PHPStan level 8** on 114k LOC of source,
-  php-cs-fixer on PER Coding Style, 149k LOC of tests (1.31:1 test/production
-  ratio), and a 16-job CI matrix — PHP 8.2 / 8.3 / 8.4 / 8.5 × mysql / sqlite /
-  postgresql / legacy wpdb — green on every push. 122 interfaces and
-  `declare(strict_types=1)` throughout.
+- **Quality you can depend on.** **PHPStan level 8** on about 120k LOC of
+  source, php-cs-fixer on PER Coding Style, about 186k LOC of tests, and a
+  17-job CI test matrix: PHP 8.2 / 8.3 / 8.4 / 8.5 × mysql / sqlite /
+  postgresql / legacy wpdb, plus multisite. `declare(strict_types=1)`
+  throughout.
 - **Debug toolbar and profiler out of the box.** `composer require
-  wppack/debug-plugin` activates a debug toolbar with 17 data collectors
+  wppack/debug-plugin` activates a debug toolbar with 27 data collectors
   (database / cache / DI / events / HTTP / mail / REST / Ajax / shortcode /
   routing / memory / request). An intermediate page on every redirect
   preserves post-redirect profiling data. A drop-in catches fatal errors and
@@ -53,9 +55,9 @@ and theme ecosystem.
 ### For WordPress site operators
 
 - **Commercial-grade infrastructure plugins, MIT licensed.** Every first-party
-  plugin is engineered for production workloads and tested in the same 16-job
+  plugin is engineered for production workloads and tested in the same
   CI matrix as the core components: Redis Object Cache, S3 Media Storage,
-  Amazon SES Mailer, EventBridge Scheduler, CloudWatch Monitoring — plus SSO
+  Amazon SES Mailer, CloudWatch Monitoring — plus SSO
   login plugins for SAML 2.0, OAuth 2.0 / OIDC, and WebAuthn / Passkey, and
   SCIM 2.0 provisioning for directory sync. Deploy only the ones you need.
 - **Cloud-ready and multi-cloud.** 25 first-party bridges across AWS / GCP /
@@ -110,6 +112,11 @@ plugins.
   dependencies.
 - [Plugins](docs/plugins/) — ready-to-install WordPress plugins built on top of
   the components.
+- [Guides](docs/guides/) — plugin development, theme development, and security.
+
+The documentation is available in English under `docs/` and in Japanese under
+[`docs/ja/`](docs/ja/). The detailed component references are in Japanese only
+for now.
 
 ## Requirements
 
@@ -131,7 +138,7 @@ vendor/bin/phpstan analyse
 # Coding style (PER Coding Style)
 vendor/bin/php-cs-fixer fix --dry-run --diff
 
-# Tests (default: runs against MySQL via wpdb)
+# Tests (default: MySQL through the WPPack driver)
 vendor/bin/phpunit
 
 # Tests against a specific engine

@@ -80,7 +80,7 @@ final class AjaxHandler
 
 #### Component-Specific Named Hooks
 
-Each WPPack component provides its own named hook attributes. See [Named Hook Conventions](../../../docs/components/hook/named-hook-conventions.md) for details.
+Each WPPack component provides its own named hook attributes. See [Named Hook Conventions](../../../docs/ja/components/hook/named-hook-conventions.md) (Japanese) for details.
 
 ### Auto-Discovery
 
@@ -97,7 +97,7 @@ $registry->register();
 
 ## Documentation
 
-See [docs/components/hook/README.md](../../../docs/components/hook/README.md) for full documentation.
+See [docs/ja/components/hook/README.md](../../../docs/ja/components/hook/README.md) (Japanese) for full documentation.
 
 ## License
 

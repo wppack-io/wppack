@@ -1,41 +1,46 @@
-# ロールプロビジョニングプラグイン
+# Role Provisioning Plugin
 
-ルールベースのロール割当・ブログ所属管理プラグイン。
+English | [日本語](../ja/plugins/role-provisioning-plugin.md)
 
-## 概要
+A plugin for rule-based role assignment and site membership.
 
-ユーザー登録時および SSO ログイン時に、設定されたルールに基づいてロールを自動割当します。SAML 属性、OAuth claims、メールアドレスなど任意の条件で柔軟にロールを制御できます。
+## Overview
 
-## インストール
+Assigns roles automatically, based on the rules you configure, when a user is registered and when they log in by SSO. Roles can be controlled by any condition, such as SAML attributes, OAuth claims or the email address.
+
+## Installation
 
 ```bash
 composer require wppack/role-provisioning-plugin
 ```
 
-## 設定
+## Settings
 
-WordPress 管理画面の **設定 > ロールプロビジョニング** から設定します。
+Configure the plugin in the WordPress admin under **Settings > Role Provisioning**. It cannot be configured with constants or environment variables.
 
-### 基本設定
+### Basic settings
 
-| 設定 | 説明 |
+| Setting | Description |
 |------|------|
-| 有効 | ロールプロビジョニングルールを有効化 |
-| ブログに追加 | 新規ユーザーを現在のサイトに自動追加（マルチサイト） |
-| ログイン時に同期 | SSO ログインのたびにルールを再評価 |
-| 保護対象ロール | プロビジョニングで変更されないロール（デフォルト: administrator） |
+| Enabled | Enables the role provisioning rules |
+| Add to Main Site | Also adds a user to whom a rule with `blogIds` `null` was applied to the main site, with the same role (multisite) |
+| Sync on Login | Re-evaluates the rules when the attributes the IdP sends at an SSO login differ from the previous ones |
+| Protected Roles | Roles that provisioning does not change (default: administrator) |
 
-### ログイン時同期の保護
+> [!WARNING]
+> At present, changes to "Protected Roles" on the settings page are not saved: only `administrator` is protected.
 
-「ログイン時に同期」を有効にした場合、以下の保護が適用されます:
+### Protection when syncing on login
 
-1. **保護対象ロール**: 設定で指定したロール（デフォルト: administrator）を持つユーザーは、ルール再評価の対象外
-2. **手動変更の保護**: プロビジョニングでロールが設定されると `_wppack_provisioned_role` メタに記録。管理者が手動でロールを変更した場合（現在のロール ≠ 記録値）、次回ログイン時の再評価はスキップ
-3. **初回登録**: `user_register` 時は保護対象ロールのチェックのみ。手動変更の検出は初回登録には適用されない
+When "Sync on Login" is enabled, the following protections apply:
 
-### ルール構文
+1. **Protected roles**: Users with a protected role are excluded from re-evaluation
+2. **Manual changes**: When provisioning sets a role, it is recorded in the `_wppack_provisioned_role` meta. If an administrator has changed the role by hand (current role ≠ recorded value), re-evaluation is skipped at the next login. Users without a record (those who existed before the plugin was installed, or who matched no rule) are skipped too
+3. **Initial registration**: On `user_register`, only the protected roles are checked. Detection of manual changes does not apply to the initial registration
 
-ルールは上から順に評価され、最初にマッチしたルールが適用されます。
+### Rule syntax
+
+Rules are evaluated from top to bottom and the first match is applied. All `conditions` must hold (AND). A rule without conditions is not saved. If no rule matches, the role does not change.
 
 ```json
 {
@@ -48,89 +53,93 @@ WordPress 管理画面の **設定 > ロールプロビジョニング** から�
 }
 ```
 
-### 条件フィールド
+### Condition fields
 
-| フィールド | 取得元 | 例 |
+| Field | Source | Example |
 |-----------|--------|-----|
 | `user.email` | WP_User->user_email | `user@example.com` |
 | `user.login` | WP_User->user_login | `john.doe` |
-| `meta.<key>` | ユーザーメタ値 | `meta._wppack_sso_source` → `saml` |
-| `meta.<key>.<path>` | メタ値の JSON ドット記法パス | `meta._wppack_saml_attributes.groups.0` |
+| `user.display_name` / `user.nicename` / `user.url` | The WP_User value of the same name | `John Doe` |
+| `meta.<key>` | User meta value | `meta._wppack_sso_source` → `saml` |
+| `meta.<key>.<path>` | JSON dot-notation path into the meta value | `meta._wppack_saml_attributes.groups.0` |
 
-### 演算子
+Paths are split at `.`, so attributes with a `.` in their name (such as SAML attribute names in URL form) cannot be addressed.
 
-| 演算子 | 説明 |
+### Operators
+
+| Operator | Description |
 |--------|------|
-| `equals` | 完全一致 |
-| `not_equals` | 不一致 |
-| `contains` | 文字列に含まれる / 配列に含まれる |
-| `starts_with` | 前方一致 |
-| `ends_with` | 後方一致 |
-| `matches` | 正規表現マッチ |
-| `exists` | 値が存在する（value 不要） |
+| `equals` | Exact match |
+| `not_equals` | Does not match |
+| `contains` | Contained in the string (arrays are not supported; see the example under [SAML](#saml)) |
+| `starts_with` | Prefix match |
+| `ends_with` | Suffix match |
+| `matches` | Regular expression match. Write the pattern with its delimiters (e.g. `/@example\.com$/`) |
+| `exists` | The value exists (no value needed) |
 
-### 動的ロールテンプレート
+### Dynamic role templates
 
-`role` に `{{meta.<key>.<path>}}` を指定すると、ユーザーメタの値をそのままロール名として使用します。
+With `{{meta.<key>.<path>}}` in `role`, the user meta value itself is used as the role name.
 
 ```json
 {
   "conditions": [{"field": "meta._wppack_sso_source", "operator": "equals", "value": "saml"}],
-  "role": "{{meta._wppack_saml_attributes.wp_role}}",
+  "role": "{{meta._wppack_saml_attributes.wp_role.0}}",
   "blogIds": null
 }
 ```
 
-SAML 属性 `wp_role` の値（例: `editor`）がそのまま WordPress ロールになります。無効なロール名の場合は `default_role` にフォールバックします。
+The value of the SAML attribute `wp_role` (e.g. `editor`) becomes the WordPress role as is. SAML attributes are arrays of values, so `.0` points to the first one. If the role name is invalid, the role in WordPress's `default_role` option is used instead.
 
-### マルチサイト設定
+### Target sites
 
-`blogIds` でルールの適用先サイトを制御します。
+`blogIds` controls the sites a rule applies to.
 
-| 値 | 動作 |
+| Value | Behaviour |
 |----|------|
-| `null` | 全サイトに適用 |
-| `[1, 3]` | 指定サイトのみに適用 |
+| `null` | Applies to the site handling the registration or login (the main site for SSO; for a SAML login started on a subsite with another domain, that subsite) |
+| `[1, 3]` | Applies only to the given sites. The user is added if they are not a member |
 
-### マルチサイト
+### Multisite
 
-ルールは任意のサイトにロールを与えられるため、設定はネットワークオプション（`get_site_option` / `update_site_option`）に保存し、すべてのサイトで同じルールを使います。マルチサイトで設定を変更できるのは `manage_network_options` 権限を持つユーザー（スーパー管理者）だけで、サイトの管理者（`manage_options`）は変更できません。サイトの管理者がほかのサイト（メインサイトを含む）に管理者ロールを与えるルールを作ることを防ぐためです。設定画面は、プラグインをネットワークで有効にしたかサイトごとに有効にしたかに関係なく、ネットワーク管理画面に置きます。シングルサイトでは、これまでどおり `wp_options` に保存し、サイトの管理画面から `manage_options` で変更できます。
+Because rules can give a role on any site, the settings are stored in a network option (`get_site_option` / `update_site_option`) and every site uses the same rules. On a multisite, only users with the `manage_network_options` capability (super admins) can change the settings; site administrators (`manage_options`) cannot. This prevents a site administrator from creating a rule that gives an administrator role on another site, including the main site. The settings page is in the network admin, whether the plugin is activated for the network or per site. On a single site, the settings are stored in `wp_options` and can be changed in the site's admin with `manage_options`.
 
-## SSO 連携
+## SSO integration
 
 ### SAML
 
-SAML ログイン時、以下のメタが自動保存されます:
+The following meta is saved automatically at a SAML login. `_wppack_sso_source` is set only for users created by a SAML login:
 
-| メタキー | 値 |
+| Meta key | Value |
 |---------|-----|
 | `_wppack_sso_source` | `saml` |
-| `_wppack_saml_attributes` | 全 SAML 属性（JSON） |
+| `_wppack_saml_attributes` | All SAML attributes (JSON) |
 
-ルール例:
+Example rule condition:
 ```json
-{"field": "meta._wppack_saml_attributes.groups", "operator": "contains", "value": "admin"}
+{"field": "meta._wppack_saml_attributes", "operator": "contains", "value": "\"admin\""}
 ```
+
+For an attribute with several values, such as groups, search the whole JSON with `contains` and put the value in `"` quotes. It also matches if another attribute has the same value. If the position is fixed, use `meta._wppack_saml_attributes.groups.0` with `equals`.
 
 ### OAuth
 
-OAuth ログイン時、以下のメタが自動保存されます:
+The following meta is saved automatically at an OAuth login. `_wppack_sso_source` is set only for users created by an OAuth login:
 
-| メタキー | 値 |
+| Meta key | Value |
 |---------|-----|
 | `_wppack_sso_source` | `oauth` |
-| `_wppack_sso_provider` | プロバイダー名（例: `google`） |
-| `_wppack_oauth_claims_<provider>` | 全 claims（JSON） |
+| `_wppack_sso_provider` | Provider name (the key in `OAUTH_PROVIDERS`, e.g. `google`) |
+| `_wppack_oauth_claims_<provider>` | All claims (JSON) |
 
-ルール例:
+Example rule condition:
 ```json
 {"field": "meta._wppack_sso_provider", "operator": "equals", "value": "google"}
 ```
 
-## フック
+## Hooks
 
-| タイミング | フック | 用途 |
+| When | Hook | Purpose |
 |-----------|--------|------|
-| 新規ユーザー登録 | `user_register` | 初回ロール/ブログ設定 |
-| SAML ログイン（既存） | `SamlUserUpdatedEvent` | ログインごとのロール同期 |
-| OAuth ログイン（既存） | `OAuthUserUpdatedEvent` | ログインごとのロール同期 |
+| New user registration | `user_register` (priority 20) | Initial role and site assignment |
+| SSO login (existing user) | `updated_user_meta` (priority 20) | Role sync when the value of `_wppack_saml_attributes` / `_wppack_oauth_claims_*` changed (when "Sync on Login" is enabled) |

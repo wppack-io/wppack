@@ -1,25 +1,26 @@
 # MonitoringPlugin
 
-インフラストラクチャモニタリングダッシュボードを提供する WordPress プラグイン。AWS CloudWatch および Cloudflare Analytics からリアルタイムでメトリクスを収集・表示します。
+English | [日本語](../ja/plugins/monitoring-plugin.md)
 
-## 概要
+A WordPress plugin that provides an infrastructure monitoring dashboard. It fetches and displays metrics from AWS CloudWatch and Cloudflare Analytics.
 
-- AWS CloudWatch / Cloudflare Analytics のメトリクスをリアルタイムで表示するダッシュボード
-- WPPack プラグインの設定から AWS サービスを自動検出（Auto-Discovery）
-- DataViews / DataForm ベースの設定 UI
-- テンプレートシステムによるプロバイダの簡単追加
-- プロバイダごとのメトリクスカード（スパークライングラフ付き）
-- 設定可能な時間範囲（1h, 3h, 6h, 12h, 1d, 3d, 7d）
+## Overview
 
-## アーキテクチャ
+- A dashboard of AWS CloudWatch / Cloudflare Analytics metrics (results are cached for 5 minutes and can be refreshed manually)
+- Automatic detection of AWS services from the settings of the WPPack plugins (auto-discovery)
+- Settings UI based on DataViews / DataForm
+- Easy addition of providers with a template system
+- Metric cards per provider (with sparkline charts)
+- Configurable time range (1h, 3h, 6h, 12h, 1d, 3d, 7d)
 
-### パッケージ構成
+## Architecture
+
+### Packages
 
 ```
 MonitoringPlugin (wppack/monitoring-plugin)
 ├── Dashboard UI (React + WordPress Components)
-├── Auto-Discovery (DB, ElastiCache, SES, S3)
-├── Metric Templates (RDS, Lambda, Cloudflare, etc.)
+├── Metric Templates (sync)
 └── DI Service Registration
     ↓
 Monitoring (wppack/monitoring)
@@ -30,105 +31,130 @@ Monitoring (wppack/monitoring)
     ↓
 Bridges
 ├── CloudWatchMetricProvider (wppack/cloudwatch-monitoring)
-│   └── async-aws/cloud-watch
+│   ├── async-aws/cloud-watch
+│   ├── Metric Templates (RDS, Lambda, etc.)
+│   └── Auto-Discovery (RDS, DSQL, ElastiCache, DynamoDB, SES, S3)
 └── CloudflareMetricProvider (wppack/cloudflare-monitoring)
-    └── Cloudflare GraphQL API
+    ├── Cloudflare GraphQL API
+    └── Metric Templates (Zone, WAF)
 ```
 
-### レイヤー構成
+### Layers
 
 ```
 src/Plugin/MonitoringPlugin/
-├── wppack-monitoring.php          # プラグインエントリポイント
+├── wppack-monitoring.php          # Plugin entry point
 ├── src/
-│   ├── MonitoringPlugin.php       # DI コンテナ設定
+│   ├── MonitoringPlugin.php       # DI container setup
 │   ├── Admin/
-│   │   └── MonitoringDashboardPage.php  # 管理ページ登録
+│   │   └── MonitoringDashboardPage.php  # Admin page registration
 │   ├── DependencyInjection/
-│   │   └── MonitoringPluginServiceProvider.php  # サービス登録
-│   ├── Discovery/                 # Auto-Discovery
-│   │   ├── DatabaseDiscovery.php  # RDS/Aurora 検出
-│   │   ├── ElastiCacheDiscovery.php  # Redis 検出
-│   │   ├── S3Discovery.php       # S3 検出
-│   │   └── SesDiscovery.php      # SES 検出
+│   │   └── MonitoringPluginServiceProvider.php  # Service registration
 │   ├── Rest/
-│   │   └── SyncTemplatesController.php  # テンプレート同期
+│   │   └── SyncTemplatesController.php  # Template sync
 │   └── Template/
-│       ├── MetricTemplateRegistry.php  # テンプレート定義
-│       └── MetricTemplate.php     # テンプレートデータクラス
-└── js/
-    └── src/dashboard/             # React フロントエンド
-        ├── App.js                 # タブレイアウト
-        └── pages/
-            ├── DashboardPage.js   # メトリクス表示
-            └── SettingsPage.js    # プロバイダ管理
+│       ├── MetricTemplateRegistry.php  # Template definitions used for the sync
+│       └── MetricTemplate.php     # Template data class
+├── routes/                        # Entry of each screen (dashboard, settings)
+└── ui/                            # React frontend
+    ├── MonitoringPage.jsx         # Shared layout
+    ├── dashboard/                 # Metric display
+    └── settings/                  # Provider management
 ```
 
-## 依存パッケージ
+## Dependencies
 
-| パッケージ | 用途 |
+| Package | Purpose |
 |-----------|------|
-| `wppack/monitoring` | メトリクス収集・キャッシュ・REST API |
-| `wppack/cloudwatch-monitoring` | AWS CloudWatch メトリクス取得 |
-| `wppack/cloudflare-monitoring` | Cloudflare アナリティクス取得 |
-| `wppack/kernel` | プラグインブートストラップ |
-| `wppack/dependency-injection` | DI コンテナ |
-| `wppack/hook` | WordPress フック管理 |
+| `wppack/monitoring` | Metric collection, cache, REST API |
+| `wppack/cloudwatch-monitoring` | AWS CloudWatch metrics and auto-discovery (required; `composer.json` only suggests it, so install it separately) |
+| `wppack/cloudflare-monitoring` | Cloudflare analytics (install it separately if you use Cloudflare) |
+| `wppack/kernel` | Plugin bootstrap |
+| `wppack/dependency-injection` | DI container |
+| `wppack/hook` | WordPress hook management |
+| `wppack/admin`, `wppack/rest`, `wppack/role`, `wppack/site`, `wppack/http-foundation` | Admin page and REST API |
+
+The bridges are not in `require` of `composer.json`, so install them together with the plugin:
+
+```bash
+composer require wppack/monitoring-plugin wppack/cloudwatch-monitoring wppack/cloudflare-monitoring
+```
+
+Without `wppack/cloudwatch-monitoring`, the plugin fails with an error when it starts.
 
 ## Auto-Discovery
 
-既存の WPPack プラグイン設定から AWS サービスを自動検出します。検出されたプロバイダは「プラグイン」ソースとして locked 状態で登録され、編集・削除できません。
+The classes of `wppack/cloudwatch-monitoring` (`WPPack\Component\Monitoring\Bridge\CloudWatch\Discovery\`) detect AWS services from your existing configuration. A detected provider is registered as locked, with "Plugin" as its source, and cannot be edited or deleted.
 
-| Discovery | 検出元 | 検出ロジック |
+| Discovery | Detected from | Logic |
 |-----------|--------|-------------|
-| `DatabaseDiscovery` | `DB_HOST` | Aurora クラスターエンドポイント（`.cluster-`）を検出し RDS/Aurora を判別 |
-| `ElastiCacheDiscovery` | `CACHE_DSN` | `redis://` / `rediss://` スキームから ElastiCache を検出 |
-| `SesDiscovery` | `MAILER_DSN` | `ses://` スキームから SES を検出 |
-| `S3Discovery` | Storage 設定 | S3Storage 設定からバケット名・リージョンを検出 |
+| `RdsDiscovery` | `DB_HOST` | Detects hosts of `.rds.amazonaws.com`; `.cluster-` tells Aurora from RDS. PostgreSQL is assumed when the scheme of `DATABASE_DSN` is `pgsql` |
+| `DSQLDiscovery` | `DATABASE_DSN` / `DB_HOST` | Detects Aurora DSQL endpoints (`{id}.dsql.{region}.on.aws`) |
+| `ElastiCacheDiscovery` | `CACHE_DSN` | Assumes ElastiCache when the host contains `.cache.amazonaws.com` |
+| `DynamoDbDiscovery` | `CACHE_DSN` | Detects the table name and region from `dynamodb://{region}/{table}` |
+| `SesDiscovery` | `MAILER_DSN` | Detects SES from the `ses` / `ses+*` schemes |
+| `S3Discovery` | Storage settings | Detects the bucket name and region from the settings of S3StoragePlugin; without them, from `S3_BUCKET` / `WPPACK_S3_BUCKET` and `S3_REGION` / `WPPACK_S3_REGION` as constants or environment variables |
 
-## メトリクステンプレート
+`DB_HOST` and `DATABASE_DSN` are read from constants, and `CACHE_DSN` and `MAILER_DSN` from constants or `$_ENV`. A DSN saved on the settings page of the cache or mail plugin is not used for detection.
 
-テンプレートを使ってプロバイダを簡単に追加できます。各テンプレートには推奨メトリクスが事前定義されています。
+Determining the region has the limitations below. If you get no metrics, add a provider with the correct region from a template:
+
+- SES: The `region` option of the DSN is ignored. The region is taken from the host only when it is `email.{region}.amazonaws.com`; otherwise it is `$_ENV['AWS_DEFAULT_REGION']`, or `us-east-1` without it
+- ElastiCache: The part of the host name just before `.cache.amazonaws.com` is used as the region as it is. A host name with a short form such as `apne1` does not give the correct region
+
+## Metric templates
+
+Templates make it easy to add providers. Each template has recommended metrics predefined. The templates are provided by `getTemplates()` of each bridge.
 
 ### AWS CloudWatch
 
-| テンプレート | ディメンション | メトリクス数 |
+| Template | Dimension | Metrics |
 |-------------|---------------|-------------|
+| EC2 | InstanceId | 4 |
+| ECS | ClusterName | 2 |
+| Lambda | FunctionName | 4 |
 | RDS / Aurora | DBInstanceIdentifier | 6 |
 | Aurora Cluster | DBClusterIdentifier | 6 |
 | ElastiCache (Redis) | CacheClusterId | 5 |
+| DynamoDB | TableName | 6 |
+| ALB | LoadBalancer | 7 |
 | CloudFront | DistributionId | 4 |
-| Lambda | FunctionName | 4 |
-| SQS | QueueName | 3 |
+| NAT Gateway | NatGatewayId | 5 |
 | S3 | BucketName | 2 |
-| EC2 | InstanceId | 4 |
+| SQS | QueueName | 3 |
+| AWS WAF | WebACL | 3 |
 
 ### Cloudflare
 
-| テンプレート | ディメンション | メトリクス数 |
+| Template | Dimension | Metrics |
 |-------------|---------------|-------------|
 | Cloudflare Zone | ZoneId | 12 |
 | Cloudflare WAF | ZoneId | 4 |
 
 ## REST API
 
-すべてのエンドポイントは `wppack/v1/monitoring` 名前空間で、`manage_options` 権限が必要です。マルチサイトでは `manage_network_options` も必要です。メトリクスはネットワークで共有するインフラのものなので、サイトの管理者は見ることも変更することもできません。
+All endpoints are in the `wppack/v1/monitoring` namespace and require the `manage_options` capability. On multisite, `manage_network_options` is also required. The metrics are those of infrastructure shared by the network, so administrators of a single site can neither see nor change them.
 
-マルチサイトでは、プロバイダの設定はネットワーク全体で 1 つ（ネットワークオプション）で、ダッシュボードはネットワーク管理画面に置かれます。以前の版でサイトごとに保存したプロバイダは読まれないため、作り直してください。
+On multisite, there is one set of providers for the whole network (network option `wppack_monitoring_providers`), and the dashboard is in the network admin. Providers saved per site by an earlier version are not read; create them again.
 
-| メソッド | パス | 説明 |
+| Method | Path | Description |
 |---------|------|------|
-| GET | `/metrics` | メトリクスデータ取得（period パラメータ: 1–168 時間） |
-| POST | `/refresh` | メトリクスの強制更新 |
-| GET | `/providers` | プロバイダ一覧取得 |
-| POST | `/providers` | プロバイダ追加 |
-| PUT | `/providers` | プロバイダ更新（locked 不可） |
-| DELETE | `/providers` | プロバイダ削除（locked 不可） |
-| POST | `/sync-templates` | テンプレートからメトリクス定義を同期 |
+| GET | `/metrics` | Gets the metric data (period parameter: 1–168 hours) |
+| POST | `/refresh` | Forces a refresh of the metrics (same period parameter as `/metrics`) |
+| GET | `/providers` | Lists the providers |
+| POST | `/providers` | Adds a provider |
+| PUT | `/providers` | Updates a provider (not locked ones) |
+| DELETE | `/providers` | Deletes a provider (not locked ones) |
+| POST | `/providers/metrics` | Adds a metric to a provider (not locked ones) |
+| PUT | `/providers/metrics` | Updates a metric (not locked ones) |
+| DELETE | `/providers/metrics` | Deletes a metric (not locked ones) |
+| POST | `/sync-templates` | Syncs the metric definitions from the templates (locked providers are excluded) |
 
-## 設定
+`period` defaults to 3 hours.
 
-### IAM ポリシー（AWS CloudWatch）
+## Configuration
+
+### IAM policy (AWS CloudWatch)
 
 ```json
 {
@@ -144,25 +170,34 @@ src/Plugin/MonitoringPlugin/
 }
 ```
 
-`cloudwatch:GetMetricData` はリソースレベルの制限をサポートしないため、Resource は `"*"` にする必要があります。
+`cloudwatch:GetMetricData` does not support resource-level restrictions, so Resource must be `"*"`.
 
-### Cloudflare API トークン
+### Cloudflare API token
 
-1. Cloudflare ダッシュボードで **My Profile → API Tokens** に移動
-2. **Create Custom Token** を選択
-3. 権限を設定:
+1. In the Cloudflare dashboard, go to **My Profile → API Tokens**
+2. Select **Create Custom Token**
+3. Set the permissions:
    - Account — Account Analytics — Read
    - Zone — Analytics — Read
-4. Account Resources / Zone Resources を選択してトークンを作成
+4. Select the Account Resources / Zone Resources and create the token
 
-1つの API トークンを複数のプロバイダ（Zone アナリティクス、WAF 等）で共有できます。
+One API token can be shared by several providers (Zone analytics, WAF, etc.). Set the Hostname of a provider to limit it to the data of that host name (separate several with commas; wildcards are not supported).
 
-## Settings ページ
+## Admin page
 
-WordPress 管理画面のトップレベルメニュー「Monitoring」（position 90）から設定ページにアクセスできます。
+The page is under the top-level "Monitoring" menu (position 90) of the WordPress admin.
 
-- **ダッシュボード** タブ: メトリクスカードのリアルタイム表示
-- **設定** タブ: DataViews テーブルによるプロバイダ管理
-  - テンプレートからプロバイダを追加（AWS CloudWatch / Cloudflare でグループ化）
-  - DataForm による編集（認証情報、ディメンション、メトリクス）
-  - プラグイン管理プロバイダは読み取り専用表示
+- **Dashboard** tab: Shows the metric cards
+- **Settings** tab: Provider management with a DataViews table
+  - Add a provider from a template (grouped by AWS CloudWatch / Cloudflare)
+  - Edit with DataForm (credentials, dimensions, metrics)
+  - "Sync Templates" brings the metric definitions of the providers you added in line with the current templates
+  - Automatically detected providers are shown read-only
+
+When `wp_get_environment_type()` is `local`, sample providers with mock data are shown as well.
+
+## Related documentation
+
+- [Monitoring component](../ja/components/monitoring/README.md) (Japanese)
+- [CloudWatch Monitoring bridge](../ja/components/monitoring/cloudwatch-monitoring.md) (Japanese)
+- [Cloudflare Monitoring bridge](../ja/components/monitoring/cloudflare-monitoring.md) (Japanese)

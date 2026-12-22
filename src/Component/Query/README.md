@@ -149,4 +149,4 @@ $builder->setMaxResults(10)->setFirstResult(20);
 
 ## Documentation
 
-For details, see [docs/components/query/](../../../docs/components/query/).
+For details, see [docs/ja/components/query/](../../../docs/ja/components/query/) (Japanese).

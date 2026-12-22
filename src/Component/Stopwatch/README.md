@@ -75,7 +75,7 @@ $events = $stopwatch->getEvents();
 
 ## Further Reading
 
-See [docs/components/stopwatch/](../../../docs/components/stopwatch/) for the full reference and Debug toolbar integration.
+See [docs/ja/components/stopwatch/](../../../docs/ja/components/stopwatch/) (Japanese) for the full reference and Debug toolbar integration.
 
 ## License
 

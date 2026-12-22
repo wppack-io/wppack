@@ -94,7 +94,7 @@ final class DashboardHooks
 
 ## Documentation
 
-See [docs/components/dashboard-widget/](../../../docs/components/dashboard-widget/) for full documentation.
+See [docs/ja/components/dashboard-widget/](../../../docs/ja/components/dashboard-widget/) (Japanese) for full documentation.
 
 ## License
 

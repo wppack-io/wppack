@@ -12,7 +12,7 @@ composer require wppack/escaper
 
 ## Documentation
 
-See [docs/components/escaper/](../../../docs/components/escaper/) for full documentation.
+See [docs/ja/components/escaper/](../../../docs/ja/components/escaper/) (Japanese) for full documentation.
 
 ## License
 

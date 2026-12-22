@@ -175,7 +175,7 @@ try {
 
 ## Documentation
 
-For details, see [docs/components/http-client/](../../docs/components/http-client/).
+For details, see [docs/ja/components/http-client/](../../../docs/ja/components/http-client/) (Japanese).
 
 ## Resources
 

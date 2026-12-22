@@ -9,7 +9,7 @@ Rule-based role provisioning and blog membership management for WordPress.
 - Flexible condition engine with multiple operators
 - Dynamic role templates from user metadata
 - Multisite blog membership management
-- SSO login sync (re-evaluate rules on every login)
+- SSO login sync (re-evaluate rules when the IdP's attributes change)
 
 ## Installation
 
@@ -25,7 +25,7 @@ Settings are available in the WordPress admin under **Settings > Role Provisioni
 
 When "Sync on Login" is enabled, the following safeguards apply:
 
-- **Protected roles**: Users with protected roles (default: `administrator`) are never changed
+- **Protected roles**: Users with protected roles (`administrator`) are never changed. At present, changes to this setting on the settings page are not saved
 - **Manual change detection**: When a role is set by provisioning, it's recorded in `_wppack_provisioned_role` meta. If an admin manually changes the role, the mismatch prevents re-evaluation on next login
 - **First registration**: Only protected-role check applies; manual-change detection starts after the first provisioning
 
@@ -36,7 +36,7 @@ Rules are evaluated top-down. The first matching rule is applied.
 Each rule consists of:
 - **Conditions** (AND): All conditions must match
 - **Role**: WordPress role to assign (or `{{meta.<key>.<path>}}` template)
-- **Blog IDs**: Target sites (null = all sites, array = specific sites)
+- **Blog IDs**: Target sites (null = the site handling the registration or login, array = specific sites)
 
 ### Condition Fields
 
@@ -53,10 +53,10 @@ Each rule consists of:
 |----------|-------------|
 | `equals` | Exact match |
 | `not_equals` | Not equal |
-| `contains` | String contains / array includes |
+| `contains` | String contains (arrays are not supported) |
 | `starts_with` | Prefix match |
 | `ends_with` | Suffix match |
-| `matches` | Regex match |
+| `matches` | Regex match, with delimiters (e.g. `/@example\.com$/`) |
 | `exists` | Value exists (no value needed) |
 
 ### Hooks
@@ -64,7 +64,11 @@ Each rule consists of:
 | Timing | Hook | Purpose |
 |--------|------|---------|
 | New user | `user_register` | Initial role/blog assignment |
-| SSO login (existing) | `SamlUserUpdatedEvent` / `OAuthUserUpdatedEvent` | Role sync on login |
+| SSO login (existing) | `updated_user_meta` | Role sync when the SAML attributes / OAuth claims changed |
+
+## Documentation
+
+See [full documentation](../../../docs/plugins/role-provisioning-plugin.md) for details.
 
 ## License
 

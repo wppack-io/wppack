@@ -146,7 +146,7 @@ self::assertStringContainsString('Import complete', $buffer->getBuffer());
 
 ## Documentation
 
-See [docs/components/console/](../../../docs/components/console/) for details.
+See [docs/ja/components/console/](../../../docs/ja/components/console/) (Japanese) for details.
 
 ## License
 

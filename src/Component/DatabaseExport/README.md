@@ -62,7 +62,7 @@ $config = new ExportConfiguration(
 
 ## Further Reading
 
-See [docs/components/database-export/](../../../docs/components/database-export/) for the full reference, configuration guide, and extension points.
+See [docs/ja/components/database-export/](../../../docs/ja/components/database-export/) (Japanese) for the full reference, configuration guide, and extension points.
 
 ## License
 

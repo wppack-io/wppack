@@ -79,7 +79,7 @@ MySQL → PostgreSQL の主な変換:
 
 - [Database component](./README.md)
 - [Query translation deep-dive](./query-translation.md)
-- [src/Component/Database/Bridge/PostgreSQL/README.md](../../../src/Component/Database/Bridge/PostgreSQL/README.md) — 実装詳細
+- [src/Component/Database/Bridge/PostgreSQL/README.md](../../../../src/Component/Database/Bridge/PostgreSQL/README.md) — 実装詳細
 
 ## License
 

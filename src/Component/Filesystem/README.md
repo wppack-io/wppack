@@ -93,7 +93,7 @@ final class FilesystemHooks
 
 ## Documentation
 
-See [docs/components/filesystem/](../../../docs/components/filesystem/) for full documentation.
+See [docs/ja/components/filesystem/](../../../docs/ja/components/filesystem/) (Japanese) for full documentation.
 
 ## License
 

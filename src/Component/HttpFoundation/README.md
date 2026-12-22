@@ -113,4 +113,4 @@ Other components provide additional resolvers:
 
 ## Resources
 
-- [Documentation (Japanese)](../../../docs/components/http-foundation/README.md)
+- [Documentation (Japanese)](../../../docs/ja/components/http-foundation/README.md)

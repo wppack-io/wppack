@@ -1,11 +1,13 @@
-# アーキテクチャ
+# Architecture
 
-プロジェクト全体の設計思想と構造。
+English | [日本語](../ja/architecture/README.md)
 
-- [overview.md](./overview.md) - 関心ドメイン分類と設計原則
-- [monorepo.md](./monorepo.md) - モノレポ構造と開発フロー
-- [infrastructure.md](./infrastructure.md) - マルチクラウド対応・サーバーレス環境対応
-- [serverless.md](./serverless.md) - サーバレスアーキテクチャ（AWS フロー詳細）
-- [testing.md](./testing.md) - テスト戦略と実行方法
-- [attributes.md](./attributes.md) - PHP Attribute 一覧
-- [maintainer-notes.md](./maintainer-notes.md) - コンポーネント固有のメンテナ向け深掘りメモ (Database / Cache / Plugin Settings / CI matrix 等)
+The design and structure of the whole project.
+
+- [overview.md](./overview.md) - Concern-domain categories and design principles
+- [monorepo.md](./monorepo.md) - Monorepo structure and development flow
+- [infrastructure.md](./infrastructure.md) - Multi-cloud and serverless support
+- [serverless.md](./serverless.md) - Serverless architecture (AWS flows in detail)
+- [testing.md](./testing.md) - Testing strategy and how to run the tests
+- [attributes.md](./attributes.md) - List of PHP attributes
+- [maintainer-notes.md](../ja/architecture/maintainer-notes.md) (Japanese) - In-depth, component-specific notes for maintainers (Database / Cache / plugin settings / CI matrix, etc.)

@@ -40,7 +40,7 @@ $restRegistry->register($groupController);
 
 ## Documentation
 
-For details, see [docs/components/scim/](../../docs/components/scim/).
+For details, see [docs/ja/components/scim/](../../../docs/ja/components/scim/) (Japanese).
 
 ## Resources
 

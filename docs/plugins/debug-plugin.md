@@ -1,119 +1,139 @@
 # DebugPlugin
 
-WordPress の開発デバッグツールバーとプロファイラーを有効にするプラグイン。`wppack/debug` コンポーネントが提供するデータ収集・ツールバー描画・プロファイリング機能を、WordPress プラグインとしてブートストラップする薄いレイヤー。
+English | [日本語](../ja/plugins/debug-plugin.md)
 
-## 概要
+A plugin that enables a development debug toolbar and profiler for WordPress. It is a thin layer that bootstraps, as a WordPress plugin, the data collection, toolbar rendering and profiling of the `wppack/debug` component.
 
-DebugPlugin は `wppack/debug` の薄いラッパーです:
+## Overview
 
-- **データ収集**: `wppack/debug` の DataCollector 群がリクエスト・イベント・コンテナ等の情報を収集
-- **ツールバー描画**: `wppack/debug` の `ToolbarRenderer` / `ToolbarSubscriber` がページ下部にツールバーを出力
-- **プロファイリング**: `wppack/debug` の `Profiler` / `Profile` が実行時間を計測
-- **エラーハンドラ**: `ExceptionHandler` / `WpDieHandler` がエラーを整形表示
-- **リダイレクトハンドラ**: `RedirectHandler` が POST → redirect → GET フローでツールバー付き中間ページを表示
-- **致命的エラーハンドラ**: `FatalErrorHandler` が `fatal-error-handler.php` ドロップイン経由で致命的エラーを整形表示
-- **早期例外ハンドラ**: `ExceptionHandler`（軽量モード）が同ドロップイン経由で DI コンテナ起動前の未キャッチ例外を整形表示
-- **早期リダイレクトハンドラ**: `RedirectHandler`（軽量モード）が同ドロップイン経由で DI コンテナ起動前のリダイレクトもインターセプト
-- **DebugPlugin** はプラグインブートストラップ、`DebugConfig` のオーバーライド（`enabled: true`, `showToolbar: true`）、コンパイラーパス登録、ドロップイン管理を担当
+DebugPlugin is a thin wrapper of `wppack/debug`:
 
-## アーキテクチャ
+- **Data collection**: The DataCollectors of `wppack/debug` collect information on the request, events, the container and more
+- **Toolbar rendering**: `ToolbarRenderer` / `ToolbarSubscriber` of `wppack/debug` output the toolbar at the bottom of the page
+- **Profiling**: `Profiler` / `Profile` of `wppack/debug` measure execution times
+- **Error handlers**: `ExceptionHandler` / `WpDieHandler` display errors in a readable form
+- **Redirect handler**: `RedirectHandler` shows an intermediate page with the toolbar in POST → redirect → GET flows
+- **Fatal error handler**: `FatalErrorHandler` displays fatal errors in a readable form through the `fatal-error-handler.php` drop-in
+- **Early exception handler**: `ExceptionHandler` (lightweight mode) displays uncaught exceptions thrown before the DI container starts, through the same drop-in
+- **Early redirect handler**: `RedirectHandler` (lightweight mode) also intercepts redirects made before the DI container starts, through the same drop-in
+- **DebugPlugin** is responsible for the plugin bootstrap, the `DebugConfig` override (`enabled: true`, `showToolbar: true`), compiler pass registration, and drop-in management
 
-### パッケージ構成
+## Architecture
+
+### Packages
 
 ```
-wppack/debug            ← デバッグ基盤（DataCollector, Profiler, Toolbar, ErrorHandler, FatalErrorHandler, ExceptionHandler）
+wppack/debug            ← Debug foundation (DataCollector, Profiler, Toolbar, ErrorHandler, FatalErrorHandler, ExceptionHandler)
     ↑
-wppack/logger           ← PSR-3 ロガー（エラーハンドラのログ出力）
+wppack/logger           ← PSR-3 logger (log output of the error handlers)
     ↑
-wppack/debug-plugin     ← WordPress 統合（ブートストラップ, 設定, DI, ドロップイン管理）
+wppack/debug-plugin     ← WordPress integration (bootstrap, configuration, DI, drop-in management)
 ```
 
-### レイヤー構成
+### Layers
 
 ```
 src/Plugin/DebugPlugin/
-├── wppack-debug.php                              ← Bootstrap（Kernel::registerPlugin）
+├── wppack-debug.php                              ← Bootstrap (Kernel::registerPlugin)
 ├── src/
-│   ├── DebugPlugin.php                           ← PluginInterface 実装
+│   ├── DebugPlugin.php                           ← PluginInterface implementation
 │   └── DependencyInjection/
-│       └── DebugPluginServiceProvider.php         ← サービス登録
+│       └── DebugPluginServiceProvider.php         ← Service registration
 └── tests/
 ```
 
-## 依存パッケージ
+## Dependencies
 
-| パッケージ | 用途 |
+| Package | Purpose |
 |-----------|------|
-| wppack/debug | デバッグ基盤（DataCollector, Profiler, Toolbar, ErrorHandler） |
-| wppack/dependency-injection | DI コンテナ |
-| wppack/kernel | プラグインブートストラップ（PluginInterface） |
-| wppack/hook | WordPress フック統合 |
-| wppack/logger | PSR-3 ロガー（エラーハンドラのログ出力） |
-| wppack/stopwatch | コード実行時間の計測 |
-| wppack/templating | テンプレートエンジン（パネルレンダリング） |
+| wppack/debug | Debug foundation (DataCollector, Profiler, Toolbar, ErrorHandler) |
+| wppack/dependency-injection | DI container |
+| wppack/kernel | Plugin bootstrap (PluginInterface) |
+| wppack/hook | WordPress hook integration |
+| wppack/logger | PSR-3 logger (log output of the error handlers) |
+| wppack/stopwatch | Measures code execution time |
+| wppack/templating | Template engine (panel rendering) |
 
-## 名前空間
+## Namespace
 
 ```
 WPPack\Plugin\DebugPlugin\
 ```
 
-## 設定
+## Configuration
 
-`wp-config.php` で `WP_DEBUG` を `true` に設定してプラグインを有効化するだけで動作します。追加の設定は不要です。
+Set `WP_DEBUG` to `true` in `wp-config.php`, set the environment type to something other than `production`, and activate the plugin. If you do not specify the environment type, WordPress treats it as `production`, and neither the toolbar nor the error pages are shown.
 
 ```php
 // wp-config.php
 define('WP_DEBUG', true);
+define('WP_ENVIRONMENT_TYPE', 'local'); // or 'development' / 'staging'
 ```
 
-### Fatal Error Handler ドロップイン
+### Fatal error handler drop-in
 
-プラグイン有効化時に `fatal-error-handler.php` を `wp-content/` にコピーします。このドロップインは 3 つのサービスを早期登録します:
+When the plugin is activated, it installs `fatal-error-handler.php` in `wp-content/`. It creates a symbolic link, or copies the file where a link cannot be created. This drop-in registers three services early:
 
-1. **`ExceptionHandler`** — ドロップインロード時に `set_exception_handler()` で登録（DI 依存なしの軽量モード）。プラグインロード中、DI コンテナコンパイル中、`Kernel::boot()` 内部等で発生する未キャッチ例外をキャッチ。`DebugPlugin::boot()` 後は DI 依存注入済みの `ExceptionHandler` が上書きし、早期インスタンスは previous handler として保持される
-2. **`RedirectHandler`** — `wp_redirect` フィルタでリダイレクトをインターセプト（DI 依存なしの軽量モード、ツールバーなし）。`DebugPlugin::boot()` 後は DI 依存注入済みの `RedirectHandler` が上書き
-3. **`FatalErrorHandler`** — `WP_Fatal_Error_Handler` 実装として return。致命的な PHP エラー（`E_ERROR`, `E_PARSE` 等）をシャットダウン時にキャッチ
+1. **`ExceptionHandler`** — Registered with `set_exception_handler()` when the drop-in is loaded (a lightweight mode with no DI dependencies). It catches uncaught exceptions thrown while plugins are loading, while the DI container is compiled, inside `Kernel::boot()`, and so on. After `DebugPlugin::boot()`, the `ExceptionHandler` with its DI dependencies injected takes over, and the early instance is kept as the previous handler
+2. **`RedirectHandler`** — Intercepts redirects with the `wp_redirect` filter (a lightweight mode with no DI dependencies and no toolbar). After `DebugPlugin::boot()`, the `RedirectHandler` with its DI dependencies injected takes over
+3. **`FatalErrorHandler`** — Returned as the `WP_Fatal_Error_Handler` implementation. It catches fatal PHP errors (`E_ERROR`, `E_PARSE`, etc.) at shutdown
 
-両方とも `ErrorRenderer` による詳細なエラーページを表示します。
+`ExceptionHandler` and `FatalErrorHandler` display a detailed error page rendered by `ErrorRenderer`.
 
-プラグイン無効化時には、WPPack が設置したドロップインのみ削除します（シグネチャで判定）。
+At this stage the logged-in user cannot be determined yet, so the role is not checked: only the environment type and the IP (`127.0.0.1` / `::1`) decide whether anything is shown.
 
-### `WPPACK_DEBUG_ENABLED` キルスイッチ
+When the plugin is deactivated, only the drop-in installed by WPPack is removed (a symbolic link is identified by its target, a copy by its signature).
 
-サーバーレス環境等でドロップインファイルを削除できない場合は、`WPPACK_DEBUG_ENABLED` 定数で無効化できます:
+### `WPPACK_DEBUG_ENABLED` kill switch
+
+Where the drop-in file cannot be deleted, such as in a serverless environment, you can disable it with the `WPPACK_DEBUG_ENABLED` constant:
 
 ```php
 // wp-config.php
 define('WPPACK_DEBUG_ENABLED', false);
 ```
 
-| 状態 | 動作 |
+| State | Behavior |
 |------|------|
-| 未定義 + `WP_DEBUG=true` | 有効（カスタムハンドラ） |
-| 未定義 + `WP_DEBUG=false` | 無効（WordPress デフォルト） |
-| `= false` | 強制無効（ファイル削除不要のキルスイッチ） |
-| `= true` + `WP_DEBUG=true` | 有効 |
-| `= true` + `WP_DEBUG=false` | 無効（`WP_DEBUG` が優先） |
+| Undefined + `WP_DEBUG=true` | Enabled (custom handlers; nothing is shown when the environment type is `production`) |
+| Undefined + `WP_DEBUG=false` | Disabled (WordPress default) |
+| `= false` | Forced off (a kill switch that needs no file deletion; it stops only the drop-in, and the plugin keeps working) |
+| `= true` + `WP_DEBUG=true` | Enabled |
+| `= true` + `WP_DEBUG=false` | Disabled (`WP_DEBUG` takes precedence) |
 
-### セーフティガード
+### Safety guards
 
-以下の条件ではプラグインがロードされません:
+The plugin is not loaded when `WP_DEBUG` is `false`.
 
-- `WP_DEBUG` が `false`
+Even when it is loaded, neither the toolbar nor the error pages are shown if any of these applies:
 
-WordPress 7.2 以降、`wp-config.php` で `WP_DEBUG` を定義しない場合、環境タイプが `local` / `development`（または開発モードが有効）なら WordPress 本体が `WP_DEBUG` を `true` に定義します。そのため、これらの環境ではプラグインを有効化するだけでデバッグ機能が動きます（IP・ロールのホワイトリストは引き続き適用されます）。止めたい場合は `define('WP_DEBUG', false);` を明示してください。
-- `wp_get_environment_type()` が `'production'` を返す
-- リクエスト元 IP がホワイトリスト外
-- 現在のユーザーが許可されたロールを持っていない
+- `wp_get_environment_type()` returns `'production'`
+- The IP the request comes from is not on the whitelist
+- The current user does not have an allowed role
 
-ツールバーの表示条件（IP・ロール）は `DebugConfig` で制御されます。デフォルトでは localhost（`127.0.0.1` / `::1`）からの管理者アクセスのみ表示されます。
+The toolbar is also not shown for AJAX, WP-Cron and REST API requests.
 
-## 主要クラス
+Since WordPress 7.2, when `WP_DEBUG` is not defined in `wp-config.php`, WordPress itself defines `WP_DEBUG` as `true` if the environment type is `local` / `development` (or a development mode is set). With the environment type `local` / `development`, activating the plugin is therefore enough for the debug features to work (the IP and role whitelists still apply). To turn them off, set `define('WP_DEBUG', false);` explicitly.
+
+`DebugConfig` controls when the toolbar is shown (IP and role). By default, it is shown only for administrator access from localhost (`127.0.0.1` / `::1`). Where `REMOTE_ADDR` is another IP, such as behind Docker or a proxy, register `DebugConfig` again in `register()` of your own plugin (the definition of a plugin registered after DebugPlugin is the one used):
+
+```php
+use WPPack\Component\Debug\DebugConfig;
+
+$builder->register(DebugConfig::class)
+    ->setArgument('$enabled', true)
+    ->setArgument('$showToolbar', true)
+    ->setArgument('$ipWhitelist', ['127.0.0.1', '::1', '172.18.0.1'])
+    ->setArgument('$roleWhitelist', ['administrator']);
+```
+
+The IP whitelist of the drop-in is fixed; this setting has no effect on it.
+
+## Main classes
 
 ### DebugPlugin
 
-`PluginInterface` 実装。`Kernel::registerPlugin()` で登録される。
+Implementation of `PluginInterface`. It is registered with `Kernel::registerPlugin()`.
 
 ```php
 namespace WPPack\Plugin\DebugPlugin;
@@ -128,37 +148,37 @@ final class DebugPlugin extends AbstractPlugin
 }
 ```
 
-#### コンパイラーパス
+#### Compiler passes
 
-`getCompilerPasses()` は以下のパスを登録します:
+`getCompilerPasses()` adds these passes:
 
-| パス | 説明 |
+| Pass | Description |
 |-----|------|
-| `RegisterLoggerPass` | ロガーチャンネルの登録 |
-| `RegisterDataCollectorsPass` | `#[AsDataCollector]` アトリビュート付きクラスの自動検出・登録 |
-| `RegisterPanelRenderersPass` | `#[AsPanelRenderer]` アトリビュート付きクラスの自動検出・登録 |
-| `RegisterHookSubscribersPass` | `hook.subscriber` タグ付きサービスの登録 |
-| `InjectContainerSnapshotPass` | コンパイル時のコンテナ状態を `ContainerDataCollector` に注入 |
+| `RegisterLoggerPass` | Registers the logger channels |
+| `RegisterDataCollectorsPass` | Registers, among the services in the container, those with `#[AsDataCollector]` or the `debug.data_collector` tag |
+| `RegisterPanelRenderersPass` | Registers, among the services in the container, those with `#[AsPanelRenderer]` or the `debug.panel_renderer` tag |
+| `RegisterHookSubscribersPass` | Registers services tagged `hook.subscriber` |
+| `InjectContainerSnapshotPass` | Injects the state of the container at compile time into `ContainerDataCollector` |
 
 #### boot()
 
-`boot()` で以下のサービスを起動します:
+`boot()` starts these services:
 
-- `ToolbarSubscriber::register()` — `wp_footer` / `admin_footer` フックでツールバーを出力
-- `RedirectHandler::register()` — `wp_redirect` フィルタでリダイレクトをインターセプトし中間ページを表示
-- `ExceptionHandler::register()` — `set_exception_handler()` で例外を整形表示
-- `WpDieHandler::register()` — `wp_die_handler` フィルタでエラーを整形表示
+- `ToolbarSubscriber::register()` — outputs the toolbar on the `wp_footer` / `admin_footer` hooks
+- `RedirectHandler::register()` — intercepts redirects with the `wp_redirect` filter and shows an intermediate page
+- `ExceptionHandler::register()` — displays exceptions in a readable form with `set_exception_handler()`
+- `WpDieHandler::register()` — displays errors in a readable form with the `wp_die_handler` / `wp_die_ajax_handler` / `wp_die_json_handler` filters
 
 #### onActivate() / onDeactivate()
 
-`fatal-error-handler.php` ドロップインのライフサイクル管理:
+Life cycle of the `fatal-error-handler.php` drop-in:
 
-- **`onActivate()`**: `wp-content/fatal-error-handler.php` が未存在かつ書き込み可能な場合、`wppack/debug` の `drop-in/fatal-error-handler.php` をコピー
-- **`onDeactivate()`**: シグネチャ（`WPPack Fatal Error Handler Drop-in`）を確認し、WPPack 製のドロップインのみ削除
+- **`onActivate()`**: If `wp-content/fatal-error-handler.php` does not exist and the directory is writable, creates a symbolic link to `drop-in/fatal-error-handler.php` of `wppack/debug` (copies the file if that fails)
+- **`onDeactivate()`**: Checks the link target or the signature (`WPPack Fatal Error Handler Drop-in`) and removes only the drop-in made by WPPack
 
 ### DependencyInjection\DebugPluginServiceProvider
 
-DI サービスプロバイダ。
+DI service provider.
 
 ```php
 namespace WPPack\Plugin\DebugPlugin\DependencyInjection;
@@ -169,30 +189,53 @@ final class DebugPluginServiceProvider implements ServiceProviderInterface
 }
 ```
 
-主な処理:
+What it does:
 
-1. `LoggerServiceProvider` を登録（未登録の場合）
-2. `DebugServiceProvider` を登録（DataCollector 群、Profiler、Toolbar、ErrorHandler）
-3. `logger.debug` チャンネルを登録（未登録の場合）
-4. `DebugConfig` を `enabled: true`, `showToolbar: true` でオーバーライド
+1. Registers `LoggerServiceProvider` (if not registered yet)
+2. Registers `DebugServiceProvider` (DataCollectors, Profiler, Toolbar, ErrorHandler)
+3. Registers the `logger.debug` channel (if not registered yet)
+4. Overrides `DebugConfig` with `enabled: true`, `showToolbar: true`
 
-## データ収集パネル
+## Data collection panels
 
-`wppack/debug` が提供する標準 DataCollector:
+The standard DataCollectors provided by `wppack/debug`:
 
-| パネル | 説明 |
+| Panel | Description |
 |-------|------|
-| `request` | リクエスト/レスポンス情報（メソッド、URL、ヘッダー、パラメータ） |
-| `event` | WordPress フックの発火状況と実行時間 |
-| `container` | DI コンテナのサービス一覧、コンパイラーパス、タグ |
-| `http_client` | HTTP API 呼び出しの記録（URL、ステータス、時間） |
-| `wordpress` | WordPress バージョン、環境、PHP 情報 |
-| `environment` | メモリ使用量、実行時間 |
-| `debug_bar_panel` | Debug Bar プラグイン互換パネル（有効時のみ表示） |
+| `wordpress` | WordPress version, environment type, multisite, debug constants |
+| `plugin` | Active plugins |
+| `theme` | Active theme |
+| `request` | Request/response information (method, URL, headers, parameters) |
+| `router` | Matched rewrite rule, template, query variables |
+| `rest` | REST API endpoints |
+| `ajax` | WordPress AJAX |
+| `http_client` | HTTP API calls (URL, status, time) |
+| `wp_error` | `WP_Error`s that occurred |
+| `stopwatch` | Times of the WordPress life cycle and of Stopwatch measurements |
+| `memory` | Memory usage |
+| `database` | List of queries, duplicates, slow queries |
+| `cache` | Hit rate of the object cache |
+| `event` | WordPress hooks fired and their execution time |
+| `security` | Current user, roles, capabilities |
+| `logger` | Logs, PHP errors, deprecation warnings |
+| `container` | Services, compiler passes and tags of the DI container |
+| `asset` | Scripts and stylesheets |
+| `widget` | Widgets |
+| `shortcode` | Shortcodes |
+| `admin` | Admin pages |
+| `mail` | Mail sent with `wp_mail()` |
+| `scheduler` | WP-Cron and Action Scheduler tasks |
+| `translation` | Loaded translations and untranslated strings |
+| `feed` | Feeds |
+| `environment` | PHP version, extensions and ini settings, OPcache, server, runtime environment (Lambda, ECS, Docker, etc.) |
+| `dump` | Output of `dump()` |
+| `debug_bar_panel` | Panel compatible with the Debug Bar plugin (shown only when it is active) |
 
-### カスタム DataCollector の追加
+In addition, the `performance` panel, which has no collector of its own, shows a summary of the results of the other panels. For details of each collector, see the [list of data collectors](../ja/components/debug/collectors.md) (Japanese).
 
-`#[AsDataCollector]` アトリビュートを付けたクラスを作成するだけで自動検出されます:
+### Adding a custom DataCollector
+
+Create a class with the `#[AsDataCollector]` attribute and register it as a service in `register()` of your own plugin, and it appears in the toolbar:
 
 ```php
 use WPPack\Component\Debug\Attribute\AsDataCollector;
@@ -211,4 +254,7 @@ final class MyDataCollector extends AbstractDataCollector
 
     public function getIndicatorValue(): string { return '42'; }
 }
+
+// Register it in register(ContainerBuilder $builder) of your own plugin
+$builder->register(MyDataCollector::class);
 ```

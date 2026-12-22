@@ -149,6 +149,6 @@ $handler->addProcessor(new MaintenanceProcessor(), priority: 1);
 
 ## 関連ドキュメント
 
-- [API リファレンス](../../src/Component/Handler/docs/API.md)
-- [名前空間実行モデル](../../src/Component/Handler/docs/NAMESPACE_EXECUTION.md)
-- [テスト](../../src/Component/Handler/docs/TESTING.md)
+- [API リファレンス](../../../../src/Component/Handler/docs/API.md)
+- [名前空間実行モデル](../../../../src/Component/Handler/docs/NAMESPACE_EXECUTION.md)
+- [テスト](../../../../src/Component/Handler/docs/TESTING.md)

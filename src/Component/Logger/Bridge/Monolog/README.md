@@ -39,7 +39,7 @@ $logger->info('Hello {name}', ['name' => 'World']);
 
 ## Documentation
 
-See [docs/components/logger/monolog-logger.md](../../../../docs/components/logger/monolog-logger.md) for details.
+See [docs/ja/components/logger/monolog-logger.md](../../../../../docs/ja/components/logger/monolog-logger.md) (Japanese) for details.
 
 ## Resources
 

@@ -9,9 +9,9 @@ SAML 2.0 SP（Service Provider）認証ブリッジ
 | パッケージ名 | `wppack/saml-security` |
 | 名前空間 | `WPPack\Component\Security\Bridge\SAML\` |
 | レイヤー | Abstraction（Bridge） |
-| 依存 | `wppack/security`, `onelogin/php-saml` |
+| 依存 | `wppack/security`, `litesaml/lightsaml` |
 
-外部 IdP（Okta, Azure AD, Google Workspace 等）による SAML 2.0 SSO 認証を WPPack Security コンポーネントに統合する Bridge パッケージです。`onelogin/php-saml` をラップし、WordPress の認証フローに組み込みます。
+外部 IdP（Okta, Azure AD, Google Workspace 等）による SAML 2.0 SSO 認証を WPPack Security コンポーネントに統合する Bridge パッケージです。`litesaml/lightsaml` をラップし、WordPress の認証フローに組み込みます。
 
 ## インストール
 
@@ -32,7 +32,7 @@ $idpSettings = new IdpSettings(
     entityId: 'https://idp.example.com/metadata',
     ssoUrl: 'https://idp.example.com/sso',
     sloUrl: 'https://idp.example.com/slo',          // Single Logout URL（省略可）
-    x509Cert: '-----BEGIN CERTIFICATE-----...-----END CERTIFICATE-----',
+    x509Cert: 'MIIC...',
 );
 ```
 
@@ -41,7 +41,7 @@ $idpSettings = new IdpSettings(
 | `entityId` | `string` | IdP のエンティティ ID |
 | `ssoUrl` | `string` | SSO エンドポイント URL |
 | `sloUrl` | `?string` | SLO エンドポイント URL |
-| `x509Cert` | `string` | IdP の X.509 証明書 |
+| `x509Cert` | `string` | IdP の X.509 証明書。PEM の `BEGIN` / `END` 行を除いた Base64 本文だけを渡します（いまの実装は PEM のままだと読み込めません） |
 
 ### SP 設定 (SpSettings)
 
@@ -130,7 +130,7 @@ $xml = $exporter->toXml();
 $exporter->exportToFile('/path/to/sp-metadata.xml');
 ```
 
-`toXml()` は `onelogin/php-saml` の `Settings::getSPMetadata()` を使用して、`SamlConfiguration` に基づいた SP メタデータ XML を生成します。生成された XML はバリデーション済みです。
+`toXml()` は `litesaml/lightsaml` のメタデータモデルを使用して、`SamlConfiguration` に基づいた SP メタデータ XML を生成します。
 
 `exportToFile()` はファイル書き出しに失敗した場合 `RuntimeException` をスローします。
 
@@ -148,7 +148,7 @@ SamlEntryPoint::start()
 SamlAuthenticator::supports() → true
     ↓
 SamlAuthenticator::authenticate()
-    ↓ onelogin/php-saml で検証
+    ↓ litesaml/lightsaml で検証
     ↓ SamlResponseReceivedEvent ディスパッチ
     ↓ SamlUserResolver でユーザー解決
 SelfValidatingPassport を返却
@@ -187,10 +187,10 @@ $authenticator = new SamlAuthenticator(
 ```
 
 - `supports()`: POST リクエストかつ `SAMLResponse` パラメータが存在し、パスが `acsPath` に一致する場合に `true`
-- `authenticate()`: `onelogin/php-saml` で SAMLResponse を検証し、`SelfValidatingPassport` を返却
+- `authenticate()`: `litesaml/lightsaml` で SAMLResponse を検証し、`SelfValidatingPassport` を返却
 - `createToken()`: `PostAuthenticationToken` を生成（マルチサイトではブログ ID を付与）
 - `onAuthenticationSuccess()`: 既存セッションクリア後に `wp_set_auth_cookie()` でセッションを確立し、同一オリジンの `RelayState` にリダイレクト
-- `onAuthenticationFailure()`: `wp-login.php?saml_error=1` にリダイレクト（エラー詳細はフック経由でのみ通知）
+- `onAuthenticationFailure()`: `wp-login.php?saml_error=true` にリダイレクト（エラー詳細はフック経由でのみ通知）
 
 ### SamlEntryPoint
 
@@ -767,7 +767,7 @@ add_action('wppack_saml_authentication_error', function (array $errors, ?string 
 
 ### 必須
 - **wppack/security** — Security コンポーネント（`AuthenticatorInterface`, `Passport`, `Badge` 等）
-- **onelogin/php-saml** ^4.0 — SAML 2.0 プロトコル処理
+- **litesaml/lightsaml** ^4.0 — SAML 2.0 プロトコル処理
 
 ### 推奨
 - **wppack/event-dispatcher** — `SamlResponseReceivedEvent` のディスパッチ

@@ -65,7 +65,7 @@ final class TransientHooks
 
 ## Documentation
 
-See [docs/components/transient/](../../../docs/components/transient/) for full documentation.
+See [docs/ja/components/transient/](../../../docs/ja/components/transient/) (Japanese) for full documentation.
 
 ## License
 

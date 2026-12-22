@@ -86,11 +86,11 @@ Key classes:
 - `Storage\StorageConfiguration` - Storage connection configuration value object
 - `Storage\UrlResolver` - Resolves storage keys to CDN or public URLs
 
-See [Storage Integration documentation](../../docs/components/media/storage.md) for details.
+See [Storage Integration documentation](../../../docs/ja/components/media/storage.md) (Japanese) for details.
 
 ## Documentation
 
-See [docs/components/media/](../../docs/components/media/) for full documentation.
+See [docs/ja/components/media/](../../../docs/ja/components/media/) (Japanese) for full documentation.
 
 ## License
 

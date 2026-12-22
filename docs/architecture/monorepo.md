@@ -1,10 +1,12 @@
-# モノレポ構造
+# Monorepo Structure
 
-## 概要
+English | [日本語](../ja/architecture/monorepo.md)
 
-WPPack はモノレポで管理され、splitsh-lite を使って各パッケージを個別リポジトリに分割公開します。開発はモノレポで行い、ユーザーは Composer で個別パッケージをインストールします。
+## Overview
 
-## ディレクトリ構成
+WPPack is managed as a monorepo. Each package is split with splitsh-lite and published as an individual read-only repository. Development happens in the monorepo, and users install individual packages with Composer.
+
+## Directory Layout
 
 ```
 wppack/
@@ -12,7 +14,13 @@ wppack/
 │   ├── Component/
 │   │   ├── Messenger/
 │   │   │   ├── composer.json
-│   │   │   └── src/
+│   │   │   ├── src/
+│   │   │   ├── tests/
+│   │   │   └── Bridge/            # implementations per external service or library
+│   │   │       └── Sqs/           # a separate package (wppack/sqs-messenger)
+│   │   │           ├── composer.json
+│   │   │           ├── src/
+│   │   │           └── tests/
 │   │   ├── Scheduler/
 │   │   │   ├── composer.json
 │   │   │   └── src/
@@ -20,110 +28,116 @@ wppack/
 │   │   │   ├── composer.json
 │   │   │   └── src/
 │   │   └── ...
-│   └── Plugin/
-│       ├── EventBridgeSchedulerPlugin/
-│       │   ├── composer.json
-│       │   └── src/
-│       ├── S3StoragePlugin/
-│       │   ├── composer.json
-│       │   └── src/
-│       └── ...
-├── tests/
-├── docs/
-├── composer.json          # ルート composer.json
+│   ├── Plugin/                    # WordPress plugins
+│   │   ├── AmazonMailerPlugin/
+│   │   │   ├── composer.json
+│   │   │   ├── wppack-amazon-mailer.php   # main plugin file
+│   │   │   ├── src/
+│   │   │   └── tests/
+│   │   ├── S3StoragePlugin/
+│   │   └── ...
+│   └── MuPlugin/                  # must-use plugins
+│       ├── Lambda/
+│       ├── MultisiteUrlFixer/
+│       └── ThemeDirectory/
+├── tests/                         # shared bootstrap and test support
+│                                  # (the tests themselves are in each package's tests/)
+├── docs/                          # English documentation
+│   ├── README.md
+│   ├── architecture/
+│   ├── components/README.md       # component catalogue (individual pages are Japanese only)
+│   ├── guides/
+│   ├── plugins/
+│   └── ja/                        # Japanese documentation
+│       ├── README.md
+│       ├── architecture/
+│       ├── components/            # details of every component
+│       ├── guides/
+│       ├── plugins/
+│       └── wordpress/             # WordPress core specifications (Japanese only)
+├── bin/                           # scripts for test services and updating translations
+├── docker/                        # Dockerfiles and settings for test services
+├── web/                           # WordPress for local development
+├── composer.json                  # root composer.json
+├── package.json                   # build of the admin scripts (npm workspaces)
 ├── .github/
 │   └── workflows/
-│       └── split.yml      # 分割公開ワークフロー
+│       ├── ci.yml                 # PHPStan, code style, tests
+│       └── verify-lockfile.yml    # verifies actions.lock
 └── ...
 ```
 
-## splitsh-lite による分割公開
+English and Japanese documents share the same relative path (`docs/plugins/x.md` and `docs/ja/plugins/x.md`).
 
-### 仕組み
+## Split Publishing with splitsh-lite
 
-splitsh-lite はモノレポの特定ディレクトリを、独立した Git リポジトリとして分割公開するツールです。Git の `filter-branch` よりも高速に動作します。
+### How It Works
+
+splitsh-lite is a tool that publishes specific directories of a monorepo as independent Git repositories. It is faster than Git's `filter-branch`.
 
 ```
-モノレポ (wppack/wppack)
+Monorepo (wppack-io/wppack)
   ├── src/Component/Messenger/  →  wppack/messenger
   ├── src/Component/Scheduler/  →  wppack/scheduler
-  ├── src/Plugin/EventBridgeSchedulerPlugin/  →  wppack/eventbridge-scheduler-plugin
+  ├── src/Component/Messenger/Bridge/Sqs/  →  wppack/sqs-messenger
+  ├── src/Plugin/S3StoragePlugin/  →  wppack/s3-storage-plugin
   └── ...
 ```
 
-### GitHub Actions split.yml
+The split repositories are read-only. Send pull requests to the monorepo ([wppack-io/wppack](https://github.com/wppack-io/wppack)).
 
-`split.yml` は、`main` ブランチやタグのプッシュ時に各パッケージを分割公開します。
+> [!NOTE]
+> This repository does not yet contain a workflow that automates the split (`.github/workflows/` holds `ci.yml` and `verify-lockfile.yml`).
 
-```yaml
-# 概要（簡略化）
-on:
-  push:
-    branches: [main]
-    tags: ['v*']
+## Composer Configuration
 
-jobs:
-  split:
-    strategy:
-      matrix:
-        package:
-          - { local: 'src/Component/Messenger', remote: 'wppack/messenger' }
-          - { local: 'src/Component/Scheduler', remote: 'wppack/scheduler' }
-          - { local: 'src/Plugin/EventBridgeSchedulerPlugin', remote: 'wppack/eventbridge-scheduler-plugin' }
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      # splitsh-lite で分割・プッシュ
-      # タグ push 時はタグも同期
-```
+### Root composer.json
 
-## Composer 設定
-
-### ルート composer.json
-
-ルートの `composer.json` は開発用です。`replace` セクションにより、モノレポ内での開発時にパッケージの重複インストールを防ぎます。
+The root `composer.json` gathers the autoload rules of all packages and the development dependencies (excerpt below). Its `replace` section prevents packages from being installed twice during development in the monorepo.
 
 ```json
 {
     "name": "wppack/wppack",
-    "type": "project",
+    "type": "library",
     "require": {
-        "php": ">=8.2"
+        "php": "^8.2"
     },
     "autoload": {
         "psr-4": {
             "WPPack\\Component\\Messenger\\": "src/Component/Messenger/src/",
             "WPPack\\Component\\Scheduler\\": "src/Component/Scheduler/src/",
-            "WPPack\\Plugin\\EventBridgeSchedulerPlugin\\": "src/Plugin/EventBridgeSchedulerPlugin/src/"
+            "WPPack\\Plugin\\S3StoragePlugin\\": "src/Plugin/S3StoragePlugin/src/"
         }
     },
     "replace": {
         "wppack/messenger": "self.version",
         "wppack/scheduler": "self.version",
-        "wppack/eventbridge-scheduler-plugin": "self.version"
+        "wppack/s3-storage-plugin": "self.version"
     }
 }
 ```
 
-### replace セクションの役割
+### The Role of the replace Section
 
-`replace` は Composer に「このパッケージはルートが提供する」と伝えます。これにより:
+`replace` tells Composer that the root provides these packages. As a result:
 
-- モノレポ内で `composer require wppack/messenger` が不要になる
-- パッケージ間の依存（例: `scheduler` → `messenger`）がルートの autoload で解決される
-- 開発時はモノレポ内のソースが直接使われる
+- `composer require wppack/messenger` is unnecessary inside the monorepo
+- Dependencies between packages (e.g. `scheduler` → `messenger`) are resolved by the root autoload
+- The sources in the monorepo are used directly during development
 
-### 各パッケージの composer.json
+### composer.json of Each Package
 
-各パッケージの `composer.json` は、分割公開後にユーザーが使う設定です。
+The `composer.json` of each package is what users consume after the split.
 
 ```json
 {
     "name": "wppack/messenger",
     "type": "library",
     "require": {
-        "php": ">=8.2"
+        "php": "^8.2",
+        "psr/log": "^3.0",
+        "wppack/serializer": "^1.0",
+        "wppack/site": "^1.0"
     },
     "autoload": {
         "psr-4": {
@@ -133,54 +147,55 @@ jobs:
 }
 ```
 
-## パッケージ間の依存ルール
+## Dependency Rules Between Packages
 
-1. **レイヤー制約**: 上位レイヤーから下位レイヤーへの依存のみ許可
-2. **循環禁止**: 相互依存・循環依存は禁止
-3. **明示的依存**: `composer.json` の `require` に依存先を明記
-4. **最小依存**: 必要最小限のパッケージにのみ依存する
+1. **No cycles**: mutual and circular dependencies are forbidden
+2. **Categories are not layers**: a package may depend on another category where it makes sense semantically ([Dependency Rules](./overview.md#dependency-rules))
+3. **Explicit dependencies**: list every dependency in `require` of `composer.json`
+4. **Minimal dependencies**: depend only on the packages you really need
 
 ```
-wppack/eventbridge-scheduler-plugin
+wppack/eventbridge-scheduler
     ↓ requires
 wppack/scheduler
     ↓ requires
 wppack/messenger
 ```
 
-## 開発フロー
+## Development Flow
 
-### ブランチ戦略
+### Branch Strategy
 
-- `main`: 安定版。splitsh-lite による分割公開のソース
-- `feature/*`: 機能開発ブランチ
-- `fix/*`: バグ修正ブランチ
+`1.x` is the only long-lived branch. Create a working branch from `1.x` and target `1.x` with your pull request.
 
-### 開発の流れ
+### Development Steps
 
 ```
-1. feature/* ブランチを作成
-2. モノレポ内で開発・テスト
-3. PR を作成、CI でテスト・静的解析
-4. main にマージ
-5. split.yml が自動で各パッケージリポジトリに分割公開
+1. Create a working branch from 1.x
+2. Develop and test in the monorepo
+3. Open a PR; CI runs the tests and static analysis
+4. Merge into 1.x
 ```
 
-### テスト
+### Tests
 
 ```bash
-# 全パッケージのテストを実行
+# Run the tests of all packages
 vendor/bin/phpunit
 
-# 静的解析
+# Static analysis (level 8)
 vendor/bin/phpstan analyse
 
-# コードスタイルチェック
+# Code style check
 vendor/bin/php-cs-fixer fix --dry-run --diff
 ```
 
-### リリース
+### Releases
 
-1. `main` ブランチでバージョンタグを作成（例: `v1.0.0`）
-2. `split.yml` がタグを各パッケージリポジトリに同期
-3. Packagist が自動的に新バージョンを検出
+No stable version has been released yet. The release steps are:
+
+1. Create a signed tag in the form `vX.Y.Z` on the `1.x` branch (e.g. `v1.0.0`). New features raise the minor version; fix-only releases raise the patch version
+2. Apply the same tag to each package repository
+3. Packagist detects the new version automatically
+
+Published tags are never moved or deleted. If a release is wrong, publish a newer version.

@@ -431,7 +431,7 @@ $scheduler->schedule(
 ```php
 use WPPack\Component\Scheduler\Bridge\EventBridge\Interceptor\WpCronInterceptor;
 
-// EventBridgeSchedulerPlugin が自動的に register() を呼ぶ
+// 自動では登録されないので、register() を自分で呼ぶ
 $interceptor = new WpCronInterceptor(
     scheduler: $eventBridgeScheduler,
     scheduleFactory: new EventBridgeScheduleFactory(),
@@ -574,7 +574,7 @@ $synced = $wpCronInterceptor->synchronize();
 $synced = $asInterceptor->synchronize();
 ```
 
-`synchronize()` は per-event で `try/catch` を行い、個別のイベントが失敗しても残りの同期を継続します。プラグインの有効化時や WP-CLI コマンド（`wp wppack scheduler sync`）で実行することを想定しています。
+`synchronize()` は per-event で `try/catch` を行い、個別のイベントが失敗しても残りの同期を継続します。プラグインの有効化時や、自作の WP-CLI コマンドから呼び出してください。
 
 ### LoggerInterface の注入
 

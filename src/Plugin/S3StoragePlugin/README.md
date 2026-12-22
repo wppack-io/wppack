@@ -2,7 +2,7 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=s3_storage_plugin)](https://codecov.io/github/wppack-io/wppack)
 
-WordPress plugin for S3-based media storage. A thin S3-specific layer that provides browser-direct S3 uploads via pre-signed URLs, synchronous attachment registration, and S3 event-driven asynchronous attachment registration.
+WordPress plugin for S3-based media storage. A thin S3-specific layer that provides browser-direct S3 uploads via signed POST forms, synchronous attachment registration, and attachment registration from S3 events.
 
 ## Architecture
 
@@ -23,7 +23,7 @@ composer require wppack/s3-storage-plugin
 
 - PHP 8.2+
 - WordPress 7.2 or higher
-- AWS account with S3 and SQS
+- AWS account with S3 (and SQS to process S3 events)
 
 ## Features
 
@@ -57,13 +57,13 @@ const response = await fetch('/wp-json/wppack/v1/s3/presigned-url', {
     }),
 });
 
-const { url, key, method, fields } = await response.json();
+const { url, key, fields } = await response.json();
 
 // 2. Upload directly to S3: every field, then the file as "file"
 const form = new FormData();
 Object.entries(fields).forEach(([name, value]) => form.append(name, value));
 form.append('file', file);
-await fetch(url, { method, body: form }); // method is "POST" for S3
+await fetch(url, { method: 'POST', body: form });
 
 // 3. Register attachment synchronously
 const regResponse = await fetch('/wp-json/wppack/v1/s3/register-attachment', {
@@ -80,36 +80,29 @@ const attachment = await regResponse.json();
 
 ### Malware Scan (Amazon GuardDuty Malware Protection for S3)
 
-Off by default. When enabled (Settings → Storage, or `WPPACK_STORAGE_MALWARE_SCAN=true`), a direct upload is registered as an attachment only once GuardDuty has tagged it `GuardDutyMalwareScanStatus=NO_THREATS_FOUND`. While the scan is pending the registration endpoint answers `202`; infected files are quarantined or deleted. See the [full documentation](../../docs/plugins/s3-storage-plugin.md) for the bucket policy and EventBridge setup.
+Off by default. When enabled (Settings → Storage, or `WPPACK_STORAGE_MALWARE_SCAN=true`), a direct upload is registered as an attachment only once GuardDuty has tagged it `GuardDutyMalwareScanStatus=NO_THREATS_FOUND`. While the scan is pending the registration endpoint answers `202`; infected files are quarantined or deleted. See the [full documentation](../../../docs/plugins/s3-storage-plugin.md) for the bucket policy and EventBridge setup.
 
 ### S3 Event Handling
 
-S3 object creation events are processed via SQS/Lambda:
+The plugin does not read from SQS itself. A consumer you provide (Lambda, etc.) turns S3 Event Notifications into messages and dispatches them; see [Registration via S3 events](../../../docs/plugins/s3-storage-plugin.md#registration-via-s3-events) for an example:
 
-1. S3 Event Notification triggers SQS message
+1. `S3EventNormalizer::normalize()` parses the notification into messages for the `MessageBus`
 2. `S3ObjectCreatedHandler` delegates to `AttachmentRegistrar`
 3. `AttachmentRegistrar` detects duplicates (idempotent) and skips resized images
-4. `GenerateThumbnailsHandler` generates thumbnails asynchronously
+4. `GenerateThumbnailsHandler` generates thumbnails
+5. `S3ObjectRemovedHandler` deletes the attachment of a removed object
 
 If a browser-direct upload has already registered the attachment, the S3 event is idempotently skipped via `_wp_attached_file` meta lookup.
 
 ### Multisite Support
 
-Multisite environments are automatically detected. `AttachmentRegistrar` parses `/sites/{blog_id}/` from S3 keys and uses `switch_to_blog()` to register attachments in the correct blog context.
-
-### WP-CLI
-
-```bash
-wp media:migrate-storage              # Migrate local files to S3
-wp media:migrate-storage --dry-run    # Preview migration
-wp media:migrate-storage --batch-size=100
-```
+Multisite environments are automatically detected. `AttachmentRegistrar` parses `sites/{blog_id}/` after the uploads path from S3 keys and uses `switch_to_blog()` to register attachments in the correct blog context.
 
 ## Configuration
 
 ### Settings UI
 
-Configure via Settings → Storage in WordPress admin. Supports multiple storage providers (S3, Azure, GCS, Local) with a primary storage selector and CDN URL per storage.
+Configure via Settings → Storage in WordPress admin. Storages have a CDN URL each, and one is the primary. The page also lists Azure, GCS and Local storages, but uploads work only with an S3 storage as the primary.
 
 ### Environment Variable / Constant
 
@@ -119,7 +112,7 @@ Set `STORAGE_DSN` as an environment variable or PHP constant:
 # DSN format: s3://accessKey:secretKey@bucket?region=region
 STORAGE_DSN=s3://AKIAIOSFODNN7EXAMPLE:secretKey@my-bucket?region=ap-northeast-1
 
-# Uploads path prefix (optional, defaults to wp-content/uploads)
+# Uploads path prefix (optional, defaults to wp-content/uploads; read only together with STORAGE_DSN)
 WPPACK_STORAGE_UPLOADS_PATH=wp-content/uploads
 ```
 
@@ -129,7 +122,7 @@ When using IAM roles, credentials can be omitted:
 STORAGE_DSN=s3://my-bucket?region=ap-northeast-1
 ```
 
-Environment variables take precedence over wp_options settings.
+Constants and environment variables take precedence over the saved settings. There is no CDN URL option for `STORAGE_DSN`.
 
 ### S3 CORS Configuration
 
@@ -139,7 +132,7 @@ Browser-direct uploads require CORS configuration on the S3 bucket:
 [
     {
         "AllowedOrigins": ["https://example.com"],
-        "AllowedMethods": ["PUT"],
+        "AllowedMethods": ["POST"],
         "AllowedHeaders": ["Content-Type"],
         "MaxAgeSeconds": 3600
     }
@@ -152,7 +145,7 @@ aws s3api put-bucket-cors --bucket my-wordpress-media --cors-configuration file:
 
 ## Documentation
 
-See [full documentation](../../docs/plugins/s3-storage-plugin.md) for details.
+See [full documentation](../../../docs/plugins/s3-storage-plugin.md) for details.
 
 ## License
 

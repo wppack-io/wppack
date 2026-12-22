@@ -63,7 +63,7 @@ mysql+dataapi://<cluster-arn>/<database>?secret_arn=<arn>[&region=<region>]
 ## 関連ドキュメント
 
 - [Database component](./README.md)
-- [src/Component/Database/Bridge/MySQLDataApi/README.md](../../../src/Component/Database/Bridge/MySQLDataApi/README.md) — 実装詳細
+- [src/Component/Database/Bridge/MySQLDataApi/README.md](../../../../src/Component/Database/Bridge/MySQLDataApi/README.md) — 実装詳細
 - [PostgreSQL Data API Bridge](./postgresql-data-api-database.md)
 
 ## License

@@ -177,7 +177,7 @@ final class AjaxHooks
 
 ## Documentation
 
-See [docs/components/ajax/](../../../docs/components/ajax/) for full documentation.
+See [docs/ja/components/ajax/](../../../docs/ja/components/ajax/) (Japanese) for full documentation.
 
 ## License
 

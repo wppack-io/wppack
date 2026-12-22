@@ -73,7 +73,7 @@ SQL の `BEGIN` / `START TRANSACTION`・`COMMIT` / `END`・`ROLLBACK` / `ABORT`�
 - [Database component](./README.md)
 - [MySQL Data API Bridge](./mysql-data-api-database.md)
 - [Aurora DSQL Bridge](./aurora-dsql-database.md)
-- [src/Component/Database/Bridge/PostgreSQLDataApi/README.md](../../../src/Component/Database/Bridge/PostgreSQLDataApi/README.md)
+- [src/Component/Database/Bridge/PostgreSQLDataApi/README.md](../../../../src/Component/Database/Bridge/PostgreSQLDataApi/README.md)
 
 ## License
 

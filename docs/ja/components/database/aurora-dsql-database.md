@@ -142,7 +142,7 @@ define('DATABASE_DSN', 'dsql://admin@host/postgres?tokenDurationSecs=600&occMaxR
 - [Database component](./README.md)
 - [PostgreSQL Bridge](./postgresql-database.md)
 - [PostgreSQL Data API Bridge](./postgresql-data-api-database.md)
-- [src/Component/Database/Bridge/AuroraDSQL/README.md](../../../src/Component/Database/Bridge/AuroraDSQL/README.md)
+- [src/Component/Database/Bridge/AuroraDSQL/README.md](../../../../src/Component/Database/Bridge/AuroraDSQL/README.md)
 
 ## License
 

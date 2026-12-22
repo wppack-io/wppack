@@ -28,4 +28,4 @@ composer require wppack/setting
 
 ## Documentation
 
-See [docs/components/setting/](../../../docs/components/setting/) for details.
+See [docs/ja/components/setting/](../../../docs/ja/components/setting/) (Japanese) for details.

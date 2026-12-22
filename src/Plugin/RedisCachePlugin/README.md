@@ -11,7 +11,7 @@ RedisCachePlugin is a thin bootstrap layer on top of provider-agnostic component
 - **Object cache drop-in** (`object-cache.php`) is provided by `wppack/cache`
 - **Redis adapter** is provided by `wppack/redis-cache` (`RedisAdapterFactory`)
 - **ElastiCache IAM authentication** is provided by `wppack/elasticache-auth`
-- **RedisCachePlugin** provides only: plugin bootstrap, drop-in lifecycle management (install/uninstall), environment-based configuration, and DI service registration
+- **RedisCachePlugin** provides only: plugin bootstrap, drop-in lifecycle management (install/uninstall), configuration (constants, environment variables or a settings page), and DI service registration
 
 ## Installation
 
@@ -28,7 +28,7 @@ composer require wppack/redis-cache-plugin
 
 ## Configuration
 
-Set environment variables or constants in `wp-config.php`:
+Set constants in `wp-config.php` or environment variables, or save the settings at **Settings > Cache** (read only when `CACHE_DSN` is not set elsewhere):
 
 ```php
 // Required
@@ -40,18 +40,24 @@ define('WPPACK_CACHE_MAX_TTL', 86400);             // Max TTL in seconds
 define('WPPACK_CACHE_HASH_ALLOPTIONS', true);      // Use Redis HASH for alloptions
 define('WPPACK_CACHE_ASYNC_FLUSH', true);           // Use UNLINK instead of DEL
 define('WPPACK_CACHE_COMPRESSION', 'zstd');         // 'none', 'zstd', 'lz4', 'lzf'
-define('WPPACK_CACHE_ENABLED', false);              // Disable drop-in (kill switch)
+define('WPPACK_CACHE_REDIS_CLIENT', 'Predis\Client'); // Client library (default: auto-detected)
+define('WPPACK_CACHE_OPTIONS', ['timeout' => 5]);   // Connection options (constant only)
+define('WPPACK_CACHE_ENABLED', false);              // Disable drop-in (kill switch, constant only)
 ```
+
+A password goes in the user name position of the DSN: `redis://your-password@127.0.0.1:6379`.
 
 ### ElastiCache IAM Authentication
 
 IAM authentication is enabled via DSN query parameters — no plugin-specific configuration required:
 
 ```php
-define('CACHE_DSN', 'rediss://clustername.cache.amazonaws.com:6379?iam_auth=1&iam_region=ap-northeast-1&iam_user_id=my-user');
+define('CACHE_DSN', 'rediss://my-cluster.xxxxxx.0001.apne1.cache.amazonaws.com:6379?iam_auth=1&iam_region=ap-northeast-1&iam_user_id=my-user');
 ```
 
 - TLS is required (`rediss://` or `valkeys://` scheme)
+- `iam_user_id` is required; set `iam_region` too, as it cannot be guessed from short forms such as `apne1`
+- Not available with Cluster / Sentinel DSNs
 - `RedisAdapterFactory` detects `iam_auth=1` and uses `ElastiCacheIamTokenGenerator` automatically
 
 ### Valkey Support
@@ -59,7 +65,7 @@ define('CACHE_DSN', 'rediss://clustername.cache.amazonaws.com:6379?iam_auth=1&ia
 Amazon ElastiCache Valkey is supported with the `valkeys://` scheme:
 
 ```php
-define('CACHE_DSN', 'valkeys://clustername.cache.amazonaws.com:6379?iam_auth=1&iam_region=ap-northeast-1');
+define('CACHE_DSN', 'valkeys://my-cluster.xxxxxx.0001.apne1.cache.amazonaws.com:6379?iam_auth=1&iam_region=ap-northeast-1&iam_user_id=my-user');
 ```
 
 ### Kill Switch
@@ -72,22 +78,22 @@ define('WPPACK_CACHE_ENABLED', false); // Falls back to in-memory cache
 
 ## Drop-in Management
 
-- **Activation**: Copies `object-cache.php` from `wppack/cache` to `wp-content/`
-- **Deactivation**: Removes `wp-content/object-cache.php` only if it contains the WPPack signature (`WPPack Object Cache Drop-in`)
+- **Activation**: Installs `object-cache.php` from `wppack/cache` in `wp-content/` (a symbolic link, or a copy where linking fails), unless one exists
+- **Deactivation**: Removes `wp-content/object-cache.php` only if it links to the WPPack file or contains the WPPack signature (`WPPack Object Cache Drop-in`)
 
 ## DI Services
 
-The plugin registers the following services into the container:
+The plugin registers the following services into the container when a DSN is configured:
 
 | Service | Description |
 |---------|-------------|
-| `RedisCacheConfiguration` | Environment-based configuration via `fromEnvironment()` factory |
+| `RedisCacheConfiguration` | Configuration via the `fromEnvironmentOrOptions()` factory |
 | `ObjectCache` | References `$GLOBALS['wp_object_cache']` (initialized by the drop-in) |
 | `CacheManager` | WordPress cache API wrapper for DI-aware components |
 
 ## Documentation
 
-See [full documentation](../../docs/plugins/redis-cache-plugin.md) for details.
+See [full documentation](../../../docs/plugins/redis-cache-plugin.md) for details.
 
 ## License
 

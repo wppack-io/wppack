@@ -1,60 +1,62 @@
-# プラグイン開発ガイド
+# Plugin Development Guide
 
-WPPack を使って WordPress プラグインを一から開発するための実践ガイドです。Kernel・DependencyInjection・Hook の各コンポーネントを組み合わせて、モダン PHP でプラグインを構築する方法を解説します。
+English | [日本語](../ja/guides/plugin-development.md)
 
-## 使用するコンポーネント
+This is a practical guide to building a WordPress plugin from scratch with WPPack. It shows how to combine the Kernel, DependencyInjection and Hook components to build a plugin in modern PHP.
 
-| コンポーネント | 役割 |
+## Components Used
+
+| Component | Role |
 |--------------|------|
-| [Kernel](../components/kernel/README.md) | アプリケーションブートストラップ、ライフサイクル管理 |
-| [DependencyInjection](../components/dependency-injection/README.md) | サービスコンテナ、自動検出、設定管理 |
-| [EventDispatcher](../components/event-dispatcher/README.md) | PSR-14 イベントシステム（**新規実装で推奨**） |
-| [Hook](../components/hook/README.md) | アトリビュートベースのアクション/フィルター登録 |
+| [Kernel](../ja/components/kernel/README.md) (Japanese) | Application bootstrap and lifecycle management |
+| [DependencyInjection](../ja/components/dependency-injection/README.md) (Japanese) | Service container, auto-discovery, configuration |
+| [EventDispatcher](../ja/components/event-dispatcher/README.md) (Japanese) | PSR-14 event system (**recommended for new code**) |
+| [Hook](../ja/components/hook/README.md) (Japanese) | Attribute-based action/filter registration |
 
 > [!NOTE]
-> 新規実装では **EventDispatcher** を優先して使用してください。EventDispatcher は WordPress の `$wp_filter` をバックエンドに使用しており、WordPress フック（アクション・フィルター）も `WordPressEvent` / Extended Event クラスで型安全に扱えます。Hook コンポーネントは既存コードとの互換性のために残されています。
+> Prefer **EventDispatcher** for new code. EventDispatcher uses WordPress's `$wp_filter` as its backend, so WordPress hooks (actions and filters) can also be handled in a type-safe way with `WordPressEvent` and the Extended Event classes. The Hook component is kept for compatibility with existing code.
 
-必要に応じて以下のコンポーネントも利用できます：
+You can also use these components as needed:
 
-- [Admin](../components/admin/README.md) — 管理画面メニュー・通知
-- [Rest](../components/rest/README.md) — REST API エンドポイント
-- [Console](../components/console/) — WP-CLI コマンド
-- [Plugin](../components/plugin/) — プラグイン管理画面フック
+- [Admin](../ja/components/admin/README.md) (Japanese) — admin menus and notices
+- [Rest](../ja/components/rest/README.md) (Japanese) — REST API endpoints
+- [Console](../ja/components/console/) (Japanese) — WP-CLI commands
+- [Plugin](../ja/components/plugin/) (Japanese) — hooks for the plugins screen
 
-## ディレクトリ構成
+## Directory Structure
 
 ```
 my-plugin/
-├── my-plugin.php          # エントリーポイント（WordPress プラグインヘッダー）
+├── my-plugin.php          # Entry point (WordPress plugin header)
 ├── composer.json
 ├── config/
-│   └── services.php       # サービス設定（ContainerConfigurator）
+│   └── services.php       # Service configuration (ContainerConfigurator)
 ├── src/
-│   ├── MyPlugin.php       # PluginInterface 実装
-│   ├── Config/            # 設定クラス（通常のサービスとして自動登録）
-│   ├── Service/           # ビジネスロジック
+│   ├── MyPlugin.php       # PluginInterface implementation
+│   ├── Config/            # Configuration classes (auto-registered as ordinary services)
+│   ├── Service/           # Business logic
 │   ├── Admin/
-│   │   └── Page/          # 管理画面ページ
+│   │   └── Page/          # Admin pages
 │   ├── Ajax/
-│   │   └── Handler/       # AJAX ハンドラー
-│   ├── DashboardWidget/   # ダッシュボードウィジェット
-│   ├── Event/              # カスタムイベントクラス
-│   ├── EventListener/      # イベントリスナー
+│   │   └── Handler/       # AJAX handlers
+│   ├── DashboardWidget/   # Dashboard widgets
+│   ├── Event/              # Custom event classes
+│   ├── EventListener/      # Event listeners
 │   ├── Hook/
-│   │   └── Subscriber/    # フックサブスクライバー（レガシー）
+│   │   └── Subscriber/    # Hook subscribers (legacy)
 │   ├── Rest/
-│   │   └── Controller/    # REST API コントローラー
+│   │   └── Controller/    # REST API controllers
 │   ├── Routing/
-│   │   └── Controller/    # フロントページコントローラー
+│   │   └── Controller/    # Front-end page controllers
 │   ├── Setting/
-│   │   └── Page/          # 設定ページ
-│   ├── Shortcode/         # ショートコード
-│   ├── Widget/            # ウィジェット
+│   │   └── Page/          # Settings pages
+│   ├── Shortcode/         # Shortcodes
+│   ├── Widget/            # Widgets
 │   └── Command/           # WP-CLI
 └── tests/
 ```
 
-`composer.json` の例：
+Example `composer.json`:
 
 ```json
 {
@@ -74,9 +76,9 @@ my-plugin/
 }
 ```
 
-## エントリーポイント
+## Entry Point
 
-`my-plugin.php` は WordPress が読み込むプラグインメインファイルです。ここでは Composer オートロードの読み込みと、Kernel への登録のみを行います。
+`my-plugin.php` is the main plugin file that WordPress loads. It only loads the Composer autoloader and registers the plugin with the Kernel.
 
 ```php
 <?php
@@ -85,6 +87,7 @@ my-plugin/
  * Description: A WPPack-powered plugin.
  * Version: 1.0.0
  * Requires PHP: 8.2
+ * Requires at least: 7.2
  */
 
 declare(strict_types=1);
@@ -98,17 +101,17 @@ require_once __DIR__ . '/vendor/autoload.php';
 use MyPlugin\MyPlugin;
 use WPPack\Component\Kernel\Kernel;
 
-// Kernel に登録（init フックで自動ブート、有効化・無効化フックも自動登録）
+// Register with the Kernel (boots on init; activation and deactivation hooks are registered too)
 Kernel::registerPlugin(new MyPlugin(__FILE__));
 ```
 
-`Kernel::registerPlugin()` は初回呼び出し時に Kernel インスタンスを自動生成し、`init` フック（priority 0）で `boot()` をスケジュールします。`PluginInterface::getFile()` が返すプラグインファイルパスを使って `register_activation_hook()` / `register_deactivation_hook()` が自動登録されます。
+The first call to `Kernel::registerPlugin()` creates the Kernel instance and schedules `boot()` on the `init` hook (priority 0). `register_activation_hook()` and `register_deactivation_hook()` are called automatically with the plugin file path returned by `PluginInterface::getFile()`.
 
-> 詳細: [Kernel コンポーネント](../components/kernel/README.md)
+> Details: [Kernel component](../ja/components/kernel/README.md) (Japanese)
 
-## PluginInterface の実装
+## Implementing PluginInterface
 
-`PluginInterface` は `ServiceProviderInterface` を拡張し、プラグインのライフサイクル全体を定義します。
+`PluginInterface` extends `ServiceProviderInterface` and defines the whole lifecycle of a plugin.
 
 ```php
 <?php
@@ -121,6 +124,7 @@ use WPPack\Component\DependencyInjection\Container;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
 use WPPack\Component\EventDispatcher\DependencyInjection\EventDispatcherServiceProvider;
 use WPPack\Component\EventDispatcher\DependencyInjection\RegisterEventListenersPass;
+use WPPack\Component\EventDispatcher\EventDispatcher;
 use WPPack\Component\Kernel\AbstractPlugin;
 
 final class MyPlugin extends AbstractPlugin
@@ -132,10 +136,10 @@ final class MyPlugin extends AbstractPlugin
 
     public function register(ContainerBuilder $builder): void
     {
-        // EventDispatcher 基盤サービスの登録
+        // Register the EventDispatcher services
         $builder->addServiceProvider(new EventDispatcherServiceProvider());
 
-        // サービス設定ファイルの読み込み
+        // Load the service configuration file
         $builder->loadConfig(__DIR__ . '/../config/services.php');
     }
 
@@ -148,42 +152,43 @@ final class MyPlugin extends AbstractPlugin
 
     public function boot(Container $container): void
     {
-        // コンテナ確定後の初期化処理
+        // Creating the EventDispatcher adds the listeners to their WordPress hooks
+        $container->get(EventDispatcher::class);
     }
 
     public function onActivate(): void
     {
-        // プラグイン有効化時の処理
-        // 例: カスタムテーブルの作成、デフォルトオプションの設定
+        // Runs when the plugin is activated
+        // e.g. create custom tables, set default options
         update_option('my_plugin_version', '1.0.0');
     }
 
     public function onDeactivate(): void
     {
-        // プラグイン無効化時の処理
-        // 例: スケジュールイベントのクリア
+        // Runs when the plugin is deactivated
+        // e.g. clear scheduled events
         wp_clear_scheduled_hook('my_plugin_daily_event');
     }
 }
 ```
 
-### 各メソッドの役割
+### What Each Method Does
 
-| メソッド | フェーズ | 説明 |
+| Method | Phase | Description |
 |---------|---------|------|
-| `register()` | 登録 | ContainerBuilder にサービス・パラメータを登録 |
-| `getCompilerPasses()` | コンパイル | コンパイラーパスを返す（イベントリスナー登録等の自動処理） |
-| `boot()` | ブート | コンテナ確定後の初期化処理 |
-| `onActivate()` | 有効化時 | `Kernel::registerPlugin()` により `register_activation_hook()` に自動登録 |
-| `onDeactivate()` | 無効化時 | `Kernel::registerPlugin()` により `register_deactivation_hook()` に自動登録 |
+| `register()` | Registration | Registers services and parameters in the ContainerBuilder |
+| `getCompilerPasses()` | Compilation | Returns compiler passes (automatic processing such as event listener registration) |
+| `boot()` | Boot | Initialization after the container is compiled. A plugin that uses listeners gets the `EventDispatcher` here |
+| `onActivate()` | Activation | Registered with `register_activation_hook()` by `Kernel::registerPlugin()` |
+| `onDeactivate()` | Deactivation | Registered with `register_deactivation_hook()` by `Kernel::registerPlugin()` |
 
-> 詳細: [Kernel コンポーネント — PluginInterface](../components/kernel/README.md#plugininterface)
+> Details: [Kernel component — PluginInterface](../ja/components/kernel/README.md#plugininterface) (Japanese)
 
-## サービス登録
+## Registering Services
 
-### services.php によるサービス設定
+### Service Configuration with services.php
 
-Symfony スタイルの `services.php` 設定ファイルで、サービスの自動検出とパラメータを宣言的に定義します。
+A Symfony-style `services.php` configuration file declares service auto-discovery and parameters.
 
 ```php
 <?php
@@ -194,22 +199,24 @@ declare(strict_types=1);
 use WPPack\Component\DependencyInjection\Configurator\ContainerConfigurator;
 
 return static function (ContainerConfigurator $services): void {
-    // デフォルト設定
+    // Defaults
     $services->defaults()
         ->autowire()
         ->public();
 
-    // パラメータの設定
+    // Parameters
     $services->param('my_plugin.dir', dirname(__DIR__));
     $services->param('my_plugin.url', plugin_dir_url(dirname(__DIR__) . '/my-plugin.php'));
 
-    // src/ 配下の全クラスを自動検出・登録
+    // Discover and register the classes under src/
     $services->load('MyPlugin\\', __DIR__ . '/../src/')
-        ->exclude('*/tests/*');
+        ->exclude('MyPlugin.php', 'Event/*');
 };
 ```
 
-`PluginInterface::register()` で `$builder->loadConfig()` を呼んで読み込みます：
+`exclude()` takes patterns for paths relative to the directory passed to `load()`. Always exclude classes whose constructor arguments autowiring cannot resolve (such as `string $pluginFile`), like the plugin class and event classes. If they stay registered, compiling the container throws an exception.
+
+Load the file by calling `$builder->loadConfig()` in `PluginInterface::register()`:
 
 ```php
 public function register(ContainerBuilder $builder): void
@@ -218,19 +225,19 @@ public function register(ContainerBuilder $builder): void
 }
 ```
 
-### ServiceDiscovery による自動検出
+### Auto-Discovery with ServiceDiscovery
 
-`ContainerConfigurator::load()` は内部的に `ServiceDiscovery` を使い、指定ディレクトリを再帰スキャンして**すべての具象クラス**を自動登録します。抽象クラス・インターフェース・`#[Exclude]` 付きクラスは除外されます。
+`ContainerConfigurator::load()` uses `ServiceDiscovery` internally. It scans the given directory recursively and registers **every concrete class**. Abstract classes, interfaces, classes with `#[Exclude]` and files matching an `exclude()` pattern are skipped.
 
 ```
-config/services.php → ContainerConfigurator::load() → ServiceDiscovery::discover() → 全具象クラスを登録
+config/services.php → ContainerConfigurator::load() → ServiceDiscovery::discover() → registers every concrete class
 ```
 
-特別なアトリビュートを付与しなくても、`src/` 配下のクラスは自動的にサービスとして登録されます。
+Classes under `src/` are registered as services without any special attribute.
 
-### #[Exclude] による除外
+### Excluding Classes with #[Exclude]
 
-自動検出から除外したいクラスには `#[Exclude]` を付与します。
+Add `#[Exclude]` to a class you want to keep out of auto-discovery.
 
 ```php
 <?php
@@ -244,13 +251,13 @@ use WPPack\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final class InternalHelper
 {
-    // DI コンテナには登録されない
+    // Not registered in the DI container
 }
 ```
 
-### #[Autowire] による依存注入
+### Dependency Injection with #[Autowire]
 
-`#[Autowire]` アトリビュートでコンストラクタ引数に環境変数、パラメータ、WordPress options、PHP 定数を注入できます。
+The `#[Autowire]` attribute injects environment variables, parameters, WordPress options and PHP constants into constructor arguments.
 
 ```php
 <?php
@@ -270,27 +277,27 @@ final class ApiClient
         private readonly string $pluginUrl,
         #[Autowire(option: 'my_plugin_settings.notification_email')]
         private readonly string $notificationEmail,
-        #[Autowire(constant: 'MY_PLUGIN_DEBUG')]
-        private readonly bool $debug = false,
         #[Autowire(service: NotificationService::class)]
         private readonly NotificationService $notifier,
+        #[Autowire(constant: 'MY_PLUGIN_DEBUG')]
+        private readonly bool $debug = false,
     ) {}
 }
 ```
 
-`#[Autowire]` のオプション：
+Options of `#[Autowire]`:
 
-| パラメータ | 説明 |
+| Parameter | Description |
 |-----------|------|
-| `env` | 環境変数名（`$_ENV` / `getenv()` から解決） |
-| `param` | コンテナパラメータ名（`ContainerBuilder::setParameter()` で設定した値） |
-| `service` | サービス ID（クラス名） |
-| `option` | WordPress option 名（`get_option()` から解決、ドット記法対応） |
-| `constant` | PHP 定数名（`constant()` / `defined()` で解決） |
+| `env` | Environment variable name (resolved from `$_ENV` / `getenv()`) |
+| `param` | Container parameter name (a value set with `ContainerBuilder::setParameter()`) |
+| `service` | Service ID (class name) |
+| `option` | WordPress option name (resolved with `get_option()`, supports dot notation) |
+| `constant` | PHP constant name (resolved with `constant()` / `defined()`) |
 
-#### #[Env] / #[Option] / #[Constant] ショートハンド
+#### #[Env] / #[Option] / #[Constant] Shorthands
 
-`#[Autowire]` の `env`・`option`・`constant` には専用のショートハンドアトリビュートが用意されています。すべて `Autowire` を継承しています。
+The `env`, `option` and `constant` options of `#[Autowire]` have their own shorthand attributes. All of them extend `Autowire`.
 
 ```php
 use WPPack\Component\DependencyInjection\Attribute\Env;
@@ -312,15 +319,15 @@ final class ApiClient
 }
 ```
 
-| ショートハンド | 等価な `#[Autowire]` |
+| Shorthand | Equivalent `#[Autowire]` |
 |--------------|---------------------|
 | `#[Env('NAME')]` | `#[Autowire(env: 'NAME')]` |
 | `#[Option('key')]` | `#[Autowire(option: 'key')]` |
 | `#[Constant('NAME')]` | `#[Autowire(constant: 'NAME')]` |
 
-### #[AsAlias] によるインターフェースバインド
+### Binding Interfaces with #[AsAlias]
 
-インターフェースに対する実装クラスを宣言的にバインドします。
+Declares which class implements an interface.
 
 ```php
 <?php
@@ -352,26 +359,26 @@ final class TransientCache implements CacheInterface
 }
 ```
 
-`#[AsAlias]` は `IS_REPEATABLE` なので、1つのクラスに複数のインターフェースをバインドできます。
+`#[AsAlias]` is `IS_REPEATABLE`, so one class can be bound to several interfaces.
 
-> 詳細: [DependencyInjection コンポーネント](../components/dependency-injection/README.md)
+> Details: [DependencyInjection component](../ja/components/dependency-injection/README.md) (Japanese)
 
-## イベント・フック登録
+## Registering Events and Hooks
 
-新規実装では **EventDispatcher** を優先して使用します。EventDispatcher は WordPress の `$wp_filter` をバックエンドに使用しており、WordPress フック（アクション・フィルター）も `WordPressEvent` / Extended Event クラスで型安全に扱えます。
+Prefer **EventDispatcher** for new code. EventDispatcher uses WordPress's `$wp_filter` as its backend, so WordPress hooks (actions and filters) can also be handled in a type-safe way with `WordPressEvent` and the Extended Event classes.
 
-| ケース | 推奨 |
+| Case | Recommendation |
 |--------|------|
-| DI コンテナ起動前のフック（`plugins_loaded` 等） | WordPress 関数を直接使用（`add_action()` / `add_filter()`） |
-| WordPress フック全般（`init` 以降） | **EventDispatcher**（`WordPressEvent` / `#[AsEventListener]`） |
-| アプリケーション固有のドメインイベント | **EventDispatcher**（カスタムイベント + `#[AsEventListener]`） |
-| コンポーネント間の疎結合な通知 | **EventDispatcher** |
+| Hooks before the DI container boots (`plugins_loaded`, etc.) | Use the WordPress functions directly (`add_action()` / `add_filter()`) |
+| WordPress hooks in general (from `init` on) | **EventDispatcher** (`WordPressEvent` / `#[AsEventListener]`) |
+| Application-specific domain events | **EventDispatcher** (custom event + `#[AsEventListener]`) |
+| Loosely coupled notification between components | **EventDispatcher** |
 
-### EventDispatcher によるイベントリスナーの作成（推奨）
+### Creating Event Listeners with EventDispatcher (Recommended)
 
-#### カスタムイベント + `#[AsEventListener]`
+#### Custom Events + `#[AsEventListener]`
 
-アプリケーション固有のドメインイベントには、カスタムイベントクラスと `#[AsEventListener]` を使用します。
+For application-specific domain events, use a custom event class and `#[AsEventListener]`.
 
 ```php
 <?php
@@ -419,9 +426,9 @@ final class SendPublishNotification
 }
 ```
 
-#### WordPress フック + `#[AsEventListener]`
+#### WordPress Hooks + `#[AsEventListener]`
 
-WordPress のフック（アクション・フィルター）も `WordPressEvent` または Extended Event クラスを使って型安全に扱えます。
+WordPress hooks (actions and filters) can also be handled in a type-safe way with `WordPressEvent` or the Extended Event classes.
 
 ```php
 <?php
@@ -431,8 +438,8 @@ declare(strict_types=1);
 namespace MyPlugin\EventListener;
 
 use MyPlugin\Event\PostPublishedEvent;
+use Psr\EventDispatcher\EventDispatcherInterface;
 use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
-use WPPack\Component\EventDispatcher\EventDispatcherInterface;
 use WPPack\Component\EventDispatcher\WordPressEvent;
 
 final class TransitionPostStatusListener
@@ -450,7 +457,7 @@ final class TransitionPostStatusListener
             return;
         }
 
-        // カスタムイベントをディスパッチして後続処理に委譲
+        // Dispatch a custom event and leave the rest to its listeners
         $this->dispatcher->dispatch(new PostPublishedEvent($post, $oldStatus));
     }
 }
@@ -502,41 +509,42 @@ final class AdminSetup
 
         printf(
             '<div class="notice notice-warning"><p>%s</p></div>',
-            'My Plugin: API キーを設定してください。',
+            'My Plugin: please set the API key.',
         );
     }
 
     public function renderSettingsPage(): void
     {
-        // 設定ページの描画
+        // Render the settings page
     }
 }
 ```
 
-### 自動検出・バインドの仕組み（EventDispatcher）
+### How Auto-Discovery and Binding Work (EventDispatcher)
 
-EventDispatcher のリスナー登録は以下の流れで自動処理されます：
+EventDispatcher listeners are registered as follows:
 
-1. `ServiceDiscovery::discover()` が `src/` 配下の全具象クラスをコンテナに登録
-2. `RegisterEventListenersPass` が `#[AsEventListener]` 付きサービスおよび `EventSubscriberInterface` 実装を検出
-3. コンパイル時に `EventDispatcher` へリスナーを登録
-4. WordPress の `$wp_filter` をバックエンドとして実行
+1. `ServiceDiscovery::discover()` registers every concrete class under `src/` in the container
+2. `RegisterEventListenersPass` finds services with `#[AsEventListener]` and `EventSubscriberInterface` implementations
+3. At compile time, it adds the calls that register those listeners to the `EventDispatcher` service definition
+4. Calling `$container->get(EventDispatcher::class)` in `boot()` creates the `EventDispatcher`, which adds the listeners to WordPress's `$wp_filter`
 
 ```
 ServiceDiscovery → ContainerBuilder → RegisterEventListenersPass → EventDispatcher → WordPress ($wp_filter)
 ```
 
-`RegisterEventListenersPass` は `#[AsEventListener]` アトリビュートまたは `EventSubscriberInterface` を実装したサービスを自動検出するため、手動でのリスナー登録は不要です。
+`RegisterEventListenersPass` finds services that have the `#[AsEventListener]` attribute or implement `EventSubscriberInterface`, so you do not have to register listeners one by one. If you never get the `EventDispatcher`, however, no listener is registered.
 
-> 詳細: [EventDispatcher コンポーネント](../components/event-dispatcher/README.md)
+> Details: [EventDispatcher component](../ja/components/event-dispatcher/README.md) (Japanese)
 
-### Hook コンポーネントによるフック登録（レガシー）
+### Registering Hooks with the Hook Component (Legacy)
 
 > [!NOTE]
-> 新規実装では上記の EventDispatcher パターンを使用してください。Hook コンポーネントは既存コードとの互換性や、Named Hook アトリビュートによる型安全なフック定義のために利用できます。
+> Use the EventDispatcher pattern above for new code. The Hook component is available for compatibility with existing code and for type-safe hook definitions with Named Hook attributes.
 
-1. クラスに `#[AsHookSubscriber]` を付与
-2. メソッドに Named Hook アトリビュート（`#[InitAction]`、`#[AdminMenuAction]` 等）を付与
+1. Add `#[AsHookSubscriber]` to the class
+2. Add Named Hook attributes (`#[InitAction]`, `#[AdminMenuAction]`, etc.) to its methods
+3. Pass it to `HookDiscovery` in the plugin's `boot()` to register it ([see below](#registering-hook-subscribers))
 
 ```php
 <?php
@@ -587,63 +595,75 @@ final class AdminSetup
 
         printf(
             '<div class="notice notice-warning"><p>%s</p></div>',
-            'My Plugin: API キーを設定してください。',
+            'My Plugin: please set the API key.',
         );
     }
 
     public function renderSettingsPage(): void
     {
-        // 設定ページの描画
+        // Render the settings page
     }
 }
 ```
 
-### 自動検出・バインドの仕組み（Hook コンポーネント）
+### Registering Hook Subscribers
 
-フック登録は以下の流れで自動処理されます：
-
-1. `ServiceDiscovery::discover()` が `src/` 配下の全具象クラスをコンテナに登録
-2. `RegisterHookSubscribersPass` が `#[AsHookSubscriber]` 付きサービスを検出
-3. コンパイル時に `HookDiscovery::register()` でフックメソッドを収集
-4. `HookRegistry::register()` で WordPress の `add_action()` / `add_filter()` に登録
-
-```
-ServiceDiscovery → ContainerBuilder → RegisterHookSubscribersPass → HookDiscovery → HookRegistry → WordPress
-```
-
-`RegisterHookSubscribersPass` は `#[AsHookSubscriber]` アトリビュートまたは `hook.subscriber` タグを持つサービスを自動検出するため、手動でのフック登録は不要です。
-
-### Named Hook アトリビュート
-
-Hook コンポーネントはすべての Named Hook アトリビュートを一元管理しています。ライフサイクルフック（`init`、`admin_init` 等）は `Hook\Attribute\Action\` 直下に、ドメイン固有のフックはコンポーネント別サブディレクトリ（`Hook\Attribute\{Name}\`）に配置されています。
+Register hook subscribers in the plugin's `boot()`:
 
 ```php
-// ライフサイクルフック（Hook\Attribute\Action\）
+use MyPlugin\Hook\AdminSetup;
+use WPPack\Component\Hook\HookDiscovery;
+use WPPack\Component\Hook\HookRegistry;
+
+public function boot(Container $container): void
+{
+    $registry = new HookRegistry();
+    $discovery = new HookDiscovery($registry);
+
+    $discovery->register($container->get(AdminSetup::class));
+
+    $registry->register();
+}
+```
+
+1. `ServiceDiscovery::discover()` registers every concrete class under `src/` in the container
+2. `HookDiscovery::register()` collects the hook methods of the subscriber
+3. `HookRegistry::register()` registers them with WordPress's `add_action()` / `add_filter()` (passing a subscriber to `HookDiscovery` after this throws a `LogicException`)
+
+> [!NOTE]
+> There are also `HookServiceProvider` and `RegisterHookSubscribersPass`, which find services with `#[AsHookSubscriber]` automatically, but they cannot be used at present: getting `HookDiscovery` throws a `LogicException`. Register subscribers in `boot()` as shown above.
+
+### Named Hook Attributes
+
+The Hook component holds all Named Hook attributes in one place. Lifecycle hooks (`init`, `admin_init`, etc.) are directly under `Hook\Attribute\Action\`, and domain-specific hooks are in a subdirectory per component (`Hook\Attribute\{Name}\`).
+
+```php
+// Lifecycle hooks (Hook\Attribute\Action\)
 use WPPack\Component\Hook\Attribute\Action\InitAction;
 use WPPack\Component\Hook\Attribute\Action\AdminInitAction;
 
-// Admin ドメインフック（Hook\Attribute\Admin\）
+// Admin hooks (Hook\Attribute\Admin\)
 use WPPack\Component\Hook\Attribute\Admin\Action\AdminMenuAction;
 use WPPack\Component\Hook\Attribute\Admin\Action\AdminEnqueueScriptsAction;
 use WPPack\Component\Hook\Attribute\Admin\Action\AdminNoticesAction;
 
-// Plugin ドメインフック（Hook\Attribute\Plugin\）
+// Plugin hooks (Hook\Attribute\Plugin\)
 use WPPack\Component\Hook\Attribute\Plugin\Filter\PluginActionLinksFilter;
 
-// 汎用的な Hook アトリビュート（Named Hook がない場合）
+// Generic hook attributes (when there is no Named Hook)
 use WPPack\Component\Hook\Attribute\Action;
 use WPPack\Component\Hook\Attribute\Filter;
 ```
 
-Named Hook アトリビュートが定義されていないフックには、汎用の `#[Action('hook_name')]` / `#[Filter('hook_name')]` を使用できます。
+For hooks without a Named Hook attribute, use the generic `#[Action('hook_name')]` / `#[Filter('hook_name')]`.
 
-> 詳細: [Hook コンポーネント](../components/hook/README.md)、[Named Hook 規約](../components/hook/named-hook-conventions.md)
+> Details: [Hook component](../ja/components/hook/README.md) (Japanese), [Named Hook conventions](../ja/components/hook/named-hook-conventions.md) (Japanese)
 
-## 設定管理
+## Managing Configuration
 
-### 設定クラスの定義
+### Defining a Configuration Class
 
-DI コンポーネントの `#[Env]`・`#[Option]`・`#[Constant]` アトリビュートを使い、readonly クラスで型安全な設定を定義します。設定クラスは通常のサービスとしてディレクトリスキャンで自動登録されるため、特別なマーカーアトリビュートは不要です。
+Use the `#[Env]`, `#[Option]` and `#[Constant]` attributes of the DI component to define type-safe configuration in a readonly class. Configuration classes are registered by the directory scan like any other service, so they need no marker attribute.
 
 ```php
 <?php
@@ -674,67 +694,60 @@ final readonly class PluginConfig
 }
 ```
 
-### 値の解決元
+### Where Values Come From
 
-| アトリビュート | 解決元 | 用途 |
+| Attribute | Source | Use |
 |--------------|-------|------|
-| `#[Env('NAME')]` | `$_ENV` / `getenv()` | API キー、シークレット等の機密情報 |
-| `#[Option('key')]` | `get_option()` | WordPress 管理画面で変更する設定 |
-| `#[Constant('NAME')]` | PHP 定数 | `wp-config.php` で定義するサーバー固有設定 |
+| `#[Env('NAME')]` | `$_ENV` / `getenv()` | Sensitive data such as API keys and secrets |
+| `#[Option('key')]` | `get_option()` | Settings changed in the WordPress admin |
+| `#[Constant('NAME')]` | PHP constant | Server-specific settings defined in `wp-config.php` |
 
-`#[Option]` はドット記法でネストした値にアクセスできます。例えば `#[Option('my_plugin_settings.notification_email')]` は `get_option('my_plugin_settings')['notification_email']` を解決します。
+`#[Option]` reaches nested values with dot notation. For example, `#[Option('my_plugin_settings.notification_email')]` resolves `get_option('my_plugin_settings')['notification_email']`.
 
-すべてのアトリビュートで、値が存在しない場合はコンストラクタのデフォルト値にフォールバックします。デフォルト値もない場合は `RuntimeException` がスローされます。
+With every attribute, a missing value falls back to the constructor's default value. Without a default value, `#[Option]` and `#[Constant]` throw a `RuntimeException`. `#[Env]` does not throw: a placeholder string that is not the value of the environment variable is passed instead, so always give it a default value.
 
-### 設定クラスの利用
+### Using the Configuration Class
 
-設定クラスは `ServiceDiscovery` によってコンテナに自動登録されるため、他のサービスからコンストラクタインジェクションで利用できます。
+`ServiceDiscovery` registers the configuration class in the container, so other services can use it through constructor injection.
 
 ```php
-#[AsHookSubscriber]
 final class ApiIntegration
 {
     public function __construct(
         private readonly PluginConfig $config,
     ) {}
 
-    #[InitAction]
-    public function connectApi(): void
+    #[AsEventListener(event: 'init')]
+    public function connectApi(WordPressEvent $event): void
     {
         if ($this->config->apiKey === '') {
             return;
         }
 
-        // API 接続処理
+        // Connect to the API
     }
 }
 ```
 
-> 詳細: [DependencyInjection コンポーネント](../components/dependency-injection/README.md)
+> Details: [DependencyInjection component](../ja/components/dependency-injection/README.md) (Japanese)
 
-## 有効化・無効化
+## Activation and Deactivation
 
 ### onActivate() / onDeactivate()
 
-`PluginInterface` の `onActivate()` と `onDeactivate()` は、`Kernel::registerPlugin()` により自動的に `register_activation_hook()` / `register_deactivation_hook()` に登録されます。エントリーポイントで手動登録する必要はありません。
+`Kernel::registerPlugin()` registers `onActivate()` and `onDeactivate()` of `PluginInterface` with `register_activation_hook()` / `register_deactivation_hook()`. You do not need to register them in the entry point.
 
 ```php
 final class MyPlugin extends AbstractPlugin
 {
     // ...
 
-    public function __construct(
-        string $pluginFile,
-        private readonly DatabaseManager $db,
-    ) {
-        parent::__construct($pluginFile);
-    }
-
     public function onActivate(): void
     {
-        // カスタムテーブルの作成
-        $tableName = $this->db->prefix() . 'my_plugin_logs';
-        $charsetCollate = $this->db->charsetCollate();
+        // Create a custom table (WPPack\Component\Database\DatabaseManager)
+        $db = new DatabaseManager();
+        $tableName = $db->prefix() . 'my_plugin_logs';
+        $charsetCollate = $db->charsetCollate();
 
         $sql = "CREATE TABLE {$tableName} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -746,36 +759,36 @@ final class MyPlugin extends AbstractPlugin
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         dbDelta($sql);
 
-        // デフォルトオプションの設定
+        // Set the default options
         add_option('my_plugin_settings', [
             'notification_email' => get_option('admin_email'),
             'max_items' => 100,
         ]);
 
-        // バージョン記録
+        // Record the version
         update_option('my_plugin_version', '1.0.0');
     }
 
     public function onDeactivate(): void
     {
-        // スケジュールイベントのクリア
+        // Clear scheduled events
         wp_clear_scheduled_hook('my_plugin_daily_event');
     }
 }
 ```
 
-### Kernel による自動登録
+### Automatic Registration by the Kernel
 
-`Kernel::registerPlugin(new MyPlugin(__FILE__))` を呼ぶだけで、`PluginInterface::getFile()` が返すプラグインファイルパスを使って `onActivate()` / `onDeactivate()` が WordPress の有効化・無効化フックに自動登録されます。手動で `register_activation_hook()` / `register_deactivation_hook()` を呼ぶ必要はありません。
+Calling `Kernel::registerPlugin(new MyPlugin(__FILE__))` is enough to register `onActivate()` / `onDeactivate()` with the WordPress activation and deactivation hooks, using the plugin file path returned by `PluginInterface::getFile()`. You do not need to call `register_activation_hook()` / `register_deactivation_hook()` yourself.
 
 > [!NOTE]
-> `onActivate()` / `onDeactivate()` はコンテナのブート前に呼ばれるため、DI コンテナに依存しない処理を記述してください。
+> In the activation request the plugin is loaded after `init`, so its `register()` and `boot()` do not run. Write `onActivate()` without relying on the DI container. Classes that work on their own, such as `DatabaseManager`, can be created directly as in the example above (this needs `wppack/database`).
 
-## 実践例：設定ページ付きプラグイン
+## Full Example: A Plugin with a Settings Page
 
-以下は、管理画面に設定ページを持ち、設定値を使って動作するプラグインの完全な実装例です。
+This is a complete implementation of a plugin that has a settings page in the admin and works with the saved settings.
 
-### ファイル構成
+### File Structure
 
 ```
 my-notification-plugin/
@@ -806,6 +819,7 @@ my-notification-plugin/
  * Description: Custom notification system powered by WPPack.
  * Version: 1.0.0
  * Requires PHP: 8.2
+ * Requires at least: 7.2
  */
 
 declare(strict_types=1);
@@ -836,7 +850,8 @@ return static function (ContainerConfigurator $services): void {
         ->autowire()
         ->public();
 
-    $services->load('MyNotificationPlugin\\', __DIR__ . '/../src/');
+    $services->load('MyNotificationPlugin\\', __DIR__ . '/../src/')
+        ->exclude('MyNotificationPlugin.php', 'Event/*');
 };
 ```
 
@@ -853,6 +868,7 @@ use WPPack\Component\DependencyInjection\Container;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
 use WPPack\Component\EventDispatcher\DependencyInjection\EventDispatcherServiceProvider;
 use WPPack\Component\EventDispatcher\DependencyInjection\RegisterEventListenersPass;
+use WPPack\Component\EventDispatcher\EventDispatcher;
 use WPPack\Component\Kernel\AbstractPlugin;
 
 final class MyNotificationPlugin extends AbstractPlugin
@@ -876,7 +892,10 @@ final class MyNotificationPlugin extends AbstractPlugin
         ];
     }
 
-    public function boot(Container $container): void {}
+    public function boot(Container $container): void
+    {
+        $container->get(EventDispatcher::class);
+    }
 
     public function onActivate(): void
     {
@@ -1042,6 +1061,8 @@ final class SettingsPageListener
     {
         $options = get_option('my_notification_settings', []);
         $checked = ($options['enabled'] ?? true) ? 'checked' : '';
+        // Store 0 when the box is unchecked
+        echo '<input type="hidden" name="my_notification_settings[enabled]" value="0">';
         printf(
             '<input type="checkbox" name="my_notification_settings[enabled]" value="1" %s>',
             $checked,
@@ -1061,8 +1082,8 @@ namespace MyNotificationPlugin\EventListener;
 
 use MyNotificationPlugin\Event\PostPublishedEvent;
 use MyNotificationPlugin\Service\NotificationSender;
+use Psr\EventDispatcher\EventDispatcherInterface;
 use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
-use WPPack\Component\EventDispatcher\EventDispatcherInterface;
 use WPPack\Component\EventDispatcher\WordPressEvent;
 
 final class SendPublishNotification
@@ -1095,13 +1116,13 @@ final class SendPublishNotification
 }
 ```
 
-この例では以下の WPPack パターンを使用しています：
+This example uses the following WPPack patterns:
 
-- **PluginInterface** — ライフサイクル管理とサービス登録
-- **services.php + ContainerConfigurator** — Symfony スタイルのサービス設定
-- **ディレクトリスキャン** — `src/` 配下の全クラスを自動検出・登録
-- **#[Option]** — WordPress options からの型安全な設定読み込み
-- **EventDispatcher + `#[AsEventListener]`** — WordPress フック・カスタムイベントの宣言的リスナー登録
-- **カスタムイベント** — `PostPublishedEvent` によるドメインイベントの型安全な定義
-- **WordPressEvent** — WordPress フック引数の型安全なラッパー
-- **コンストラクタインジェクション** — 設定やサービスの自動注入
+- **PluginInterface** — lifecycle management and service registration
+- **services.php + ContainerConfigurator** — Symfony-style service configuration
+- **Directory scan** — discovers and registers the classes under `src/`
+- **#[Option]** — reads settings from WordPress options in a type-safe way
+- **EventDispatcher + `#[AsEventListener]`** — declarative listeners for WordPress hooks and custom events
+- **Custom event** — a type-safe domain event, `PostPublishedEvent`
+- **WordPressEvent** — an event object that carries the arguments of a WordPress hook (`$event->args`)
+- **Constructor injection** — configuration and services are injected automatically
