@@ -12,7 +12,7 @@ ElastiCache IAM 認証は、AWS IAM の認証情報（アクセスキー / イ�
 **仕組み:**
 
 1. `ElastiCacheIamTokenGenerator` が AWS SigV4 プリサイン URL を生成
-2. プリサイン URL（`http://` プレフィックスを除去）を AUTH パスワードとして使用
+2. プリサイン URL（`http://` プレフィックスを除去）を AUTH パスワードとして、ユーザー ID とともに送信
 3. トークンの有効期限は **15分**
 4. PHP-FPM リクエストごとに新しいトークンを生成
 
@@ -76,9 +76,9 @@ $generator = new ElastiCacheIamTokenGenerator(
 
 define('CACHE_DSN', 'rediss://my-cluster.xxxxx.apne1.cache.amazonaws.com:6379');
 define('WPPACK_CACHE_OPTIONS', [
-    'credential_provider' => $generator->createProvider(
-        'my-cluster.xxxxx.apne1.cache.amazonaws.com:6379'
-    ),
+    // レプリケーショングループの ID。サーバーレスキャッシュでは
+    // createProvider('my-cache', serverless: true)
+    'credential_provider' => $generator->createProvider('my-cluster'),
 ]);
 ```
 
@@ -87,8 +87,11 @@ define('WPPACK_CACHE_OPTIONS', [
 | パラメータ | 型 | 説明 |
 |-----------|-----|------|
 | `iam_auth` | bool | IAM 認証を有効にする |
-| `iam_region` | string | AWS リージョン（例: `ap-northeast-1`） |
-| `iam_user_id` | string | ElastiCache IAM ユーザー ID |
+| `iam_region` | string | AWS リージョン（例: `ap-northeast-1`）。省略するとエンドポイントから読み取る |
+| `iam_user_id` | string | ElastiCache IAM ユーザー ID。ElastiCache 側で、ユーザー名も同じにしておく |
+| `iam_access_key` / `iam_secret_key` | string | AWS のアクセスキー。省略すると標準の順序で探す |
+
+トークンはエンドポイントではなく、キャッシュの名前に対して署名します。方法 1 と 2 では、名前とサーバーレスかどうかを、AWS が表示するエンドポイント（`...cache.amazonaws.com`）から読み取ります。
 
 ## AWS IAM ポリシー
 

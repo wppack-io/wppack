@@ -254,26 +254,38 @@ final class RedisAdapterFactoryTest extends TestCase
     }
 
     #[Test]
-    public function iamAuthThrowsWithoutRegion(): void
+    #[TestWith(['rediss://master.my-group.x2e9hv.apne1.cache.amazonaws.com:6379?', 'my-group', 'ap-northeast-1'])]
+    #[TestWith(['rediss://my-group-001.my-group.x2e9hv.use1.cache.amazonaws.com:6379?', 'my-group', 'us-east-1'])]
+    #[TestWith(['rediss://my-group.x2e9hv.0001.euc1.cache.amazonaws.com:6379?', 'my-group', 'eu-central-1'])]
+    #[TestWith(['rediss:?host[clustercfg.my-group.x2e9hv.usgw1.cache.amazonaws.com:6379]&redis_cluster=1&', 'my-group', 'us-gov-west-1'])]
+    #[TestWith(['rediss:?host[my-group.x2e9hv.clustercfg.apse2.cache.amazonaws.com:6379]&redis_cluster=1&', 'my-group', 'ap-southeast-2'])]
+    #[TestWith(['valkeys://my-cache-x2e9hv.serverless.apne1.cache.amazonaws.com:6379?', 'my-cache', 'ap-northeast-1', true])]
+    public function iamAuthSignsForTheCacheOfTheEndpoint(string $dsn, string $cache, string $region, bool $serverless = false): void
     {
-        if (!$this->hasAnyClient()) {
-            self::markTestSkipped('No Redis client library is available.');
-        }
+        $method = new \ReflectionMethod(RedisAdapterFactory::class, 'buildConnectionParams');
+        $params = $method->invoke(
+            $this->factory,
+            Dsn::fromString($dsn . 'iam_auth=1&iam_user_id=my-iam-user&iam_access_key=AKIDTEST&iam_secret_key=secret'),
+            [],
+        );
 
-        if (!class_exists(\WPPack\Component\Cache\Bridge\ElastiCacheAuth\ElastiCacheIamTokenGenerator::class)) {
-            self::markTestSkipped('wppack/elasticache-auth is not available.');
-        }
+        [$user, $token] = $params['credential_provider']();
+
+        self::assertSame('my-iam-user', $user);
+        self::assertStringStartsWith($cache . '/?', $token);
+        self::assertStringContainsString('X-Amz-Credential=AKIDTEST%2F' . gmdate('Ymd') . '%2F' . $region . '%2Felasticache%2F', $token);
+        self::assertSame($serverless, str_contains($token, 'ResourceType=ServerlessCache'));
+    }
+
+    #[Test]
+    public function iamAuthThrowsForAnotherHost(): void
+    {
+        $method = new \ReflectionMethod(RedisAdapterFactory::class, 'buildConnectionParams');
 
         $this->expectException(AdapterException::class);
         $this->expectExceptionMessage('Cannot detect region from host');
 
-        $this->factory->create(
-            Dsn::fromString('rediss://my-cluster.xxxxx.apne1.cache.amazonaws.com:6379'),
-            [
-                'iam_auth' => true,
-                'iam_user_id' => 'my-iam-user',
-            ],
-        );
+        $method->invoke($this->factory, Dsn::fromString('rediss://redis.example.com?iam_auth=1&iam_user_id=u'), []);
     }
 
     #[Test]
@@ -558,7 +570,7 @@ final class RedisAdapterFactoryTest extends TestCase
 
         $params = $method->invoke(
             $this->factory,
-            Dsn::fromString('rediss://localhost?iam_auth=1&iam_region=us-east-1&iam_user_id=myuser'),
+            Dsn::fromString('rediss://my-group.x2e9hv.use1.cache.amazonaws.com?iam_auth=1&iam_region=us-east-1&iam_user_id=myuser'),
             [],
         );
 
@@ -625,9 +637,8 @@ final class RedisAdapterFactoryTest extends TestCase
         $this->expectExceptionMessage('Host is required');
 
         $this->factory->create(
-            Dsn::fromString('rediss:?host[node1:6379]&host[node2:6379]&redis_cluster=1'),
+            Dsn::fromString('rediss:?iam_auth=1'),
             [
-                'iam_auth' => true,
                 'iam_region' => 'ap-northeast-1',
                 'iam_user_id' => 'my-iam-user',
             ],

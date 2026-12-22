@@ -38,9 +38,10 @@ final class ElastiCacheIamTokenGenerator
     /**
      * Generate a short-lived IAM auth token.
      *
-     * @param string $host Cache endpoint (e.g., "my-cluster.xxxxx.apne1.cache.amazonaws.com:6379")
+     * @param string $cacheName  The ID of the replication group or the name of the serverless cache, not its endpoint
+     * @param bool   $serverless Whether it is a serverless cache; ElastiCache refuses a token that says the wrong one
      */
-    public function generateToken(string $host): string
+    public function generateToken(string $cacheName, bool $serverless = false): string
     {
         $credentials = $this->credentialProvider->getCredentials(
             Configuration::create(['region' => $this->region]),
@@ -53,9 +54,12 @@ final class ElastiCacheIamTokenGenerator
         // Build presign request
         // ElastiCache IAM token = presigned URL for "Action=connect&User=<userId>"
         $request = new Request('GET', '/', [], [], StringStream::create(''));
-        $request->setEndpoint(sprintf('http://%s', $host));
+        $request->setEndpoint('http://' . strtolower($cacheName));
         $request->setQueryAttribute('Action', 'connect');
         $request->setQueryAttribute('User', $this->userId);
+        if ($serverless) {
+            $request->setQueryAttribute('ResourceType', 'ServerlessCache');
+        }
 
         $context = new RequestContext([
             'expirationDate' => new \DateTimeImmutable('+15 minutes'),
@@ -71,9 +75,11 @@ final class ElastiCacheIamTokenGenerator
 
     /**
      * Create a credential_provider closure for use with WPPACK_CACHE_OPTIONS.
+     *
+     * @return \Closure(): array{string, string} the user and their token
      */
-    public function createProvider(string $host): \Closure
+    public function createProvider(string $cacheName, bool $serverless = false): \Closure
     {
-        return fn(): string => $this->generateToken($host);
+        return fn(): array => [$this->userId, $this->generateToken($cacheName, $serverless)];
     }
 }

@@ -185,15 +185,16 @@ How IAM authentication works:
 
 1. `RedisAdapterFactory` detects `iam_auth=1`
 2. It creates an `ElastiCacheIamTokenGenerator`
-3. `createProvider($host)` creates the credential_provider closure
-4. `resolveAuth()` of the adapter gets a token when connecting
+3. `createProvider()` creates the credential_provider closure for the cache that the endpoint belongs to
+4. `resolveAuth()` of the adapter gets the user and a token when connecting
 
 - TLS is required (`rediss://` / `valkeys://`)
-- `iam_user_id` is required
-- Specify `iam_region` too. When it is omitted, the region is guessed from the host name, but a short form such as `apne1` cannot be recognized and causes an error
+- `iam_user_id` is required. ElastiCache requires the user ID and the user name of an IAM user to be the same
+- `iam_region` can be omitted: it is read from the endpoint (`apne1` is `ap-northeast-1`)
 - A new token is created for each connection (a token is valid for 15 minutes)
-- It cannot be used with Cluster / Sentinel (a `host[...]` DSN)
-- AWS credentials are looked up in the standard order, such as an IAM role or environment variables. To give an access key directly, use `iam_access_key` / `iam_secret_key` of `WPPACK_CACHE_OPTIONS` (the DSN parameters and the fields on the settings page are not used)
+- Give the endpoint that AWS shows (`...cache.amazonaws.com`): the token is signed for the name of the cache, which is read from it. Another host name (CNAME) cannot be used
+- It works with replication groups, clusters (`host[...]&redis_cluster=1`) and serverless caches
+- AWS credentials are looked up in the standard order, such as an IAM role or environment variables. An access key can also be given on the settings page or with `iam_access_key` / `iam_secret_key`
 
 ## Main classes
 

@@ -227,7 +227,7 @@ final class RedisAdapterFactory implements AdapterFactoryInterface
         }
 
         // String options
-        $stringOptions = ['persistent_id', 'failover', 'iam_region', 'iam_user_id'];
+        $stringOptions = ['persistent_id', 'failover', 'iam_region', 'iam_user_id', 'iam_access_key', 'iam_secret_key'];
         foreach ($stringOptions as $optName) {
             $value = $dsn->getOption($optName);
             if ($value !== null) {
@@ -295,12 +295,13 @@ final class RedisAdapterFactory implements AdapterFactoryInterface
                 throw new AdapterException('IAM authentication requires TLS. Use rediss:// or valkeys:// scheme.');
             }
 
-            $host = $params['host']
+            // Every node of a cluster names it
+            $host = $params['host'] ?? $params['hosts'][0]
                 ?? throw new AdapterException('Host is required for IAM authentication.');
             $iamUserId = $params['iam_user_id']
                 ?? throw new AdapterException('iam_user_id is required when iam_auth is enabled.');
+            $host = preg_replace('/:\d+$/', '', $host);
             $iamRegion = $params['iam_region'] ?? self::extractRegionFromHost($host);
-            $port = (int) ($params['port'] ?? 6379);
 
             $iamAccessKey = $params['iam_access_key'] ?? null;
             $iamSecretKey = $params['iam_secret_key'] ?? null;
@@ -310,7 +311,7 @@ final class RedisAdapterFactory implements AdapterFactoryInterface
             }
 
             $generator = new ElastiCacheIamTokenGenerator($iamRegion, $iamUserId, $credentialProvider);
-            $params['credential_provider'] = $generator->createProvider($host . ':' . $port);
+            $params['credential_provider'] = $generator->createProvider(...self::extractCacheFromHost($host));
 
             // Remove static auth if set (IAM replaces it)
             unset($params['auth']);
@@ -343,19 +344,47 @@ final class RedisAdapterFactory implements AdapterFactoryInterface
      */
     private static function extractRegionFromHost(string $host): string
     {
-        // ElastiCache endpoints: xxx.yyy.{region}.cache.amazonaws.com
-        // Serverless: xxx.serverless.{region}.cache.amazonaws.com
-        if (preg_match('/\.([a-z]{2}-[a-z]+-\d+)\.cache\.amazonaws\.com$/', $host, $matches)) {
-            return $matches[1];
-        }
+        if (preg_match('/\.([a-z]{2})(g?)([nsewc][ew]?)(\d)\.cache\.amazonaws\.com(?:\.cn)?$/', $host, $matches) === 1) {
+            $directions = [
+                'n' => 'north', 's' => 'south', 'e' => 'east', 'w' => 'west', 'c' => 'central',
+                'ne' => 'northeast', 'nw' => 'northwest', 'se' => 'southeast', 'sw' => 'southwest',
+            ];
 
-        // Valkey/MemoryDB: xxx.{region}.memorydb.amazonaws.com
-        if (preg_match('/\.([a-z]{2}-[a-z]+-\d+)\.memorydb\.amazonaws\.com$/', $host, $matches)) {
-            return $matches[1];
+            if (isset($directions[$matches[3]])) {
+                return $matches[1] . ($matches[2] !== '' ? '-gov' : '') . '-' . $directions[$matches[3]] . '-' . $matches[4];
+            }
         }
 
         throw new AdapterException(sprintf(
             'Cannot detect region from host "%s". Specify iam_region explicitly.',
+            $host,
+        ));
+    }
+
+    /**
+     * What an IAM token is signed for: the replication group or serverless
+     * cache that the endpoint belongs to.
+     *
+     * @return array{string, bool} its name, and whether it is serverless
+     */
+    private static function extractCacheFromHost(string $host): array
+    {
+        // my-cache-x2e9hv.serverless.use1.cache.amazonaws.com
+        if (preg_match('/^(.+)-[a-z0-9]+\.serverless\.[^.]+\.cache\.amazonaws\.com(?:\.cn)?$/', $host, $matches) === 1) {
+            return [$matches[1], true];
+        }
+
+        // master.my-group.x2e9hv.use1..., my-group.x2e9hv.clustercfg.use1... or
+        // the node my-group-001.my-group.x2e9hv.use1...
+        if (preg_match('/^([^.]+)\.([^.]+)\..+\.cache\.amazonaws\.com(?:\.cn)?$/', $host, $matches) === 1) {
+            $isMember = \in_array($matches[1], ['master', 'replica', 'clustercfg'], true)
+                || str_starts_with($matches[1], $matches[2] . '-');
+
+            return [$isMember ? $matches[2] : $matches[1], false];
+        }
+
+        throw new AdapterException(sprintf(
+            'IAM authentication requires the endpoint of an ElastiCache cache, got "%s".',
             $host,
         ));
     }

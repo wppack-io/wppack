@@ -53,16 +53,16 @@ $generator = new ElastiCacheIamTokenGenerator(
 
 define('CACHE_DSN', 'rediss://my-cluster.xxxxx.apne1.cache.amazonaws.com:6379');
 define('WPPACK_CACHE_OPTIONS', [
-    'credential_provider' => $generator->createProvider(
-        'my-cluster.xxxxx.apne1.cache.amazonaws.com:6379'
-    ),
+    // The ID of the replication group. For a serverless cache:
+    // createProvider('my-cache', serverless: true)
+    'credential_provider' => $generator->createProvider('my-cluster'),
 ]);
 ```
 
 ## How It Works
 
 1. `ElastiCacheIamTokenGenerator` creates a SigV4 presigned URL for the `connect` action
-2. The presigned URL (without the `http://` prefix) is used as the AUTH password
+2. The presigned URL (without the `http://` prefix) is used as the AUTH password, with the user ID as the user name
 3. Tokens are valid for 15 minutes
 4. A new token is generated on each connection (per PHP-FPM request)
 

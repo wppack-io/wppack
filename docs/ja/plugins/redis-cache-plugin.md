@@ -185,15 +185,16 @@ IAM 認証の仕組み:
 
 1. `RedisAdapterFactory` が `iam_auth=1` を検出
 2. `ElastiCacheIamTokenGenerator` を生成
-3. `createProvider($host)` で credential_provider クロージャを作成
-4. アダプタの `resolveAuth()` が接続時にトークンを取得
+3. `createProvider()` で、エンドポイントが属するキャッシュ用の credential_provider クロージャを作成
+4. アダプタの `resolveAuth()` が接続時にユーザーとトークンを取得
 
 - TLS 必須（`rediss://` / `valkeys://`）
-- `iam_user_id` は必須
-- `iam_region` も指定する。省略するとホスト名から推測するが、`apne1` のような短縮形は判定できずエラーになる
+- `iam_user_id` は必須。ElastiCache の IAM ユーザーは、ユーザー ID とユーザー名を同じにする必要がある
+- `iam_region` は省略できる。エンドポイントから読み取る（`apne1` は `ap-northeast-1`）
 - 接続ごとに新しいトークンを作る（トークンの有効期限は 15 分）
-- Cluster / Sentinel（`host[...]` の DSN）では使えない
-- AWS の認証情報は、IAM ロールや環境変数などの標準の順序で探す。アクセスキーを直接指定する場合は、`WPPACK_CACHE_OPTIONS` の `iam_access_key` / `iam_secret_key` を使う（DSN のパラメータや設定画面の欄は使われない）
+- ホストには、AWS が表示するエンドポイント（`...cache.amazonaws.com`）を指定する。トークンはキャッシュの名前に対して署名し、その名前をエンドポイントから読み取るため、別のホスト名（CNAME）は使えない
+- レプリケーショングループ、クラスター（`host[...]&redis_cluster=1`）、サーバーレスキャッシュで使える
+- AWS の認証情報は、IAM ロールや環境変数などの標準の順序で探す。アクセスキーは、設定画面か `iam_access_key` / `iam_secret_key` でも指定できる
 
 ## 主要クラス
 

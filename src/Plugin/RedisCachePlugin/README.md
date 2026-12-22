@@ -56,8 +56,8 @@ define('CACHE_DSN', 'rediss://my-cluster.xxxxxx.0001.apne1.cache.amazonaws.com:6
 ```
 
 - TLS is required (`rediss://` or `valkeys://` scheme)
-- `iam_user_id` is required; set `iam_region` too, as it cannot be guessed from short forms such as `apne1`
-- Not available with Cluster / Sentinel DSNs
+- `iam_user_id` is required; `iam_region` is read from the endpoint when omitted
+- Give the endpoint that AWS shows, not a CNAME; clusters and serverless caches work too
 - `RedisAdapterFactory` detects `iam_auth=1` and uses `ElastiCacheIamTokenGenerator` automatically
 
 ### Valkey Support

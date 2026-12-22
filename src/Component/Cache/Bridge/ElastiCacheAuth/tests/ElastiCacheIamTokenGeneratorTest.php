@@ -30,14 +30,17 @@ final class ElastiCacheIamTokenGeneratorTest extends TestCase
             credentialProvider: $credentials,
         );
 
-        $host = 'my-cluster.xxxxx.apne1.cache.amazonaws.com:6379';
-        $token = $generator->generateToken($host);
+        $token = $generator->generateToken('My-Cluster');
 
-        // Token must not contain http:// prefix
-        self::assertStringNotContainsString('http://', $token);
+        // The cache's name in lower case, without the http:// prefix
+        self::assertStringStartsWith('my-cluster/?', $token);
 
-        // Token must contain the host
-        self::assertStringContainsString('my-cluster.xxxxx.apne1.cache.amazonaws.com', $token);
+        // ElastiCache refuses it for a replication group
+        self::assertStringNotContainsString('ResourceType', $token);
+        self::assertStringContainsString('&ResourceType=ServerlessCache&', $generator->generateToken('my-cache', true));
+
+        // Only the host is signed
+        self::assertStringContainsString('X-Amz-SignedHeaders=host&', $token);
 
         // Token must contain the connect action
         self::assertStringContainsString('Action=connect', $token);
@@ -62,13 +65,12 @@ final class ElastiCacheIamTokenGeneratorTest extends TestCase
             credentialProvider: $credentials,
         );
 
-        $host = 'my-cluster.xxxxx.apne1.cache.amazonaws.com:6379';
-        $provider = $generator->createProvider($host);
+        $provider = $generator->createProvider('my-cluster');
 
         self::assertInstanceOf(\Closure::class, $provider);
 
-        $token = $provider();
-        self::assertIsString($token);
+        [$user, $token] = $provider();
+        self::assertSame('my-iam-user', $user);
         self::assertStringContainsString('X-Amz-Signature', $token);
     }
 
@@ -92,6 +94,6 @@ final class ElastiCacheIamTokenGeneratorTest extends TestCase
             credentialProvider: $expiredCredentials,
         );
 
-        $generator->generateToken('my-cluster.xxxxx.apne1.cache.amazonaws.com:6379');
+        $generator->generateToken('my-cluster');
     }
 }

@@ -321,7 +321,7 @@ abstract class AbstractNativeClusterAdapter extends AbstractHashableAdapter
      */
     protected function resolveAuth(): string|array|null
     {
-        /** @var (\Closure(): string)|null $provider */
+        /** @var (\Closure(): (string|array{string, string}))|null $provider */
         $provider = $this->connectionParams['credential_provider'] ?? null;
 
         if ($provider !== null) {
