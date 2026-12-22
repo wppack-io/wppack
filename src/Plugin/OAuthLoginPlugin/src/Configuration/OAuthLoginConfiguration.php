@@ -137,7 +137,6 @@ final readonly class OAuthLoginConfiguration
         }
 
         $globalAutoProvision = \defined('OAUTH_AUTO_PROVISION') && \constant('OAUTH_AUTO_PROVISION');
-        $globalDefaultRole = \defined('OAUTH_DEFAULT_ROLE') ? (string) \constant('OAUTH_DEFAULT_ROLE') : 'subscriber';
 
         $providers = [];
 
