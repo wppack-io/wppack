@@ -283,8 +283,7 @@ $this->query->posts('product')
     ->get();
 ```
 
-> [!WARNING]
-> パーサーは `OR` と括弧も受け付けますが、`OR` でつないだ条件のうち先頭のものは残りと AND で結ばれます。`where('m.a = :a OR m.b = :b')` は `m.a` と `m.b` の両方を満たす投稿だけを返します。OR 条件には `orWhere()` か、次の Closure ネストを使ってください。
+パーサーは `OR` と括弧も受け付けます。`where('m.a = :a OR m.b = :b')` は `m.a` か `m.b` を満たす投稿を返します。
 
 #### WQL 式の文法
 

@@ -325,9 +325,9 @@ final class ConditionGroup
         $group = new self($this->allowedPrefixes, $this->parser);
         $prefixes = [];
 
-        foreach ($compound->children as $i => $child) {
-            // First child is always 'and' type (base of the group)
-            $childType = ($i === 0) ? 'and' : (($compound->operator === 'AND') ? 'and' : 'or');
+        $childType = $compound->operator === 'AND' ? 'and' : 'or';
+
+        foreach ($compound->children as $child) {
 
             if ($child instanceof ParsedExpression) {
                 $group->validatePrefix($child);

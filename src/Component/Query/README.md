@@ -49,7 +49,7 @@ class ProductService
 
 - **DI First** -- Inject `QueryFactory` via constructor
 - **Unified `where()` API** -- All conditions (standard fields, meta, taxonomy) via `where()` / `andWhere()` / `orWhere()`
-- **WQL (WordPress Query Language)** -- Combine conditions with `AND` in a single string: `where('m.a = :a AND m.b = :b')`. For OR conditions, use `orWhere()`
+- **WQL (WordPress Query Language)** -- Combine conditions with `AND`, `OR` and parentheses in a single string: `where('m.a = :a AND m.b = :b')`
 - **Prefix Routing** -- Each builder maps prefixes to the appropriate query type
 - **Doctrine-compatible API** -- `setParameter()`, `setParameters()`, `setMaxResults()`, `setFirstResult()`
 - **Execution Methods** -- `get()`, `first()`, `getIds()`, `count()`, `exists()`

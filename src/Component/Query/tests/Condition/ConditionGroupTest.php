@@ -442,9 +442,8 @@ final class ConditionGroupTest extends TestCase
 
         self::assertSame('AND', $result['relation']);
         $nested = $result[0];
-        self::assertSame('AND', $nested['relation']);
-        self::assertSame('featured', $nested[0]['key']);
-        // The OR part becomes nested inside
+        self::assertSame('OR', $nested['relation']);
+        self::assertSame(['featured', 'on_sale'], [$nested[0]['key'], $nested[1]['key']]);
     }
 
     #[Test]

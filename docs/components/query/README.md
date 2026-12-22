@@ -283,8 +283,7 @@ $this->query->posts('product')
     ->get();
 ```
 
-> [!WARNING]
-> The parser also accepts `OR` and parentheses, but it joins the first of the conditions connected by `OR` to the rest with AND. `where('m.a = :a OR m.b = :b')` returns only posts that match both `m.a` and `m.b`. For OR conditions, use `orWhere()` or the closure nesting described below.
+The parser also accepts `OR` and parentheses: `where('m.a = :a OR m.b = :b')` returns the posts that match `m.a` or `m.b`.
 
 #### WQL grammar
 
