@@ -133,4 +133,17 @@ final class SuppressionListTest extends TestCase
 
         self::assertSame([], $stored);
     }
+
+    #[Test]
+    public function removesAnAddress(): void
+    {
+        $list = new SuppressionList();
+        $list->add(['a@example.com', 'b@example.com']);
+
+        self::assertTrue($list->remove('A@example.com'));
+        self::assertFalse($list->remove('a@example.com'));
+        self::assertSame('["b@example.com"]', get_site_option(SuppressionList::OPTION_KEY));
+
+        delete_site_option(SuppressionList::OPTION_KEY);
+    }
 }

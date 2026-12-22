@@ -247,7 +247,7 @@ final readonly class SesComplaintMessage
 
 ### Message\SesNotificationNormalizer
 
-SES の通知 JSON をメッセージオブジェクトに変換します。渡すのは SES の通知そのもので、SNS の外側の JSON（`Message` を持つもの）ではありません。`notificationType` が `Bounce` / `Complaint` 以外の通知は空の配列になります。
+SES の通知 JSON をメッセージオブジェクトに変換します。渡すのは SES の通知そのもので、SNS の外側の JSON（`Message` を持つもの）ではありません。種類は `notificationType`（Identity の通知）か `eventType`（Configuration Set のイベント）から読み、`Bounce` / `Complaint` 以外は空の配列になります。
 
 ```php
 namespace WPPack\Plugin\AmazonMailerPlugin\Message;
@@ -333,7 +333,7 @@ SES の通知を SNS → SQS で受け取り、`MessageBus` にディスパッ�
 #### SES SNS 通知の設定手順
 
 1. **SNS トピック作成**: AWS コンソールで SNS トピック（例: `ses-notifications`）を作成
-2. **SES 通知設定**: SES の Identity の通知（Feedback notifications）で、バウンスと苦情を SNS トピックに送信するよう設定。Configuration Set のイベント送信は、種類を `notificationType` ではなく `eventType` に入れるため、`SesNotificationNormalizer` では読めません
+2. **SES 通知設定**: SES の Identity の通知（Feedback notifications）で、バウンスと苦情を SNS トピックに送信するよう設定。Configuration Set のイベントを SNS へ送る方法でもよい
 3. **SQS キュー作成**: SQS キュー（例: `ses-notifications-queue`）を作成し、SNS トピックをサブスクライブ
 4. **コンシューマー作成**: キューを読む Lambda などで WordPress を読み込み、通知をディスパッチ
 
@@ -361,7 +361,7 @@ foreach ($sqsEvent['Records'] as $record) {
 
 #### カスタムハンドラ
 
-同じメッセージに自分のハンドラを追加できます。サービスとしてコンテナに登録し、`messenger.message_handler` タグを付けてください（`#[AsMessageHandler]` を付けるだけでは登録されません）。
+同じメッセージに自分のハンドラを追加できます。サービスとしてコンテナに登録すれば、`#[AsMessageHandler]` によりハンドラになります。
 
 ```php
 use Psr\Log\LoggerInterface;
@@ -388,8 +388,7 @@ final readonly class CustomBounceHandler
 // 自分のプラグインの register(ContainerBuilder $builder) で登録する
 // （LoggerInterface は wppack/logger の LoggerServiceProvider が登録する）
 $builder->register(CustomBounceHandler::class)
-    ->addArgument(new Reference(LoggerInterface::class))
-    ->addTag('messenger.message_handler');
+    ->addArgument(new Reference(LoggerInterface::class));
 ```
 
 ## 送信抑制リスト
@@ -413,7 +412,7 @@ $builder->register(CustomBounceHandler::class)
 - **トランスポート選択**: SES（API / HTTP / SMTP）、Azure Communication Services、SendGrid、SMTP、PHP の `mail()`、または直接 DSN 入力から選択（Azure と SendGrid は対応パッケージがある場合だけ表示）
 - **プロバイダ固有のフィールド**: 各トランスポートの `TransportDefinition` から動的にフィールドを生成
 - **テストメール送信**: 管理者メールアドレスにテストメールを送信（`/wppack/v1/mailer/test`）
-- **送信抑制リスト表示**: バウンス/苦情で追加されたアドレスを確認（SES のトランスポートを選んだときに表示）。画面には削除ボタンがありますが、対応する REST エンドポイントがないため削除は失敗します。消すには `wppack_ses_suppression_list` オプションを直接編集してください
+- **送信抑制リスト表示**: バウンス/苦情で追加されたアドレスを確認（SES のトランスポートを選んだときに表示）。「削除」でリストからアドレスを消せる
 
 ### セキュリティ
 

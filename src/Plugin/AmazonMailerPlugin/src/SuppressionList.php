@@ -52,4 +52,25 @@ final readonly class SuppressionList
             $this->option->update(self::OPTION_KEY, json_encode($list, \JSON_THROW_ON_ERROR));
         }
     }
+
+    /**
+     * @return bool whether the address was on the list
+     */
+    public function remove(string $address): bool
+    {
+        /** @var string $json */
+        $json = $this->option->get(self::OPTION_KEY, '[]');
+
+        /** @var list<string> $list */
+        $list = json_decode($json, true) ?: [];
+        $kept = array_values(array_diff($list, [strtolower($address)]));
+
+        if (\count($kept) === \count($list)) {
+            return false;
+        }
+
+        $this->option->update(self::OPTION_KEY, json_encode($kept, \JSON_THROW_ON_ERROR));
+
+        return true;
+    }
 }

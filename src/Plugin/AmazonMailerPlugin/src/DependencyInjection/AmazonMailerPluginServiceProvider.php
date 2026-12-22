@@ -13,11 +13,13 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\AmazonMailerPlugin\DependencyInjection;
 
+use Psr\Log\LoggerInterface;
 use WPPack\Component\Admin\AdminPageRegistry;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
 use WPPack\Component\DependencyInjection\Reference;
 use WPPack\Component\DependencyInjection\ServiceProviderInterface;
 use WPPack\Component\HttpFoundation\Request;
+use WPPack\Component\Logger\DependencyInjection\LoggerServiceProvider;
 use WPPack\Component\Mailer\Bridge\Amazon\Transport\SesTransportFactory;
 use WPPack\Component\Mailer\Mailer;
 use WPPack\Component\Mailer\Transport\NativeTransportFactory;
@@ -90,16 +92,23 @@ final class AmazonMailerPluginServiceProvider implements ServiceProviderInterfac
         // Message normalizer
         $builder->register(SesNotificationNormalizer::class);
 
+        // Logger: bounces and complaints are logged
+        if (!$builder->hasDefinition(LoggerInterface::class)) {
+            (new LoggerServiceProvider())->register($builder);
+        }
+
         // Suppression list
         $builder->register(SuppressionList::class);
 
         // Message handlers
         $builder->register(BounceHandler::class)
             ->addArgument(new Reference(SuppressionList::class))
+            ->addArgument(new Reference(LoggerInterface::class))
             ->addTag('messenger.message_handler');
 
         $builder->register(ComplaintHandler::class)
             ->addArgument(new Reference(SuppressionList::class))
+            ->addArgument(new Reference(LoggerInterface::class))
             ->addTag('messenger.message_handler');
     }
 

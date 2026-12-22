@@ -23,7 +23,9 @@ final readonly class SesNotificationNormalizer
      */
     public function normalize(array $notification): array
     {
-        $type = (string) ($notification['notificationType'] ?? '');
+        // Identity notifications have a notificationType, the events of a
+        // configuration set an eventType
+        $type = (string) ($notification['notificationType'] ?? $notification['eventType'] ?? '');
         $messageId = (string) ($notification['mail']['messageId'] ?? '');
 
         if ($messageId === '') {

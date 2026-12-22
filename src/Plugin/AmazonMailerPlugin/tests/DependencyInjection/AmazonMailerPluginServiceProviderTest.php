@@ -16,6 +16,7 @@ namespace WPPack\Plugin\AmazonMailerPlugin\Tests\DependencyInjection;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
 use WPPack\Component\DependencyInjection\Reference;
 use WPPack\Component\DependencyInjection\ServiceProviderInterface;
@@ -150,9 +151,10 @@ final class AmazonMailerPluginServiceProviderTest extends TestCase
         self::assertTrue($definition->hasTag('messenger.message_handler'));
 
         $arguments = $definition->getArguments();
-        self::assertCount(1, $arguments);
+        self::assertCount(2, $arguments);
         self::assertInstanceOf(Reference::class, $arguments[0]);
         self::assertSame(SuppressionList::class, (string) $arguments[0]);
+        self::assertSame(LoggerInterface::class, (string) $arguments[1]);
     }
 
     #[Test]
@@ -166,9 +168,10 @@ final class AmazonMailerPluginServiceProviderTest extends TestCase
         self::assertTrue($definition->hasTag('messenger.message_handler'));
 
         $arguments = $definition->getArguments();
-        self::assertCount(1, $arguments);
+        self::assertCount(2, $arguments);
         self::assertInstanceOf(Reference::class, $arguments[0]);
         self::assertSame(SuppressionList::class, (string) $arguments[0]);
+        self::assertSame(LoggerInterface::class, (string) $arguments[1]);
     }
 
     #[Test]

@@ -26,7 +26,7 @@ const getFields = () => [
 ];
 
 /**
- * The addresses no mail is sent to, because of a bounce or a complaint.
+ * The addresses that bounced or complained.
  *
  * @param {Object} props
  * @param {Object} props.settings The return value of useSettings().
@@ -104,7 +104,7 @@ export function SuppressionList( { settings } ) {
 				) : (
 					<Text className="wppack-settings__empty">
 						{ __(
-							'Addresses that bounced or complained are listed here. No mail is sent to them.',
+							'Addresses that bounced or complained are listed here. To stop sending to them, enable the account-level suppression list of Amazon SES.',
 							'wppack-mailer'
 						) }
 					</Text>

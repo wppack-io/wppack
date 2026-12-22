@@ -16,11 +16,14 @@ namespace WPPack\Plugin\AmazonMailerPlugin\Tests\Admin;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Rest\AbstractRestController;
 use WPPack\Component\Rest\Attribute\Permission;
+use WPPack\Component\Rest\RestRegistry;
 use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Plugin\AmazonMailerPlugin\Admin\AmazonMailerSettingsController;
 use WPPack\Plugin\AmazonMailerPlugin\Configuration\AmazonMailerConfiguration;
+use WPPack\Plugin\AmazonMailerPlugin\SuppressionList;
 
 #[CoversClass(AmazonMailerSettingsController::class)]
 final class AmazonMailerSettingsControllerTest extends TestCase
@@ -434,5 +437,31 @@ final class AmazonMailerSettingsControllerTest extends TestCase
         $blogContext->method('isMultisite')->willReturn($multisite);
 
         return new AmazonMailerSettingsController($blogContext);
+    }
+
+    #[Test]
+    public function theRestRouteRemovesASuppressedAddress(): void
+    {
+        (new SuppressionList())->add(['a+b@example.com']);
+        $admin = (int) wp_insert_user(['user_login' => 'mailer_' . uniqid(), 'user_pass' => wp_generate_password(), 'role' => 'administrator']);
+        grant_super_admin($admin);
+        wp_set_current_user($admin);
+
+        $GLOBALS['wp_rest_server'] = null;
+        (new RestRegistry(new Request()))->register(new AmazonMailerSettingsController());
+        $server = rest_get_server();
+
+        // As the settings page asks for it
+        $path = '/wppack/v1/mailer/suppression/' . rawurlencode('a+b@example.com');
+
+        self::assertSame(200, $server->dispatch(new \WP_REST_Request('DELETE', $path))->get_status());
+        self::assertSame(404, $server->dispatch(new \WP_REST_Request('DELETE', $path))->get_status());
+        self::assertSame('[]', get_site_option(SuppressionList::OPTION_KEY));
+
+        $GLOBALS['wp_rest_server'] = null;
+        wp_set_current_user(0);
+        revoke_super_admin($admin);
+        wp_delete_user($admin);
+        delete_site_option(SuppressionList::OPTION_KEY);
     }
 }

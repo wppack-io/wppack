@@ -53320,7 +53320,7 @@ const getFields$1 = () => [{
 	filterBy: false
 }];
 /**
-* The addresses no mail is sent to, because of a bounce or a complaint.
+* The addresses that bounced or complained.
 *
 * @param {Object} props
 * @param {Object} props.settings The return value of useSettings().
@@ -53370,7 +53370,7 @@ function SuppressionList({ settings }) {
 		defaultLayouts: { table: {} }
 	}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text$1, {
 		className: "wppack-settings__empty",
-		children: (0, import_i18n.__)("Addresses that bounced or complained are listed here. No mail is sent to them.", "wppack-mailer")
+		children: (0, import_i18n.__)("Addresses that bounced or complained are listed here. To stop sending to them, enable the account-level suppression list of Amazon SES.", "wppack-mailer")
 	}) })] });
 }
 

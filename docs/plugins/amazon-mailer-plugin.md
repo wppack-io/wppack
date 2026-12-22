@@ -248,7 +248,7 @@ final readonly class SesComplaintMessage
 
 ### Message\SesNotificationNormalizer
 
-Converts SES notification JSON into message objects. Pass it the SES notification itself, not the outer JSON of SNS (the one that has `Message`). A notification whose `notificationType` is not `Bounce` or `Complaint` gives an empty array.
+Converts SES notification JSON into message objects. Pass it the SES notification itself, not the outer JSON of SNS (the one that has `Message`). The type is read from `notificationType` (notifications of an identity) or `eventType` (events of a configuration set); anything but `Bounce` and `Complaint` gives an empty array.
 
 ```php
 namespace WPPack\Plugin\AmazonMailerPlugin\Message;
@@ -334,7 +334,7 @@ Receive the SES notifications through SNS → SQS and dispatch them to the `Mess
 #### Setting up the SES SNS notifications
 
 1. **Create an SNS topic**: Create an SNS topic (for example `ses-notifications`) in the AWS console
-2. **Configure the SES notifications**: In the notifications (feedback notifications) of the SES identity, send bounces and complaints to the SNS topic. Event publishing of a configuration set puts the type in `eventType` instead of `notificationType`, so `SesNotificationNormalizer` cannot read it
+2. **Configure the SES notifications**: In the notifications (feedback notifications) of the SES identity, send bounces and complaints to the SNS topic. Event publishing of a configuration set to SNS works too
 3. **Create an SQS queue**: Create an SQS queue (for example `ses-notifications-queue`) and subscribe it to the SNS topic
 4. **Create a consumer**: In a Lambda function or similar that reads the queue, load WordPress and dispatch the notifications
 
@@ -362,7 +362,7 @@ foreach ($sqsEvent['Records'] as $record) {
 
 #### Custom handlers
 
-You can add your own handler for the same messages. Register it in the container as a service with the `messenger.message_handler` tag (`#[AsMessageHandler]` alone does not register it).
+You can add your own handler for the same messages. Register it in the container as a service; `#[AsMessageHandler]` makes it a handler.
 
 ```php
 use Psr\Log\LoggerInterface;
@@ -389,8 +389,7 @@ final readonly class CustomBounceHandler
 // Register it in register(ContainerBuilder $builder) of your own plugin
 // (LoggerInterface is registered by LoggerServiceProvider of wppack/logger)
 $builder->register(CustomBounceHandler::class)
-    ->addArgument(new Reference(LoggerInterface::class))
-    ->addTag('messenger.message_handler');
+    ->addArgument(new Reference(LoggerInterface::class));
 ```
 
 ## Suppression list
@@ -414,7 +413,7 @@ The settings page is at **Settings > Mail** in the admin. On multisite, there is
 - **Transport selection**: Choose from SES (API / HTTP / SMTP), Azure Communication Services, SendGrid, SMTP, PHP `mail()`, or direct DSN input (Azure and SendGrid are shown only when their package is installed)
 - **Provider-specific fields**: The fields are generated dynamically from the `TransportDefinition` of each transport
 - **Test mail**: Sends a test mail to the administrator's address (`/wppack/v1/mailer/test`)
-- **Suppression list**: Shows the addresses added by bounces and complaints (when an SES transport is selected). The page has a remove button, but there is no matching REST endpoint, so removing fails. To remove an address, edit the `wppack_ses_suppression_list` option directly
+- **Suppression list**: Shows the addresses added by bounces and complaints (when an SES transport is selected). "Remove" takes an address off the list
 
 ### Security
 

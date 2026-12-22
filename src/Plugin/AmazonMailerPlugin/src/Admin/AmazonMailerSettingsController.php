@@ -47,6 +47,7 @@ final class AmazonMailerSettingsController extends AbstractRestController
 
     public function __construct(
         private readonly BlogContextInterface $blogContext = new BlogContext(),
+        private readonly SuppressionList $suppressionList = new SuppressionList(),
     ) {}
 
     /**
@@ -94,6 +95,18 @@ final class AmazonMailerSettingsController extends AbstractRestController
         );
 
         return $this->json(['success' => $result, 'to' => $to]);
+    }
+
+    #[RestRoute(route: '/suppression/{email}', methods: HttpMethod::DELETE, requirements: ['email' => '[^/]+'])]
+    public function removeSuppressedAddress(string $email): JsonResponse
+    {
+        $email = rawurldecode($email);
+
+        if (!$this->suppressionList->remove($email)) {
+            return $this->json(['error' => 'The address is not on the suppression list.'], 404);
+        }
+
+        return $this->json(['email' => $email]);
     }
 
     /**
