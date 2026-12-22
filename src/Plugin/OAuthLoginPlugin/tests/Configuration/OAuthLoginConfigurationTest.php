@@ -72,23 +72,6 @@ final class OAuthLoginConfigurationTest extends TestCase
     }
 
     #[Test]
-    public function getProviderReturnsConfigOrNull(): void
-    {
-        $google = new ProviderConfiguration(
-            name: 'google',
-            type: 'google',
-            clientId: 'id',
-            clientSecret: 'secret',
-            label: 'Google',
-        );
-
-        $config = new OAuthLoginConfiguration(providers: ['google' => $google]);
-
-        self::assertSame($google, $config->getProvider('google'));
-        self::assertNull($config->getProvider('nonexistent'));
-    }
-
-    #[Test]
     public function getAuthorizePathGeneratesCorrectPath(): void
     {
         $config = new OAuthLoginConfiguration(providers: []);

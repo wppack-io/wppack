@@ -39,7 +39,6 @@ final class SqliteDriver extends AbstractDriver
 
     private ?\Pdo\Sqlite $pdo;
     private bool $inTx = false;
-    private bool $ownsConnection;
 
     /** Whether a transaction begun by SQL is open. */
     private bool $inSqlTransaction = false;
@@ -60,22 +59,6 @@ final class SqliteDriver extends AbstractDriver
         private readonly string $path,
     ) {
         $this->pdo = null;
-        $this->ownsConnection = true;
-    }
-
-    /**
-     * Wrap an existing Pdo\Sqlite connection.
-     */
-    public static function fromPdo(\Pdo\Sqlite $pdo): self
-    {
-        $driver = new self(':memory:');
-        $driver->pdo = $pdo;
-        $driver->ownsConnection = false;
-        $pdo->setAttribute(\PDO::ATTR_STRINGIFY_FETCHES, true);
-        $driver->connectionId = random_int(1, 2147483647);
-        $driver->registerFunctions($pdo);
-
-        return $driver;
     }
 
     public function getName(): string
@@ -965,10 +948,7 @@ final class SqliteDriver extends AbstractDriver
 
     protected function doClose(): void
     {
-        if ($this->ownsConnection) {
-            $this->pdo = null;
-        }
-
+        $this->pdo = null;
         $this->inTx = $this->inSqlTransaction = false;
     }
 

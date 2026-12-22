@@ -37,44 +37,6 @@ final class PlatformTest extends TestCase
         self::assertSame('mysql', (new MySQLPlatform())->getEngine());
     }
 
-    #[Test]
-    public function mysqlTransaction(): void
-    {
-        self::assertSame('START TRANSACTION', (new MySQLPlatform())->getBeginTransactionSql());
-    }
-
-    #[Test]
-    public function mysqlAutoIncrement(): void
-    {
-        self::assertSame('AUTO_INCREMENT', (new MySQLPlatform())->getAutoIncrementKeyword());
-    }
-
-    #[Test]
-    public function mysqlCharsetCollate(): void
-    {
-        $platform = new MySQLPlatform();
-
-        self::assertSame(
-            'DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
-            $platform->getCharsetCollateSql('utf8mb4', 'utf8mb4_unicode_ci'),
-        );
-    }
-
-    #[Test]
-    public function mysqlCharsetWithoutCollate(): void
-    {
-        self::assertSame(
-            'DEFAULT CHARSET=utf8mb4',
-            (new MySQLPlatform())->getCharsetCollateSql('utf8mb4', ''),
-        );
-    }
-
-    #[Test]
-    public function mysqlSupportsNativePreparedStatements(): void
-    {
-        self::assertTrue((new MySQLPlatform())->supportsNativePreparedStatements());
-    }
-
     // ── MariaDB ──
 
     #[Test]
@@ -89,8 +51,6 @@ final class PlatformTest extends TestCase
         $platform = new MariadbPlatform();
 
         self::assertSame('`test`', $platform->quoteIdentifier('test'));
-        self::assertSame('START TRANSACTION', $platform->getBeginTransactionSql());
-        self::assertSame('AUTO_INCREMENT', $platform->getAutoIncrementKeyword());
     }
 
 }

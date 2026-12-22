@@ -13,9 +13,9 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Database\Bridge\PostgreSQL;
 
-use WPPack\Component\Database\Platform\AbstractPlatform;
+use WPPack\Component\Database\Platform\PlatformInterface;
 
-class PostgreSQLPlatform extends AbstractPlatform
+class PostgreSQLPlatform implements PlatformInterface
 {
     public function getEngine(): string
     {
@@ -30,20 +30,5 @@ class PostgreSQLPlatform extends AbstractPlatform
         // what's actually stored in the catalog, so forcing a lowercase
         // transform here breaks any mixed-case identifier the caller passes.
         return '"' . str_replace('"', '""', $identifier) . '"';
-    }
-
-    public function getBeginTransactionSql(): string
-    {
-        return 'BEGIN';
-    }
-
-    public function getCharsetCollateSql(string $charset, string $collation): string
-    {
-        return '';
-    }
-
-    public function getAutoIncrementKeyword(): string
-    {
-        return 'SERIAL';
     }
 }

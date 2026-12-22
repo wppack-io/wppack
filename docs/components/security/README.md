@@ -296,8 +296,6 @@ final class JwtAuthenticator implements StatelessAuthenticatorInterface
 | `CheckPassportEvent` | Passport 作成後、Badge 検証前 |
 | `AuthenticationSuccessEvent` | 認証成功時 |
 | `AuthenticationFailureEvent` | 認証失敗時 |
-| `LoginSuccessEvent` | `wp_login` フック後 |
-| `LogoutEvent` | `wp_logout` フック後 |
 
 ```php
 use WPPack\Component\Security\Event\CheckPassportEvent;

@@ -26,7 +26,6 @@ use PhpMyAdmin\SqlParser\TokenType;
  * Key features:
  * - Automatic backtick → double-quote identifier conversion on consume
  * - Parenthesis depth tracking for nested expression context
- * - Function call stack tracking
  * - String literal tokens are consumed as-is (never transformed)
  */
 final class QueryRewriter
@@ -40,11 +39,6 @@ final class QueryRewriter
     private array $output = [];
 
     private int $depth = 0;
-
-    /** @var list<array{function: string, depth: int}> */
-    private array $callStack = [];
-
-    private ?string $lastFunctionCall = null;
 
     /**
      * @param list<Token> $tokens
@@ -125,7 +119,7 @@ final class QueryRewriter
     {
         while (++$this->index < $this->count) {
             $token = $this->tokens[$this->index];
-            $this->updateCallStack($token);
+            $this->trackDepth($token);
 
             if ($token->type === TokenType::Delimiter) {
                 continue;
@@ -142,16 +136,6 @@ final class QueryRewriter
     }
 
     /**
-     * Consume all remaining tokens to the output.
-     */
-    public function consumeAll(): void
-    {
-        while ($this->consume() !== null) {
-            // Continue
-        }
-    }
-
-    /**
      * Skip the next semantic token, discarding it and any intermediate tokens.
      *
      * Preserves one whitespace token to avoid syntax errors.
@@ -164,7 +148,7 @@ final class QueryRewriter
 
         while (++$this->index < $this->count) {
             $token = $this->tokens[$this->index];
-            $this->updateCallStack($token);
+            $this->trackDepth($token);
 
             if ($token->type === TokenType::Whitespace) {
                 $hadWhitespace = true;
@@ -201,7 +185,7 @@ final class QueryRewriter
         }
 
         $token = $this->tokens[++$this->index];
-        $this->updateCallStack($token);
+        $this->trackDepth($token);
 
         return $token;
     }
@@ -212,24 +196,6 @@ final class QueryRewriter
     public function add(string $value): void
     {
         $this->output[] = $value;
-    }
-
-    /**
-     * Add multiple raw strings to the output.
-     */
-    public function addMany(string ...$values): void
-    {
-        foreach ($values as $value) {
-            $this->output[] = $value;
-        }
-    }
-
-    /**
-     * Remove and return the last output entry.
-     */
-    public function dropLast(): ?string
-    {
-        return array_pop($this->output);
     }
 
     /**
@@ -246,26 +212,6 @@ final class QueryRewriter
     public function getDepth(): int
     {
         return $this->depth;
-    }
-
-    /**
-     * Get the function call stack (for context-aware transformations).
-     *
-     * @return list<array{function: string, depth: int}>
-     */
-    public function getCallStack(): array
-    {
-        return $this->callStack;
-    }
-
-    /**
-     * Get the last element of the call stack (innermost function context).
-     *
-     * @return array{function: string, depth: int}|null
-     */
-    public function lastCallStackElement(): ?array
-    {
-        return $this->callStack !== [] ? $this->callStack[\count($this->callStack) - 1] : null;
     }
 
     private function addTokenToOutput(Token $token): void
@@ -297,30 +243,14 @@ final class QueryRewriter
             || $token->type === TokenType::Delimiter;
     }
 
-    private function updateCallStack(Token $token): void
+    private function trackDepth(Token $token): void
     {
-        if ($token->type === TokenType::Keyword
-            && ($token->flags & Token::FLAG_KEYWORD_FUNCTION) !== 0) {
-            $this->lastFunctionCall = $token->keyword;
-        }
-
         if ($token->type === TokenType::Operator) {
-            if ($token->token === '(') {
-                if ($this->lastFunctionCall !== null) {
-                    $this->callStack[] = [
-                        'function' => $this->lastFunctionCall,
-                        'depth' => $this->depth,
-                    ];
-                    $this->lastFunctionCall = null;
-                }
-                $this->depth++;
-            } elseif ($token->token === ')') {
-                $this->depth--;
-                $parent = $this->lastCallStackElement();
-                if ($parent !== null && $parent['depth'] === $this->depth) {
-                    array_pop($this->callStack);
-                }
-            }
+            $this->depth += match ($token->token) {
+                '(' => 1,
+                ')' => -1,
+                default => 0,
+            };
         }
     }
 }

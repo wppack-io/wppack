@@ -184,9 +184,4 @@ final readonly class OAuthLoginConfiguration
             verifyPath: $verifyPath,
         );
     }
-
-    public function getProvider(string $name): ?ProviderConfiguration
-    {
-        return $this->providers[$name] ?? null;
-    }
 }

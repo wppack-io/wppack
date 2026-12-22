@@ -33,16 +33,4 @@ final class PostgreSQLPlatformTest extends TestCase
     {
         self::assertSame('pgsql', (new PostgreSQLPlatform())->getEngine());
     }
-
-    #[Test]
-    public function transaction(): void
-    {
-        self::assertSame('BEGIN', (new PostgreSQLPlatform())->getBeginTransactionSql());
-    }
-
-    #[Test]
-    public function autoIncrement(): void
-    {
-        self::assertSame('SERIAL', (new PostgreSQLPlatform())->getAutoIncrementKeyword());
-    }
 }

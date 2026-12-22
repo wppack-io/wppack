@@ -24,12 +24,4 @@ interface PlatformInterface
     public function getEngine(): string;
 
     public function quoteIdentifier(string $identifier): string;
-
-    public function getBeginTransactionSql(): string;
-
-    public function getCharsetCollateSql(string $charset, string $collation): string;
-
-    public function getAutoIncrementKeyword(): string;
-
-    public function supportsNativePreparedStatements(): bool;
 }

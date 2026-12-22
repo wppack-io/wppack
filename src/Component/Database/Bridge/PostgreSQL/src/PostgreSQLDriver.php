@@ -47,7 +47,6 @@ class PostgreSQLDriver extends AbstractDriver
     /** @var \PgSql\Connection|null */
     protected mixed $connection = null;
     protected bool $inTx = false;
-    private bool $ownsConnection;
     private int $stmtCounter = 0;
 
     /** null when the last INSERT did not say, and the session has to be asked. */
@@ -83,21 +82,7 @@ class PostgreSQLDriver extends AbstractDriver
          * @var list<string>|null
          */
         protected readonly ?array $searchPath = null,
-    ) {
-        $this->ownsConnection = true;
-    }
-
-    /**
-     * Wrap an existing PgSql connection.
-     */
-    public static function fromPostgreSQLConnection(\PgSql\Connection $connection): self
-    {
-        $driver = new self(host: '', username: null, password: null, database: '');
-        $driver->connection = $connection;
-        $driver->ownsConnection = false;
-
-        return $driver;
-    }
+    ) {}
 
     public function getName(): string
     {
@@ -301,7 +286,7 @@ class PostgreSQLDriver extends AbstractDriver
 
     protected function doClose(): void
     {
-        if ($this->connection !== null && $this->ownsConnection) {
+        if ($this->connection !== null) {
             pg_close($this->connection);
         }
 
@@ -487,10 +472,7 @@ class PostgreSQLDriver extends AbstractDriver
         $message = (string) pg_last_error($this->connection);
 
         if (self::isConnectionLostError($message) || !self::isConnectionAlive($this->connection)) {
-            if ($this->ownsConnection) {
-                @pg_close($this->connection);
-            }
-
+            @pg_close($this->connection);
             $this->connection = null;
             $this->inTx = false;
         }

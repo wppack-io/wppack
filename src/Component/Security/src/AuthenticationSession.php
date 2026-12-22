@@ -56,11 +56,6 @@ final class AuthenticationSession
         wp_logout();
     }
 
-    public function validateAuthCookie(string $cookie = '', string $scheme = 'logged_in'): int|false
-    {
-        return wp_validate_auth_cookie($cookie, $scheme);
-    }
-
     public function getCurrentUserId(): int
     {
         return get_current_user_id();

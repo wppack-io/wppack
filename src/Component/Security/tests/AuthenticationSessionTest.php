@@ -174,37 +174,6 @@ final class AuthenticationSessionTest extends TestCase
     }
 
     #[Test]
-    public function validateAuthCookieReturnsFalseForInvalidCookie(): void
-    {
-        $result = $this->authSession->validateAuthCookie('invalid', 'logged_in');
-
-        self::assertFalse($result);
-    }
-
-    #[Test]
-    public function validateAuthCookieReturnsUserIdForValidCookie(): void
-    {
-        $userId = (int) wp_insert_user([
-            'user_login' => 'auth_session_cookie_' . uniqid(),
-            'user_email' => 'auth_session_cookie_' . uniqid() . '@example.com',
-            'user_pass' => wp_generate_password(),
-        ]);
-
-        try {
-            $expiration = time() + DAY_IN_SECONDS;
-            $cookie = wp_generate_auth_cookie($userId, $expiration, 'logged_in');
-            $_COOKIE[LOGGED_IN_COOKIE] = $cookie;
-
-            $result = $this->authSession->validateAuthCookie($cookie, 'logged_in');
-
-            self::assertSame($userId, $result);
-        } finally {
-            unset($_COOKIE[LOGGED_IN_COOKIE]);
-            wp_delete_user($userId);
-        }
-    }
-
-    #[Test]
     public function getCurrentUserIdReturnsZeroWhenNotLoggedIn(): void
     {
         wp_set_current_user(0);

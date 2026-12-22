@@ -168,16 +168,6 @@ final class ProviderIcons
     }
 
     /**
-     * Get the default style variant name for a provider.
-     */
-    public static function defaultStyle(string $provider): ?string
-    {
-        $styles = self::STYLES[$provider] ?? null;
-
-        return $styles !== null ? array_key_first($styles) : null;
-    }
-
-    /**
      * Get the brand color for a provider (first style variant).
      *
      * @return array{bg: string, text: string, border: string, icon: string}|null

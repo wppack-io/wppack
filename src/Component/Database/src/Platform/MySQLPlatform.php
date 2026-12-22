@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Database\Platform;
 
-class MySQLPlatform extends AbstractPlatform
+class MySQLPlatform implements PlatformInterface
 {
     public function getEngine(): string
     {
@@ -23,21 +23,5 @@ class MySQLPlatform extends AbstractPlatform
     public function quoteIdentifier(string $identifier): string
     {
         return '`' . str_replace('`', '``', $identifier) . '`';
-    }
-
-    public function getCharsetCollateSql(string $charset, string $collation): string
-    {
-        $sql = "DEFAULT CHARSET={$charset}";
-
-        if ($collation !== '') {
-            $sql .= " COLLATE={$collation}";
-        }
-
-        return $sql;
-    }
-
-    public function getAutoIncrementKeyword(): string
-    {
-        return 'AUTO_INCREMENT';
     }
 }

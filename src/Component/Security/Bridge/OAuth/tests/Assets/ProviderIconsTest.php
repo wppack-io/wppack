@@ -110,20 +110,6 @@ final class ProviderIconsTest extends TestCase
     }
 
     #[Test]
-    public function defaultStyleReturnsFirstDeclaredVariant(): void
-    {
-        // amazon declares 'light' before 'dark' in the STYLES map.
-        self::assertSame('light', ProviderIcons::defaultStyle('amazon'));
-        self::assertSame('white', ProviderIcons::defaultStyle('apple'));
-    }
-
-    #[Test]
-    public function defaultStyleReturnsNullForUnknownProvider(): void
-    {
-        self::assertNull(ProviderIcons::defaultStyle('unknown'));
-    }
-
-    #[Test]
     public function brandColorReturnsFirstVariantFields(): void
     {
         $color = ProviderIcons::brandColor('amazon');

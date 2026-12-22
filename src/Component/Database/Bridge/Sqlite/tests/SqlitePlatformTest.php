@@ -33,22 +33,4 @@ final class SqlitePlatformTest extends TestCase
     {
         self::assertSame('sqlite', (new SqlitePlatform())->getEngine());
     }
-
-    #[Test]
-    public function transaction(): void
-    {
-        self::assertSame('BEGIN', (new SqlitePlatform())->getBeginTransactionSql());
-    }
-
-    #[Test]
-    public function autoIncrement(): void
-    {
-        self::assertSame('AUTOINCREMENT', (new SqlitePlatform())->getAutoIncrementKeyword());
-    }
-
-    #[Test]
-    public function charsetCollateEmpty(): void
-    {
-        self::assertSame('', (new SqlitePlatform())->getCharsetCollateSql('utf8', 'utf8_general_ci'));
-    }
 }

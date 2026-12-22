@@ -16,13 +16,11 @@ namespace WPPack\Component\Security\Bridge\Passkey\Tests;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use WPPack\Component\Security\Bridge\Passkey\Badge\PasskeyCredentialBadge;
 use WPPack\Component\Security\Bridge\Passkey\Configuration\PasskeyConfiguration;
 use WPPack\Component\Security\Bridge\Passkey\Storage\AaguidResolver;
 use WPPack\Component\Security\Bridge\Passkey\Storage\PasskeyCredential;
 
 #[CoversClass(PasskeyConfiguration::class)]
-#[CoversClass(PasskeyCredentialBadge::class)]
 #[CoversClass(AaguidResolver::class)]
 #[CoversClass(PasskeyCredential::class)]
 final class PasskeyDtosTest extends TestCase
@@ -74,18 +72,6 @@ final class PasskeyDtosTest extends TestCase
         self::assertSame(10, $config->maxCredentialsPerUser);
     }
 
-    // ── PasskeyCredentialBadge ─────────────────────────────────────
-
-    #[Test]
-    public function passkeyCredentialBadgeCarriesReplayCounterAndBackupFlag(): void
-    {
-        $badge = new PasskeyCredentialBadge('cred-1', newCounter: 42, backupEligible: true);
-
-        self::assertSame('cred-1', $badge->credentialId);
-        self::assertSame(42, $badge->newCounter);
-        self::assertTrue($badge->backupEligible);
-        self::assertTrue($badge->isResolved());
-    }
 
     // ── AaguidResolver ─────────────────────────────────────────────
 

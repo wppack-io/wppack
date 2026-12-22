@@ -28,8 +28,6 @@ use WPPack\Component\Security\Authentication\Token\TokenInterface;
 use WPPack\Component\Security\Event\AuthenticationFailureEvent;
 use WPPack\Component\Security\Event\AuthenticationSuccessEvent;
 use WPPack\Component\Security\Event\CheckPassportEvent;
-use WPPack\Component\Security\Event\LoginSuccessEvent;
-use WPPack\Component\Security\Event\LogoutEvent;
 use WPPack\Component\Security\Exception\AuthenticationException;
 use WPPack\Component\Security\Exception\InvalidCredentialsException;
 use WPPack\Component\Security\Exception\UserNotFoundException;
@@ -40,8 +38,6 @@ use WPPack\Component\Security\Exception\UserNotFoundException;
 #[CoversClass(AuthenticationFailureEvent::class)]
 #[CoversClass(AuthenticationSuccessEvent::class)]
 #[CoversClass(CheckPassportEvent::class)]
-#[CoversClass(LoginSuccessEvent::class)]
-#[CoversClass(LogoutEvent::class)]
 #[CoversClass(AuthenticationException::class)]
 #[CoversClass(InvalidCredentialsException::class)]
 #[CoversClass(UserNotFoundException::class)]
@@ -103,22 +99,6 @@ final class SecurityDtoTest extends TestCase
         $event = new AuthenticationFailureEvent($exception);
 
         self::assertSame($exception, $event->getException());
-    }
-
-    #[Test]
-    public function loginSuccessEventCarriesUserAndUsername(): void
-    {
-        $user = $this->makeUser();
-        $event = new LoginSuccessEvent($user, 'alice');
-
-        self::assertSame($user, $event->getUser());
-        self::assertSame('alice', $event->getUsername());
-    }
-
-    #[Test]
-    public function logoutEventCarriesUserId(): void
-    {
-        self::assertSame(42, (new LogoutEvent(42))->getUserId());
     }
 
     #[Test]

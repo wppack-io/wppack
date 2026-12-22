@@ -805,7 +805,7 @@ $wpdb = new WPPackWpdb(
 | `warning` | Translator が未知ステートメント / ネスト BEGIN 等 | `sql`, `errors` / `previous_depth` |
 | `error` | クエリ失敗 / 翻訳失敗 | `sql`, `params` (型概要), `error` |
 
-**PII 保護**: `params` は `['#0' => 'string(21)', '#1' => 'int']` 形式の**型+長さの要約** を送り、生の値 (password hash / session token / email) は流出しません。SOC2/GDPR 要件下でも APM / Elastic / New Relic に直接流せます。
+**PII 保護**: `params` は `['#0' => 'string(21)', '#1' => 'int']` 形式の**型+長さの要約** を送り、バインドした値 (password hash / session token / email) は流出しません。`sql` には、`?` にしない値（数値や関数の引数の文字列）がそのまま残ります。SOC2/GDPR 要件下でも APM / Elastic / New Relic に直接流せます。
 
 `WPPACK_DB_LOG_VALUES=1` 環境変数で生の値 + interpolated SQL を `raw_params` / `interpolated_sql` として追加出力できます (ローカル debug 用。production では設定しないでください)。
 
@@ -836,7 +836,7 @@ $listener = function (DatabaseQueryCompletedEvent $e) use ($tracer): void {
 };
 ```
 
-Payload も `paramsSummary` 経由で redact 済みです。
+Payload も同じ扱いです（`paramsSummary`）。
 
 #### スロークエリ検出
 

@@ -13,9 +13,9 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Database\Bridge\Sqlite;
 
-use WPPack\Component\Database\Platform\AbstractPlatform;
+use WPPack\Component\Database\Platform\PlatformInterface;
 
-final class SqlitePlatform extends AbstractPlatform
+final class SqlitePlatform implements PlatformInterface
 {
     public function getEngine(): string
     {
@@ -25,20 +25,5 @@ final class SqlitePlatform extends AbstractPlatform
     public function quoteIdentifier(string $identifier): string
     {
         return '"' . str_replace('"', '""', $identifier) . '"';
-    }
-
-    public function getBeginTransactionSql(): string
-    {
-        return 'BEGIN';
-    }
-
-    public function getCharsetCollateSql(string $charset, string $collation): string
-    {
-        return '';
-    }
-
-    public function getAutoIncrementKeyword(): string
-    {
-        return 'AUTOINCREMENT';
     }
 }

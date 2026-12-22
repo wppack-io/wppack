@@ -81,7 +81,7 @@ final class WPPackWpdb extends \wpdb
     public int $errno = 0;
 
     private ?LoggerInterface $logger;
-    private ?EventDispatcherInterface $eventDispatcher;
+    private readonly ?EventDispatcherInterface $eventDispatcher;
 
     public function __construct(
         DriverInterface $writer,
@@ -363,11 +363,6 @@ final class WPPackWpdb extends \wpdb
     public function setLogger(LoggerInterface $logger): void
     {
         $this->logger = $logger;
-    }
-
-    public function setEventDispatcher(EventDispatcherInterface $dispatcher): void
-    {
-        $this->eventDispatcher = $dispatcher;
     }
 
     /**
