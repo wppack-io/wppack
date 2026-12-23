@@ -461,6 +461,7 @@ MySQL の条件は数値であり、数値はそのまま条件になる。Postg
 | `COUNT(DISTINCT a, b)` | `COUNT(DISTINCT (a, b))`。NULL を含む行は数えない | Smash Balloon |
 | `option_value < UNIX_TIMESTAMP()`、`SUBSTRING_INDEX(...) + 0` | 先頭の数値を読んで比較・計算 | WP-Optimize、ProfilePress |
 | `JSON_SET(...)`、`COALESCE(JSON_EXTRACT(...), 0)` | `JSONB_SET(...)`、数値として読む | Forminator |
+| `JSON_EXTRACT(args, '$.n') = 1`、`... = 'red'` | `= TO_JSONB(1)`、`= TO_JSONB('red'::text)` | Action Scheduler |
 | `INSERT(s, pos, len, t)`、`SET a = (@i := @i + 1) ORDER BY b` | `OVERLAY(...)`、`ROW_NUMBER()` | Photo Gallery |
 | `IS_USED_LOCK(name)` | `pg_locks` を読む | MainWP、Duplicator |
 | サブクエリの中の `HAVING total > 0`（`total` は別名）、`GROUP BY` されないカラム | 外側の `SELECT` と同じように書き換える | WP ERP、Facebook for WooCommerce、Download Monitor |
@@ -589,7 +590,7 @@ INSERT INTO wp_options (option_name, option_value) VALUES (...)
 
 - 二重引用符の文字列（`"publish"`）は `$wpdb` では文字列、`Connection` では識別子として扱う。スキーマ操作の文では `$wpdb` でも識別子になる
 - `=`、`IN`、`ORDER BY`、`GROUP BY`、ユニークキーは、PostgreSQL では大文字と小文字を区別する（`LIKE` と `REGEXP` は区別しない）
-- PostgreSQL の文字列のカラムには NUL バイトを保存できない。そのため、private や protected のプロパティを持つオブジェクトをシリアライズした値は保存できず、スケジュールをその形で保存する Action Scheduler は PostgreSQL では動かない
+- PostgreSQL の文字列のカラムには NUL バイトを保存できない。PHP は、private や protected のプロパティを持つオブジェクトをシリアライズした値に NUL バイトを書き込む。ドライバとトランスレータはこれを `U+FDD0` と `0` に置き換えて保存し、ドライバが読むときに NUL バイトに戻す（`U+FDD0` 自体は `U+FDD0` と `1` として保存する）。ほかのクライアントからは保存した形のまま見え、`LENGTH()` もその長さを数える。NUL バイトを含む値を文字列として `BYTEA` のカラムに書くと元に戻らないので、`UNHEX()` で書く
 - `NULL` は、PostgreSQL の昇順では最後に、MySQL では最初に並ぶ
 - カラムの型に合わない値を、MySQL は変換して保存し、PostgreSQL はエラーにする
 - `UPDATE t SET a = a + 1, b = a` の `b` は、MySQL では更新後の `a`、PostgreSQL では更新前の `a` になる

@@ -461,6 +461,7 @@ The SQL of 470 widely used plugins was examined, and support was added for what 
 | `COUNT(DISTINCT a, b)` | `COUNT(DISTINCT (a, b))`. Rows that contain NULL are not counted | Smash Balloon |
 | `option_value < UNIX_TIMESTAMP()`, `SUBSTRING_INDEX(...) + 0` | Compares and calculates with the leading number | WP-Optimize, ProfilePress |
 | `JSON_SET(...)`, `COALESCE(JSON_EXTRACT(...), 0)` | `JSONB_SET(...)`, read as a number | Forminator |
+| `JSON_EXTRACT(args, '$.n') = 1`, `... = 'red'` | `= TO_JSONB(1)`, `= TO_JSONB('red'::text)` | Action Scheduler |
 | `INSERT(s, pos, len, t)`, `SET a = (@i := @i + 1) ORDER BY b` | `OVERLAY(...)`, `ROW_NUMBER()` | Photo Gallery |
 | `IS_USED_LOCK(name)` | Reads `pg_locks` | MainWP, Duplicator |
 | `HAVING total > 0` in a subquery (`total` is an alias), columns that are not in `GROUP BY` | Rewritten in the same way as in the outer `SELECT` | WP ERP, Facebook for WooCommerce, Download Monitor |
@@ -589,7 +590,7 @@ Definitions are cached for the life of the process and dropped whenever the tran
 
 - A string in double quotes (`"publish"`) is a string in `$wpdb` and an identifier in `Connection`. In statements that change the schema, it is an identifier in `$wpdb` too
 - `=`, `IN`, `ORDER BY`, `GROUP BY`, and unique keys are case-sensitive on PostgreSQL (`LIKE` and `REGEXP` are not)
-- A text column of PostgreSQL cannot hold a NUL byte, so a serialized object with private or protected properties cannot be saved. Action Scheduler, which saves its schedules that way, does not work on PostgreSQL
+- A text column of PostgreSQL cannot hold a NUL byte, which PHP writes into a serialized object with private or protected properties. The driver and the translator store it as `U+FDD0` and `0`, and the driver turns it back into a NUL byte when it reads the value (`U+FDD0` itself is stored as `U+FDD0` and `1`). Other clients see the stored form, and `LENGTH()` counts it. A value with a NUL byte that is written to a `BYTEA` column as a string is not turned back; write it with `UNHEX()`
 - `NULL` sorts last in ascending order on PostgreSQL, and first on MySQL
 - A value that does not fit the type of the column is converted and saved by MySQL, and rejected with an error by PostgreSQL
 - In `UPDATE t SET a = a + 1, b = a`, `b` gets the new `a` on MySQL and the old `a` on PostgreSQL

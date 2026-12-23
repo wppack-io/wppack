@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Component\Database\Bridge\PostgreSQL\Tests;
 
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
 use WPPack\Component\Database\Exception\DriverException;
@@ -164,6 +165,23 @@ final class PostgreSQLDriverTest extends TestCase
             self::assertFalse($this->driver->inTransaction());
             self::assertSame('0', $this->driver->executeQuery('SELECT COUNT(*) FROM wppack_test_table')->fetchOne());
         }
+    }
+
+    /**
+     * A serialized object names its private properties with NUL bytes.
+     */
+    #[Test]
+    #[TestWith(["O:1:\"A\":1:{s:4:\"\0A\0b\";s:3:\"\u{e9}\\\";}"])]
+    #[TestWith(["\u{FDD0}, \u{FDD0}0, \u{FDD0}1, \0\u{FDD0}\0000"], 'the character that stands for them')]
+    public function nulBytesInTextAreKept(string $value): void
+    {
+        $this->driver->executeStatement('INSERT INTO wppack_test_table (name) VALUES (?)', [$value]);
+        self::assertSame($value, $this->driver->executeQuery('SELECT name FROM wppack_test_table')->fetchOne());
+        self::assertSame($value, $this->driver->executeQuery('SELECT name FROM wppack_test_table WHERE name = ' . $this->driver->quoteStringLiteral($value))->fetchOne());
+
+        $statement = $this->driver->prepare('SELECT ?::text, name FROM wppack_test_table WHERE name = ?');
+        self::assertSame([$value, $value], array_values($statement->executeQuery([$value, $value])->fetchAssociative() ?: []));
+        $statement->close();
     }
 
     #[Test]

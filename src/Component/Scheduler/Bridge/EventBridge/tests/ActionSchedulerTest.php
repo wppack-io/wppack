@@ -57,13 +57,6 @@ final class ActionSchedulerTest extends TestCase
             self::markTestSkipped('Action Scheduler is not installed.');
         }
 
-        // Action Scheduler stores serialized objects, whose NUL bytes a text
-        // of PostgreSQL cannot hold
-        $dsn = $_SERVER['DATABASE_DSN'] ?? $_ENV['DATABASE_DSN'] ?? '';
-        if (str_starts_with((string) $dsn, 'pgsql:')) {
-            self::markTestSkipped('Action Scheduler cannot store actions in PostgreSQL.');
-        }
-
         // As on a site in use: the database store alone, without the one
         // that also reads the posts of Action Scheduler 2
         update_option('action_scheduler_migration_status', 'complete');

@@ -84,6 +84,14 @@ final class PostgreSQLDataApiDriverEmulatorTest extends TestCase
     }
 
     #[Test]
+    public function nulBytesInTextAreKept(): void
+    {
+        $this->driver->executeStatement("INSERT INTO {$this->table} (name) VALUES (?)", ["a\0b"]);
+
+        self::assertSame("a\0b", $this->driver->executeQuery("SELECT name FROM {$this->table}")->fetchOne());
+    }
+
+    #[Test]
     public function insertReportsTheGeneratedIdOutsideOfATransaction(): void
     {
         $insert = \sprintf('INSERT INTO %s (name) VALUES (?), (?) RETURNING id AS "%s"', $this->table, PostgreSQLDriver::INSERT_ID_COLUMN);

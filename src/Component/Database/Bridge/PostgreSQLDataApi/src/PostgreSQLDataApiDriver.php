@@ -14,6 +14,10 @@ declare(strict_types=1);
 namespace WPPack\Component\Database\Bridge\PostgreSQLDataApi;
 
 use AsyncAws\RdsDataService\RdsDataServiceClient;
+use AsyncAws\RdsDataService\ValueObject\Field;
+use AsyncAws\RdsDataService\ValueObject\FieldMemberStringValue;
+use AsyncAws\RdsDataService\ValueObject\SqlParameter;
+use WPPack\Component\Database\Bridge\PostgreSQL\NulByte;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLPlatform;
 use WPPack\Component\Database\Bridge\PostgreSQL\Translator\PostgreSQLQueryTranslator;
@@ -54,6 +58,8 @@ class PostgreSQLDataApiDriver extends AbstractDriver
 {
     use DataApiDriverTrait {
         doExecuteStatement as private executeDataApiStatement;
+        buildDataApiParameters as private buildParameters;
+        fieldToPhp as private readField;
     }
 
     private ?PlatformInterface $platform = null;
@@ -101,5 +107,20 @@ class PostgreSQLDataApiDriver extends AbstractDriver
         $this->generatedId = (int) ($rows[0][PostgreSQLDriver::INSERT_ID_COLUMN] ?? 0);
 
         return max(\count($rows), $result->rowCount());
+    }
+
+    /**
+     * @param list<mixed> $params
+     *
+     * @return list<SqlParameter>
+     */
+    private function buildDataApiParameters(array $params): array
+    {
+        return $this->buildParameters(array_map(static fn(mixed $value): mixed => \is_string($value) ? NulByte::encode($value) : $value, $params));
+    }
+
+    private function fieldToPhp(Field $field): mixed
+    {
+        return $field instanceof FieldMemberStringValue ? NulByte::decode($field->getStringValue()) : $this->readField($field);
     }
 }

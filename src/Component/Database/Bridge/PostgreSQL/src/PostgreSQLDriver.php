@@ -39,7 +39,10 @@ class PostgreSQLDriver extends AbstractDriver
 
     private const OID_BOOL = 16;
     private const OID_BYTEA = 17;
+    private const OID_TEXT = 25;
+    private const OID_UNKNOWN = 705;
     private const OID_BPCHAR = 1042;
+    private const OID_VARCHAR = 1043;
     private const OID_DATE = 1082;
     private const OID_TIMESTAMP = 1114;
     private const OID_TIMESTAMPTZ = 1184;
@@ -126,7 +129,7 @@ class PostgreSQLDriver extends AbstractDriver
     {
         $this->ensureConnected();
 
-        $quoted = pg_escape_literal($this->connection, $value);
+        $quoted = pg_escape_literal($this->connection, NulByte::encode($value));
         if ($quoted === false) {
             throw new DriverException('Failed to quote string literal.');
         }
@@ -302,7 +305,7 @@ class PostgreSQLDriver extends AbstractDriver
         if ($params === []) {
             $pgResult = @pg_query($this->connection, $sql);
         } else {
-            $pgResult = @pg_query_params($this->connection, $this->convertPlaceholders($sql), $this->normalizeZeroDateParams($params));
+            $pgResult = @pg_query_params($this->connection, $this->convertPlaceholders($sql), $this->normalizeParams($params));
         }
 
         if ($pgResult === false) {
@@ -320,7 +323,7 @@ class PostgreSQLDriver extends AbstractDriver
         if ($params === []) {
             $pgResult = @pg_query($this->connection, $sql);
         } else {
-            $pgResult = @pg_query_params($this->connection, $this->convertPlaceholders($sql), $this->normalizeZeroDateParams($params));
+            $pgResult = @pg_query_params($this->connection, $this->convertPlaceholders($sql), $this->normalizeParams($params));
         }
 
         if ($pgResult === false) {
@@ -334,7 +337,8 @@ class PostgreSQLDriver extends AbstractDriver
      * Values are strings as PostgreSQL writes them, except where MySQL code
      * would read something else: a condition is 1 or 0 rather than t or f
      * (a true "f" in PHP), binary data is not in hexadecimal, a CHAR has no
-     * spaces at its end, and a zero date is what it was when it was written.
+     * spaces at its end, and a zero date or a NUL byte is what it was when it
+     * was written.
      */
     private function createResult(\PgSql\Result $pgResult): Result
     {
@@ -347,7 +351,8 @@ class PostgreSQLDriver extends AbstractDriver
                 self::OID_BOOL => static fn(string $value): string => $value === 't' ? '1' : '0',
                 self::OID_BYTEA => pg_unescape_bytea(...),
                 // MySQL takes the spaces that fill a CHAR off again.
-                self::OID_BPCHAR => static fn(string $value): string => rtrim($value, ' '),
+                self::OID_BPCHAR => static fn(string $value): string => NulByte::decode(rtrim($value, ' ')),
+                self::OID_TEXT, self::OID_VARCHAR, self::OID_UNKNOWN => NulByte::decode(...),
                 self::OID_DATE, self::OID_TIMESTAMP, self::OID_TIMESTAMPTZ => self::restoreZeroDate(...),
                 default => null,
             };
@@ -428,6 +433,9 @@ class PostgreSQLDriver extends AbstractDriver
     }
 
     /**
+     * NUL bytes, at which libpq would end the value, are stored as NulByte
+     * says.
+     *
      * Coerce MySQL's "zero date" sentinels ('0000-00-00', '0000-00-00
      * 00:00:00') into the earliest value PostgreSQL accepts. The
      * translator already rewrites these when they appear as string
@@ -439,7 +447,7 @@ class PostgreSQLDriver extends AbstractDriver
      * @param array<int|string, mixed> $params
      * @return array<int|string, mixed>
      */
-    private function normalizeZeroDateParams(array $params): array
+    private function normalizeParams(array $params): array
     {
         foreach ($params as $key => $value) {
             if (!\is_string($value)) {
@@ -449,6 +457,8 @@ class PostgreSQLDriver extends AbstractDriver
                 $params[$key] = '0001-01-01 00:00:00';
             } elseif ($value === '0000-00-00') {
                 $params[$key] = '0001-01-01';
+            } else {
+                $params[$key] = NulByte::encode($value);
             }
         }
 
@@ -530,7 +540,7 @@ class PostgreSQLDriver extends AbstractDriver
                 throw new DriverException('The connection this statement was prepared on is closed. Prepare it again.');
             }
 
-            $pgResult = @pg_execute($conn, $stmtName, $this->normalizeZeroDateParams($params));
+            $pgResult = @pg_execute($conn, $stmtName, $this->normalizeParams($params));
 
             if ($pgResult === false) {
                 $this->throwQueryError();

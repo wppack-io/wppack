@@ -15,6 +15,7 @@ namespace WPPack\Component\Database\Bridge\PostgreSQL\Tests;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
 use WPPack\Component\Database\Bridge\PostgreSQL\Translator\PostgreSQLQueryTranslator;
@@ -1437,6 +1438,19 @@ SQL;
     }
 
     // ── JSON_EXTRACT ──
+
+    #[Test]
+    #[TestWith(['= 1', '= TO_JSONB(1)'])]
+    #[TestWith(['=-1.5', '= TO_JSONB(-1.5)'])]
+    #[TestWith(["<> 'it''s'", "<> TO_JSONB('it''s'::text)"])]
+    #[TestWith(['= ?', '= TO_JSONB(?::text)'])]
+    #[TestWith(['= TRUE', "= 'true'::jsonb"])]
+    public function jsonExtractIsComparedAsJson(string $condition, string $expected): void
+    {
+        $result = $this->translator->translate("SELECT a FROM t WHERE JSON_EXTRACT(b, '\$.n') {$condition} AND c = 2");
+
+        self::assertStringContainsString("(b::jsonb #> '{n}') {$expected} AND c = 2", $result[0]);
+    }
 
     #[Test]
     public function jsonExtractSimpleKeyRewritesToJsonbPath(): void

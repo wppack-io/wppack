@@ -20,6 +20,7 @@ use PhpMyAdmin\SqlParser\Statements\SetStatement;
 use PhpMyAdmin\SqlParser\Token;
 use PhpMyAdmin\SqlParser\TokenType;
 use Psr\Log\LoggerInterface;
+use WPPack\Component\Database\Bridge\PostgreSQL\NulByte;
 use WPPack\Component\Database\Driver\DriverInterface;
 use WPPack\Component\Database\Exception\ParserFailureException;
 use WPPack\Component\Database\Exception\UnsupportedFeatureException;
@@ -689,6 +690,8 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
      */
     public static function quoteLiteral(string $value): string
     {
+        $value = NulByte::encode($value);
+
         // A backslash is only read the same way everywhere in an escape string.
         return (str_contains($value, '\\') ? 'E' : '') . "'" . strtr($value, ['\\' => '\\\\', "'" => "''"]) . "'";
     }
@@ -1064,6 +1067,10 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             }
         }
 
+        if ($name === 'JSON_EXTRACT' && !\in_array($call->previous()?->token, self::ARITHMETIC, true)) {
+            $sql .= $this->takeJsonOperand($rw);
+        }
+
         $rw->add($sql);
         $this->castLikeOperand($rw);
 
@@ -1073,6 +1080,38 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
     /**
      * LIKE takes a number or a date as well in MySQL.
      */
+    /**
+     * `JSON_EXTRACT(a, '$.n') = 1`: PostgreSQL compares JSON with JSON only. As
+     * in MySQL, the number 1 and the string '1' are not the same.
+     */
+    private function takeJsonOperand(QueryRewriter $rw): string
+    {
+        $operator = $rw->peek()?->token;
+        $value = $rw->peekNth(2);
+        $after = $rw->peekNth(3);
+        if ($value === null || !\in_array($operator, ['=', '<', '>', '<=', '>=', '<>', '!='], true)
+            || \in_array($after?->token, self::ARITHMETIC, true) || $after?->type === TokenType::Number) {
+            return '';
+        }
+
+        $json = match (true) {
+            $value->type === TokenType::Number => \sprintf('TO_JSONB(%s)', $value->token),
+            $value->type === TokenType::Bool => \sprintf("'%s'::jsonb", strtolower($value->token)),
+            // A number in SQL is not bound
+            $value->token === '?' => 'TO_JSONB(?::text)',
+            $value->type === TokenType::String && str_starts_with($value->token, "'") => \sprintf('TO_JSONB(%s::text)', self::quoteLiteral(MySQLStringLiteral::decode($value->token))),
+            default => null,
+        };
+        if ($json === null) {
+            return '';
+        }
+
+        $rw->skip();
+        $rw->skip();
+
+        return ' ' . $operator . ' ' . $json;
+    }
+
     private function castLikeOperand(QueryRewriter $rw): void
     {
         $next = $rw->peek()?->keyword === 'NOT' ? $rw->peekNth(2) : $rw->peek();

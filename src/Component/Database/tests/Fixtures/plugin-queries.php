@@ -364,6 +364,21 @@ return [
             ['queued'],
             [['due' => '2024-03-04 00:00:00', 'claim_id' => '0'], ['due' => '2024-03-06 00:00:00', 'claim_id' => '8']],
         ],
+        [
+            'INSERT INTO wpt_d_postmeta (post_id, meta_key, meta_value) VALUES (90, \'_schedule\', %s)',
+            ["O:1:\"A\":1:{s:4:\"\0A\0b\";s:4:\"it's\";}"],
+            null,
+        ],
+        [
+            'SELECT meta_value FROM wpt_d_postmeta WHERE post_id = 90 AND meta_value = %s',
+            ["O:1:\"A\":1:{s:4:\"\0A\0b\";s:4:\"it's\";}"],
+            [['meta_value' => "O:1:\"A\":1:{s:4:\"\0A\0b\";s:4:\"it's\";}"]],
+        ],
+        [
+            'DELETE FROM wpt_d_postmeta WHERE post_id = 90',
+            [],
+            null,
+        ],
     ],
     'traffic log (Wordfence, WP Statistics)' => [
         [
@@ -746,6 +761,28 @@ return [
             'SELECT JSON_EXTRACT(option_value, \'$.since\') AS since, JSON_EXTRACT(option_value, \'$.events\') AS events FROM wpt_d_options WHERE option_name = \'usage\'',
             [],
             [['since' => '200', 'events' => '1.0']],
+        ],
+    ],
+    'values in JSON (Action Scheduler)' => [
+        [
+            'INSERT INTO wpt_d_options (option_name, option_value) VALUES (\'args\', \'{"n": 2, "color": "red"}\')',
+            [],
+            null,
+        ],
+        [
+            'SELECT option_name FROM wpt_d_options a WHERE option_name=%s AND JSON_EXTRACT(a.option_value, %s)=%d AND JSON_EXTRACT(a.option_value, %s)=%s',
+            ['args', '$.n', 2, '$.color', 'red'],
+            [['option_name' => 'args']],
+        ],
+        [
+            'SELECT option_name FROM wpt_d_options a WHERE option_name=%s AND (JSON_EXTRACT(a.option_value, %s)=%d OR JSON_EXTRACT(a.option_value, %s)=%s)',
+            ['args', '$.n', 3, '$.color', 'blue'],
+            [],
+        ],
+        [
+            'DELETE FROM wpt_d_options WHERE option_name = %s',
+            ['args'],
+            null,
         ],
     ],
     'paths and positions (Photo Gallery)' => [
