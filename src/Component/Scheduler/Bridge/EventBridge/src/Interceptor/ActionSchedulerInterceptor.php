@@ -28,7 +28,8 @@ use WPPack\Component\Scheduler\Scheduler\SchedulerInterface;
  * store is kept intact for admin UI compatibility.
  *
  * Store:  action_scheduler_stored_action → EventBridge schedule creation
- * Cancel: action_scheduler_canceled_action → EventBridge schedule deletion
+ * Cancel: action_scheduler_canceled_action, action_scheduler_bulk_cancel_actions → EventBridge schedule deletion
+ * Run by hand (admin, WP-CLI): action_scheduler_begin_execute → EventBridge schedule deletion
  * Exec:   Queue runner disabled via action_scheduler_queue_runner_concurrent_batches → 0
  */
 final class ActionSchedulerInterceptor
@@ -48,6 +49,8 @@ final class ActionSchedulerInterceptor
     {
         add_action('action_scheduler_stored_action', [$this, 'onStoredAction'], 10, 1);
         add_action('action_scheduler_canceled_action', [$this, 'onCanceledAction'], 10, 1);
+        add_action('action_scheduler_bulk_cancel_actions', [$this, 'onBulkCanceledActions'], 10, 1);
+        add_action('action_scheduler_begin_execute', [$this, 'onBeginExecute'], 10, 1);
         add_filter('action_scheduler_queue_runner_concurrent_batches', [$this, 'onConcurrentBatches'], 10, 1);
     }
 
@@ -55,6 +58,8 @@ final class ActionSchedulerInterceptor
     {
         remove_action('action_scheduler_stored_action', [$this, 'onStoredAction'], 10);
         remove_action('action_scheduler_canceled_action', [$this, 'onCanceledAction'], 10);
+        remove_action('action_scheduler_bulk_cancel_actions', [$this, 'onBulkCanceledActions'], 10);
+        remove_action('action_scheduler_begin_execute', [$this, 'onBeginExecute'], 10);
         remove_filter('action_scheduler_queue_runner_concurrent_batches', [$this, 'onConcurrentBatches'], 10);
     }
 
@@ -166,11 +171,49 @@ final class ActionSchedulerInterceptor
 
     /**
      * Called when Action Scheduler cancels an action.
-     *
-     * The action is still accessible from the store after cancellation,
-     * so we can retrieve its details to reconstruct the schedule ID.
      */
     public function onCanceledAction(int $actionId): void
+    {
+        $this->deleteSchedule($actionId);
+    }
+
+    /**
+     * Called when Action Scheduler cancels all actions of a hook or a group:
+     * its database store does not report them one by one.
+     *
+     * @param array<int|string> $actionIds
+     */
+    public function onBulkCanceledActions(array $actionIds): void
+    {
+        foreach ($actionIds as $actionId) {
+            $this->deleteSchedule((int) $actionId);
+        }
+    }
+
+    /**
+     * Called when Action Scheduler runs an action itself: "Run" in the admin
+     * or WP-CLI. The action ends with this run, and a recurring one is stored
+     * again as a new action with a schedule of its own.
+     */
+    public function onBeginExecute(int $actionId): void
+    {
+        $this->deleteSchedule($actionId);
+    }
+
+    /**
+     * Disable AS queue runner by returning 0 concurrent batches.
+     *
+     * AS's get_allowed_concurrent_batches() returns 0, causing run() to return immediately.
+     */
+    public function onConcurrentBatches(mixed $batches): int
+    {
+        return 0;
+    }
+
+    /**
+     * The action must still be in the store: the schedule ID is made of its details.
+     */
+    private function deleteSchedule(int $actionId): void
     {
         if (!class_exists(\ActionScheduler::class)) {
             return;
@@ -199,16 +242,6 @@ final class ActionSchedulerInterceptor
             ]);
         }
         // @codeCoverageIgnoreEnd
-    }
-
-    /**
-     * Disable AS queue runner by returning 0 concurrent batches.
-     *
-     * AS's get_allowed_concurrent_batches() returns 0, causing run() to return immediately.
-     */
-    public function onConcurrentBatches(mixed $batches): int
-    {
-        return 0;
     }
 
     /**

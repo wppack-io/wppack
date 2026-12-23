@@ -189,23 +189,23 @@ final class EventBridgeScheduleFactoryTest extends TestCase
     #[Test]
     public function dateTimeTriggerConvertsToAtExpression(): void
     {
-        $dateTime = new \DateTimeImmutable('2025-12-31T23:59:59', new \DateTimeZone('UTC'));
+        $dateTime = new \DateTimeImmutable('2125-12-31T23:59:59', new \DateTimeZone('UTC'));
         $trigger = new DateTimeTrigger($dateTime);
         $result = $this->factory->createExpression($trigger);
 
-        self::assertSame('at(2025-12-31T23:59:59)', $result['expression']);
+        self::assertSame('at(2125-12-31T23:59:59)', $result['expression']);
         self::assertSame('at', $result['type']);
     }
 
     #[Test]
     public function dateTimeTriggerConvertsNonUtcToUtc(): void
     {
-        $dateTime = new \DateTimeImmutable('2025-12-31T23:59:59', new \DateTimeZone('Asia/Tokyo'));
+        $dateTime = new \DateTimeImmutable('2125-12-31T23:59:59', new \DateTimeZone('Asia/Tokyo'));
         $trigger = new DateTimeTrigger($dateTime);
         $result = $this->factory->createExpression($trigger);
 
         // Asia/Tokyo is UTC+9
-        self::assertSame('at(2025-12-31T14:59:59)', $result['expression']);
+        self::assertSame('at(2125-12-31T14:59:59)', $result['expression']);
         self::assertSame('at', $result['type']);
     }
 
@@ -352,13 +352,25 @@ final class EventBridgeScheduleFactoryTest extends TestCase
     }
 
     #[Test]
+    public function timeThatHasPassedBecomesOneSecondsAhead(): void
+    {
+        foreach ([time(), time() - 86400] as $timestamp) {
+            preg_match('/^at\((.+)\)$/', $this->factory->fromTimestamp($timestamp)['expression'], $m);
+            $delay = strtotime($m[1] . ' UTC') - time();
+
+            self::assertGreaterThan(0, $delay);
+            self::assertLessThanOrEqual(10, $delay);
+        }
+    }
+
+    #[Test]
     public function fromTimestampConvertsToAtExpression(): void
     {
-        // 2025-06-15T12:00:00 UTC
-        $timestamp = (new \DateTimeImmutable('2025-06-15T12:00:00', new \DateTimeZone('UTC')))->getTimestamp();
+        // 2125-06-15T12:00:00 UTC
+        $timestamp = (new \DateTimeImmutable('2125-06-15T12:00:00', new \DateTimeZone('UTC')))->getTimestamp();
         $result = $this->factory->fromTimestamp($timestamp);
 
-        self::assertSame('at(2025-06-15T12:00:00)', $result['expression']);
+        self::assertSame('at(2125-06-15T12:00:00)', $result['expression']);
         self::assertSame('at', $result['type']);
     }
 

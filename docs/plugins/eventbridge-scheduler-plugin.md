@@ -108,7 +108,7 @@ Nothing collects and registers `ScheduleProviderInterface` classes with `#[AsSch
 
 ### Receiving messages in Lambda
 
-`SqsEventHandler` loads WordPress and passes the messages to their handlers. Register a handler for each message you use.
+`SqsEventHandler` loads WordPress and passes the messages to their handlers. Register a handler for each message you use. `$scheduler` is the `EventBridgeScheduler`, made as on the site: the handler removes the schedules of Action Scheduler actions that have ended, which takes the `scheduler:DeleteSchedule` permission.
 
 ```php
 <?php
@@ -128,7 +128,7 @@ require __DIR__ . '/vendor/autoload.php';
 
 $handlers = new HandlerLocator([
     WpCronMessage::class => [new WpCronMessageHandler()],
-    ActionSchedulerMessage::class => [new ActionSchedulerMessageHandler()],
+    ActionSchedulerMessage::class => [new ActionSchedulerMessageHandler(scheduler: $scheduler)],
     CleanupMessage::class => [new CleanupMessageHandler()],
 ]);
 

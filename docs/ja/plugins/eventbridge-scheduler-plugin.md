@@ -108,7 +108,7 @@ $scheduler->unschedule('daily-cleanup');
 
 ### Lambda でメッセージを受け取る
 
-`SqsEventHandler` が WordPress を読み込み、メッセージをハンドラーに渡します。使うメッセージごとにハンドラーを登録してください。
+`SqsEventHandler` が WordPress を読み込み、メッセージをハンドラーに渡します。使うメッセージごとにハンドラーを登録してください。`$scheduler` はサイト側と同じ作り方の `EventBridgeScheduler` です。終わった Action Scheduler のアクションのスケジュールをハンドラーが削除するため、`scheduler:DeleteSchedule` の権限が要ります。
 
 ```php
 <?php
@@ -128,7 +128,7 @@ require __DIR__ . '/vendor/autoload.php';
 
 $handlers = new HandlerLocator([
     WpCronMessage::class => [new WpCronMessageHandler()],
-    ActionSchedulerMessage::class => [new ActionSchedulerMessageHandler()],
+    ActionSchedulerMessage::class => [new ActionSchedulerMessageHandler(scheduler: $scheduler)],
     CleanupMessage::class => [new CleanupMessageHandler()],
 ]);
 

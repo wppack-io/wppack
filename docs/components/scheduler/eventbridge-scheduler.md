@@ -210,9 +210,11 @@ use WPPack\Component\Scheduler\Message\WpCronMessage;
 
 $handlerLocator = new HandlerLocator([
     WpCronMessage::class => [new WpCronMessageHandler()],
-    ActionSchedulerMessage::class => [new ActionSchedulerMessageHandler()],
+    ActionSchedulerMessage::class => [new ActionSchedulerMessageHandler(scheduler: $scheduler)],
 ]);
 ```
+
+`$scheduler` is the `EventBridgeScheduler`. It lets the handler remove the schedule of an action that has ended ([details](#actionschedulermessagehandler)).
 
 A recurring event has exactly one entry in `wp_options.cron`: each run replaces it with the entry of the next run.
 
@@ -268,6 +270,8 @@ Converts a `TriggerInterface` to an EventBridge Scheduler expression.
 | `DateTimeTrigger` | `at(datetime)` (converted to UTC) | `at(2024-12-31T23:59:59)` |
 | `JitterTrigger` | Delegated to the inner trigger (the jitter has no effect) | — |
 
+A one-time schedule that is already due (an overdue event, or an async action) gets a time 5 seconds from now. AWS does not document what `at()` does with a time in the past.
+
 ### Choosing the unit of a rate expression
 
 | Interval | Expression |
@@ -301,7 +305,8 @@ EventBridge:  cron(0 9 ? * 2,3,4,5,6 *)
 ```php
 $factory = new EventBridgeScheduleFactory();
 $factory->fromWpCronInterval(3600);    // → ['expression' => 'rate(1 hour)', 'type' => 'rate']
-$factory->fromTimestamp(1700000000);   // → ['expression' => 'at(2023-11-14T22:13:20)', 'type' => 'at']
+$factory->fromTimestamp(4102444800);   // → ['expression' => 'at(2100-01-01T00:00:00)', 'type' => 'at']
+                                       //   A time that has passed becomes one 5 seconds from now
 
 // Start of a rate() schedule: the first planned time, or the next one if that has passed
 $factory->startDate(1700000000, 3600); // → DateTimeImmutable
@@ -531,12 +536,13 @@ EventBridge fires at the scheduled time
   ↓ Sends an ActionSchedulerMessage payload to SQS
   ↓ Lambda SqsEventHandler → MessageBus → ActionSchedulerMessageHandler
   ↓ do_action_ref_array($hook, $args)
+  ↓ (skipped if the action is no longer pending)
   ↓ Updates the status in the AS store to complete (a recurring action stays pending)
 ```
 
 ### ActionSchedulerInterceptor
 
-Intercepts the AS life cycle with post-store and cancel hooks and creates schedules in EventBridge.
+Intercepts the AS life cycle with post-store, cancel and execute hooks, and creates and deletes schedules in EventBridge.
 
 ```php
 use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
@@ -560,13 +566,15 @@ $interceptor->unregister(); // Remove the hooks
 |----------|---------|------|
 | `action_scheduler_stored_action` | `onStoredAction()` | Gets the action from the AS store → creates the EventBridge schedule (best effort) |
 | `action_scheduler_canceled_action` | `onCanceledAction()` | Deletes the EventBridge schedule (best effort) |
+| `action_scheduler_bulk_cancel_actions` | `onBulkCanceledActions()` | Deletes the EventBridge schedules of all the actions, one API call each (best effort). AS fires it when a hook or a group is cancelled, e.g. `as_unschedule_all_actions('my_hook')` |
+| `action_scheduler_begin_execute` | `onBeginExecute()` | Deletes the EventBridge schedule when AS runs the action itself (**Run** in the admin, WP-CLI). AS stores a recurring action again as a new one, which gets its own schedule |
 | `action_scheduler_queue_runner_concurrent_batches` | `onConcurrentBatches()` | Returns `0` (disables the queue runner) |
 
 #### AS schedule type → EventBridge expression
 
 | AS schedule type | EventBridge expression | autoDelete |
 |-----------------|---------------|------------|
-| `ActionScheduler_NullSchedule` (async) | `at(now)` | `true` |
+| `ActionScheduler_NullSchedule` (async) | `at(now + 5 seconds)` | `true` |
 | `ActionScheduler_SimpleSchedule` (single) | `at(scheduled_date)` | `true` |
 | `ActionScheduler_IntervalSchedule` (recurring) | `rate(interval)` | `false` |
 | `ActionScheduler_CronSchedule` (cron) | `cron(expression)` | `false` |
@@ -579,10 +587,15 @@ The handler that processes Action Scheduler messages on Lambda. It has the `#[As
 
 ```php
 // Called through the MessageBus once registered in the HandlerLocator
-// 1. do_action_ref_array($hook, $args): existing callbacks run
-// 2. Single: updates the status in the AS store to complete
+// 1. Not pending any more (cancelled, already run, deleted): removes its schedule and stops
+// 2. do_action_ref_array($hook, $args): existing callbacks run
+// 3. Single: updates the status in the AS store to complete
 //    Recurring: leaves it pending (rate()/cron() of EventBridge repeats the action; AS does not reschedule it)
 ```
+
+SQS can deliver a message twice. A single action still runs once, because its first run made it complete.
+
+The first constructor argument is a PSR-3 logger. The second is the scheduler. Without it, an action that has ended is still not run, but its schedule stays. Pass it: AS reports a deletion only after the action is gone, so the schedule of a deleted recurring action is only removed here, at its next run.
 
 > [!NOTE]
 > A recurring action stays pending after each run, so `as_has_scheduled_action()` finds it and `as_unschedule_action()` cancels it together with its EventBridge schedule. The scheduled date stored in Action Scheduler stays that of the first run, so Action Scheduler can report the action as past-due in the admin.

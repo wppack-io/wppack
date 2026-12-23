@@ -210,9 +210,11 @@ use WPPack\Component\Scheduler\Message\WpCronMessage;
 
 $handlerLocator = new HandlerLocator([
     WpCronMessage::class => [new WpCronMessageHandler()],
-    ActionSchedulerMessage::class => [new ActionSchedulerMessageHandler()],
+    ActionSchedulerMessage::class => [new ActionSchedulerMessageHandler(scheduler: $scheduler)],
 ]);
 ```
+
+`$scheduler` は `EventBridgeScheduler` です。渡しておくと、終わったアクションのスケジュールをハンドラーが削除します（[詳細](#actionschedulermessagehandler)）。
 
 繰り返しの予定のエントリーは `wp_options.cron` に常に 1 つだけです。実行のたびに、次回の予定のエントリーに置き換わります。
 
@@ -268,6 +270,8 @@ $events = $collector->collect();
 | `DateTimeTrigger` | `at(datetime)`（UTC に変換） | `at(2024-12-31T23:59:59)` |
 | `JitterTrigger` | 内部 Trigger に委譲（ジッターは反映されない） | — |
 
+すでに時刻が来ている 1 回限りの予定（期限を過ぎたイベントや async アクション）には、5 秒後の時刻を付けます。過去の時刻の `at()` がどう動くかを、AWS は文書にしていないためです。
+
 ### rate 式の単位選択
 
 | インターバル | 式 |
@@ -301,7 +305,8 @@ EventBridge:  cron(0 9 ? * 2,3,4,5,6 *)
 ```php
 $factory = new EventBridgeScheduleFactory();
 $factory->fromWpCronInterval(3600);    // → ['expression' => 'rate(1 hour)', 'type' => 'rate']
-$factory->fromTimestamp(1700000000);   // → ['expression' => 'at(2023-11-14T22:13:20)', 'type' => 'at']
+$factory->fromTimestamp(4102444800);   // → ['expression' => 'at(2100-01-01T00:00:00)', 'type' => 'at']
+                                       //   過ぎた時刻は 5 秒後の時刻になる
 
 // rate() の開始日時: 初回の予定時刻。過ぎていれば次の予定時刻
 $factory->startDate(1700000000, 3600); // → DateTimeImmutable
@@ -531,12 +536,13 @@ EventBridge が指定時刻に発火
   ↓ SQS に ActionSchedulerMessage ペイロード送信
   ↓ Lambda SqsEventHandler → MessageBus → ActionSchedulerMessageHandler
   ↓ do_action_ref_array($hook, $args)
+  ↓ （アクションが pending でなければ実行しない）
   ↓ AS ストアのステータスを complete に更新（繰り返しのアクションは pending のまま）
 ```
 
 ### ActionSchedulerInterceptor
 
-Post-store/cancel フックで AS ライフサイクルをインターセプトし、EventBridge にスケジュールを作成します。
+Post-store/cancel/execute フックで AS ライフサイクルをインターセプトし、EventBridge のスケジュールを作成・削除します。
 
 ```php
 use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
@@ -560,13 +566,15 @@ $interceptor->unregister(); // フック解除
 |----------|---------|------|
 | `action_scheduler_stored_action` | `onStoredAction()` | AS ストアからアクション取得 → EventBridge スケジュール作成（best-effort） |
 | `action_scheduler_canceled_action` | `onCanceledAction()` | EventBridge スケジュール削除（best-effort） |
+| `action_scheduler_bulk_cancel_actions` | `onBulkCanceledActions()` | 対象のアクションすべての EventBridge スケジュールを、1 件ずつ API を呼んで削除（best-effort）。`as_unschedule_all_actions('my_hook')` のように、フックやグループを指定してまとめて取り消したときに AS が発火する |
+| `action_scheduler_begin_execute` | `onBeginExecute()` | AS 自身がアクションを実行するとき（管理画面の「実行」、WP-CLI）に EventBridge スケジュールを削除。繰り返しのアクションは AS が新しいアクションとして保存し直し、そのスケジュールが作られる |
 | `action_scheduler_queue_runner_concurrent_batches` | `onConcurrentBatches()` | `0` 返却（queue runner 無効化） |
 
 #### AS スケジュール型 → EventBridge 式変換
 
 | AS スケジュール型 | EventBridge 式 | autoDelete |
 |-----------------|---------------|------------|
-| `ActionScheduler_NullSchedule`（async） | `at(now)` | `true` |
+| `ActionScheduler_NullSchedule`（async） | `at(now + 5 秒)` | `true` |
 | `ActionScheduler_SimpleSchedule`（single） | `at(scheduled_date)` | `true` |
 | `ActionScheduler_IntervalSchedule`（recurring） | `rate(interval)` | `false` |
 | `ActionScheduler_CronSchedule`（cron） | `cron(expression)` | `false` |
@@ -579,10 +587,15 @@ Lambda 上で Action Scheduler メッセージを処理するハンドラー。`
 
 ```php
 // HandlerLocator に登録すると MessageBus 経由で呼び出される
-// 1. do_action_ref_array($hook, $args) — 既存のコールバックが動作
-// 2. 単発: AS ストアのステータスを complete に更新
+// 1. pending でない（取り消し済み・実行済み・削除済み）: スケジュールを削除して終了
+// 2. do_action_ref_array($hook, $args) — 既存のコールバックが動作
+// 3. 単発: AS ストアのステータスを complete に更新
 //    繰り返し: pending のまま残す（EventBridge の rate()/cron() が繰り返しを担当、AS は自動リスケジュールしない）
 ```
+
+SQS は同じメッセージを 2 回届けることがあります。その場合も、単発のアクションは 1 回目の実行で complete になっているため、1 回しか実行されません。
+
+コンストラクタの 1 番目の引数は PSR-3 ロガー、2 番目はスケジューラーです。スケジューラーを渡さなくても、終わったアクションは実行されませんが、スケジュールは残ります。AS はアクションの削除を削除後にしか知らせないため、削除された繰り返しのアクションのスケジュールは、次の実行時にここで初めて削除されます。必ず渡してください。
 
 > [!NOTE]
 > 繰り返しのアクションは実行後も pending のまま残るため、`as_has_scheduled_action()` で確認でき、`as_unschedule_action()` で EventBridge のスケジュールごと取り消せます。Action Scheduler に保存されている予定日時は初回のままなので、管理画面に期限切れ（past-due）のアクションとして表示されることがあります。

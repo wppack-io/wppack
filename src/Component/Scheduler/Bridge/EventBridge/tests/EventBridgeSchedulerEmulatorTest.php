@@ -85,7 +85,7 @@ final class EventBridgeSchedulerEmulatorTest extends TestCase
     public function dueScheduleDeliversItsMessageToTheQueueAndIsDeleted(): void
     {
         $scheduler = $this->scheduler($this->group);
-        $at = time() + 3;
+        $at = time() - 60; // Overdue: the emulator never runs a past at() itself
         $message = new WpCronMessage('my_hook', ['a' => 1], false, $at);
 
         $scheduler->createScheduleRaw(

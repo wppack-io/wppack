@@ -23,6 +23,9 @@ use WPPack\Component\Scheduler\Trigger\WpCronScheduleTrigger;
 
 final class EventBridgeScheduleFactory
 {
+    /** Seconds from now at which an at() schedule that is already due is to run */
+    private const DUE_DELAY = 5;
+
     /**
      * Convert a TriggerInterface to an EventBridge schedule expression.
      *
@@ -196,14 +199,15 @@ final class EventBridgeScheduleFactory
     }
 
     /**
-     * Past datetimes are intentionally supported: EventBridge at() executes immediately
-     * when the scheduled time is in the past, which matches WP-Cron's behavior for overdue events.
+     * A time that has passed becomes one a few seconds ahead: like WP-Cron, overdue
+     * events are to run at once, but AWS does not say what at() does with a past time.
      *
      * @return array{expression: string, type: 'at'}
      */
     private function fromDateTime(\DateTimeImmutable $dateTime): array
     {
-        $utc = $dateTime->setTimezone(new \DateTimeZone('UTC'));
+        $utc = max($dateTime, new \DateTimeImmutable('@' . (time() + self::DUE_DELAY)))
+            ->setTimezone(new \DateTimeZone('UTC'));
 
         return [
             'expression' => sprintf('at(%s)', $utc->format('Y-m-d\TH:i:s')),

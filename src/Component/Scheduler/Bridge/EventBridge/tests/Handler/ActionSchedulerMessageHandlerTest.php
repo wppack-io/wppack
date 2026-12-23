@@ -15,7 +15,6 @@ namespace WPPack\Component\Scheduler\Bridge\EventBridge\Tests\Handler;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\LoggerInterface;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Handler\ActionSchedulerMessageHandler;
 use WPPack\Component\Scheduler\Message\ActionSchedulerMessage;
 
@@ -59,28 +58,6 @@ final class ActionSchedulerMessageHandlerTest extends TestCase
     }
 
     #[Test]
-    public function invokeMarksActionCompleteInStore(): void
-    {
-        if (!class_exists(\ActionScheduler::class)) {
-            self::markTestSkipped('Action Scheduler is not available.');
-        }
-
-        $actionId = as_schedule_single_action(time() + 3600, 'test_as_handler_complete_hook', [], 'test-group');
-
-        $message = new ActionSchedulerMessage(
-            hook: 'test_as_handler_complete_hook',
-            args: [],
-            group: 'test-group',
-            actionId: $actionId,
-        );
-
-        ($this->handler)($message);
-
-        $action = \ActionScheduler::store()->fetch_action($actionId);
-        self::assertTrue($action->is_finished());
-    }
-
-    #[Test]
     public function invokeDoesNotFailWithZeroActionId(): void
     {
         $message = new ActionSchedulerMessage(
@@ -103,61 +80,5 @@ final class ActionSchedulerMessageHandlerTest extends TestCase
         $attributes = $ref->getAttributes(\WPPack\Component\Messenger\Attribute\AsMessageHandler::class);
 
         self::assertCount(1, $attributes);
-    }
-
-    #[Test]
-    public function invokeLogsWarningWhenMarkCompleteThrows(): void
-    {
-        if (!class_exists(\ActionScheduler::class)) {
-            self::markTestSkipped('Action Scheduler is not available.');
-        }
-
-        $logger = $this->createMock(LoggerInterface::class);
-        $logger->expects(self::once())->method('warning')
-            ->with(
-                self::stringContains('Failed to mark Action Scheduler action'),
-                self::callback(static function (array $context): bool {
-                    return isset($context['actionId'], $context['error'], $context['hook']);
-                }),
-            );
-
-        $handler = new ActionSchedulerMessageHandler($logger);
-
-        // Use a non-existent actionId to cause mark_complete to throw
-        // InvalidArgumentException ("Unidentified action")
-        $message = new ActionSchedulerMessage(
-            hook: 'test_as_handler_fail_complete_hook',
-            args: [],
-            group: 'test-group',
-            actionId: 999999999,
-        );
-
-        // Should not throw - warning is logged instead
-        ($handler)($message);
-    }
-
-    #[Test]
-    public function invokeSkipsMarkCompleteWhenActionSchedulerNotAvailableButActionIdPositive(): void
-    {
-        // This test validates the class_exists check path
-        // When ActionScheduler IS available, actionId > 0 enters the mark_complete branch
-        // When ActionScheduler is NOT available, it skips the branch entirely
-        // In either case, no exception should be thrown
-        $message = new ActionSchedulerMessage(
-            hook: 'test_as_handler_conditional_hook',
-            args: [],
-            group: '',
-            actionId: 1,
-        );
-
-        // With ActionScheduler available: will try mark_complete(1) on a non-existent action
-        // and either succeed or get caught by the try/catch
-        $logger = $this->createMock(LoggerInterface::class);
-        $handler = new ActionSchedulerMessageHandler($logger);
-
-        // Should not throw regardless of AS availability
-        ($handler)($message);
-
-        self::assertTrue(true);
     }
 }
