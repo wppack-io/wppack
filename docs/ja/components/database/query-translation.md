@@ -262,6 +262,7 @@ SQLite Database Integration プラグインおよび PG4WP (PostgreSQL for WordP
 | `VALUES(col)` (ODKU 内) | `excluded.col` | 同左 |
 | `LIMIT offset, count` | `LIMIT count OFFSET offset` | `OFFSET offset LIMIT count` |
 | `FOR UPDATE` | 除去 | そのまま |
+| `INSERT t`、`REPLACE t`（`INTO` なし） | `INTO` を補う | 同左 |
 | `START TRANSACTION` | `BEGIN` | `BEGIN` |
 | `SAVEPOINT` / `RELEASE SAVEPOINT` / `ROLLBACK TO` | そのまま | 名前を小文字にして引用符で囲む（MySQL は大文字と小文字を区別しない） |
 | `TRUNCATE TABLE t` | `DELETE FROM t` + sqlite_sequence リセット | `TRUNCATE ... RESTART IDENTITY` |
@@ -510,6 +511,7 @@ MySQL の条件は数値であり、数値はそのまま条件になる。Postg
 | `@@sql_mode` などのシステム変数 | 値のリテラル |
 | `INSERT` で省いた、デフォルトのない `NOT NULL` カラム | 型ごとの値（`0`、`''`、ゼロ日付）を補う |
 | `AUTO_INCREMENT` カラムへの `0` / `'0'` | `NULL`（新しい ID を作る） |
+| NUL バイトやバックスラッシュを含む文字列（シリアライズしたオブジェクトなど） | `CAST(x'...' AS TEXT)` |
 | `INSERT` / `REPLACE` | `RETURNING` で作った ID を返す（SQLite 3.35 以降） |
 | `information_schema.TABLES` / `COLUMNS` / `STATISTICS` など | `sqlite_master` と `pragma_*` から作るサブクエリ |
 
@@ -587,6 +589,7 @@ INSERT INTO wp_options (option_name, option_value) VALUES (...)
 
 - 二重引用符の文字列（`"publish"`）は `$wpdb` では文字列、`Connection` では識別子として扱う。スキーマ操作の文では `$wpdb` でも識別子になる
 - `=`、`IN`、`ORDER BY`、`GROUP BY`、ユニークキーは、PostgreSQL では大文字と小文字を区別する（`LIKE` と `REGEXP` は区別しない）
+- PostgreSQL の文字列のカラムには NUL バイトを保存できない。そのため、private や protected のプロパティを持つオブジェクトをシリアライズした値は保存できず、スケジュールをその形で保存する Action Scheduler は PostgreSQL では動かない
 - `NULL` は、PostgreSQL の昇順では最後に、MySQL では最初に並ぶ
 - カラムの型に合わない値を、MySQL は変換して保存し、PostgreSQL はエラーにする
 - `UPDATE t SET a = a + 1, b = a` の `b` は、MySQL では更新後の `a`、PostgreSQL では更新前の `a` になる

@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Database\Bridge\Sqlite\SqliteDriver;
 use WPPack\Component\Database\Bridge\Sqlite\Translator\SqliteQueryTranslator;
+use WPPack\Component\Database\Sql\MySQLStringLiteral;
 
 final class SqliteQueryTranslatorTest extends TestCase
 {
@@ -62,6 +63,23 @@ final class SqliteQueryTranslatorTest extends TestCase
         $result = $this->translator->translate("INSERT IGNORE INTO `t` VALUES (1, 'a')");
 
         self::assertStringContainsString('INSERT OR IGNORE', $result[0]);
+    }
+
+    #[Test]
+    public function insertWithoutInto(): void
+    {
+        foreach ([
+            'INSERT t (a) VALUES (1)' => 'INSERT INTO ',
+            'INSERT  INTO t (a) VALUES (1)' => 'INSERT INTO ',
+            'INSERT IGNORE t (a) VALUES (1)' => 'INSERT OR IGNORE INTO ',
+            'INSERT IGNORE INTO t (a) VALUES (1)' => 'INSERT OR IGNORE INTO ',
+            'REPLACE `t` SET a = 1' => 'INSERT OR REPLACE INTO ',
+        ] as $sql => $expected) {
+            $result = $this->translator->translate($sql)[0];
+
+            self::assertStringStartsWith($expected, $result);
+            self::assertSame(1, substr_count($result, 'INTO'), $sql);
+        }
     }
 
     #[Test]
@@ -1276,6 +1294,27 @@ SQL);
 
         self::assertStringNotContainsString('DUAL', $result[0]);
         self::assertStringContainsString('INSERT INTO', $result[0]);
+    }
+
+    /**
+     * A serialized object names its private properties with NUL bytes.
+     */
+    #[Test]
+    public function nulBytesInLiterals(): void
+    {
+        $driver = new SqliteDriver(':memory:');
+        $driver->connect();
+        $driver->executeStatement('CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT)');
+        $value = "O:1:\"A\":1:{s:4:\"\0A\0b\";s:4:\"it's\";}";
+        $literal = "'" . MySQLStringLiteral::escape($value) . "'";
+
+        $driver->executeStatement($this->translator->translate("INSERT INTO t (a) SELECT $literal FROM DUAL WHERE (SELECT NULL FROM DUAL) IS NULL")[0]);
+
+        self::assertSame($value, $driver->executeQuery('SELECT a FROM t')->fetchOne());
+        self::assertSame('text', $driver->executeQuery('SELECT typeof(a) FROM t')->fetchOne());
+        self::assertSame($value, $driver->executeQuery($this->translator->translate("SELECT a FROM t WHERE a = $literal")[0])->fetchOne());
+
+        $driver->close();
     }
 
     #[Test]

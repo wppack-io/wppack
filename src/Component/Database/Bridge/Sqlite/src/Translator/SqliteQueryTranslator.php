@@ -176,6 +176,8 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
     {
         $sql = $this->normalizeLiterals($sql);
         $trimmed = rtrim(trim($sql), "; \t\r\n");
+        // MySQL lets INTO be left out.
+        $trimmed = (string) preg_replace('/^(?:INSERT|REPLACE)\s++(?:(?:LOW_PRIORITY|HIGH_PRIORITY|DELAYED|IGNORE)\s++)*+(?!INTO\b)/i', '$0INTO ', $trimmed);
 
         // SQLite's own, for the export
         if (preg_match('/^PRAGMA\s/i', $trimmed)) {
@@ -652,7 +654,8 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
     /**
      * SQLite has no backslash escapes. A literal with one is rewritten so that
      * the parser and SQLite read the same value, since parts of a statement
-     * reach SQLite as the parser returned them.
+     * reach SQLite as the parser returned them. SQLite also ends its SQL at a
+     * NUL byte, which a serialized object holds: such a value goes as hex.
      */
     private function normalizeLiterals(string $sql): string
     {
@@ -668,8 +671,8 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
                 $value = MySQLStringLiteral::decode($token->token);
                 $literal = static fn(string $value): string => "'" . str_replace("'", "''", $value) . "'";
                 $result .= match (true) {
-                    !str_contains($value, '\\') => $literal($value),
-                    $previous === 'LIKE' => $literal(strtr($value, ['\\\\' => '\\', '\\' => "\x1a"])) . " ESCAPE '\x1a'",
+                    !str_contains($value, '\\') && !str_contains($value, "\0") => $literal($value),
+                    $previous === 'LIKE' && str_contains($value, '\\') => $literal(strtr($value, ['\\\\' => '\\', '\\' => "\x1a"])) . " ESCAPE '\x1a'",
                     $isSchema || $previous === 'BINARY' => $token->token,
                     default => "CAST(x'" . bin2hex($value) . "' AS TEXT)",
                 };

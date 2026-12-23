@@ -57,11 +57,11 @@ final class ActionSchedulerTest extends TestCase
             self::markTestSkipped('Action Scheduler is not installed.');
         }
 
-        // Action Scheduler stores serialized objects, whose NUL bytes these
-        // engines do not take in its INSERT ... SELECT
+        // Action Scheduler stores serialized objects, whose NUL bytes a text
+        // of PostgreSQL cannot hold
         $dsn = $_SERVER['DATABASE_DSN'] ?? $_ENV['DATABASE_DSN'] ?? '';
-        if (preg_match('/^(sqlite|pgsql):/', (string) $dsn) === 1) {
-            self::markTestSkipped('Action Scheduler cannot store actions in SQLite or PostgreSQL.');
+        if (str_starts_with((string) $dsn, 'pgsql:')) {
+            self::markTestSkipped('Action Scheduler cannot store actions in PostgreSQL.');
         }
 
         // As on a site in use: the database store alone, without the one

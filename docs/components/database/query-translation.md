@@ -262,6 +262,7 @@ For a detailed feature comparison with the SQLite Database Integration plugin an
 | `VALUES(col)` (in ON DUPLICATE KEY UPDATE) | `excluded.col` | Same |
 | `LIMIT offset, count` | `LIMIT count OFFSET offset` | `OFFSET offset LIMIT count` |
 | `FOR UPDATE` | Removed | Unchanged |
+| `INSERT t`, `REPLACE t` (without `INTO`) | `INTO` is added | Same |
 | `START TRANSACTION` | `BEGIN` | `BEGIN` |
 | `SAVEPOINT` / `RELEASE SAVEPOINT` / `ROLLBACK TO` | Unchanged | The name is lowercased and quoted (MySQL ignores its case) |
 | `TRUNCATE TABLE t` | `DELETE FROM t` + reset of sqlite_sequence | `TRUNCATE ... RESTART IDENTITY` |
@@ -510,6 +511,7 @@ The same fixtures (`plugin-queries.php` and `mysql-results.php`) also run on SQL
 | System variables such as `@@sql_mode` | A literal value |
 | `NOT NULL` columns without a default that an `INSERT` leaves out | Filled with the value for the type (`0`, `''`, the zero date) |
 | `0` / `'0'` for an `AUTO_INCREMENT` column | `NULL` (creates a new ID) |
+| A string with a NUL byte or a backslash (a serialized object, and so on) | `CAST(x'...' AS TEXT)` |
 | `INSERT` / `REPLACE` | `RETURNING` returns the created ID (SQLite 3.35 or later) |
 | `information_schema.TABLES` / `COLUMNS` / `STATISTICS` and so on | Subqueries built from `sqlite_master` and `pragma_*` |
 
@@ -587,6 +589,7 @@ Definitions are cached for the life of the process and dropped whenever the tran
 
 - A string in double quotes (`"publish"`) is a string in `$wpdb` and an identifier in `Connection`. In statements that change the schema, it is an identifier in `$wpdb` too
 - `=`, `IN`, `ORDER BY`, `GROUP BY`, and unique keys are case-sensitive on PostgreSQL (`LIKE` and `REGEXP` are not)
+- A text column of PostgreSQL cannot hold a NUL byte, so a serialized object with private or protected properties cannot be saved. Action Scheduler, which saves its schedules that way, does not work on PostgreSQL
 - `NULL` sorts last in ascending order on PostgreSQL, and first on MySQL
 - A value that does not fit the type of the column is converted and saved by MySQL, and rejected with an error by PostgreSQL
 - In `UPDATE t SET a = a + 1, b = a`, `b` gets the new `a` on MySQL and the old `a` on PostgreSQL

@@ -349,6 +349,21 @@ return [
             [],
             [['state' => 'waiting', 'number' => '3']],
         ],
+        [
+            'INSERT wpt_d_queue (state, due) VALUES (%s, \'2024-03-04 00:00:00\'), (%s, \'2024-03-01 00:00:00\')',
+            ['queued', 'queued'],
+            null,
+        ],
+        [
+            'UPDATE wpt_d_queue t1 JOIN ( SELECT job_id from wpt_d_queue WHERE claim_id = 0 AND due <= %s AND state=%s ORDER BY tries ASC, due ASC, job_id ASC LIMIT %d FOR UPDATE ) t2 ON t1.job_id = t2.job_id SET claim_id=%d, due=%s',
+            ['2024-03-05 00:00:00', 'queued', 1, 8, '2024-03-06 00:00:00'],
+            null,
+        ],
+        [
+            'SELECT due, claim_id FROM wpt_d_queue WHERE state = %s ORDER BY due',
+            ['queued'],
+            [['due' => '2024-03-04 00:00:00', 'claim_id' => '0'], ['due' => '2024-03-06 00:00:00', 'claim_id' => '8']],
+        ],
     ],
     'traffic log (Wordfence, WP Statistics)' => [
         [
