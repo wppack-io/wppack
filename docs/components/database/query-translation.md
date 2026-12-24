@@ -795,7 +795,7 @@ WordPress, four tables have a `meta_key`). Indexes are therefore created as
   neither can be used in a primary key or an index
 
 Limits of DSQL itself, such as sizes and counts, are described in
-[Aurora DSQL](./aurora-dsql-database.md).
+[Aurora DSQL](./engines/aurora-dsql.md).
 
 ### Cases that raise UnsupportedFeatureException
 

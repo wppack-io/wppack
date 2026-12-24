@@ -25,4 +25,4 @@ pgsql+dataapi://arn:aws:rds:us-east-1:123456789012:cluster:my-cluster/dbname?sec
 
 ## Documentation
 
-See [docs/components/database/postgresql-data-api-database.md](../../../../../docs/components/database/postgresql-data-api-database.md) for full documentation.
+See [docs/components/database/engines/data-api.md](../../../../../docs/components/database/engines/data-api.md) for full documentation.

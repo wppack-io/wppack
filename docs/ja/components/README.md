@@ -83,11 +83,11 @@ Transient API / Object Cache / アップロードファイルを抽象化する�
 | コンポーネント | パッケージ | 説明 |
 |---------------|-----------|------|
 | [Database](./database/) | `wppack/database` | `$wpdb` の型安全ラッパー、Driver/Platform/Connection 抽象化 |
-| [SqliteDatabase](./database/sqlite-database.md) | `wppack/sqlite-database` | SQLite データベースドライバ |
-| [PostgreSQLDatabase](./database/postgresql-database.md) | `wppack/postgresql-database` | PostgreSQL データベースドライバ |
-| [MySQLDataApiDatabase](./database/mysql-data-api-database.md) | `wppack/mysql-data-api-database` | Aurora MySQL Data API ドライバ |
-| [PostgreSQLDataApiDatabase](./database/postgresql-data-api-database.md) | `wppack/postgresql-data-api-database` | Aurora PostgreSQL Data API ドライバ |
-| [AuroraDSQLDatabase](./database/aurora-dsql-database.md) | `wppack/aurora-dsql-database` | Aurora DSQL データベースドライバ |
+| [SqliteDatabase](./database/engines/sqlite.md) | `wppack/sqlite-database` | SQLite データベースドライバ |
+| [PostgreSQLDatabase](./database/engines/postgresql.md) | `wppack/postgresql-database` | PostgreSQL データベースドライバ |
+| [MySQLDataApiDatabase](./database/engines/data-api.md) | `wppack/mysql-data-api-database` | Aurora MySQL Data API ドライバ |
+| [PostgreSQLDataApiDatabase](./database/engines/data-api.md) | `wppack/postgresql-data-api-database` | Aurora PostgreSQL Data API ドライバ |
+| [AuroraDSQLDatabase](./database/engines/aurora-dsql.md) | `wppack/aurora-dsql-database` | Aurora DSQL データベースドライバ |
 | [Dsn](./dsn.md) | `wppack/dsn` | 共通 DSN パーサー |
 | [DatabaseExport](./database-export/) | `wppack/database-export` | データベースエクスポート（SQL/JSON/CSV） |
 | [Query](./query/) | `wppack/query` | `WP_Query` ビルダー |

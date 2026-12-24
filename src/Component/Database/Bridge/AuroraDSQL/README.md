@@ -154,7 +154,7 @@ tests run when `WPPACK_TEST_DSQL_DSN` is set. IAM authentication and the
 
 ## Documentation
 
-See [docs/components/database/aurora-dsql-database.md](../../../../../docs/components/database/aurora-dsql-database.md) for full documentation.
+See [docs/components/database/engines/aurora-dsql.md](../../../../../docs/components/database/engines/aurora-dsql.md) for full documentation.
 
 ## License
 

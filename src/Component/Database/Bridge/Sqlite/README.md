@@ -61,7 +61,7 @@ String literals are never transformed (guaranteed by `TokenType::String` detecti
 - `DATE_FORMAT`, `DATEDIFF`, `TIMESTAMPDIFF`, `CONVERT_TZ`, `WEEK` — date and time
 - `GET_LOCK(name, timeout)` / `RELEASE_LOCK(name)` / `IS_FREE_LOCK(name)` — reentrant named locks backed by a `_wppack_locks` table, not a dummy `return 1`
 
-See [docs/components/database/sqlite-database.md](../../../../../docs/components/database/sqlite-database.md) for the full list.
+See [docs/components/database/engines/sqlite.md](../../../../../docs/components/database/engines/sqlite.md) for the full list.
 
 ## License
 

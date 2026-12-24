@@ -795,7 +795,7 @@ PostgreSQL のサブセット。`AuroraDSQLQueryTranslator` はスキーマ操�
   どちらも主キーやインデックスに使えない
 
 サイズや個数の上限など、DSQL そのものの制限は
-[Aurora DSQL の制限事項](./aurora-dsql-database.md#制限事項)にまとめてある。
+[Aurora DSQL の制限事項](./engines/aurora-dsql.md#制限事項)にまとめてある。
 
 ### UnsupportedFeatureException を投げるケース
 

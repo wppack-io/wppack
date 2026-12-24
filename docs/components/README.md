@@ -76,11 +76,11 @@ Type-safe wrappers for the data stores WordPress uses: `$wpdb`, `wp_options`, th
 | Component | Package | Description |
 |-----------|---------|-------------|
 | [Database](./database/) | `wppack/database` | Database abstraction for WordPress |
-| [SqliteDatabase](./database/sqlite-database.md) | `wppack/sqlite-database` | SQLite database driver for WPPack |
-| [PostgreSQLDatabase](./database/postgresql-database.md) | `wppack/postgresql-database` | PostgreSQL database driver for WPPack |
-| [MySQLDataApiDatabase](./database/mysql-data-api-database.md) | `wppack/mysql-data-api-database` | Aurora MySQL Data API database driver for WPPack |
-| [PostgreSQLDataApiDatabase](./database/postgresql-data-api-database.md) | `wppack/postgresql-data-api-database` | Aurora PostgreSQL Data API database driver for WPPack |
-| [AuroraDSQLDatabase](./database/aurora-dsql-database.md) | `wppack/aurora-dsql-database` | Aurora DSQL database driver for WPPack |
+| [SqliteDatabase](./database/engines/sqlite.md) | `wppack/sqlite-database` | SQLite database driver for WPPack |
+| [PostgreSQLDatabase](./database/engines/postgresql.md) | `wppack/postgresql-database` | PostgreSQL database driver for WPPack |
+| [MySQLDataApiDatabase](./database/engines/data-api.md) | `wppack/mysql-data-api-database` | Aurora MySQL Data API database driver for WPPack |
+| [PostgreSQLDataApiDatabase](./database/engines/data-api.md) | `wppack/postgresql-data-api-database` | Aurora PostgreSQL Data API database driver for WPPack |
+| [AuroraDSQLDatabase](./database/engines/aurora-dsql.md) | `wppack/aurora-dsql-database` | Aurora DSQL database driver for WPPack |
 | [Dsn](./dsn.md) | `wppack/dsn` | Data Source Name (DSN) parser |
 | [DatabaseExport](./database-export/) | `wppack/database-export` | Database export for WordPress |
 | [Query](./query/) | `wppack/query` | Query builder for WordPress |
