@@ -76,7 +76,7 @@ DDL statement per transaction.
 | `FULLTEXT` / `SPATIAL KEY` | left out |
 | `FOREIGN KEY` in `CREATE TABLE` | kept |
 | `ADD CONSTRAINT … FOREIGN KEY` | `… NOT VALID`, then `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` |
-| `ADD COLUMN c … NOT NULL DEFAULT d` | column and default, then an `UPDATE` of the existing rows; `NOT NULL` is left out |
+| `ADD COLUMN c … NOT NULL DEFAULT d` | column and default, then `UPDATE`s of the existing rows in batches; `NOT NULL` is left out |
 | `DROP COLUMN`, `RENAME`, `ALTER COLUMN … SET / DROP DEFAULT` | the same |
 | `MODIFY` / `CHANGE COLUMN` | the rename, the default and `AUTO_INCREMENT` are applied; a new type is refused |
 | `CHECK` in `CREATE TABLE` | kept, with its expression translated; left out when `NOT ENFORCED` |
@@ -99,8 +99,9 @@ are named `<table>_<key>`. `SHOW INDEX` takes the prefix off again.
 
 Things to know when you use it:
 
-- A transaction changes at most 3,000 rows. `TRUNCATE` and `ADD COLUMN …
-  DEFAULT` on a larger table fail; do those in batches.
+- A transaction changes at most 3,000 rows. `TRUNCATE` fails on a larger table: delete in
+  batches. `ADD COLUMN … DEFAULT` or `NOT NULL` fills the rows in batches, which takes a primary
+  key: without one, a larger table raises `UnsupportedFeatureException` before anything changes.
 - A transaction changes at most 10 MiB of data, whatever the number of rows,
   and lasts at most 5 minutes. It holds one DDL statement, or DML, not both.
 - A conflict (`40001`) ends the whole transaction: `ROLLBACK TO SAVEPOINT`

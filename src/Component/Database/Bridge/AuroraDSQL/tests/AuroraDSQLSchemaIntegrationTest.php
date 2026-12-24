@@ -153,9 +153,30 @@ final class AuroraDSQLSchemaIntegrationTest extends TestCase
     }
 
     #[Test]
-    public function aTableOfMoreRowsThanOneTransactionChangesIsRefusedFirst(): void
+    public function addedColumnIsFilledInBatches(): void
     {
-        $this->execute('CREATE TABLE dsqlt_a (id bigint PRIMARY KEY)');
+        $this->execute('CREATE TABLE dsqlt_a (id bigint, k varchar(9), PRIMARY KEY (id, k))');
+        foreach ([1, 3001, 6001] as $first) {
+            $this->driver->executeStatement(\sprintf("INSERT INTO dsqlt_a SELECT n, 'k' FROM generate_series(%d, %d) AS n", $first, min($first + 2999, 6500)));
+        }
+
+        $this->execute("ALTER TABLE dsqlt_a ADD COLUMN n varchar(9) NOT NULL DEFAULT '5%d'");
+        self::assertSame([['n' => '5%d', 'c' => '6500']], $this->query('SELECT n, COUNT(*) AS c FROM dsqlt_a GROUP BY n'));
+
+        // One that stopped half way is continued
+        $this->driver->executeStatement('UPDATE dsqlt_a SET n = NULL WHERE id > 6000');
+        $this->execute("ALTER TABLE dsqlt_a ADD COLUMN IF NOT EXISTS n varchar(9) NOT NULL DEFAULT '5%d'");
+        self::assertSame([['n' => '5%d', 'c' => '6500']], $this->query('SELECT n, COUNT(*) AS c FROM dsqlt_a GROUP BY n'));
+
+        // A default that is NULL leaves nothing to fill
+        $this->execute('ALTER TABLE dsqlt_a ADD COLUMN m int DEFAULT (NULLIF(1, 1))');
+        self::assertSame([['c' => '6500']], $this->query('SELECT COUNT(*) AS c FROM dsqlt_a WHERE m IS NULL'));
+    }
+
+    #[Test]
+    public function aLargeTableWithoutAPrimaryKeyIsRefusedFirst(): void
+    {
+        $this->execute('CREATE TABLE dsqlt_a (id bigint)');
         $this->driver->executeStatement('INSERT INTO dsqlt_a SELECT generate_series(1, 3000)');
         $this->driver->executeStatement('INSERT INTO dsqlt_a VALUES (3001)');
 
@@ -168,7 +189,6 @@ final class AuroraDSQLSchemaIntegrationTest extends TestCase
 
         // Nothing was changed
         self::assertSame(['id'], array_column($this->query('SHOW COLUMNS FROM dsqlt_a'), 'Field'));
-
     }
 
     #[Test]

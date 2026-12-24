@@ -174,13 +174,21 @@ final class TableInspector
      */
     public function rowKey(string $table): array
     {
+        return $this->primaryKey($table) ?: ['ctid'];
+    }
+
+    /**
+     * @return list<string> empty for a table without one, or when it is not known
+     */
+    public function primaryKey(string $table): array
+    {
         foreach ($this->uniqueKeys($table) as $key) {
             if ($key['primary']) {
                 return $key['columns'];
             }
         }
 
-        return ['ctid'];
+        return [];
     }
 
     /**

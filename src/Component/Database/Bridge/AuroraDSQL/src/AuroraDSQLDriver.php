@@ -22,6 +22,7 @@ use AsyncAws\Core\Signer\SignerV4;
 use AsyncAws\Core\Stream\StringStream;
 use Psr\Log\LoggerInterface;
 use WPPack\Component\Database\Bridge\AuroraDSQL\Translator\AuroraDSQLQueryTranslator;
+use WPPack\Component\Database\Bridge\AuroraDSQL\Translator\AuroraDSQLSchemaTranslator;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
 use WPPack\Component\Database\Driver\TransactionRetryInterface;
 use WPPack\Component\Database\Exception\ConnectionException;
@@ -212,6 +213,11 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
 
     protected function doExecuteStatement(string $sql, array $params = []): int
     {
+        $marker = AuroraDSQLSchemaTranslator::batchMarker();
+        if (str_starts_with($sql, $marker)) {
+            return $this->executeInBatches(substr($sql, \strlen($marker)));
+        }
+
         $this->renewAgedConnection();
 
         if ($this->occMaxRetries === 0 || $this->inTransaction()) {
@@ -219,6 +225,48 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
         }
 
         return $this->executeWithOccRetry(fn(): int => parent::doExecuteStatement($sql, $params));
+    }
+
+    /**
+     * Repeats an UPDATE that only finds rows it has not changed yet. Wide rows
+     * reach the 10 MiB of a transaction before its 3,000 rows: then fewer are
+     * taken at a time.
+     *
+     * @return int the number of rows changed
+     */
+    private function executeInBatches(string $sql): int
+    {
+        $size = AuroraDSQLSchemaTranslator::MAX_CHANGED_ROWS;
+        $total = 0;
+
+        do {
+            $this->renewAgedConnection();
+
+            try {
+                $changed = $this->executeWithOccRetry(
+                    fn(): int => $this->executeBatch(\sprintf($sql, $size)),
+                    static fn(): bool => true,
+                );
+            } catch (DriverException $e) {
+                if ($size === 1 || preg_match('/\btransaction (?:size|row) limit\b/i', self::primaryMessage($e)) !== 1) {
+                    throw $e;
+                }
+
+                $size = intdiv($size, 2);
+                $changed = $size;
+
+                continue;
+            }
+
+            $total += $changed;
+        } while ($changed >= $size);
+
+        return $total;
+    }
+
+    protected function executeBatch(string $sql): int
+    {
+        return parent::doExecuteStatement($sql);
     }
 
     protected function doPrepare(string $sql): Statement

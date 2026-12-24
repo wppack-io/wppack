@@ -14,7 +14,7 @@
 | `FULLTEXT` / `SPATIAL KEY` | 作成しない |
 | `CREATE TABLE` の `FOREIGN KEY` | そのまま残し、カラムのインデックスも作る |
 | `ADD CONSTRAINT … FOREIGN KEY` | `… NOT VALID` の後に `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` |
-| `ADD COLUMN c … NOT NULL DEFAULT d` | カラムとデフォルト値を追加し、既存行を `UPDATE`。`NOT NULL` は付かない。デフォルトのない `NOT NULL` は型ごとの値（`0`、`''`、ゼロ日付）で埋める |
+| `ADD COLUMN c … NOT NULL DEFAULT d` | カラムとデフォルト値を追加し、既存の行に値を設定する（[詳細](#カラムを追加する)） |
 | `DROP COLUMN`、`RENAME`、`ALTER COLUMN … SET / DROP DEFAULT` | そのまま |
 | `MODIFY` / `CHANGE COLUMN` | カラム名、デフォルト値、`NOT NULL` の解除、`AUTO_INCREMENT` の付け外しを適用。型の変更は拒否 |
 | `CREATE TABLE` の `CHECK` | 式を変換して残す。`NOT ENFORCED` のものは作成しない |
@@ -34,6 +34,32 @@
 - インデックス名は `<テーブル名>_<キー名>` になります。`SHOW INDEX` では、元のキー名が返されます。
 - インデックスの `DESC` は除去されます。
 - `BINARY`、`VARBINARY`、`BLOB` は `bytea`、`JSON` は `jsonb` になります。DSQL では、いずれも主キーとインデックスに使用できません。
+
+## カラムを追加する
+
+`DEFAULT` または `NOT NULL` を指定したカラムを追加すると、次の順に実行されます。
+
+1. カラムを追加し、デフォルト値を設定する。
+2. 既存の行に値を設定する。`NOT NULL` でデフォルト値がない場合は、MySQL と同じく型ごとの値（`0`、`''`、ゼロ日付）を設定する。
+
+手順 2 は、1 トランザクションの上限（3,000 行、10 MiB）を超えないように分割されます。サイズの上限に達した場合は、1 回の行数を減らして続行します。
+
+- **処理時間**: 行数に比例して長くなります。行数の多いテーブルは、WP-CLI で変更してください。
+- **処理中の値**: 完了するまで、値を設定していない行は `NULL` を返します。
+- **中断した場合**: `ALTER TABLE t ADD COLUMN IF NOT EXISTS ...` を同じ定義で実行すると、残りの行から再開します。
+- **主キーのないテーブル**: 分割できません。3,000 行を超える場合は `UnsupportedFeatureException` がスローされ、テーブルは変更されません。
+
+### `NOT NULL` 制約
+
+DSQL では、既存のテーブルに `NOT NULL` 制約を追加できません。追加したカラムには、後から `NULL` を書き込めます。
+
+`NULL` の書き込みを拒否する必要がある場合は、`CHECK` 制約を追加してください。
+
+```sql
+ALTER TABLE t ADD CONSTRAINT t_c_not_null CHECK (c IS NOT NULL)
+```
+
+`SHOW COLUMNS` では、`NULL` を許可するカラムとして表示されます。デフォルト値のないカラムに追加すると、そのカラムを省略した `INSERT` は失敗します。
 
 ## インデックスの作成
 

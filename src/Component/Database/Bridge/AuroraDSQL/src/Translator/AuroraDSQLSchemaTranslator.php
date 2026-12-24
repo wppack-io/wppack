@@ -33,7 +33,9 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
     /**
      * The rows one transaction may change on DSQL.
      */
-    private const MAX_CHANGED_ROWS = 3000;
+    public const MAX_CHANGED_ROWS = 3000;
+
+    private static ?string $batchMarker = null;
 
     private const TYPE_CHANGE_GUIDANCE = 'Aurora DSQL cannot change the type of a column. '
         . 'Add a column of the new type, copy the values, drop the old column and rename the new one.';
@@ -58,6 +60,18 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
         }
 
         parent::__construct($expressions, $inspector);
+    }
+
+    /**
+     * The comment that starts an UPDATE for the driver to repeat until no row
+     * is left, each time in a transaction of its own. The UPDATE has one %d,
+     * for the number of rows.
+     *
+     * It is random per process, so that SQL from outside cannot start with it.
+     */
+    public static function batchMarker(): string
+    {
+        return self::$batchMarker ??= '/* _wppack_batch_' . bin2hex(random_bytes(16)) . ' */ ';
     }
 
     public function translate(string $sql): ?array
@@ -162,8 +176,9 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
      * a default, a NOT NULL column gets in the existing rows what MySQL puts
      * there: 0, '' or the zero date.
      *
-     * The rows are written by one UPDATE, which DSQL refuses for more than
-     * 3,000 rows after the column was added. A larger table is refused first.
+     * DSQL changes at most 3,000 rows and 10 MiB in one transaction, so the
+     * rows are written in batches, told apart by the primary key. Without
+     * one, a table of more rows is refused before the column is added.
      *
      * @return array{list<string>, list<string>}
      */
@@ -192,15 +207,28 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
 
         $fill = $default ?? ($options?->has('NOT NULL') ? $this->implicitDefault($this->columnType($field)) : null);
         if ($fill !== null) {
-            if ($this->inspector->hasMoreRowsThan($table, self::MAX_CHANGED_ROWS) === true) {
+            $key = array_map($this->quote(...), $this->inspector->primaryKey($table));
+
+            if ($key === [] && $this->inspector->hasMoreRowsThan($table, self::MAX_CHANGED_ROWS) === true) {
                 throw $this->unsupported($sql, \sprintf(
-                    'The table has more than %1$d rows, and Aurora DSQL changes at most %1$d in one transaction: their value for the new column could not be written. '
+                    'The table has no primary key and more than %1$d rows, and Aurora DSQL changes at most %1$d in one transaction: their value for the new column could not be written. '
                     . 'Add the column without DEFAULT or NOT NULL, then fill it in batches.',
                     self::MAX_CHANGED_ROWS,
                 ));
             }
 
-            $statements[] = \sprintf('UPDATE %s SET %s = %s WHERE %s IS NULL', $this->quote($table), $column, $fill, $column);
+            $update = \sprintf('UPDATE %s SET %s = %s WHERE ', $this->quote($table), $column, $fill);
+            $statements[] = $key === []
+                ? $update . $column . ' IS NULL'
+                // A value that is itself NULL would leave the rows to be found again
+                : self::batchMarker() . str_replace('%', '%%', \sprintf(
+                    '%s(%2$s) IN (SELECT %2$s FROM %3$s WHERE %4$s IS NULL AND (%5$s) IS NOT NULL LIMIT ',
+                    $update,
+                    implode(', ', $key),
+                    $this->quote($table),
+                    $column,
+                    $fill,
+                )) . '%d)';
         }
 
         if ($options?->has('UNIQUE') || $options?->has('UNIQUE KEY')) {

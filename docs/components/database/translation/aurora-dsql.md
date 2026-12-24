@@ -14,7 +14,7 @@ Statements that change the schema are translated to the syntax of DSQL. For all 
 | `FULLTEXT` / `SPATIAL KEY` | Not created |
 | `FOREIGN KEY` in `CREATE TABLE` | Kept, with an index on the columns |
 | `ADD CONSTRAINT … FOREIGN KEY` | `… NOT VALID`, followed by `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` |
-| `ADD COLUMN c … NOT NULL DEFAULT d` | Adds the column and its default value, and updates existing rows with `UPDATE`. `NOT NULL` is not set. For `NOT NULL` without a default, rows are filled with the value for the type (`0`, `''`, the zero date) |
+| `ADD COLUMN c … NOT NULL DEFAULT d` | Adds the column and its default value, and fills the existing rows ([details](#adding-a-column)) |
 | `DROP COLUMN`, `RENAME`, `ALTER COLUMN … SET / DROP DEFAULT` | Unchanged |
 | `MODIFY` / `CHANGE COLUMN` | Applies the column name, the default value, the removal of `NOT NULL`, and adding or removing `AUTO_INCREMENT`. Type changes are rejected |
 | `CHECK` in `CREATE TABLE` | Kept, with its expression translated. `NOT ENFORCED` checks are not created |
@@ -34,6 +34,32 @@ Statements that change the schema are translated to the syntax of DSQL. For all 
 - Indexes are named `<table name>_<key name>`. `SHOW INDEX` returns the original key name.
 - `DESC` in an index is removed.
 - `BINARY`, `VARBINARY` and `BLOB` become `bytea`, and `JSON` becomes `jsonb`. DSQL allows neither in a primary key or an index.
+
+## Adding a column
+
+Adding a column with `DEFAULT` or `NOT NULL` runs these steps.
+
+1. Add the column and set its default value.
+2. Fill the existing rows. For `NOT NULL` without a default, they get the value for the type, as in MySQL (`0`, `''`, the zero date).
+
+Step 2 is split to stay within the limits of a transaction (3,000 rows and 10 MiB). If the size limit is reached, it continues with fewer rows at a time.
+
+- **Duration**: it grows with the number of rows. Change large tables with WP-CLI.
+- **Values during the process**: until it is complete, rows that have not been filled return `NULL`.
+- **If it is interrupted**: run `ALTER TABLE t ADD COLUMN IF NOT EXISTS ...` with the same definition to continue with the remaining rows.
+- **Tables without a primary key** cannot be split. With more than 3,000 rows, an `UnsupportedFeatureException` is thrown and the table stays unchanged.
+
+### The `NOT NULL` constraint
+
+DSQL cannot add a `NOT NULL` constraint to an existing table. `NULL` can be written to the added column later.
+
+To reject `NULL`, add a `CHECK` constraint.
+
+```sql
+ALTER TABLE t ADD CONSTRAINT t_c_not_null CHECK (c IS NOT NULL)
+```
+
+`SHOW COLUMNS` still reports that the column allows `NULL`. On a column without a default value, an `INSERT` that leaves the column out fails.
 
 ## Creating indexes
 

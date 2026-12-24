@@ -122,7 +122,7 @@ In addition to those of [PostgreSQL](postgresql.md#differences-from-mysql):
 | Sorting | By character code. Upper case comes before lower case |
 | Temporary tables, `GET_LOCK()` | Not supported |
 | Existing columns | Their type cannot be changed, `NOT NULL` cannot be added, and the primary key cannot be changed |
-| Adding a column with `DEFAULT` or `NOT NULL` | If the table has more than 3,000 rows, an `UnsupportedFeatureException` is thrown and the table stays unchanged |
+| Adding a column with `DEFAULT` or `NOT NULL` | Supported. Existing rows are filled in batches of up to 3,000. The `NOT NULL` constraint is not added ([details](../translation/aurora-dsql.md#adding-a-column)) |
 | `TRUNCATE` | Becomes `DELETE`. Fails with more than 3,000 rows |
 | Creating indexes | Asynchronous. A unique index does not reject duplicates until it is complete |
 | PL/pgSQL | `EXCEPTION` blocks and explicit cursors are not available |
