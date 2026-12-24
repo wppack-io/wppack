@@ -200,10 +200,11 @@ $settings->section('general', 'General')
 
 フォーム送信時、以下の2段階で入力値が処理されます。
 
-```
-フォーム送信 → sanitizeCallback()
-  ├─ 1. sanitize（sanitize() オーバーライド / 型変換・正規化）
-  └─ 2. validate（validate() + ValidationContext / エラー通知）
+```mermaid
+flowchart LR
+    form["フォーム送信"] --> callback["sanitizeCallback()"]
+    callback --> sanitize["sanitize<br/>（sanitize() オーバーライド /<br/>型変換・正規化）"]
+    sanitize --> validate["validate<br/>（validate() + ValidationContext /<br/>エラー通知）"]
 ```
 
 #### 1. sanitize

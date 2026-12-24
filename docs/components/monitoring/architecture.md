@@ -8,19 +8,16 @@ The infrastructure monitoring of WPPack fetches metrics from CloudWatch and Clou
 
 ## Architecture overview
 
-```
-Discovery classes (CloudWatch bridge) ─┐
-MonitoringStore (registered by user) ──┤── MonitoringProvider ──→ MonitoringRegistry
-Your own MonitoringProviderInterface ──┘                              │
-                                                                       ▼
-                                                              MonitoringCollector
-                                                                │           │
-                                                          CloudWatch    Cloudflare
-                                                          bridge        bridge
-                                                                │
-                                                        TransientManager (cache)
-                                                                │
-                                                        REST API → React Dashboard
+```mermaid
+flowchart TB
+    discovery["Discovery classes<br/>(CloudWatch bridge)"] --> provider["MonitoringProvider"]
+    store["MonitoringStore<br/>(registered by user)"] --> provider
+    own["Your own<br/>MonitoringProviderInterface"] --> provider
+    provider --> registry["MonitoringRegistry"] --> collector["MonitoringCollector"]
+    collector --- cw["CloudWatch bridge"]
+    collector --- cf["Cloudflare bridge"]
+    collector --- cache["TransientManager (cache)"]
+    collector --> rest["REST API"] --> dash["React Dashboard"]
 ```
 
 ### Separation of responsibilities
@@ -127,10 +124,11 @@ final readonly class MetricPoint
 
 ### Query type (CloudWatch, Cloudflare — data is stored externally)
 
-```
-Dashboard → REST API → MonitoringCollector::query()
-  → transient cache hit? → return it
-  → cache expired → query() of the bridge of each provider → save as transient (5 min TTL)
+```mermaid
+flowchart TB
+    dash["Dashboard"] --> rest["REST API"] --> query["MonitoringCollector::query()"] --> hit{"Transient cache hit?"}
+    hit -->|"yes"| ret["Return it"]
+    hit -->|"expired"| bridge["query() of the bridge of each provider"] --> save["Save as transient (5 min TTL)"]
 ```
 
 WP-Cron is not needed. The external service stores the metrics, so they are fetched on demand when displayed, and cached.
@@ -139,12 +137,11 @@ Providers whose bridge is not found, and bridges whose `isAvailable()` returns `
 
 ### Collect type (bridges that collect the data themselves)
 
-```
-MonitoringCollector::runCollectors()
-  → CollectableMetricProviderInterface::collect() → the bridge stores the data
-
-Dashboard → REST API → MonitoringCollector::query()
-  → return the stored data
+```mermaid
+flowchart LR
+    run["MonitoringCollector::runCollectors()"] --> collect["CollectableMetricProviderInterface::collect()"] --> data[("Data stored by the bridge")]
+    dash["Dashboard"] --> rest["REST API"] --> query["MonitoringCollector::query()"]
+    data -->|"return the stored data"| query
 ```
 
 > [!NOTE]

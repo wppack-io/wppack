@@ -43,30 +43,19 @@ WordPress の起動処理の非常に早い段階で読み込まれるドロッ�
 
 WordPress の起動処理（`wp-settings.php`）における、ドロップインとプラグインの読み込み順序:
 
-```
-1. wp-config.php
-   └─ 定数の定義（ABSPATH, WP_CONTENT_DIR, WP_CACHE, SUNRISE 等）
-
-2. wp-settings.php 開始
-   │
-   ├─ wp-includes/load.php
-   │   ├─ db.php                    ← (1) 最初のドロップイン
-   │   └─ object-cache.php          ← (2) wp_cache_init() 呼び出し
-   │
-   ├─ advanced-cache.php            ← (3) WP_CACHE === true 時のみ
-   │
-   ├─ ms-settings.php（マルチサイト）
-   │   └─ sunrise.php               ← (4) SUNRISE 定義時のみ
-   │
-   ├─ mu-plugins（Must-Use プラグイン）
-   │
-   ├─ plugins（通常のプラグイン）
-   │
-   ├─ pluggable.php
-   │
-   ├─ do_action('init')
-   │
-   └─ テーマの読み込み
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    config["wp-config.php<br/>定数の定義（ABSPATH, WP_CONTENT_DIR, WP_CACHE, SUNRISE 等）"]
+    subgraph settings["wp-settings.php"]
+        load["wp-includes/load.php"] --> db["(1) db.php<br/>最初のドロップイン"]
+        db --> oc["(2) object-cache.php<br/>wp_cache_init() 呼び出し"]
+        oc --> ac["(3) advanced-cache.php<br/>WP_CACHE === true 時のみ"]
+        ac --> ms["ms-settings.php（マルチサイト）"]
+        ms --> sunrise["(4) sunrise.php<br/>SUNRISE 定義時のみ"]
+        sunrise --> mu["mu-plugins（Must-Use プラグイン）"] --> plugins["plugins（通常のプラグイン）"] --> pluggable["pluggable.php"] --> init["do_action('init')"] --> theme["テーマの読み込み"]
+    end
+    config --> load
 ```
 
 ## 各ドロップインの仕様

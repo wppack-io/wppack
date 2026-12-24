@@ -111,22 +111,29 @@ A path outside the root (for example, `s3://other/a.txt`) names no file. Reads a
 
 StorageStreamWrapper uses `php://temp` as its buffer.
 
-```
-fopen('s3://path/to/file.txt', 'r')
-  → Downloads the contents from the remote
-  → Writes them to the php://temp buffer
-  → Seeks the pointer to the beginning
+```mermaid
+sequenceDiagram
+    participant C as Your code
+    participant W as StorageStreamWrapper
+    participant T as php://temp
+    participant S as Storage
 
-fread($fp, 1024)
-  → Reads from the php://temp buffer
+    C->>W: fopen('s3://path/to/file.txt', 'r')
+    W->>S: Download the contents
+    W->>T: Write them to the buffer
+    W->>T: Seek to the beginning
 
-fwrite($fp, 'data')
-  → Writes to the php://temp buffer
+    C->>W: fread($fp, 1024)
+    W->>T: Read from the buffer
 
-fclose($fp)
-  → In a write mode:
-    → Flushes the buffer to the storage with writeStream()
-    → Closes the buffer
+    C->>W: fwrite($fp, 'data')
+    W->>T: Write to the buffer
+
+    C->>W: fclose($fp)
+    opt In a write mode
+        W->>S: Flush the buffer with writeStream()
+        W->>T: Close the buffer
+    end
 ```
 
 `fflush()` writes the contents of the buffer at that moment to the storage.

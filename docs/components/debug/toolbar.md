@@ -6,8 +6,17 @@ English | [日本語](../../ja/components/debug/toolbar.md)
 
 The toolbar of the Debug component generates HTML with the following pipeline:
 
-```
-DataCollector → Profile → PanelRenderer → ToolbarRenderer → HTML
+```mermaid
+flowchart LR
+    n1["DataCollector"]
+    n2["Profile"]
+    n1 --> n2
+    n3["PanelRenderer"]
+    n2 --> n3
+    n4["ToolbarRenderer"]
+    n3 --> n4
+    n5["HTML"]
+    n4 --> n5
 ```
 
 1. **DataCollector** collects data while the request is handled

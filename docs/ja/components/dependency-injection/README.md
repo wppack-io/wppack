@@ -92,15 +92,15 @@ WordPress 全体で **1つのコンテナ** を使用します。コンテナの
 
 ### WordPress フック実行順との対応
 
-```
-WordPress コア読み込み         $wpdb 等が利用可能
-MU プラグイン読み込み       ─┐
-各プラグインファイル実行     │ 登録フェーズ
-plugins_loaded              │ Kernel 初期化 & Plugin/Theme 登録
-テーマ functions.php 実行    │
-after_setup_theme          ─┘
-init                        ← compile() → Container 確定
-wp_loaded 以降               実行フェーズ（boot 実行）
+```mermaid
+flowchart TB
+    core["WordPress コア読み込み<br/>（$wpdb 等が利用可能）"]
+    subgraph register["登録フェーズ: Kernel 初期化 & Plugin/Theme 登録"]
+        mu["MU プラグイン読み込み"] --> plugins["各プラグインファイル実行"] --> loaded["plugins_loaded"] --> theme["テーマ functions.php 実行"] --> after["after_setup_theme"]
+    end
+    init["init<br/>compile() → Container 確定"]
+    run["wp_loaded 以降<br/>実行フェーズ（boot 実行）"]
+    core --> register --> init --> run
 ```
 
 ### Kernel による管理

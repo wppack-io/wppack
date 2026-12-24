@@ -42,29 +42,22 @@ Each plugin or component directly `require`s the `async-aws/*` packages it needs
 
 The browser uploads directly to S3, which keeps the load off the server.
 
-```
-┌──────────┐  1. Signed POST form        ┌──────────┐
-│ Browser  │ ←───────────────────────── │ WordPress│
-│          │  3. Register attachment     │ (Lambda) │
-│          │ ─────────────────────────→ │          │
-└──────────┘                            └──────────┘
-     │
-     │  2. Direct upload (POST)
-     ▼
-┌──────────┐    S3 Event (optional)      ┌──────────┐
-│  AWS S3  │ ─────────────────────────→ │ AWS SQS  │
-└──────────┘                            └──────────┘
-                                             │
-                                             ▼
-                                        ┌──────────┐
-                                        │  Lambda  │
-                                        │  (Bref)  │
-                                        └──────────┘
-                                             │
-                                             ▼
-                                        WPPack Messenger
-                                        → runs the handler
-                                        (attachment registration, etc.)
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant W as WordPress (Lambda)
+    participant S as AWS S3
+    participant Q as AWS SQS
+    participant L as Lambda (Bref)
+
+    W->>B: 1. Signed POST form
+    B->>S: 2. Direct upload (POST)
+    B->>W: 3. Register attachment
+    opt S3 Event (optional)
+        S->>Q: S3 Event
+        Q->>L: Deliver the message
+        L->>L: WPPack Messenger runs the handler<br/>(attachment registration, etc.)
+    end
 ```
 
 1. WordPress generates a signed POST form and returns it to the browser (`POST /wp-json/wppack/v1/s3/presigned-url`)
@@ -81,39 +74,21 @@ See [S3StoragePlugin](../plugins/s3-storage-plugin.md) for details.
 
 WPPack hooks into `wp_mail()`, sends through SES, and processes bounce and complaint notifications.
 
-```
-┌──────────┐    wp_mail()          ┌──────────┐
-│WordPress │ ────────────────────→ │  Mailer  │
-│          │                       │Component │
-└──────────┘                       └──────────┘
-                                        │
-                                        │ SesApiTransport, etc.
-                                        ▼
-                                   ┌──────────┐
-                                   │ AWS SES  │
-                                   └──────────┘
-                                        │
-                                        │ Bounce / Complaint
-                                        ▼
-                                   ┌──────────┐
-                                   │ AWS SNS  │
-                                   └──────────┘
-                                        │
-                                        ▼
-                                   ┌──────────┐
-                                   │ AWS SQS  │
-                                   └──────────┘
-                                        │
-                                        ▼
-                                   ┌──────────┐
-                                   │  Lambda  │
-                                   │  (Bref)  │
-                                   └──────────┘
-                                        │
-                                        ▼
-                                   WPPack Messenger
-                                   → runs the handler
-                                   (bounce handling, etc.)
+```mermaid
+flowchart TB
+    n1["WordPress"]
+    n2["Mailer Component"]
+    n1 -->|"wp_mail()"| n2
+    n3["AWS SES"]
+    n2 -->|"SesApiTransport etc."| n3
+    n4["AWS SNS"]
+    n3 -->|"Bounce / Complaint"| n4
+    n5["AWS SQS"]
+    n4 --> n5
+    n6["Lambda (Bref)"]
+    n5 --> n6
+    n7["WPPack Messenger runs the handler<br/>(bounce handling, etc.)"]
+    n6 --> n7
 ```
 
 1. The Mailer component takes over sending through the `wp_mail` filter
@@ -127,38 +102,19 @@ See [AmazonMailerPlugin](../plugins/amazon-mailer-plugin.md) for details.
 
 `wppack/eventbridge-scheduler` registers WP-Cron and Action Scheduler schedules in EventBridge Scheduler.
 
-```
-┌──────────────────────┐   ┌──────────────────────┐
-│ WP-Cron              │   │ Action Scheduler     │
-│ wp_schedule_event()  │   │ as_schedule_*()      │
-└──────────────────────┘   └──────────────────────┘
-            │                          │
-            │ WpCronInterceptor        │ ActionSchedulerInterceptor
-            ▼                          ▼
-┌─────────────────────────────────────────────────┐
-│ WordPress DB                                    │  ← primary data source
-│ (cron in wp_options / Action Scheduler tables)  │
-└─────────────────────────────────────────────────┘
-            │
-            │ synced on every change
-            ▼
-┌──────────────────────┐
-│ EventBridge          │  ← keeps the time
-│ Scheduler            │
-└──────────────────────┘
-            │
-            │ triggers at the scheduled time
-            ▼
-┌──────────────────────┐
-│ AWS SQS              │
-└──────────────────────┘
-            │
-            ▼
-┌──────────────────────┐
-│ Lambda (Bref)        │
-│ → Messenger          │
-│ → runs the handler   │
-└──────────────────────┘
+```mermaid
+flowchart TB
+    cron["WP-Cron<br/>wp_schedule_event()"]
+    as["Action Scheduler<br/>as_schedule_*()"]
+    db[("WordPress DB: primary data source<br/>(cron in wp_options / Action Scheduler tables)")]
+    eb["EventBridge Scheduler<br/>keeps the time"]
+    sqs["AWS SQS"]
+    lambda["Lambda (Bref)<br/>Messenger runs the handler"]
+    cron -->|"WpCronInterceptor"| db
+    as -->|"ActionSchedulerInterceptor"| db
+    db -->|"synced on every change"| eb
+    eb -->|"triggers at the scheduled time"| sqs
+    sqs --> lambda
 ```
 
 1. Calling `WpCronInterceptor::register()` and `ActionSchedulerInterceptor::register()` makes them capture schedules added to or removed from WP-Cron and Action Scheduler. They are not registered automatically

@@ -130,10 +130,15 @@ SQS の partial batch failure を活用します。Lambda のイベントソー�
 
 `AddMultisiteStampMiddleware` が送信時に `MultisiteStamp` を自動付与します。`SqsEventHandler` は受信時にこの Stamp を読み取り、`switch_to_blog()` でコンテキストを切り替えます。切り替えても別のサイトのプラグインは読み込まれないため、処理を行うプラグインはネットワーク全体かメインサイトで有効にしてください。
 
-```
-送信側: dispatch() → AddMultisiteStampMiddleware → MultisiteStamp(blogId: 3)
-         ↓ SQS
-受信側: SqsEventHandler → switch_to_blog(3) → dispatch() → handler → restore_current_blog()
+```mermaid
+flowchart LR
+    subgraph sender["送信側"]
+        s1["dispatch()"] --> s2["AddMultisiteStampMiddleware"] --> s3["MultisiteStamp(blogId: 3)"]
+    end
+    subgraph receiver["受信側"]
+        r1["SqsEventHandler"] --> r2["switch_to_blog(3)"] --> r3["dispatch()"] --> r4["handler"] --> r5["restore_current_blog()"]
+    end
+    sender -->|"SQS"| receiver
 ```
 
 ## 環境変数・設定
@@ -226,26 +231,19 @@ Lambda 側（受信・削除）:
 
 ## アーキテクチャ
 
-```
-┌─ WordPress ────────────────────────────────────────┐
-│  $messageBus->dispatch(new SendEmailMessage(...))  │
-│  ↓ SendMessageMiddleware                           │
-│  SqsTransport::send()                              │
-└────────────────────┬───────────────────────────────┘
-                     ↓ SQS SendMessage
-┌─ Amazon SQS ───────────────────────────────────────┐
-│  メッセージキュー                                    │
-└────────────────────┬───────────────────────────────┘
-                     ↓ Lambda トリガー
-┌─ Lambda (Bref) ────────────────────────────────────┐
-│  SqsEventHandler                                    │
-│  ├── WordPress ブートストラップ（初回のみ）           │
-│  ├── メッセージデシリアライズ                         │
-│  ├── マルチサイト切り替え                             │
-│  └── MessageBus::dispatch() → Handler 実行          │
-│  ↓                                                  │
-│  batchItemFailures レスポンス                        │
-└────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph wp["WordPress"]
+        dispatch["$messageBus->dispatch(new SendEmailMessage(...))"] -->|"SendMessageMiddleware"| send["SqsTransport::send()"]
+    end
+    subgraph sqs["Amazon SQS"]
+        queue["メッセージキュー"]
+    end
+    subgraph lambda["Lambda (Bref): SqsEventHandler"]
+        boot["WordPress ブートストラップ（初回のみ）"] --> decode["メッセージデシリアライズ"] --> blog["マルチサイト切り替え"] --> run["MessageBus::dispatch() → Handler 実行"] --> response["batchItemFailures レスポンス"]
+    end
+    send -->|"SQS SendMessage"| queue
+    queue -->|"Lambda トリガー"| boot
 ```
 
 ## クイックスタート

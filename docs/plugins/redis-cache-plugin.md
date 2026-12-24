@@ -17,14 +17,16 @@ RedisCachePlugin is a thin integration layer of `wppack/cache` and `wppack/redis
 
 ### Packages
 
-```
-wppack/cache                ← Object cache foundation (ObjectCache, AdapterInterface, drop-in)
-    ↑
-wppack/redis-cache          ← Redis adapters (RedisAdapterFactory, RedisAdapter)
-    ↑
-wppack/elasticache-auth     ← ElastiCache IAM token generation
-    ↑
-wppack/redis-cache-plugin   ← WordPress integration (drop-in management, configuration, DI)
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart BT
+    n1["<b>wppack/redis-cache-plugin</b><br/>WordPress integration (drop-in management, configuration, DI)"]
+    n2["<b>wppack/elasticache-auth</b><br/>ElastiCache IAM token generation"]
+    n1 --> n2
+    n3["<b>wppack/redis-cache</b><br/>Redis adapters (RedisAdapterFactory, RedisAdapter)"]
+    n2 --> n3
+    n4["<b>wppack/cache</b><br/>Object cache foundation (ObjectCache, AdapterInterface, drop-in)"]
+    n3 --> n4
 ```
 
 ### Layers
@@ -46,28 +48,18 @@ src/Plugin/RedisCachePlugin/
 
 ### Object cache flow
 
-```
-┌─ WordPress startup ───────────────────────────┐
-│                                                │
-│  wp-content/object-cache.php                   │
-│    → Composer autoloader                       │
-│    → DropInSettings gets the DSN and settings  │
-│    → Adapter::fromDsn($dsn)                    │
-│      → RedisAdapter (ext-redis)                │
-│        / RelayAdapter / PredisAdapter          │
-│    → new ObjectCache($adapter, $config)        │
-│    → $GLOBALS['wp_object_cache'] = $objectCache│
-│                                                │
-└────────────────────────────────────────────────┘
-            ↓ WordPress cache API
-┌─ Cache operations ────────────────────────────┐
-│                                                │
-│  wp_cache_get/set/delete/flush()               │
-│    → ObjectCache->get/set/delete/flush()       │
-│      → RedisAdapter->get/set/delete/flush()    │
-│        → Redis server                          │
-│                                                │
-└────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    subgraph start["WordPress startup: wp-content/object-cache.php"]
+        autoload["Composer autoloader"] --> settings["DropInSettings gets the DSN and settings"]
+        settings --> adapter["Adapter::fromDsn($dsn)<br/>→ RedisAdapter (ext-redis) / RelayAdapter / PredisAdapter"]
+        adapter --> cache["new ObjectCache($adapter, $config)"] --> global["$GLOBALS['wp_object_cache'] = $objectCache"]
+    end
+    subgraph ops["Cache operations"]
+        fn["wp_cache_get/set/delete/flush()"] --> oc["ObjectCache->get/set/delete/flush()"] --> ra["RedisAdapter->get/set/delete/flush()"] --> redis[("Redis server")]
+    end
+    global -->|"WordPress cache API"| fn
 ```
 
 When Redis cannot be reached, or there is no DSN, the drop-in raises no error and works as an in-memory cache that lasts only for the request.

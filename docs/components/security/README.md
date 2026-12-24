@@ -62,33 +62,21 @@ if ($security->isGranted('ROLE_ADMINISTRATOR')) {
 
 ### Authentication flow
 
-```
-[Request arrives]
-    ↓
-authenticate filter (priority 10)
-    ↓
-AuthenticationManager::handleAuthentication()
-    ↓ try each Authenticator in order
-authenticator->supports($request) ?
-    ↓ yes
-authenticator->authenticate($request) → Passport
-    ↓
-dispatch(CheckPassportEvent) ← verify the Badges (check the password and so on)
-    ↓
-passport->ensureAllBadgesResolved()
-    ↓
-authenticator->createToken($passport) → TokenInterface
-    ↓
-dispatch(AuthenticationSuccessEvent)
-    ↓
-authenticator->onAuthenticationSuccess($request, $token) → ?Response
-    ↓
-When it returns a Response:
-    AuthenticationManager sets the cookies and sends the response
-When it returns null:
-    left to the default WordPress flow
-    ↓
-return WP_User ← handed to WordPress
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    req(["Request arrives"]) --> filter["authenticate filter (priority 10)"]
+    filter --> handle["AuthenticationManager::handleAuthentication()"]
+    handle -->|"try each Authenticator in order"| supports{"authenticator->supports($request)?"}
+    supports -->|"yes"| auth["authenticator->authenticate($request)<br/>→ Passport"]
+    auth --> check["dispatch(CheckPassportEvent)<br/>Verify the Badges (check the password and so on)"]
+    check --> ensure["passport->ensureAllBadgesResolved()"]
+    ensure --> token["authenticator->createToken($passport)<br/>→ TokenInterface"]
+    token --> success["dispatch(AuthenticationSuccessEvent)"]
+    success --> on{"authenticator->onAuthenticationSuccess($request, $token)<br/>→ ?Response"}
+    on -->|"Response"| send["AuthenticationManager sets the cookies<br/>and sends the response"]
+    on -->|"null"| def["Left to the default WordPress flow"]
+    def --> ret["return WP_User<br/>(handed to WordPress)"]
 ```
 
 ### AuthenticatorInterface

@@ -18,11 +18,12 @@ composer require wppack/database-export
 
 Whatever database engine it reads from, the SQL output is in **MySQL format** (wpress-compatible).
 
-```
-MySQL DB      ──→ MySQL SQL output
-SQLite DB     ──→ MySQL SQL output (types converted)
-PostgreSQL DB ──→ MySQL SQL output (types converted)
-Aurora DSQL   ──→ MySQL SQL output (types converted)
+```mermaid
+flowchart LR
+    mysql[("MySQL DB")] --> out["MySQL SQL output"]
+    sqlite[("SQLite DB")] -->|"types converted"| out
+    pgsql[("PostgreSQL DB")] -->|"types converted"| out
+    dsql[("Aurora DSQL")] -->|"types converted"| out
 ```
 
 | Feature | MySQL | SQLite | PostgreSQL | DSQL |
@@ -34,19 +35,20 @@ Aurora DSQL   ──→ MySQL SQL output (types converted)
 
 ## Architecture
 
-```
-SchemaReader (engine-specific)
-    ↓ list of tables + schemas (as MySQL DDL)
-TableFilter (filters the WordPress tables)
-    ↓ tables to export
-DatabaseExporter
-    ↓ reads the data with batched SELECTs
-RowTransformer (WordPress-specific conversion, optional)
-    ↓ rows
-ExportWriter (output by format)
-    └── WpressSqlWriter (MySQL SQL)
-    └── JsonWriter (JSON)
-    └── CsvWriter (CSV)
+```mermaid
+flowchart TB
+    schema["SchemaReader<br/>(engine-specific)"]
+    filter["TableFilter<br/>(filters the WordPress tables)"]
+    exporter["DatabaseExporter<br/>(reads the data with batched SELECTs)"]
+    row["RowTransformer<br/>(WordPress-specific conversion, optional)"]
+    writer["ExportWriter<br/>(output by format)"]
+    schema -->|"list of tables + schemas (as MySQL DDL)"| filter
+    filter -->|"tables to export"| exporter
+    exporter --> row
+    row -->|"rows"| writer
+    writer --> sql["WpressSqlWriter<br/>(MySQL SQL)"]
+    writer --> json["JsonWriter<br/>(JSON)"]
+    writer --> csv["CsvWriter<br/>(CSV)"]
 ```
 
 ## SchemaReader
@@ -204,10 +206,11 @@ $reader = new SqliteSchemaReader(); // PostgreSQLSchemaReader on PostgreSQL / Au
 
 ## Dependencies
 
-```
-wppack/database-export
-    ↓ requires
-wppack/database
+```mermaid
+flowchart TB
+    n1["wppack/database-export"]
+    n2["wppack/database"]
+    n1 -->|"requires"| n2
 ```
 
 The SchemaReaders of SQLite / PostgreSQL are in `wppack/sqlite-database` / `wppack/postgresql-database`. To create wpress archives, use `wppack/wpress`.

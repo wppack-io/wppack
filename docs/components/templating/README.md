@@ -478,15 +478,24 @@ TemplatePart                      ← WordPress get_template_part() wrapper
 
 ### Rendering flow
 
-```
-PhpRenderer::render()
-  ↓ TemplateLocator::locate() resolves the file path
-  ↓ create TemplateContext (with Escaper + PhpRenderer)
-  ↓ pass TemplateContext as the $view variable
-  ↓ extract() expands the context variables
-  ↓ ob_start() → include $file → ob_get_clean()
-  ↓ if layoutTemplate is set, render the layouts repeatedly
-  ↓ return the result
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    n1["PhpRenderer::render()"]
+    n2["TemplateLocator::locate() resolves the file path"]
+    n1 --> n2
+    n3["Create TemplateContext (with Escaper + PhpRenderer)"]
+    n2 --> n3
+    n4["Pass TemplateContext as the $view variable"]
+    n3 --> n4
+    n5["extract() expands the context variables"]
+    n4 --> n5
+    n6["ob_start() → include $file → ob_get_clean()"]
+    n5 --> n6
+    n7["If layoutTemplate is set, render the layouts repeatedly"]
+    n6 --> n7
+    n8["Return the result"]
+    n7 --> n8
 ```
 
 ## Named Hook attributes

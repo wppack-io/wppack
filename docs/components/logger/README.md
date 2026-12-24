@@ -601,12 +601,13 @@ PHP Error
 | Where it is set | — | php.ini / `ini_set()` |
 | Default | — | SAPI default (Apache error log, syslog and so on) |
 
-```
-error_log('Something happened')  ← function call
-    ↓
-reads the error_log INI setting   ← where to write
-    ↓
-writes to /var/log/php-errors.log ← the actual destination
+```mermaid
+flowchart TB
+    n1["error_log('Something happened')<br/>(function call)"]
+    n2["Reads the error_log INI setting<br/>(where to write)"]
+    n1 --> n2
+    n3["Writes to /var/log/php-errors.log<br/>(the actual destination)"]
+    n2 --> n3
 ```
 
 With `WP_DEBUG_LOG=true`, WordPress runs `ini_set('error_log', WP_CONTENT_DIR . '/debug.log')` to change the INI setting. This makes `debug.log` the destination of the `error_log()` function.
@@ -831,11 +832,15 @@ The captured output also goes to the original log: `debug.log` with `WP_DEBUG_LO
 
 The `fatal-error-handler.php` drop-in of the Debug component registers `ErrorLogInterceptor` at the very beginning of the WordPress boot process. It registers it again on the `muplugins_loaded`, `network_plugin_loaded` and `plugins_loaded` hooks, to handle the `ini_set` in `wp_debug_mode()`:
 
-```
-fatal-error-handler.php → ErrorLogInterceptor::register()
-  → wp_debug_mode() overwrites ini_set('error_log') (with WP_DEBUG_LOG=true)
-    → muplugins_loaded → ErrorLogInterceptor::register() (applied again)
-      → regular plugins load → error_log() writes to the temporary file
+```mermaid
+flowchart TB
+    n1["fatal-error-handler.php<br/>ErrorLogInterceptor::register()"]
+    n2["wp_debug_mode() overwrites ini_set('error_log')<br/>(with WP_DEBUG_LOG=true)"]
+    n1 --> n2
+    n3["muplugins_loaded<br/>ErrorLogInterceptor::register() (applied again)"]
+    n2 --> n3
+    n4["Regular plugins load<br/>error_log() writes to the temporary file"]
+    n3 --> n4
 ```
 
 If the drop-in is not installed, `register()` is called when the container creates the `ErrorLogInterceptor` service registered by `LoggerServiceProvider`. Using the toolbar of the Debug component creates this service.
@@ -860,11 +865,13 @@ When the service providers of both Logger and Debug are registered, logs from th
 3. **`error_log()` calls** → temporary file → `ErrorLogInterceptor::collect()` → Logger (`error_log` channel) → `DebugHandler` → toolbar
 4. **WordPress deprecation** hooks → captured directly by `LoggerDataCollector` → toolbar
 
-```
-$logger->info()     → Logger::log() → DebugHandler → LoggerDataCollector
-PHP Error           → ErrorHandler  → Logger::log() → DebugHandler → LoggerDataCollector
-error_log('...')    → temp file     → ErrorLogInterceptor::collect() → Logger::log() → DebugHandler → LoggerDataCollector
-WP deprecation hook →                                                  LoggerDataCollector
+```mermaid
+flowchart LR
+    info["$logger->info()"] --> log["Logger::log()"]
+    php["PHP Error"] --> eh["ErrorHandler"] --> log
+    raw["error_log('...')"] --> temp["temp file"] --> interceptor["ErrorLogInterceptor::collect()"] --> log
+    log --> dh["DebugHandler"] --> collector["LoggerDataCollector"]
+    dep["WP deprecation hook"] --> collector
 ```
 
 ## Main classes

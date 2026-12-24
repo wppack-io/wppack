@@ -340,18 +340,23 @@ public function greetingCommandOutputsMessage(): void
 
 ## Architecture
 
-```
-AsCommand attribute → RegisterCommandsPass auto-detect → CommandRegistry.add()
-                                                                  ↓
-                                                             register()
-                                                                  ↓
-                                                      WP_CLI::add_command()
-                                                                  ↓
-                                                      CommandRunner(__invoke)
-                                                                  ↓
-                                                Build WpCliInput + OutputStyle
-                                                                  ↓
-                                                    AbstractCommand::execute()
+```mermaid
+flowchart TB
+    n1["AsCommand attribute"]
+    n2["RegisterCommandsPass detects the class"]
+    n1 --> n2
+    n3["CommandRegistry::add()"]
+    n2 --> n3
+    n4["register()"]
+    n3 --> n4
+    n5["WP_CLI::add_command()"]
+    n4 --> n5
+    n6["CommandRunner (__invoke)"]
+    n5 --> n6
+    n7["Build WpCliInput + OutputStyle"]
+    n6 --> n7
+    n8["AbstractCommand::execute()"]
+    n7 --> n8
 ```
 
 ### WP-CLI compatibility

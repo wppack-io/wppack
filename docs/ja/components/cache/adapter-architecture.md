@@ -423,69 +423,58 @@ private const FACTORY_CLASSES = [
 
 ### 通常パス（blob 保存）
 
-```
-WordPress                    WPPack
-─────────                    ──────
-wp_cache_set('key', $data)
-    │
-    ▼
-object-cache.php
-    │
-    ▼
-ObjectCache::set()
-    ├── ランタイムキャッシュに保存
-    ├── キー構築 (prefix + blogId:group:key)
-    ├── encode($data)（serialize / igbinary / msgpack）
-    ├── TTL を maxTtl にクランプ
-    └── AdapterInterface::set($fullKey, $serialized, $ttl)
-            │
-            ▼
-        RedisAdapter::doSet()
-            │
-            ▼
-        \Redis::setex($key, $ttl, $value)
+```mermaid
+sequenceDiagram
+    participant W as WordPress
+    participant O as ObjectCache
+    participant A as RedisAdapter
+    participant R as Redis
+
+    W->>O: wp_cache_set('key', $data)<br/>object-cache.php → set()
+    O->>O: ランタイムキャッシュに保存
+    O->>O: キー構築（prefix + blogId:group:key）
+    O->>O: encode($data) (serialize / igbinary / msgpack)
+    O->>O: TTL を maxTtl にクランプ
+    O->>A: AdapterInterface::set($fullKey, $serialized, $ttl)<br/>→ doSet()
+    A->>R: setex($key, $ttl, $value)
 ```
 
 ### Hash 格納パス（alloptions 等）
 
 `WPPACK_CACHE_HASH_ALLOPTIONS` が有効で、アダプタが `HashableAdapterInterface` を実装している場合（`get()` / `set()` / `add()` / `delete()` に適用。`getMultiple()` などほかの操作は通常パス）:
 
-```
-WordPress                           WPPack
-─────────                           ──────
-wp_cache_set('alloptions', $opts, 'options')
-    │
-    ▼
-ObjectCache::set()
-    ├── ランタイムキャッシュに保存
-    ├── findHashStrategy('alloptions', 'options')
-    │       → AllOptionsHashStrategy がマッチ
-    ├── strategy->serialize($opts)
-    │       → ['option_a' => serialize('val_a'), 'option_b' => serialize('val_b'), ...]
-    ├── 前回の hashState と差分比較
-    │       → 追加/変更フィールド: HMSET
-    │       → 削除フィールド: HDEL
-    │       → 前回の hashState がない場合: キーを削除して全フィールドを HMSET
-    └── HashableAdapterInterface::hashSetMultiple() / hashDeleteMultiple()
-            │
-            ▼
-        RedisAdapter::doHashSetMultiple()
-            │
-            ▼
-        \Redis::hMSet($key, $fields)
+```mermaid
+sequenceDiagram
+    participant W as WordPress
+    participant O as ObjectCache
+    participant H as AllOptionsHashStrategy
+    participant A as RedisAdapter
+    participant R as Redis
 
-wp_cache_get('alloptions', 'options')
-    │
-    ▼
-ObjectCache::get()
-    ├── findHashStrategy('alloptions', 'options')
-    │       → AllOptionsHashStrategy がマッチ
-    ├── HashableAdapterInterface::hashGetAll()
-    │       → \Redis::hGetAll($key)
-    ├── strategy->deserialize($fields)
-    │       → ['option_a' => 'val_a', 'option_b' => 'val_b', ...]
-    ├── hashState を記録（次回 set 時の差分比較用）
-    └── ランタイムキャッシュに保存
+    W->>O: wp_cache_set('alloptions', $opts, 'options')
+    O->>O: ランタイムキャッシュに保存
+    O->>H: findHashStrategy('alloptions', 'options') がマッチ
+    O->>H: serialize($opts)
+    H-->>O: ['option_a' => serialize('val_a'), ...]
+    O->>O: 前回の hashState と差分比較
+    O->>A: hashSetMultiple() / hashDeleteMultiple()
+    alt 前回の hashState がない
+        A->>R: キーを削除して全フィールドを HMSET
+    else 前回の hashState がある
+        A->>R: 追加・変更フィールドを HMSET
+        A->>R: 削除フィールドを HDEL
+    end
+
+    W->>O: wp_cache_get('alloptions', 'options')
+    O->>H: findHashStrategy('alloptions', 'options') がマッチ
+    O->>A: HashableAdapterInterface::hashGetAll()
+    A->>R: hGetAll($key)
+    R-->>O: $fields
+    O->>H: deserialize($fields)
+    H-->>O: ['option_a' => 'val_a', ...]
+    O->>O: hashState を記録（次回 set 時の差分比較用）
+    O->>O: ランタイムキャッシュに保存
+    O-->>W: $opts
 ```
 
 ## Object Cache ドロップインでの利用

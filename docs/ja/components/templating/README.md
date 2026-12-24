@@ -478,15 +478,24 @@ TemplatePart                      ← WordPress get_template_part() ラッパー
 
 ### レンダリングフロー
 
-```
-PhpRenderer::render()
-  ↓ TemplateLocator::locate() でファイルパス解決
-  ↓ TemplateContext 生成（Escaper + PhpRenderer 注入）
-  ↓ $view 変数として TemplateContext を渡す
-  ↓ extract() でコンテキスト変数展開
-  ↓ ob_start() → include $file → ob_get_clean()
-  ↓ layoutTemplate がセットされていればレイアウトを再帰レンダリング
-  ↓ 結果返却
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    n1["PhpRenderer::render()"]
+    n2["TemplateLocator::locate() でファイルパス解決"]
+    n1 --> n2
+    n3["TemplateContext 生成（Escaper + PhpRenderer 注入）"]
+    n2 --> n3
+    n4["$view 変数として TemplateContext を渡す"]
+    n3 --> n4
+    n5["extract() でコンテキスト変数展開"]
+    n4 --> n5
+    n6["ob_start() → include $file → ob_get_clean()"]
+    n5 --> n6
+    n7["layoutTemplate がセットされていればレイアウトを再帰レンダリング"]
+    n6 --> n7
+    n8["結果返却"]
+    n7 --> n8
 ```
 
 ## Named Hook アトリビュート

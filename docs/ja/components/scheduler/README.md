@@ -108,26 +108,24 @@ final class CleanupOldPostsHandler
 
 ## アーキテクチャ
 
-```
-┌─ Schedule 定義 ────────────────────────────────────┐
-│                                                    │
-│  class MyScheduleProvider                          │
-│      implements ScheduleProviderInterface           │
-│      getSchedule(): Schedule                       │
-│                                                    │
-└────────────────────┬───────────────────────────────┘
-                     ↓ 自分のコードで登録
-┌─ SchedulerInterface ──────────────────────────────┐
-│  schedule($id, $message)                           │
-│  ├── WpCronScheduler（WP-Cron）                    │
-│  ├── ActionSchedulerScheduler（Action Scheduler）  │
-│  ├── EventBridgeScheduler（AWS EventBridge）       │
-│  └── NullScheduler（テスト用）                      │
-└────────────────────┬───────────────────────────────┘
-                     ↓ スケジュール実行時
-┌─ wppack/messenger ─────────────────────────────────┐
-│  MessageBus::dispatch() → Handler                  │
-└────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    subgraph def["Schedule 定義"]
+        provider["class MyScheduleProvider implements ScheduleProviderInterface<br/>getSchedule(): Schedule"]
+    end
+    subgraph scheduler["SchedulerInterface: schedule($id, $message)"]
+        direction TB
+        cron["WpCronScheduler<br/>(WP-Cron)"]
+        as["ActionSchedulerScheduler<br/>(Action Scheduler)"]
+        eb["EventBridgeScheduler<br/>(AWS EventBridge)"]
+        nul["NullScheduler<br/>（テスト用）"]
+    end
+    subgraph messenger["wppack/messenger"]
+        bus["MessageBus::dispatch()"] --> handler["Handler"]
+    end
+    def -->|"自分のコードで登録"| scheduler
+    scheduler -->|"スケジュール実行時"| messenger
 ```
 
 ## Trigger システム
@@ -593,12 +591,15 @@ $schedules = $scheduler->getSchedules(); // array<string, ScheduledMessage>
 
 Scheduler で定義したメッセージは `wppack/messenger` の `MessageBus` で処理します。`EventBridgeScheduler` では `SqsEventHandler` が、`WpCronScheduler` と `ActionSchedulerScheduler` では自分で登録したフックのコールバックが、メッセージをディスパッチします。メッセージクラスはプレーンな POPO として定義し、`#[AsMessageHandler]` でハンドラーを紐付けます（[ハンドラーの自動登録](../messenger/README.md#ハンドラーの自動登録)）。
 
-```
-Schedule → SchedulerInterface::schedule()
-                 ↓ スケジュール実行時
-         MessageBus::dispatch($message)
-                 ↓
-         #[AsMessageHandler] → Handler
+```mermaid
+flowchart TB
+    n1["Schedule"]
+    n2["SchedulerInterface::schedule()"]
+    n1 --> n2
+    n3["MessageBus::dispatch($message)"]
+    n2 -->|"スケジュール実行時"| n3
+    n4["#35;#91;AsMessageHandler#93; Handler"]
+    n3 --> n4
 ```
 
 ```php

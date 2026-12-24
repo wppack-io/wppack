@@ -29,17 +29,16 @@ You can leave out the bridges you do not use. [MonitoringPlugin](../../plugins/m
 
 ## Architecture overview
 
-```
-MonitoringProviderInterface    ← discovers providers (auto-discovery, network option)
-    ↓
-MonitoringRegistry             ← collects all providers
-    ↓
-MonitoringCollector            ← fetches metrics through the bridges and caches them
-    ↓
-MetricProviderInterface        ← bridge contract
-    ├── CloudWatchMetricProvider  (wppack/cloudwatch-monitoring)
-    ├── CloudflareMetricProvider  (wppack/cloudflare-monitoring)
-    └── MockMetricProvider        (built in, when the environment type is local)
+```mermaid
+flowchart TB
+    provider["MonitoringProviderInterface<br/>Discovers providers (auto-discovery, network option)"]
+    registry["MonitoringRegistry<br/>Collects all providers"]
+    collector["MonitoringCollector<br/>Fetches metrics through the bridges and caches them"]
+    metric["MetricProviderInterface<br/>Bridge contract"]
+    provider --> registry --> collector --> metric
+    metric --> cw["CloudWatchMetricProvider<br/>(wppack/cloudwatch-monitoring)"]
+    metric --> cf["CloudflareMetricProvider<br/>(wppack/cloudflare-monitoring)"]
+    metric --> mock["MockMetricProvider<br/>(built in, when the environment type is local)"]
 ```
 
 ## Core interfaces

@@ -320,8 +320,17 @@ final class ApiCallsDataCollector extends AbstractDataCollector
 
 ツールバーの各パネル（インジケーター + サイドバーパネル）は、`AbstractPanelRenderer` を継承し `RendererInterface` を実装するパネルレンダラーが描画します。`AbstractPanelRenderer` からは、コレクターのデータ、フォーマッター（`getFormatters()`）、テーブル・パフォーマンスカード・タイムライン等の部分テンプレートを描く `getPhpRenderer()` を利用できます。
 
-```
-DataCollector → Profile → PanelRenderer → ToolbarRenderer → HTML
+```mermaid
+flowchart LR
+    n1["DataCollector"]
+    n2["Profile"]
+    n1 --> n2
+    n3["PanelRenderer"]
+    n2 --> n3
+    n4["ToolbarRenderer"]
+    n3 --> n4
+    n5["HTML"]
+    n4 --> n5
 ```
 
 組み込みパネルレンダラーは 30 個。`PerformancePanelRenderer` のように複数コレクターのデータを集約するパネルや、`GenericPanelRenderer`（専用レンダラーがないコレクターのフォールバック）もあります。
@@ -621,26 +630,24 @@ Logger の `ErrorLogInterceptor` が `error_log()` の出力を仮ファイル�
 
 ### データフロー
 
-```
-PHP Error (E_WARNING, E_DEPRECATED, etc.)
-  → ErrorHandler (Logger)
-    → WordPressChannelResolver → "plugin:akismet"
-    → LoggerFactory::create("plugin:akismet")->log("warning", ...)
-      → ErrorLogHandler → error_log()
-      → DebugHandler → LoggerDataCollector → ツールバー
-
-WordPress deprecation hook
-  → LoggerDataCollector::captureDeprecation() → ツールバー
-
-error_log("...")
-  → 仮ファイル
-    → ErrorLogInterceptor::collect()
-      → LoggerFactory::create("error_log")->log(...)
-        → DebugHandler → LoggerDataCollector → ツールバー
-
-Application code: $logger->info("...")
-  → ErrorLogHandler → error_log()
-  → DebugHandler → LoggerDataCollector → ツールバー
+```mermaid
+flowchart TB
+    php["PHP Error<br/>(E_WARNING, E_DEPRECATED, etc.)"] --> eh["ErrorHandler (Logger)"]
+    eh --> resolver["WordPressChannelResolver<br/>例: plugin:akismet"]
+    resolver --> log["LoggerFactory::create($channel)->log()"]
+    raw["error_log('...')"] --> temp["仮ファイル"]
+    temp --> interceptor["ErrorLogInterceptor::collect()"]
+    interceptor --> rawlog["LoggerFactory::create('error_log')->log()"]
+    app["アプリケーションコード<br/>$logger->info('...')"]
+    log --> elh["ErrorLogHandler"]
+    log --> dh["DebugHandler"]
+    app --> elh
+    app --> dh
+    rawlog --> dh
+    elh --> errorlog["error_log()"]
+    dh --> collector["LoggerDataCollector"]
+    dep["WordPress deprecation hook"] -->|"captureDeprecation()"| collector
+    collector --> toolbar["ツールバー"]
 ```
 
 ### DI 設定

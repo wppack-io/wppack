@@ -108,26 +108,24 @@ Schedules are not registered automatically. See [Registering schedules](#registe
 
 ## Architecture
 
-```
-┌─ Schedule definition ──────────────────────────────┐
-│                                                    │
-│  class MyScheduleProvider                          │
-│      implements ScheduleProviderInterface          │
-│      getSchedule(): Schedule                       │
-│                                                    │
-└────────────────────┬───────────────────────────────┘
-                     ↓ registered by your own code
-┌─ SchedulerInterface ───────────────────────────────┐
-│  schedule($id, $message)                           │
-│  ├── WpCronScheduler (WP-Cron)                     │
-│  ├── ActionSchedulerScheduler (Action Scheduler)   │
-│  ├── EventBridgeScheduler (AWS EventBridge)        │
-│  └── NullScheduler (for tests)                     │
-└────────────────────┬───────────────────────────────┘
-                     ↓ when the schedule runs
-┌─ wppack/messenger ─────────────────────────────────┐
-│  MessageBus::dispatch() → Handler                  │
-└────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    subgraph def["Schedule definition"]
+        provider["class MyScheduleProvider implements ScheduleProviderInterface<br/>getSchedule(): Schedule"]
+    end
+    subgraph scheduler["SchedulerInterface: schedule($id, $message)"]
+        direction TB
+        cron["WpCronScheduler<br/>(WP-Cron)"]
+        as["ActionSchedulerScheduler<br/>(Action Scheduler)"]
+        eb["EventBridgeScheduler<br/>(AWS EventBridge)"]
+        nul["NullScheduler<br/>(for tests)"]
+    end
+    subgraph messenger["wppack/messenger"]
+        bus["MessageBus::dispatch()"] --> handler["Handler"]
+    end
+    def -->|"registered by your own code"| scheduler
+    scheduler -->|"when the schedule runs"| messenger
 ```
 
 ## Trigger system
@@ -593,12 +591,15 @@ $schedules = $scheduler->getSchedules(); // array<string, ScheduledMessage>
 
 Messages defined with Scheduler are processed by the `MessageBus` of `wppack/messenger`. With `EventBridgeScheduler`, `SqsEventHandler` dispatches the message; with `WpCronScheduler` and `ActionSchedulerScheduler`, the hook callback that you register does. Define message classes as plain POPOs and connect a handler with `#[AsMessageHandler]` (see [Registering handlers automatically](../messenger/README.md#registering-handlers-automatically)).
 
-```
-Schedule → SchedulerInterface::schedule()
-                 ↓ when the schedule runs
-         MessageBus::dispatch($message)
-                 ↓
-         #[AsMessageHandler] → Handler
+```mermaid
+flowchart TB
+    n1["Schedule"]
+    n2["SchedulerInterface::schedule()"]
+    n1 --> n2
+    n3["MessageBus::dispatch($message)"]
+    n2 -->|"when the schedule runs"| n3
+    n4["#35;#91;AsMessageHandler#93; Handler"]
+    n3 --> n4
 ```
 
 ```php

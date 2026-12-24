@@ -231,33 +231,24 @@ WP_Filesystem($args, $context, $allow_relaxed_file_ownership)
 
 ### トランスポート選択のフロー
 
-```
-get_filesystem_method()
-│
-├── FS_METHOD 定数が定義済み?
-│   ├── YES → return FS_METHOD の値
-│   └── NO ↓
-│
-├── $context ディレクトリに一時ファイル作成テスト
-│   │
-│   ├── テンポラリファイルを作成
-│   ├── ファイルのオーナー UID を取得
-│   ├── $context ディレクトリのオーナー UID を取得
-│   │
-│   ├── UID が一致?
-│   │   └── YES → 'direct'
-│   │
-│   ├── $allow_relaxed_file_ownership && ディレクトリ書き込み可能?
-│   │   └── YES → 'direct'
-│   │
-│   └── テンポラリファイル削除
-│
-├── FTP/SSH 認証情報が提供されている?
-│   ├── SSH2 拡張が利用可能 → 'ssh2'
-│   ├── FTP 拡張が利用可能 → 'ftpext'
-│   └── フォールバック → 'ftpsockets'
-│
-└── 【フィルター】 filesystem_method で最終決定
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    start["get_filesystem_method()"] --> const{"FS_METHOD 定数が<br/>定義済み?"}
+    const -->|"YES"| ret["FS_METHOD の値"]
+    const -->|"NO"| temp["$context ディレクトリに一時ファイルを作成し、<br/>ファイルとディレクトリのオーナー UID を取得"]
+    temp --> uid{"UID が一致?"}
+    uid -->|"YES"| direct["'direct'"]
+    uid -->|"NO"| relaxed{"$allow_relaxed_file_ownership &&<br/>ディレクトリ書き込み可能?"}
+    relaxed -->|"YES"| direct
+    relaxed -->|"NO"| ssh{"FTP/SSH 認証情報あり?<br/>SSH2 拡張が利用可能?"}
+    ssh -->|"SSH2 拡張"| ssh2["'ssh2'"]
+    ssh -->|"FTP 拡張"| ftpext["'ftpext'"]
+    ssh -->|"フォールバック"| sockets["'ftpsockets'"]
+    direct --> filter["filesystem_method フィルターで最終決定"]
+    ssh2 --> filter
+    ftpext --> filter
+    sockets --> filter
 ```
 
 ### `request_filesystem_credentials()` のフロー

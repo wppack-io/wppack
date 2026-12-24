@@ -344,58 +344,59 @@ Properties of `ProviderDefinition`:
 
 ### Single site
 
-```
-[User clicks the login button]
-    ↓
-OAuthEntryPoint::start()
-    ↓ create state, nonce and PKCE code_verifier → store in a site transient
-    ↓ set the binding cookie in the browser and store its hash with the state
-    ↓ redirect to the authorization endpoint of the IdP
-[User authenticates at the IdP]
-    ↓ redirect to the callback URL with ?code=xxx&state=yyy (POST for form_post)
-OAuthAuthenticator::supports() → true (GET / POST + code + state)
-    ↓
-OAuthAuthenticator::authenticate()
-    ↓ validate the state (read from the site transient, one-time)
-    ↓ check that the binding cookie matches the hash of the state (against login CSRF)
-    ↓ exchange code → token (TokenExchanger)
-    ↓ validate the ID token (IdTokenValidator + JwksProvider)
-    ↓ dispatch OAuthResponseReceivedEvent
-returns a SelfValidatingPassport
-    ↓
-OAuthAuthenticator::createToken()
-    ↓ resolve the user with OAuthUserResolver
-    ↓
-OAuthAuthenticator::onAuthenticationSuccess()
-    ↓ return a RedirectResponse to the returnTo stored with the state
-AuthenticationManager
-    ↓ clear the existing session with wp_clear_auth_cookie()
-    ↓ establish the session with wp_set_auth_cookie(), fire wp_login
-    ↓ send the redirect
+```mermaid
+sequenceDiagram
+    actor B as Browser
+    participant E as OAuthEntryPoint
+    participant I as IdP
+    participant O as OAuthAuthenticator
+    participant A as AuthenticationManager
+
+    B->>E: Click the login button<br/>start()
+    E->>E: Create state, nonce and PKCE code_verifier,<br/>store them in a site transient
+    E->>B: Set the binding cookie, store its hash with the state,<br/>redirect to the authorization endpoint
+    B->>I: Authenticate at the IdP
+    I->>B: Redirect to the callback URL with<br/>?code=xxx&state=yyy (POST for form_post)
+    B->>O: supports() → true (GET / POST + code + state)
+    Note over O: authenticate()
+    O->>O: Validate the state (read from the site transient, one-time)
+    O->>O: Check that the binding cookie matches the hash<br/>of the state (against login CSRF)
+    O->>I: Exchange code → token (TokenExchanger)
+    O->>O: Validate the ID token (IdTokenValidator + JwksProvider)
+    O->>O: Dispatch OAuthResponseReceivedEvent,<br/>return a SelfValidatingPassport
+    O->>O: createToken()<br/>Resolve the user with OAuthUserResolver
+    O->>A: onAuthenticationSuccess()<br/>RedirectResponse to the returnTo stored with the state
+    A->>A: Clear the existing session with wp_clear_auth_cookie()
+    A->>A: Establish the session with wp_set_auth_cookie(), fire wp_login
+    A->>B: Send the redirect
 ```
 
 Runtime errors of the token endpoint, JWKS, ID token, UserInfo and cross-site redirect are treated as a failed authentication (`AuthenticationException`), not as a fatal error.
 
 ### Multisite (cross-site SSO)
 
-```
-[User clicks login on sub.example.com]
-    ↓
-OAuthEntryPoint::start(returnTo: 'https://sub.example.com/wp-admin/')
-    ↓ store returnTo and the hash of the binding cookie with the state (site transient shared by the network)
-    ↓ redirect to the IdP (callback URL = main.example.com/oauth/callback)
-[Authentication at the IdP]
-    ↓ main.example.com receives the callback
-OAuthAuthenticator::authenticate()
-    ↓ run the normal authentication flow
-    ↓ CrossSiteRedirector::needsRedirect(returnTo) → true
-    ↓ create a one-time token (HMAC signature + site transient, with the binding hash)
-    ↓ POST to sub.example.com/oauth/verify with an auto-submit form
-OAuthAuthenticator (sub.example.com)
-    ↓ supports() → true (POST + _wppack_oauth_token)
-    ↓ verify the token + check the binding cookie of sub.example.com → get the user
-    ↓ AuthenticationManager establishes the session with wp_set_auth_cookie()
-    ↓ redirect to returnTo
+```mermaid
+sequenceDiagram
+    actor B as Browser
+    participant S as sub.example.com
+    participant I as IdP
+    participant M as main.example.com
+
+    B->>S: Click login
+    S->>S: OAuthEntryPoint::start(returnTo: 'https://sub.example.com/wp-admin/')<br/>Store returnTo and the hash of the binding cookie with the state<br/>(site transient shared by the network)
+    S->>B: Redirect to the IdP<br/>(callback URL = main.example.com/oauth/callback)
+    B->>I: Authenticate
+    I->>M: Callback
+    Note over M: OAuthAuthenticator::authenticate()
+    M->>M: Run the normal authentication flow
+    M->>M: CrossSiteRedirector::needsRedirect(returnTo) → true
+    M->>M: Create a one-time token<br/>(HMAC signature + site transient, with the binding hash)
+    M->>S: POST to sub.example.com/oauth/verify<br/>with an auto-submit form
+    Note over S: OAuthAuthenticator
+    S->>S: supports() → true (POST + _wppack_oauth_token)
+    S->>S: Verify the token + check the binding cookie<br/>of sub.example.com → get the user
+    S->>S: AuthenticationManager establishes the session<br/>with wp_set_auth_cookie()
+    S->>B: Redirect to returnTo
 ```
 
 ## Components

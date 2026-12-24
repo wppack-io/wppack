@@ -116,14 +116,16 @@ SQLite:  SELECT datetime('now'), SUBSTR(title, 1, 3) FROM posts WHERE id > 5 LIM
 
 WPPack は AST とトークン操作を組み合わせたハイブリッドアプローチを採用している。
 
-```
-SQL → Parser → AST（構造理解）+ TokensList（トークン列）
-                ↓                        ↓
-      文タイプルーティング        QueryRewriter（consume/skip/add）
-                ↓                        ↓
-      文タイプ別ハンドラ ──────── AST コンテキスト参照
-                ↓
-         ターゲット SQL
+```mermaid
+flowchart TB
+    sql["SQL"] --> parser["Parser"]
+    parser --> ast["AST（構造理解）"]
+    parser --> tokens["TokensList（トークン列）"]
+    ast --> routing["文タイプルーティング"]
+    routing --> handler["文タイプ別ハンドラ"]
+    tokens --> rewriter["QueryRewriter<br/>(consume / skip / add)"]
+    handler <-->|"AST コンテキスト参照"| rewriter
+    handler --> target["ターゲット SQL"]
 ```
 
 **レイヤー分担:**

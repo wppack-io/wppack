@@ -67,21 +67,24 @@ $restored = $serializer->denormalize($data, MyMessage::class);
 
 ## アーキテクチャ
 
-```
-serialize()  =  normalize()  →  encode()
-deserialize()  =  decode()  →  denormalize()
-
-┌─ Serializer ──────────────────────────────────────┐
-│                                                    │
-│  Normalizer チェーン（具体的なものが先）            │
-│  ├── BackedEnumNormalizer                          │
-│  ├── DateTimeNormalizer                            │
-│  └── ObjectNormalizer                              │
-│                                                    │
-│  Encoder チェーン                                  │
-│  └── JsonEncoder                                   │
-│                                                    │
-└────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    subgraph ser["serialize()"]
+        s1["normalize()"] --> s2["encode()"]
+    end
+    subgraph des["deserialize()"]
+        d1["decode()"] --> d2["denormalize()"]
+    end
+    subgraph serializer["Serializer"]
+        subgraph norm["Normalizer チェーン（具体的なものが先）"]
+            n1["BackedEnumNormalizer"] --> n2["DateTimeNormalizer"] --> n3["ObjectNormalizer"]
+        end
+        subgraph enc["Encoder チェーン"]
+            e1["JsonEncoder"]
+        end
+    end
+    ser ~~~ serializer
+    des ~~~ serializer
 ```
 
 ### 処理フロー

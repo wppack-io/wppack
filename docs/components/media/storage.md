@@ -11,26 +11,13 @@ This integration moves WordPress media uploads (`wp-content/uploads/`) to object
 
 The media storage integration changes the WordPress upload flow as follows:
 
-```
-Upload processing in WordPress core
-    │
-    ├─ upload_dir filter
-    │     → UploadDirSubscriber
-    │     → Rewrites path/basedir to stream wrapper paths
-    │     → Example: s3://my-bucket/2024/01
-    │
-    ├─ file_put_contents() / fopen() + fwrite()
-    │     → StorageStreamWrapper (s3:// protocol; the root is the bucket name)
-    │     → StorageAdapterInterface (key: 2024/01/photo.jpg)
-    │     → Object storage
-    │
-    ├─ wp_get_attachment_url()
-    │     → AttachmentSubscriber
-    │     → Converts to the CDN URL or publicUrl()
-    │
-    └─ wp_generate_attachment_metadata()
-          → GD / Imagick editor of WordPress
-          → Reads the original from the storage and writes the thumbnails to it
+```mermaid
+flowchart LR
+    core["Upload processing<br/>in WordPress core"]
+    core --> dir["upload_dir filter"] --> dirsub["UploadDirSubscriber"] --> path["Rewrites path/basedir to<br/>stream wrapper paths<br/>Example: s3://my-bucket/2024/01"]
+    core --> write["file_put_contents()<br/>fopen() + fwrite()"] --> wrapper["StorageStreamWrapper<br/>(s3:// protocol, the root is the bucket name)"] --> adapter["StorageAdapterInterface<br/>(key: 2024/01/photo.jpg)"] --> storage[("Object storage")]
+    core --> url["wp_get_attachment_url()"] --> attsub["AttachmentSubscriber"] --> cdn["Converts to the CDN URL<br/>or publicUrl()"]
+    core --> meta["wp_generate_attachment_metadata()"] --> editor["GD / Imagick editor of WordPress"] -->|"reads the original, writes the thumbnails"| storage
 ```
 
 ## Subscribers

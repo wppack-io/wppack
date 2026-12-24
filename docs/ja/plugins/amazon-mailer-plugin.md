@@ -17,12 +17,14 @@ AmazonMailerPlugin は `wppack/amazon-mailer` の SES トランスポートを W
 
 ### パッケージ構成
 
-```
-wppack/mailer              ← トランスポート基盤（Mailer, TransportInterface, DSN, Factory）
-    ↑
-wppack/amazon-mailer       ← SES トランスポート実装（SesApiTransport, SesTransportFactory）
-    ↑
-wppack/amazon-mailer-plugin   ← WordPress 統合（wp_mail 置き換え, バウンス処理, 設定画面, DI）
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart BT
+    n1["<b>wppack/amazon-mailer-plugin</b><br/>WordPress 統合（wp_mail 置き換え, バウンス処理, 設定画面, DI）"]
+    n2["<b>wppack/amazon-mailer</b><br/>SES トランスポート実装（SesApiTransport, SesTransportFactory）"]
+    n1 --> n2
+    n3["<b>wppack/mailer</b><br/>トランスポート基盤（Mailer, TransportInterface, DSN, Factory）"]
+    n2 --> n3
 ```
 
 ### レイヤー構成
@@ -52,45 +54,30 @@ src/Plugin/AmazonMailerPlugin/
 
 ### 送信フロー
 
-```
-┌─ メール送信 ────────────────────────────────┐
-│                                              │
-│  wp_mail() / $mailer->send()                 │
-│    → WPPack\Component\Mailer\Mailer          │
-│    → Transport::fromDsn(DSN)                 │
-│      → SesTransportFactory::create()         │
-│        → SesApiTransport / SesHttpTransport  │
-│          → AsyncAWS SES API                  │
-│        → SesSmtpTransport                    │
-│          → SES の SMTP エンドポイント        │
-│                                              │
-└──────────────────────────────────────────────┘
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    send["wp_mail() / $mailer->send()"] --> mailer["WPPack\Component\Mailer\Mailer"]
+    mailer --> dsn["Transport::fromDsn(DSN)"] --> factory["SesTransportFactory::create()"]
+    factory --> api["SesApiTransport / SesHttpTransport"] --> ses["AsyncAWS SES API"]
+    factory --> smtp["SesSmtpTransport"] --> endpoint["SES の SMTP エンドポイント"]
 ```
 
 `Mailer::boot()` が `wp_mail` フィルタを登録し、WordPress のグローバル `$phpmailer` を WPPack の `PhpMailer`（SES トランスポート付き）に差し替えます。以降の `wp_mail()` 呼び出しはすべて SES 経由で送信されます。
 
 ### バウンス/苦情通知フロー
 
-```
-┌─ SES 通知 ──────────────────────────────────┐
-│                                              │
-│  SES → SNS → SQS                            │
-│                                              │
-└──────────────────────────────────────────────┘
-            ↓ 利用側のコンシューマー（Lambda など）
-┌─ 通知処理 ──────────────────────────────────┐
-│                                              │
-│ SesNotificationNormalizer                    │
-│   → SES 通知 → SesBounceMessage / ...        │
-│ MessageBus::dispatch()                       │
-│                                              │
-│ BounceHandler                                │
-│   → Permanent バウンスを送信抑制リストに追加  │
-│                                              │
-│ ComplaintHandler                             │
-│   → 送信抑制リストに追加                      │
-│                                              │
-└──────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph notify["SES 通知"]
+        ses["SES"] --> sns["SNS"] --> sqs["SQS"]
+    end
+    subgraph handling["通知処理"]
+        normalizer["SesNotificationNormalizer<br/>SES 通知 → SesBounceMessage / ..."] --> bus["MessageBus::dispatch()"]
+        bus --> bounce["BounceHandler<br/>Permanent バウンスを送信抑制リストに追加"]
+        bus --> complaint["ComplaintHandler<br/>送信抑制リストに追加"]
+    end
+    sqs -->|"利用側のコンシューマー（Lambda など）"| normalizer
 ```
 
 ## 依存パッケージ

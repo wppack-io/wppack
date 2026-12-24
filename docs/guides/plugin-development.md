@@ -229,8 +229,15 @@ public function register(ContainerBuilder $builder): void
 
 `ContainerConfigurator::load()` uses `ServiceDiscovery` internally. It scans the given directory recursively and registers **every concrete class**. Abstract classes, interfaces, classes with `#[Exclude]` and files matching an `exclude()` pattern are skipped.
 
-```
-config/services.php → ContainerConfigurator::load() → ServiceDiscovery::discover() → registers every concrete class
+```mermaid
+flowchart LR
+    n1["config/services.php"]
+    n2["ContainerConfigurator::load()"]
+    n1 --> n2
+    n3["ServiceDiscovery::discover()"]
+    n2 --> n3
+    n4["Registers every concrete class"]
+    n3 --> n4
 ```
 
 Classes under `src/` are registered as services without any special attribute.
@@ -529,8 +536,17 @@ EventDispatcher listeners are registered as follows:
 3. At compile time, it adds the calls that register those listeners to the `EventDispatcher` service definition
 4. Calling `$container->get(EventDispatcher::class)` in `boot()` creates the `EventDispatcher`, which adds the listeners to WordPress's `$wp_filter`
 
-```
-ServiceDiscovery → ContainerBuilder → RegisterEventListenersPass → EventDispatcher → WordPress ($wp_filter)
+```mermaid
+flowchart LR
+    n1["ServiceDiscovery"]
+    n2["ContainerBuilder"]
+    n1 --> n2
+    n3["RegisterEventListenersPass"]
+    n2 --> n3
+    n4["EventDispatcher"]
+    n3 --> n4
+    n5["WordPress ($wp_filter)"]
+    n4 --> n5
 ```
 
 `RegisterEventListenersPass` finds services that have the `#[AsEventListener]` attribute or implement `EventSubscriberInterface`, so you do not have to register listeners one by one. If you never get the `EventDispatcher`, however, no listener is registered.

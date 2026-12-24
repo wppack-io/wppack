@@ -111,22 +111,29 @@ file_put_contents('s3://my-bucket/2024/01/photo.jpg', $data);
 
 StorageStreamWrapper は `php://temp` をバッファとして使用します。
 
-```
-fopen('s3://path/to/file.txt', 'r')
-  → リモートからコンテンツをダウンロード
-  → php://temp バッファに書き込み
-  → ポインタを先頭にシーク
+```mermaid
+sequenceDiagram
+    participant C as 呼び出し側
+    participant W as StorageStreamWrapper
+    participant T as php://temp
+    participant S as ストレージ
 
-fread($fp, 1024)
-  → php://temp バッファから読み取り
+    C->>W: fopen('s3://path/to/file.txt', 'r')
+    W->>S: コンテンツをダウンロード
+    W->>T: バッファに書き込み
+    W->>T: ポインタを先頭にシーク
 
-fwrite($fp, 'data')
-  → php://temp バッファに書き込み
+    C->>W: fread($fp, 1024)
+    W->>T: バッファから読み取り
 
-fclose($fp)
-  → 書き込みモードの場合:
-    → バッファ内容をストレージに writeStream() で flush
-    → バッファを閉じる
+    C->>W: fwrite($fp, 'data')
+    W->>T: バッファに書き込み
+
+    C->>W: fclose($fp)
+    opt 書き込みモードの場合
+        W->>S: バッファ内容を writeStream() で flush
+        W->>T: バッファを閉じる
+    end
 ```
 
 `fflush()` を呼ぶと、その時点のバッファ内容がストレージに書き込まれます。

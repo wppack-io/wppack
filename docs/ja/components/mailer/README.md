@@ -60,44 +60,48 @@ $mailer->send($email);
 
 ### パス 1: wp_mail() 経由（WordPress レガシー互換）
 
-```
-wp_mail()
-  ↓
-Mailer::onWpMail()  ← wp_mail フィルターでグローバル $phpmailer を差し替え
-  ↓
-WordPress が PHPMailer を設定（From, To, Body, Attachments...）
-  ↓
-WordPress が wp_mail_from, wp_mail_content_type 等のフィルターを適用
-  ↓
-phpmailer_init アクション（WordPress が発火、他プラグインが設定変更可能）
-  ↓
-PhpMailer::send() → preSend() → postSend()
-  ↓
-postSend() がトランスポートの send() を呼び出し
-  ↓
-wp_mail_succeeded / wp_mail_failed
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    n1["wp_mail()"]
+    n2["Mailer::onWpMail()<br/>wp_mail フィルターでグローバル $phpmailer を差し替え"]
+    n1 --> n2
+    n3["WordPress が PHPMailer を設定<br/>（From, To, Body, Attachments...）"]
+    n2 --> n3
+    n4["WordPress が wp_mail_from, wp_mail_content_type<br/>等のフィルターを適用"]
+    n3 --> n4
+    n5["phpmailer_init アクション<br/>（WordPress が発火、他プラグインが設定変更可能）"]
+    n4 --> n5
+    n6["PhpMailer::send() → preSend() → postSend()"]
+    n5 --> n6
+    n7["postSend() がトランスポートの send() を呼び出し"]
+    n6 --> n7
+    n8["wp_mail_succeeded / wp_mail_failed"]
+    n7 --> n8
 ```
 
 PhpMailer にトランスポートが登録済みのため、`postSend()` が直接 Transport の `send()` を呼び出します。サードパーティプラグインや既存のテーマが使う `wp_mail()` がそのまま設定したトランスポート（SES 等）経由になります。
 
 ### パス 2: $mailer->send() 直接送信（推奨）
 
-```
-$mailer->send($email)
-  ↓
-PhpMailer のメッセージ状態をクリア（clearAllRecipients 等）
-  ↓
-Email の内容で PHPMailer を設定（populatePhpMailer）
-  ↓
-wp_mail_from / wp_mail_from_name フィルターを適用
-  ↓
-phpmailer_init アクションを発火（プラグイン互換）
-  ↓
-PhpMailer::send() → preSend() → postSend()
-  ↓
-postSend() がトランスポートの send() を呼び出し
-  ↓
-wp_mail_succeeded / wp_mail_failed
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    n1["$mailer->send($email)"]
+    n2["PhpMailer のメッセージ状態をクリア<br/>（clearAllRecipients 等）"]
+    n1 --> n2
+    n3["Email の内容で PHPMailer を設定<br/>（populatePhpMailer）"]
+    n2 --> n3
+    n4["wp_mail_from / wp_mail_from_name フィルターを適用"]
+    n3 --> n4
+    n5["phpmailer_init アクションを発火<br/>（プラグイン互換）"]
+    n4 --> n5
+    n6["PhpMailer::send() → preSend() → postSend()"]
+    n5 --> n6
+    n7["postSend() がトランスポートの send() を呼び出し"]
+    n6 --> n7
+    n8["wp_mail_succeeded / wp_mail_failed"]
+    n7 --> n8
 ```
 
 `wp_mail()` を呼ばずに PHPMailer を直接操作。トランスポートはコンストラクタ時に PhpMailer に登録済みのため、`postSend()` で自動的に呼び出されます。`phpmailer_init` 以降の WordPress フック（`wp_mail_succeeded`, `wp_mail_failed`）は発火するため、ログプラグイン等との互換性を維持します。送信に失敗すると `TransportException` をスローします。From がない場合や宛先が 1 件もない場合は、送信前に `InvalidArgumentException` をスローします。

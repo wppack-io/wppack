@@ -19,12 +19,14 @@ SamlLoginPlugin は `wppack/saml-security` の SAML 認証機能を WordPress �
 
 ### パッケージ構成
 
-```
-wppack/security          ← 認証基盤（AuthenticationManager, AuthenticatorInterface）
-    ↑
-wppack/saml-security     ← SAML 2.0 実装（SamlAuthenticator, SamlEntryPoint, ...）
-    ↑
-wppack/saml-login-plugin ← WordPress 統合（DI, ルーティング, 設定）
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart BT
+    n1["<b>wppack/saml-login-plugin</b><br/>WordPress 統合（DI, ルーティング, 設定）"]
+    n2["<b>wppack/saml-security</b><br/>SAML 2.0 実装（SamlAuthenticator, SamlEntryPoint, ...）"]
+    n1 --> n2
+    n3["<b>wppack/security</b><br/>認証基盤（AuthenticationManager, AuthenticatorInterface）"]
+    n2 --> n3
 ```
 
 ### レイヤー構成
@@ -52,53 +54,47 @@ src/Plugin/SamlLoginPlugin/
 
 #### SP-Initiated SSO
 
-```
-┌─ ブラウザ ─────────────────────────────────────┐
-│                                                │
-│  1. /wp-login.php にアクセス                    │
-│     → ログインボタン（SSO のみなら自動）で       │
-│       SamlEntryPoint が IdP SSO URL へ送る      │
-│                                                │
-│  2. IdP で認証（ユーザー名/パスワード入力）      │
-│                                                │
-│  3. IdP が /saml/acs に SAMLResponse を POST    │
-│     → SamlAcsController                        │
-│     → AuthenticationManager                    │
-│     → SamlAuthenticator::authenticate()        │
-│     → SamlUserResolver::resolveUser()          │
-│     → セッション確立、リダイレクト               │
-│                                                │
-└────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    actor B as ブラウザ
+    participant W as WordPress
+    participant I as IdP
+
+    B->>W: アクセス /wp-login.php
+    W->>I: ログインボタン（SSO のみなら自動）で<br/>SamlEntryPoint が IdP SSO URL へ送る
+    B->>I: 認証（ユーザー名/パスワード入力）
+    I->>W: /saml/acs に SAMLResponse を POST
+    W->>W: SamlAcsController → AuthenticationManager
+    W->>W: SamlAuthenticator::authenticate()
+    W->>W: SamlUserResolver::resolveUser()
+    W->>B: セッション確立、リダイレクト
 ```
 
 #### IdP-Initiated SSO
 
-```
-┌─ ブラウザ ─────────────────────────────────────┐
-│                                                │
-│  1. IdP ポータルから WordPress アプリをクリック   │
-│                                                │
-│  2. IdP が /saml/acs に SAMLResponse を POST    │
-│     → この Response ではログインさせず、       │
-│       SP-Initiated SSO を始め直す              │
-│                                                │
-└────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    actor B as ブラウザ
+    participant I as IdP
+    participant W as WordPress
+
+    B->>I: IdP ポータルから WordPress アプリをクリック
+    I->>W: /saml/acs に SAMLResponse を POST
+    Note over W: この Response ではログインさせない
+    W->>I: SP-Initiated SSO を始め直す
 ```
 
 #### Single Logout (SLO)
 
-```
-┌─ IdP-Initiated SLO ───────────────────────────┐
-│                                                │
-│  1. IdP が /saml/slo に SAMLRequest を GET     │
-│     → SamlSloController                        │
-│     → receiveLogoutRequest()（Issuer・署名・   │
-│       有効期限を検証、失敗は 400）             │
-│  2. NameID が現在のユーザーのものならログアウト │
-│  3. LogoutResponse を IdP の SLO URL へ返す    │
-│     （SLO URL がなければ home_url()）          │
-│                                                │
-└────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    participant I as IdP
+    participant W as SamlSloController
+
+    I->>W: /saml/slo に SAMLRequest を GET
+    W->>W: receiveLogoutRequest()<br/>Issuer・署名・有効期限を検証（失敗は 400）
+    W->>W: NameID が現在のユーザーのものならログアウト
+    W->>I: LogoutResponse を IdP の SLO URL へ返す<br/>（SLO URL がなければ home_url()）
 ```
 
 SP-Initiated SLO では、SAML でログインしたユーザーが WordPress からログアウトすると、`SAML_IDP_SLO_URL` へ LogoutRequest を送ります。`SAML_IDP_SLO_URL` がなければ、WordPress からだけログアウトします。

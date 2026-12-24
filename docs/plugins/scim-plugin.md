@@ -19,12 +19,14 @@ ScimPlugin makes the SCIM 2.0 provisioning of `wppack/scim` available as a WordP
 
 ### Packages
 
-```
-wppack/security              ← Authentication foundation (AuthenticationManager, StatelessAuthenticatorInterface)
-    ↑
-wppack/scim                  ← SCIM 2.0 implementation (Controller, Repository, Mapper, Filter, Patch)
-    ↑
-wppack/scim-plugin           ← WordPress integration (DI, authentication, settings)
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart BT
+    n1["<b>wppack/scim-plugin</b><br/>WordPress integration (DI, authentication, settings)"]
+    n2["<b>wppack/scim</b><br/>SCIM 2.0 implementation (Controller, Repository, Mapper, Filter, Patch)"]
+    n1 --> n2
+    n3["<b>wppack/security</b><br/>Authentication foundation (AuthenticationManager, StatelessAuthenticatorInterface)"]
+    n2 --> n3
 ```
 
 ### Layers
@@ -48,68 +50,52 @@ src/Plugin/ScimPlugin/
 
 ### User CREATE
 
-```
-┌─ IdP ───────────────────────────────────────────┐
-│                                                 │
-│  1. POST /wp-json/scim/v2/Users                 │
-│     Authorization: Bearer {token}               │
-│     Body: { userName, emails, name, ... }       │
-│                                                 │
-│  2. ScimBearerAuthenticator                     │
-│     → Verify the token with hash_equals()       │
-│     → Create a ServiceToken (token-based        │
-│       authorization)                            │
-│                                                 │
-│  3. UserController::create()                    │
-│     → Check that userName and emails are given  │
-│     → UserAttributeMapper::toWordPress()        │
-│     → Check for a duplicate externalId          │
-│     → Check for a duplicate userName            │
-│     → ScimUserRepository::create()              │
-│                                                 │
-│  4. Dispatch UserProvisionedEvent               │
-│                                                 │
-│  5. HTTP 201 + SCIM User JSON + Location header │
-│                                                 │
-└─────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    participant I as IdP
+    participant A as ScimBearerAuthenticator
+    participant U as UserController
+
+    I->>A: POST /wp-json/scim/v2/Users<br/>Authorization: Bearer {token}<br/>Body: { userName, emails, name, ... }
+    A->>A: Verify the token with hash_equals()
+    A->>A: Create a ServiceToken (token-based authorization)
+    A->>U: create()
+    U->>U: Check that userName and emails are given
+    U->>U: UserAttributeMapper::toWordPress()
+    U->>U: Check for a duplicate externalId
+    U->>U: Check for a duplicate userName
+    U->>U: ScimUserRepository::create()
+    U->>U: Dispatch UserProvisionedEvent
+    U-->>I: HTTP 201 + SCIM User JSON + Location header
 ```
 
 ### User UPDATE / PATCH
 
-```
-┌─ IdP ───────────────────────────────────────────┐
-│                                                 │
-│  PUT  /wp-json/scim/v2/Users/{id}               │
-│  PATCH /wp-json/scim/v2/Users/{id}              │
-│                                                 │
-│  → Check userName immutability                  │
-│  → Apply the changes with PatchProcessor (PATCH)│
-│  → UserAttributeMapper::toWordPress()           │
-│  → active=false → deactivate()                  │
-│  → active set back to true → reactivate()       │
-│  → UserUpdatedEvent, and depending on the change│
-│    UserDeactivatedEvent / UserReactivatedEvent  │
-│                                                 │
-└─────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    put["PUT /wp-json/scim/v2/Users/{id}"] --> check["Check userName immutability"]
+    patch["PATCH /wp-json/scim/v2/Users/{id}"] --> check
+    check -->|"PATCH"| apply["Apply the changes with PatchProcessor"] --> map["UserAttributeMapper::toWordPress()"]
+    check -->|"PUT"| map
+    map --> active{"active"}
+    active -->|"false"| off["deactivate()"] --> e1["UserUpdatedEvent<br/>UserDeactivatedEvent"]
+    active -->|"set back to true"| on["reactivate()"] --> e2["UserUpdatedEvent<br/>UserReactivatedEvent"]
+    active -->|"unchanged"| e3["UserUpdatedEvent"]
 ```
 
 ### Group CRUD
 
-```
-┌─ IdP ───────────────────────────────────────────┐
-│                                                 │
-│  SCIM Group = WordPress role                    │
-│                                                 │
-│  POST   /scim/v2/Groups     → create role       │
-│  PUT    /scim/v2/Groups/{id} → update role      │
-│  PATCH  /scim/v2/Groups/{id} → add/remove       │
-│                                members          │
-│  DELETE /scim/v2/Groups/{id} → delete role      │
-│                                                 │
-│  When members change:                           │
-│  → GroupMembershipChangedEvent(added, removed)  │
-│                                                 │
-└─────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    subgraph idp["SCIM Group = WordPress role"]
+        post["POST /scim/v2/Groups"] --> create["create role"]
+        put["PUT /scim/v2/Groups/{id}"] --> update["update role"]
+        patch["PATCH /scim/v2/Groups/{id}"] --> members["add/remove members"]
+        delete["DELETE /scim/v2/Groups/{id}"] --> remove["delete role"]
+    end
+    event["GroupMembershipChangedEvent(added, removed)"]
+    update -->|"when members change"| event
+    members -->|"when members change"| event
 ```
 
 > **Membership and roles**

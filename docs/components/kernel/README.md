@@ -28,19 +28,21 @@ Kernel manages this order and runs the following phases in sequence:
 
 ### Relation to the WordPress hook order
 
-```
-$result = Handler::run()
-├─ Kernel::create($request)       ← create the Kernel instance + keep the Request (pre-WP)
-└─ return $filePath
-require $result                   ← load WordPress (global scope)
-   WordPress core loads        $wpdb etc. are available
-   MU plugins load             ─┐
-   each plugin file runs       │ register phase
-   plugins_loaded              │ registerPlugin() / registerTheme()
-   theme functions.php runs    │ autoBoot hook added (on the first addPlugin/addTheme)
-   after_setup_theme          ─┘
-   init (priority 0)           ← autoBoot() → boot()
-   wp_loaded and later         boot phase is complete
+```mermaid
+flowchart TB
+    subgraph handler["$result = Handler::run()"]
+        create["Kernel::create($request)<br/>Creates the Kernel instance and keeps the Request (pre-WP)"] --> path["return $filePath"]
+    end
+    require["require $result<br/>Loads WordPress (global scope)"]
+    core["WordPress core loads<br/>($wpdb etc. are available)"]
+    subgraph register["Register phase: registerPlugin() / registerTheme()"]
+        mu["MU plugins load"] --> plugins["Each plugin file runs"] --> loaded["plugins_loaded"] --> theme["Theme functions.php runs"] --> after["after_setup_theme"]
+    end
+    init["init (priority 0)<br/>autoBoot() → boot()"]
+    run["wp_loaded and later<br/>Boot phase is complete"]
+    handler --> require --> core --> register
+    register -->|"autoBoot hook added on the first addPlugin/addTheme"| init
+    init --> run
 ```
 
 The [Handler component](../handler/README.md) calls `Kernel::create()`. If you do not use Handler, the first `registerPlugin()` / `registerTheme()` creates the Kernel instance.

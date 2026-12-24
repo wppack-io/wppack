@@ -28,19 +28,21 @@ Kernel はこの順序を管理し、以下のフェーズを正しい順序で�
 
 ### WordPress フック実行順との対応
 
-```
-$result = Handler::run()
-├─ Kernel::create($request)       ← Kernel インスタンス生成 + Request 保持（pre-WP）
-└─ return $filePath
-require $result                   ← WordPress 読み込み（グローバルスコープ）
-   WordPress コア読み込み         $wpdb 等が利用可能
-   MU プラグイン読み込み       ─┐
-   各プラグインファイル実行     │ 登録フェーズ
-   plugins_loaded              │ registerPlugin() / registerTheme()
-   テーマ functions.php 実行    │ autoBoot フック登録（初回 addPlugin/addTheme 時）
-   after_setup_theme          ─┘
-   init (priority 0)            ← autoBoot() → boot()
-   wp_loaded 以降               ブートフェーズ完了
+```mermaid
+flowchart TB
+    subgraph handler["$result = Handler::run()"]
+        create["Kernel::create($request)<br/>Kernel インスタンス生成 + Request 保持（pre-WP）"] --> path["return $filePath"]
+    end
+    require["require $result<br/>WordPress 読み込み（グローバルスコープ）"]
+    core["WordPress コア読み込み<br/>（$wpdb 等が利用可能）"]
+    subgraph register["登録フェーズ: registerPlugin() / registerTheme()"]
+        mu["MU プラグイン読み込み"] --> plugins["各プラグインファイル実行"] --> loaded["plugins_loaded"] --> theme["テーマ functions.php 実行"] --> after["after_setup_theme"]
+    end
+    init["init (priority 0)<br/>autoBoot() → boot()"]
+    run["wp_loaded 以降<br/>ブートフェーズ完了"]
+    handler --> require --> core --> register
+    register -->|"初回の addPlugin/addTheme で autoBoot フック登録"| init
+    init --> run
 ```
 
 `Kernel::create()` を呼ぶのは [Handler コンポーネント](../handler/README.md) です。Handler を使わない場合は、最初の `registerPlugin()` / `registerTheme()` が Kernel インスタンスを生成します。

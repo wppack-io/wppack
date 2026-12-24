@@ -15,43 +15,24 @@ WPPack is a **component library**. It is not a framework.
 
 Components are divided into 8 categories (7 concern domains plus a general-purpose Utility) that follow **the concerns of a WordPress developer**. These are semantic tags, not a layered structure.
 
-```
-┌───────────────────────────────────────────────────────────────────────┐
-│ 7. Admin                                                              │
-│    Admin, Setting, DashboardWidget, SiteHealth                        │
-├───────────────────────────────────────────────────────────────────────┤
-│ 6. Presentation                                                       │
-│    Templating(+Twig), Asset, Theme, Widget, Translation,              │
-│    Escaper, Sanitizer, Mime                                           │
-├───────────────────────────────────────────────────────────────────────┤
-│ 5. HTTP                                                               │
-│    HttpFoundation, HttpClient, Routing, Rest, Ajax, Shortcode         │
-├───────────────────────────────────────────────────────────────────────┤
-│ 4. Identity & Security                                                │
-│    User, Role, Security(+SAML/OAuth/Passkey), Nonce, Scim, Site       │
-├───────────────────────────────────────────────────────────────────────┤
-│ 3. Content                                                            │
-│    PostType, Taxonomy, Comment, Media, NavigationMenu,                │
-│    Block, Feed, OEmbed                                                │
-├───────────────────────────────────────────────────────────────────────┤
-│ 2. Data                                                               │
-│    Database(+bridges), Option, Transient,                             │
-│    Cache(+bridges), Storage(+bridges), Query, DatabaseExport, Dsn     │
-├───────────────────────────────────────────────────────────────────────┤
-│ 1. Substrate                                                          │
-│    1a Runtime      — Kernel, Handler, DI, Events, Hook,               │
-│                      Plugin, Console, Filesystem                      │
-│    1b Observability — Logger(+Monolog), Debug, Stopwatch,             │
-│                      Monitoring(+CloudWatch/Cloudflare)               │
-│    1c Async&Delivery — Messenger(+SQS), Scheduler(+EventBridge),      │
-│                      Mailer(+SES/Azure/SendGrid)                      │
-└───────────────────────────────────────────────────────────────────────┘
-
-           ┌─────────────────────────────────────────────┐
-           │ 8. Utility                                  │
-           │    Serializer, OptionsResolver, Wpress      │
-           └─────────────────────────────────────────────┘
-              (used freely from any category)
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    c7["<b>7. Admin</b><br/>Admin, Setting, DashboardWidget, SiteHealth"]
+    c6["<b>6. Presentation</b><br/>Templating (+Twig), Asset, Theme, Widget, Translation, Escaper, Sanitizer, Mime"]
+    c5["<b>5. HTTP</b><br/>HttpFoundation, HttpClient, Routing, Rest, Ajax, Shortcode"]
+    c4["<b>4. Identity & Security</b><br/>User, Role, Security (+SAML/OAuth/Passkey), Nonce, Scim, Site"]
+    c3["<b>3. Content</b><br/>PostType, Taxonomy, Comment, Media, NavigationMenu, Block, Feed, OEmbed"]
+    c2["<b>2. Data</b><br/>Database (+bridges), Option, Transient, Cache (+bridges), Storage (+bridges), Query, DatabaseExport, Dsn"]
+    subgraph c1["<b>1. Substrate</b>"]
+        direction TB
+        c1a["<b>1a Runtime</b><br/>Kernel, Handler, DI, Events, Hook, Plugin, Console, Filesystem"]
+        c1b["<b>1b Observability</b><br/>Logger (+Monolog), Debug, Stopwatch, Monitoring (+CloudWatch/Cloudflare)"]
+        c1c["<b>1c Async & Delivery</b><br/>Messenger (+SQS), Scheduler (+EventBridge), Mailer (+SES/Azure/SendGrid)"]
+    end
+    c8["<b>8. Utility</b><br/>Serializer, OptionsResolver, Wpress<br/>(used freely from any category)"]
+    c7 --- c6 --- c5 --- c4 --- c3 --- c2 --- c1
+    c1 ~~~ c8
 ```
 
 See the [component catalogue](../components/README.md) for the full list.

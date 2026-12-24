@@ -52,30 +52,18 @@ composer require wppack/scim
 
 ### Bearer token authentication flow
 
-```
-┌─ IdP ──────────────────────────────────────────────┐
-│                                                    │
-│  1. Request with Authorization: Bearer {token}     │
-│                                                    │
-│  2. ScimBearerAuthenticator::supports()            │
-│     → path /wp-json/scim/v2/* and                  │
-│       an Authorization: Bearer header?             │
-│                                                    │
-│  3. ScimBearerAuthenticator::authenticate()        │
-│     → constant-time token comparison with          │
-│       hash_equals()                                │
-│     → SelfValidatingPassport (service identifier)  │
-│                                                    │
-│  4. Create a ServiceToken                          │
-│     → capabilities: ['scim_provision']             │
-│     → no WordPress user (token-based               │
-│       authorization)                               │
-│                                                    │
-│  5. CapabilityVoter                                │
-│     → checks the capabilities of the ServiceToken  │
-│     → has 'scim_provision' → GRANTED               │
-│                                                    │
-└────────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    participant I as IdP
+    participant A as ScimBearerAuthenticator
+    participant V as CapabilityVoter
+
+    I->>A: Request with<br/>Authorization: Bearer {token}
+    A->>A: supports()<br/>Path /wp-json/scim/v2/* and<br/>an Authorization: Bearer header?
+    A->>A: authenticate()<br/>Constant-time token comparison with hash_equals()<br/>→ SelfValidatingPassport (service identifier)
+    A->>A: Create a ServiceToken<br/>capabilities: ['scim_provision']<br/>No WordPress user (token-based authorization)
+    A->>V: ServiceToken
+    V->>V: Checks the capabilities of the ServiceToken<br/>Has 'scim_provision' → GRANTED
 ```
 
 `ScimBearerAuthenticator` implements the `StatelessAuthenticatorInterface` of the Security component and runs on every request through the `determine_current_user` filter. On success it creates a `ServiceToken`, for token-based authorization that does not depend on a WordPress user.

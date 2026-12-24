@@ -69,30 +69,25 @@ $messageBus->dispatch(new ProcessImageMessage(attachmentId: 42));
 
 ## アーキテクチャ
 
-```
-┌─ アプリケーション ─────────────────────────────────┐
-│                                                    │
-│  $messageBus->dispatch(new SendEmailMessage(...))  │
-│                                                    │
-└────────────────────┬───────────────────────────────┘
-                     ↓
-┌─ MessageBus ───────────────────────────────────────┐
-│                                                    │
-│  Envelope::wrap($message, $stamps)                 │
-│                                                    │
-│  MiddlewareStack                                   │
-│  ├── AddBusNameStampMiddleware                     │
-│  ├── AddMultisiteStampMiddleware                   │
-│  ├── SendMessageMiddleware → TransportInterface    │
-│  └── HandleMessageMiddleware → HandlerLocator      │
-│                                                    │
-└────────────────────┬───────────────────────────────┘
-                     ↓
-┌─ Transport ────────────────────────────────────────┐
-│  SyncTransport（同期）                              │
-│  SqsTransport（SQS Bridge）                        │
-│  ...（拡張可能）                                    │
-└────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph app["アプリケーション"]
+        dispatch["$messageBus->dispatch(new SendEmailMessage(...))"]
+    end
+    subgraph bus["MessageBus"]
+        wrap["Envelope::wrap($message, $stamps)"]
+        subgraph stack["MiddlewareStack"]
+            m1["AddBusNameStampMiddleware"] --> m2["AddMultisiteStampMiddleware"] --> m3["SendMessageMiddleware<br/>→ TransportInterface"] --> m4["HandleMessageMiddleware<br/>→ HandlerLocator"]
+        end
+        wrap --> m1
+    end
+    subgraph transport["Transport"]
+        sync["SyncTransport<br/>（同期）"]
+        sqs["SqsTransport<br/>（SQS Bridge）"]
+        more["...（拡張可能）"]
+    end
+    dispatch --> wrap
+    m3 --> transport
 ```
 
 ## メッセージ定義

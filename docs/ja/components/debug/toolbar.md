@@ -6,8 +6,17 @@
 
 Debug コンポーネントのツールバーは、以下のパイプラインで HTML を生成します:
 
-```
-DataCollector → Profile → PanelRenderer → ToolbarRenderer → HTML
+```mermaid
+flowchart LR
+    n1["DataCollector"]
+    n2["Profile"]
+    n1 --> n2
+    n3["PanelRenderer"]
+    n2 --> n3
+    n4["ToolbarRenderer"]
+    n3 --> n4
+    n5["HTML"]
+    n4 --> n5
 ```
 
 1. **DataCollector** がリクエスト処理中にデータを収集

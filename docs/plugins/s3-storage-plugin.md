@@ -100,13 +100,20 @@ Media component (WordPress integration)
 
 #### Browser-direct upload (synchronous)
 
-```
-Browser (s3-upload.js)
-  → REST API (PreSignedUrlController) → gets a signed POST form
-  → Direct POST to S3 (S3 checks the policy)
-  → REST API (RegisterAttachmentController) → registers the attachment synchronously
-      (with the malware scan on: 202 until the scan is done → retry)
-  → wp_prepare_attachment_for_js() response → media modal is updated
+```mermaid
+sequenceDiagram
+    participant B as Browser<br/>(s3-upload.js)
+    participant W as REST API
+    participant S as Amazon S3
+
+    B->>W: PreSignedUrlController
+    W-->>B: Signed POST form
+    B->>S: Direct POST (S3 checks the policy)
+    B->>W: RegisterAttachmentController
+    W->>W: Registers the attachment synchronously
+    Note over B,W: With the malware scan on:<br/>202 until the scan is done → retry
+    W-->>B: wp_prepare_attachment_for_js() response
+    B->>B: Media modal is updated
 ```
 
 `s3-upload.js` wraps `wp.Uploader.prototype.init` and intercepts the standard WordPress upload flow. The upload chain runs in this order:
@@ -119,22 +126,22 @@ Browser (s3-upload.js)
 
 #### Registration via S3 events
 
-```
-S3 Event Notification
-  → Amazon SQS → your consumer (Lambda, etc.)
-  → S3EventNormalizer::normalize() → MessageBus::dispatch()
-  → S3ObjectCreatedHandler → AttachmentRegistrar.register()
-    → Detects resized images (skipped)
-    → Checks that the site exists (keys of missing sites are skipped)
-    → Multisite support (switch_to_blog)
-    → Detects an existing attachment (idempotent)
-    → wp_insert_attachment()
-    → Dispatches GenerateThumbnailsMessage
-
-GenerateThumbnailsHandler
-  → get_attached_file() → through the stream wrapper
-  → Generates thumbnails with the image editor of WordPress
-  → wp_update_attachment_metadata()
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    event["S3 Event Notification"] --> sqs["Amazon SQS"]
+    sqs --> consumer["Your consumer (Lambda, etc.)"]
+    consumer --> normalizer["S3EventNormalizer::normalize()"] --> bus["MessageBus::dispatch()"] --> handler["S3ObjectCreatedHandler"]
+    subgraph registrar["AttachmentRegistrar::register()"]
+        r1["Detects resized images (skipped)"] --> r2["Checks that the site exists<br/>(keys of missing sites are skipped)"]
+        r2 --> r3["Multisite support (switch_to_blog)"] --> r4["Detects an existing attachment (idempotent)"]
+        r4 --> r5["wp_insert_attachment()"]
+    end
+    handler --> r1
+    subgraph thumbs["GenerateThumbnailsHandler"]
+        t1["get_attached_file()<br/>(through the stream wrapper)"] --> t2["Generates thumbnails with the image editor of WordPress"] --> t3["wp_update_attachment_metadata()"]
+    end
+    r5 -->|"dispatches GenerateThumbnailsMessage"| t1
 ```
 
 This plugin does not include anything that reads from SQS. `SqsEventHandler` of `wppack/sqs-messenger` handles only messages in the format sent by `SqsTransport`; it cannot process an S3 notification as it is. In a consumer such as a Lambda function, load WordPress, turn the notification into messages with `S3EventNormalizer`, and dispatch them:
@@ -170,21 +177,12 @@ If an S3 Event Notification arrives after a browser-direct upload, the duplicate
 
 ### File access flow
 
-```
-WordPress core / plugins
-    │
-    ├─ get_attached_file($id)
-    │     → Media: AttachmentSubscriber
-    │     → s3://bucket/2024/01/photo.jpg
-    │
-    ├─ file_exists() / file_get_contents() / fopen()
-    │     → Storage: StorageStreamWrapper (s3:// protocol, the root name is the bucket name)
-    │     → Storage: S3StorageAdapter (adds the uploads path)
-    │     → Amazon S3 (key: uploads/2024/01/photo.jpg)
-    │
-    └─ wp_get_attachment_url($id)
-          → Media: AttachmentSubscriber
-          → https://cdn.example.com/uploads/2024/01/photo.jpg
+```mermaid
+flowchart LR
+    core["WordPress core / plugins"]
+    core --> file["get_attached_file($id)"] --> sub1["Media: AttachmentSubscriber"] --> path["s3://bucket/2024/01/photo.jpg"]
+    core --> read["file_exists()<br/>file_get_contents()<br/>fopen()"] --> wrapper["Storage: StorageStreamWrapper<br/>(s3:// protocol, the root name<br/>is the bucket name)"] --> adapter["Storage: S3StorageAdapter<br/>(adds the uploads path)"] --> s3[("Amazon S3<br/>key: uploads/2024/01/photo.jpg")]
+    core --> url["wp_get_attachment_url($id)"] --> sub2["Media: AttachmentSubscriber"] --> cdn["https://cdn.example.com/uploads/2024/01/photo.jpg"]
 ```
 
 ## Dependencies
@@ -647,15 +645,17 @@ Quarantining moves the object to `{quarantine prefix}{original key}` (for exampl
 
 ### Registration paths
 
-```
-Browser → S3 (POST) ─┬─ RegisterAttachmentController
-                     │     → MalwareScanGuard: pending → 202 (retry) / clean → register / infected → quarantine or delete
-                     │
-                     ├─ S3 Event Notification → S3ObjectCreatedHandler
-                     │     → MalwareScanGuard: does nothing unless clean (usually still pending)
-                     │
-                     └─ GuardDuty → EventBridge → SQS → MalwareScanResultHandler
-                           → MalwareScanGuard: clean → register / infected → quarantine or delete
+```mermaid
+flowchart LR
+    browser["Browser"] -->|"POST"| s3[("S3")]
+    s3 --> register["RegisterAttachmentController"] --> guard1{"MalwareScanGuard"}
+    guard1 -->|"pending"| retry["202 (retry)"]
+    guard1 -->|"clean"| ok1["Register"]
+    guard1 -->|"infected"| bad1["Quarantine or delete"]
+    s3 --> event["S3 Event Notification"] --> created["S3ObjectCreatedHandler"] --> guard2["MalwareScanGuard<br/>Does nothing unless clean<br/>(usually still pending)"]
+    s3 --> duty["GuardDuty"] --> eb["EventBridge"] --> sqs["SQS"] --> result["MalwareScanResultHandler"] --> guard3{"MalwareScanGuard"}
+    guard3 -->|"clean"| ok3["Register"]
+    guard3 -->|"infected"| bad3["Quarantine or delete"]
 ```
 
 `AttachmentRegistrar` is idempotent on every path, so there is one attachment even when the same object is processed several times. If the browser is closed before the scan finishes, the object is registered through the scan result event.

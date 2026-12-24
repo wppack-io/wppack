@@ -8,19 +8,16 @@ WPPack のインフラモニタリング機能は、CloudWatch や Cloudflare �
 
 ## アーキテクチャ概要
 
-```
-Discovery クラス（CloudWatch ブリッジ）──┐
-MonitoringStore（ユーザーが登録）────────┤── MonitoringProvider ──→ MonitoringRegistry
-独自の MonitoringProviderInterface ─────┘                              │
-                                                                       ▼
-                                                              MonitoringCollector
-                                                                │           │
-                                                          CloudWatch    Cloudflare
-                                                          ブリッジ       ブリッジ
-                                                                │
-                                                        TransientManager（キャッシュ）
-                                                                │
-                                                        REST API → React Dashboard
+```mermaid
+flowchart TB
+    discovery["Discovery クラス<br/>（CloudWatch ブリッジ）"] --> provider["MonitoringProvider"]
+    store["MonitoringStore<br/>（ユーザーが登録）"] --> provider
+    own["独自の<br/>MonitoringProviderInterface"] --> provider
+    provider --> registry["MonitoringRegistry"] --> collector["MonitoringCollector"]
+    collector --- cw["CloudWatch ブリッジ"]
+    collector --- cf["Cloudflare ブリッジ"]
+    collector --- cache["TransientManager（キャッシュ）"]
+    collector --> rest["REST API"] --> dash["React Dashboard"]
 ```
 
 ### 責務分離
@@ -127,10 +124,11 @@ final readonly class MetricPoint
 
 ### Query 型（CloudWatch、Cloudflare — 外部にデータ蓄積済み）
 
-```
-Dashboard → REST API → MonitoringCollector::query()
-  → Transient キャッシュヒット? → そのまま返す
-  → キャッシュ切れ → 各プロバイダのブリッジの query() → Transient に保存（5分 TTL）
+```mermaid
+flowchart TB
+    dash["Dashboard"] --> rest["REST API"] --> query["MonitoringCollector::query()"] --> hit{"Transient キャッシュヒット?"}
+    hit -->|"はい"| ret["そのまま返す"]
+    hit -->|"キャッシュ切れ"| bridge["各プロバイダのブリッジの query()"] --> save["Transient に保存（5分 TTL）"]
 ```
 
 WP-Cron は不要です。外部サービスがメトリクスを蓄積しているため、表示時にオンデマンドで取得し、キャッシュします。
@@ -139,12 +137,11 @@ WP-Cron は不要です。外部サービスがメトリクスを蓄積してい
 
 ### Collect 型（自前収集が必要なブリッジ）
 
-```
-MonitoringCollector::runCollectors()
-  → CollectableMetricProviderInterface::collect() → ブリッジがデータを蓄積
-
-Dashboard → REST API → MonitoringCollector::query()
-  → 蓄積済みデータから返す
+```mermaid
+flowchart LR
+    run["MonitoringCollector::runCollectors()"] --> collect["CollectableMetricProviderInterface::collect()"] --> data[("ブリッジが蓄積したデータ")]
+    dash["Dashboard"] --> rest["REST API"] --> query["MonitoringCollector::query()"]
+    data -->|"蓄積済みデータから返す"| query
 ```
 
 > [!NOTE]

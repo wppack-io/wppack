@@ -141,31 +141,28 @@ $exporter->exportToFile('/path/to/sp-metadata.xml');
 
 ### SP-Initiated SSO
 
-```
-[ユーザーがログインボタンをクリック]
-    ↓
-SamlEntryPoint::start()
-    ↓ AuthnRequest の ID とブラウザの Cookie のハッシュを保存
-    ↓ IdP に AuthnRequest を送信（HTTP-Redirect）
-[IdP でユーザー認証]
-    ↓ SAMLResponse を ACS URL に POST
-SamlAuthenticator::supports() → true
-    ↓
-SamlAuthenticator::authenticate()
-    ↓ 署名、宛先、Issuer、有効期限、Audience、InResponseTo、リプレイを検証
-    ↓ SamlResponseReceivedEvent ディスパッチ
-SelfValidatingPassport を返却
-    ↓
-SamlAuthenticator::createToken()
-    ↓ SamlUserResolver でユーザー解決
-    ↓
-SamlAuthenticator::onAuthenticationSuccess()
-    ↓ SLO 用に NameID と SessionIndex を保存
-    ↓ RelayState（同一オリジンのみ）への RedirectResponse を返す
-AuthenticationManager
-    ↓ wp_clear_auth_cookie() で既存セッションクリア
-    ↓ wp_set_auth_cookie() でセッション確立、wp_login を発火
-    ↓ リダイレクトを送信
+```mermaid
+sequenceDiagram
+    actor B as ブラウザ
+    participant E as SamlEntryPoint
+    participant I as IdP
+    participant S as SamlAuthenticator
+    participant A as AuthenticationManager
+
+    B->>E: ログインボタンをクリック<br/>start()
+    E->>E: AuthnRequest の ID と<br/>ブラウザの Cookie のハッシュを保存
+    E->>I: AuthnRequest (HTTP-Redirect)
+    B->>I: IdP でユーザー認証
+    I->>S: SAMLResponse を ACS URL に POST<br/>supports() → true
+    Note over S: authenticate()
+    S->>S: 署名、宛先、Issuer、有効期限、<br/>Audience、InResponseTo、リプレイを検証
+    S->>S: SamlResponseReceivedEvent をディスパッチし<br/>SelfValidatingPassport を返却
+    S->>S: createToken()<br/>SamlUserResolver でユーザー解決
+    S->>S: onAuthenticationSuccess()<br/>SLO 用に NameID と SessionIndex を保存
+    S->>A: RelayState（同一オリジンのみ）への RedirectResponse
+    A->>A: wp_clear_auth_cookie() で既存セッションクリア
+    A->>A: wp_set_auth_cookie() でセッション確立、wp_login を発火
+    A->>B: リダイレクトを送信
 ```
 
 ### IdP-Initiated SSO
@@ -610,35 +607,39 @@ $authenticator = new SamlAuthenticator(
 
 ### 認証フロー図
 
-```
-[ユーザーが sub.example.com/wp-login.php でログインクリック]
-    ↓
-SamlEntryPoint::start(returnTo: 'https://sub.example.com/wp-admin/')
-    ↓ RelayState = 'https://sub.example.com/wp-admin/'
-[IdP で認証]
-    ↓ SAMLResponse を main.example.com/saml/acs に POST
-SamlAuthenticator（main.example.com）
-    ↓ CrossSiteRedirector::needsRedirect() → true
-    ↓ auto-submit フォームで sub.example.com/saml/acs に再 POST
-SamlAuthenticator（sub.example.com）
-    ↓ 通常の認証フロー（ブラウザの Cookie はこのサイトで照合）
-    ↓ AuthenticationManager が wp_set_auth_cookie() でセッション確立
-    ↓ sub.example.com/wp-admin/ にリダイレクト
+```mermaid
+sequenceDiagram
+    actor B as ブラウザ
+    participant S as sub.example.com
+    participant I as IdP
+    participant M as main.example.com
+
+    B->>S: /wp-login.php でログインクリック
+    S->>I: SamlEntryPoint::start(returnTo: 'https://sub.example.com/wp-admin/')<br/>RelayState = 'https://sub.example.com/wp-admin/'
+    B->>I: 認証
+    I->>M: SAMLResponse を /saml/acs に POST
+    M->>M: SamlAuthenticator<br/>CrossSiteRedirector::needsRedirect() → true
+    M->>S: auto-submit フォームで<br/>sub.example.com/saml/acs に再 POST
+    S->>S: SamlAuthenticator<br/>通常の認証フロー<br/>（ブラウザの Cookie はこのサイトで照合）
+    S->>S: AuthenticationManager が<br/>wp_set_auth_cookie() でセッション確立
+    S->>B: sub.example.com/wp-admin/ にリダイレクト
 ```
 
 ### SLO フロー図（マルチサイト）
 
-```
-[ユーザーが sub.example.com でログアウト]
-    ↓
-SamlLogoutListener::onLogout()
-    ↓ returnTo = home_url() = 'https://sub.example.com'
-    ↓ IdP に LogoutRequest を送信（RelayState = returnTo）
-[IdP が LogoutResponse を返却]
-    ↓ main.example.com/saml/slo?SAMLResponse=...&RelayState=https://sub.example.com
-SamlSloController
-    ↓ resolvePostLogoutRedirect() → RelayState のホストがマルチサイトに登録済み
-    ↓ https://sub.example.com にリダイレクト
+```mermaid
+sequenceDiagram
+    actor B as ブラウザ
+    participant S as sub.example.com
+    participant I as IdP
+    participant M as main.example.com
+
+    B->>S: ログアウト
+    S->>S: SamlLogoutListener::onLogout()<br/>returnTo = home_url() = 'https://sub.example.com'
+    S->>I: LogoutRequest (RelayState = returnTo)
+    I->>M: LogoutResponse<br/>/saml/slo?SAMLResponse=...&RelayState=https://sub.example.com
+    M->>M: SamlSloController::resolvePostLogoutRedirect()<br/>RelayState のホストがマルチサイトに登録済み
+    M->>B: https://sub.example.com にリダイレクト
 ```
 
 `CrossSiteRedirector` は以下の方法でホストを許可します:

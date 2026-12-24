@@ -69,30 +69,25 @@ Handlers with `#[AsMessageHandler]` are registered when the DI container is comp
 
 ## Architecture
 
-```
-┌─ Application ──────────────────────────────────────┐
-│                                                    │
-│  $messageBus->dispatch(new SendEmailMessage(...))  │
-│                                                    │
-└────────────────────┬───────────────────────────────┘
-                     ↓
-┌─ MessageBus ───────────────────────────────────────┐
-│                                                    │
-│  Envelope::wrap($message, $stamps)                 │
-│                                                    │
-│  MiddlewareStack                                   │
-│  ├── AddBusNameStampMiddleware                     │
-│  ├── AddMultisiteStampMiddleware                   │
-│  ├── SendMessageMiddleware → TransportInterface    │
-│  └── HandleMessageMiddleware → HandlerLocator      │
-│                                                    │
-└────────────────────┬───────────────────────────────┘
-                     ↓
-┌─ Transport ────────────────────────────────────────┐
-│  SyncTransport (synchronous)                       │
-│  SqsTransport (SQS bridge)                         │
-│  ... (extensible)                                  │
-└────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph app["Application"]
+        dispatch["$messageBus->dispatch(new SendEmailMessage(...))"]
+    end
+    subgraph bus["MessageBus"]
+        wrap["Envelope::wrap($message, $stamps)"]
+        subgraph stack["MiddlewareStack"]
+            m1["AddBusNameStampMiddleware"] --> m2["AddMultisiteStampMiddleware"] --> m3["SendMessageMiddleware<br/>→ TransportInterface"] --> m4["HandleMessageMiddleware<br/>→ HandlerLocator"]
+        end
+        wrap --> m1
+    end
+    subgraph transport["Transport"]
+        sync["SyncTransport<br/>(synchronous)"]
+        sqs["SqsTransport<br/>(SQS bridge)"]
+        more["... (extensible)"]
+    end
+    dispatch --> wrap
+    m3 --> transport
 ```
 
 ## Defining messages

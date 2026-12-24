@@ -19,12 +19,14 @@ SamlLoginPlugin makes the SAML authentication of `wppack/saml-security` availabl
 
 ### Packages
 
-```
-wppack/security          ← Authentication foundation (AuthenticationManager, AuthenticatorInterface)
-    ↑
-wppack/saml-security     ← SAML 2.0 implementation (SamlAuthenticator, SamlEntryPoint, ...)
-    ↑
-wppack/saml-login-plugin ← WordPress integration (DI, routing, settings)
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart BT
+    n1["<b>wppack/saml-login-plugin</b><br/>WordPress integration (DI, routing, settings)"]
+    n2["<b>wppack/saml-security</b><br/>SAML 2.0 implementation (SamlAuthenticator, SamlEntryPoint, ...)"]
+    n1 --> n2
+    n3["<b>wppack/security</b><br/>Authentication foundation (AuthenticationManager, AuthenticatorInterface)"]
+    n2 --> n3
 ```
 
 ### Layers
@@ -52,55 +54,47 @@ The controllers of the endpoints (`SamlMetadataController`, `SamlAcsController`,
 
 #### SP-initiated SSO
 
-```
-┌─ Browser ──────────────────────────────────────┐
-│                                                │
-│  1. Open /wp-login.php                         │
-│     → With the login button (automatically if  │
-│       SSO-only), SamlEntryPoint redirects to   │
-│       the IdP SSO URL                          │
-│                                                │
-│  2. Authenticate at the IdP (username/password)│
-│                                                │
-│  3. The IdP POSTs a SAMLResponse to /saml/acs  │
-│     → SamlAcsController                        │
-│     → AuthenticationManager                    │
-│     → SamlAuthenticator::authenticate()        │
-│     → SamlUserResolver::resolveUser()          │
-│     → Start the session and redirect           │
-│                                                │
-└────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    actor B as Browser
+    participant W as WordPress
+    participant I as IdP
+
+    B->>W: Open /wp-login.php
+    W->>I: With the login button (automatically if SSO-only),<br/>SamlEntryPoint redirects to the IdP SSO URL
+    B->>I: Authenticate (username/password)
+    I->>W: POST a SAMLResponse to /saml/acs
+    W->>W: SamlAcsController → AuthenticationManager
+    W->>W: SamlAuthenticator::authenticate()
+    W->>W: SamlUserResolver::resolveUser()
+    W->>B: Start the session and redirect
 ```
 
 #### IdP-initiated SSO
 
-```
-┌─ Browser ──────────────────────────────────────┐
-│                                                │
-│  1. Click the WordPress app in the IdP portal  │
-│                                                │
-│  2. The IdP POSTs a SAMLResponse to /saml/acs  │
-│     → This Response does not log the user in:  │
-│       SP-initiated SSO is started instead      │
-│                                                │
-└────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    actor B as Browser
+    participant I as IdP
+    participant W as WordPress
+
+    B->>I: Click the WordPress app in the IdP portal
+    I->>W: POST a SAMLResponse to /saml/acs
+    Note over W: This Response does not log the user in
+    W->>I: Start SP-initiated SSO instead
 ```
 
 #### Single Logout (SLO)
 
-```
-┌─ IdP-initiated SLO ────────────────────────────┐
-│                                                │
-│  1. The IdP sends a SAMLRequest to /saml/slo   │
-│     with GET                                   │
-│     → SamlSloController                        │
-│     → receiveLogoutRequest() (checks issuer,   │
-│       signature and expiry; 400 on failure)    │
-│  2. Log out if the NameID is the current user's│
-│  3. Return a LogoutResponse to the IdP SLO URL │
-│     (home_url() without an SLO URL)            │
-│                                                │
-└────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    participant I as IdP
+    participant W as SamlSloController
+
+    I->>W: Send a SAMLRequest to /saml/slo with GET
+    W->>W: receiveLogoutRequest()<br/>Checks issuer, signature and expiry (400 on failure)
+    W->>W: Log out if the NameID is the current user's
+    W->>I: Return a LogoutResponse to the IdP SLO URL<br/>(home_url() without an SLO URL)
 ```
 
 In SP-initiated SLO, a LogoutRequest is sent to `SAML_IDP_SLO_URL` when a user who logged in with SAML logs out of WordPress. Without `SAML_IDP_SLO_URL`, the user is logged out of WordPress only.

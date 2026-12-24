@@ -17,43 +17,24 @@ WPPack は **コンポーネントライブラリ** です。フレームワー�
 (7 つの関心ドメイン + 汎用 Utility) に分けています。層構造ではなく、
 意味的なタグです。
 
-```
-┌───────────────────────────────────────────────────────────────────────┐
-│ 7. Admin (管理画面)                                                   │
-│    Admin, Setting, DashboardWidget, SiteHealth                        │
-├───────────────────────────────────────────────────────────────────────┤
-│ 6. Presentation (表示)                                                │
-│    Templating(+Twig), Asset, Theme, Widget, Translation,              │
-│    Escaper, Sanitizer, Mime                                           │
-├───────────────────────────────────────────────────────────────────────┤
-│ 5. HTTP (リクエスト・レスポンス)                                      │
-│    HttpFoundation, HttpClient, Routing, Rest, Ajax, Shortcode         │
-├───────────────────────────────────────────────────────────────────────┤
-│ 4. Identity & Security (認証・認可・セキュリティ)                     │
-│    User, Role, Security(+SAML/OAuth/Passkey), Nonce, Scim, Site       │
-├───────────────────────────────────────────────────────────────────────┤
-│ 3. Content (コンテンツ)                                               │
-│    PostType, Taxonomy, Comment, Media, NavigationMenu,                │
-│    Block, Feed, OEmbed                                                │
-├───────────────────────────────────────────────────────────────────────┤
-│ 2. Data (データ)                                                      │
-│    Database(+bridges), Option, Transient,                             │
-│    Cache(+bridges), Storage(+bridges), Query, DatabaseExport, Dsn     │
-├───────────────────────────────────────────────────────────────────────┤
-│ 1. Substrate (基盤)                                                   │
-│    1a Runtime      — Kernel, Handler, DI, Events, Hook,               │
-│                      Plugin, Console, Filesystem                      │
-│    1b Observability — Logger(+Monolog), Debug, Stopwatch,             │
-│                      Monitoring(+CloudWatch/Cloudflare)               │
-│    1c Async&Delivery — Messenger(+SQS), Scheduler(+EventBridge),      │
-│                      Mailer(+SES/Azure/SendGrid)                      │
-└───────────────────────────────────────────────────────────────────────┘
-
-           ┌─────────────────────────────────────────────┐
-           │ 8. Utility (汎用ユーティリティ)             │
-           │    Serializer, OptionsResolver, Wpress      │
-           └─────────────────────────────────────────────┘
-              (どのカテゴリからでも自由に利用される)
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    c7["<b>7. Admin（管理画面）</b><br/>Admin, Setting, DashboardWidget, SiteHealth"]
+    c6["<b>6. Presentation（表示）</b><br/>Templating (+Twig), Asset, Theme, Widget, Translation, Escaper, Sanitizer, Mime"]
+    c5["<b>5. HTTP（リクエスト・レスポンス）</b><br/>HttpFoundation, HttpClient, Routing, Rest, Ajax, Shortcode"]
+    c4["<b>4. Identity & Security（認証・認可・セキュリティ）</b><br/>User, Role, Security (+SAML/OAuth/Passkey), Nonce, Scim, Site"]
+    c3["<b>3. Content（コンテンツ）</b><br/>PostType, Taxonomy, Comment, Media, NavigationMenu, Block, Feed, OEmbed"]
+    c2["<b>2. Data（データ）</b><br/>Database (+bridges), Option, Transient, Cache (+bridges), Storage (+bridges), Query, DatabaseExport, Dsn"]
+    subgraph c1["<b>1. Substrate（基盤）</b>"]
+        direction TB
+        c1a["<b>1a Runtime</b><br/>Kernel, Handler, DI, Events, Hook, Plugin, Console, Filesystem"]
+        c1b["<b>1b Observability</b><br/>Logger (+Monolog), Debug, Stopwatch, Monitoring (+CloudWatch/Cloudflare)"]
+        c1c["<b>1c Async & Delivery</b><br/>Messenger (+SQS), Scheduler (+EventBridge), Mailer (+SES/Azure/SendGrid)"]
+    end
+    c8["<b>8. Utility（汎用ユーティリティ）</b><br/>Serializer, OptionsResolver, Wpress<br/>（どのカテゴリからでも自由に利用される）"]
+    c7 --- c6 --- c5 --- c4 --- c3 --- c2 --- c1
+    c1 ~~~ c8
 ```
 
 詳細な所属一覧は [コンポーネントカタログ](../components/README.md) を参照。

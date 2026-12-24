@@ -154,12 +154,13 @@ splitsh-lite はモノレポの特定ディレクトリを、独立した Git �
 3. **明示的依存**: `composer.json` の `require` に依存先を明記
 4. **最小依存**: 必要最小限のパッケージにのみ依存する
 
-```
-wppack/eventbridge-scheduler
-    ↓ requires
-wppack/scheduler
-    ↓ requires
-wppack/messenger
+```mermaid
+flowchart TB
+    n1["wppack/eventbridge-scheduler"]
+    n2["wppack/scheduler"]
+    n1 -->|"requires"| n2
+    n3["wppack/messenger"]
+    n2 -->|"requires"| n3
 ```
 
 ## 開発フロー

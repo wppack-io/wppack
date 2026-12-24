@@ -60,44 +60,48 @@ $mailer->send($email);
 
 ### Path 1: through wp_mail() (WordPress legacy compatibility)
 
-```
-wp_mail()
-  ↓
-Mailer::onWpMail()  ← replaces the global $phpmailer in the wp_mail filter
-  ↓
-WordPress configures PHPMailer (From, To, Body, Attachments...)
-  ↓
-WordPress applies filters such as wp_mail_from and wp_mail_content_type
-  ↓
-phpmailer_init action (fired by WordPress; other plugins can change the settings)
-  ↓
-PhpMailer::send() → preSend() → postSend()
-  ↓
-postSend() calls send() of the transport
-  ↓
-wp_mail_succeeded / wp_mail_failed
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    n1["wp_mail()"]
+    n2["Mailer::onWpMail()<br/>Replaces the global $phpmailer in the wp_mail filter"]
+    n1 --> n2
+    n3["WordPress configures PHPMailer<br/>(From, To, Body, Attachments...)"]
+    n2 --> n3
+    n4["WordPress applies filters such as<br/>wp_mail_from and wp_mail_content_type"]
+    n3 --> n4
+    n5["phpmailer_init action<br/>(fired by WordPress, other plugins can change the settings)"]
+    n4 --> n5
+    n6["PhpMailer::send() → preSend() → postSend()"]
+    n5 --> n6
+    n7["postSend() calls send() of the transport"]
+    n6 --> n7
+    n8["wp_mail_succeeded / wp_mail_failed"]
+    n7 --> n8
 ```
 
 The transport is already registered in PhpMailer, so `postSend()` calls `send()` of the transport directly. The `wp_mail()` calls of third-party plugins and existing themes go through the configured transport (such as SES) without changes.
 
 ### Path 2: sending directly with $mailer->send() (recommended)
 
-```
-$mailer->send($email)
-  ↓
-Clear the message state of PhpMailer (clearAllRecipients and so on)
-  ↓
-Configure PHPMailer from the content of the Email (populatePhpMailer)
-  ↓
-Apply the wp_mail_from / wp_mail_from_name filters
-  ↓
-Fire the phpmailer_init action (plugin compatibility)
-  ↓
-PhpMailer::send() → preSend() → postSend()
-  ↓
-postSend() calls send() of the transport
-  ↓
-wp_mail_succeeded / wp_mail_failed
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    n1["$mailer->send($email)"]
+    n2["Clear the message state of PhpMailer<br/>(clearAllRecipients and so on)"]
+    n1 --> n2
+    n3["Configure PHPMailer from the content of the Email<br/>(populatePhpMailer)"]
+    n2 --> n3
+    n4["Apply the wp_mail_from / wp_mail_from_name filters"]
+    n3 --> n4
+    n5["Fire the phpmailer_init action<br/>(plugin compatibility)"]
+    n4 --> n5
+    n6["PhpMailer::send() → preSend() → postSend()"]
+    n5 --> n6
+    n7["postSend() calls send() of the transport"]
+    n6 --> n7
+    n8["wp_mail_succeeded / wp_mail_failed"]
+    n7 --> n8
 ```
 
 Works on PHPMailer directly without calling `wp_mail()`. The transport is registered in PhpMailer by the constructor, so `postSend()` calls it automatically. The WordPress hooks from `phpmailer_init` on (`wp_mail_succeeded`, `wp_mail_failed`) are fired, which keeps logging plugins and the like compatible. If sending fails, a `TransportException` is thrown. If there is no From address or no recipient at all, an `InvalidArgumentException` is thrown before sending.

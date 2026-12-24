@@ -21,12 +21,14 @@ DebugPlugin is a thin wrapper of `wppack/debug`:
 
 ### Packages
 
-```
-wppack/debug            ← Debug foundation (DataCollector, Profiler, Toolbar, ErrorHandler, FatalErrorHandler, ExceptionHandler)
-    ↑
-wppack/logger           ← PSR-3 logger (log output of the error handlers)
-    ↑
-wppack/debug-plugin     ← WordPress integration (bootstrap, configuration, DI, drop-in management)
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart BT
+    n1["<b>wppack/debug-plugin</b><br/>WordPress integration (bootstrap, configuration, DI, drop-in management)"]
+    n2["<b>wppack/logger</b><br/>PSR-3 logger (log output of the error handlers)"]
+    n1 --> n2
+    n3["<b>wppack/debug</b><br/>Debug foundation (DataCollector, Profiler, Toolbar,<br/>ErrorHandler, FatalErrorHandler, ExceptionHandler)"]
+    n2 --> n3
 ```
 
 ### Layers

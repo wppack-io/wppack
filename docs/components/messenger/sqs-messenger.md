@@ -130,10 +130,15 @@ The handler uses SQS partial batch failures. Turn on `ReportBatchItemFailures` i
 
 `AddMultisiteStampMiddleware` adds a `MultisiteStamp` when a message is sent. `SqsEventHandler` reads this stamp when the message is received and switches the context with `switch_to_blog()`. Switching does not load the plugins of another site, so activate the plugin that does the work for the whole network or on the main site.
 
-```
-Sender:   dispatch() → AddMultisiteStampMiddleware → MultisiteStamp(blogId: 3)
-         ↓ SQS
-Receiver: SqsEventHandler → switch_to_blog(3) → dispatch() → handler → restore_current_blog()
+```mermaid
+flowchart LR
+    subgraph sender["Sender"]
+        s1["dispatch()"] --> s2["AddMultisiteStampMiddleware"] --> s3["MultisiteStamp(blogId: 3)"]
+    end
+    subgraph receiver["Receiver"]
+        r1["SqsEventHandler"] --> r2["switch_to_blog(3)"] --> r3["dispatch()"] --> r4["handler"] --> r5["restore_current_blog()"]
+    end
+    sender -->|"SQS"| receiver
 ```
 
 ## Environment variables and configuration
@@ -226,26 +231,19 @@ Lambda side (receive and delete):
 
 ## Architecture
 
-```
-┌─ WordPress ────────────────────────────────────────┐
-│  $messageBus->dispatch(new SendEmailMessage(...))  │
-│  ↓ SendMessageMiddleware                           │
-│  SqsTransport::send()                              │
-└────────────────────┬───────────────────────────────┘
-                     ↓ SQS SendMessage
-┌─ Amazon SQS ───────────────────────────────────────┐
-│  Message queue                                     │
-└────────────────────┬───────────────────────────────┘
-                     ↓ Lambda trigger
-┌─ Lambda (Bref) ────────────────────────────────────┐
-│  SqsEventHandler                                   │
-│  ├── Bootstrap WordPress (first time only)         │
-│  ├── Deserialize the message                       │
-│  ├── Switch sites on multisite                     │
-│  └── MessageBus::dispatch() → run handlers         │
-│  ↓                                                 │
-│  batchItemFailures response                        │
-└────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph wp["WordPress"]
+        dispatch["$messageBus->dispatch(new SendEmailMessage(...))"] -->|"SendMessageMiddleware"| send["SqsTransport::send()"]
+    end
+    subgraph sqs["Amazon SQS"]
+        queue["Message queue"]
+    end
+    subgraph lambda["Lambda (Bref): SqsEventHandler"]
+        boot["Bootstrap WordPress (first time only)"] --> decode["Deserialize the message"] --> blog["Switch sites on multisite"] --> run["MessageBus::dispatch() → run handlers"] --> response["batchItemFailures response"]
+    end
+    send -->|"SQS SendMessage"| queue
+    queue -->|"Lambda trigger"| boot
 ```
 
 ## Quick start

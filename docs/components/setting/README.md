@@ -200,10 +200,11 @@ When you pass a string, the array in the fourth argument becomes the `$context` 
 
 When the form is submitted, the input is processed in two stages.
 
-```
-Form submission → sanitizeCallback()
-  ├─ 1. sanitize (override sanitize() / type conversion and normalization)
-  └─ 2. validate (validate() + ValidationContext / error reporting)
+```mermaid
+flowchart LR
+    form["Form submission"] --> callback["sanitizeCallback()"]
+    callback --> sanitize["sanitize<br/>(override sanitize() /<br/>type conversion and normalization)"]
+    sanitize --> validate["validate<br/>(validate() + ValidationContext /<br/>error reporting)"]
 ```
 
 #### 1. sanitize

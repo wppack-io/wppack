@@ -100,13 +100,20 @@ Media コンポーネント（WordPress 統合）
 
 #### ブラウザ直接アップロード（同期）
 
-```
-Browser (s3-upload.js)
-  → REST API (PreSignedUrlController) → 署名付き POST フォーム取得
-  → Direct POST to S3（S3 がポリシーを検証）
-  → REST API (RegisterAttachmentController) → 同期 attachment 登録
-      （マルウェアスキャン有効時はスキャン完了まで 202 → 再試行）
-  → wp_prepare_attachment_for_js() レスポンス → メディアモーダル更新
+```mermaid
+sequenceDiagram
+    participant B as ブラウザ<br/>(s3-upload.js)
+    participant W as REST API
+    participant S as Amazon S3
+
+    B->>W: PreSignedUrlController
+    W-->>B: 署名付き POST フォーム
+    B->>S: Direct POST（S3 がポリシーを検証）
+    B->>W: RegisterAttachmentController
+    W->>W: 同期 attachment 登録
+    Note over B,W: マルウェアスキャン有効時は<br/>スキャン完了まで 202 → 再試行
+    W-->>B: wp_prepare_attachment_for_js() レスポンス
+    B->>B: メディアモーダル更新
 ```
 
 `s3-upload.js` は `wp.Uploader.prototype.init` をラップし、WordPress 標準のアップロードフローをインターセプトします。アップロードチェーンは以下の順序で実行されます:
@@ -119,22 +126,22 @@ Browser (s3-upload.js)
 
 #### S3 イベント経由の登録
 
-```
-S3 Event Notification
-  → Amazon SQS → 利用側のコンシューマー（Lambda など）
-  → S3EventNormalizer::normalize() → MessageBus::dispatch()
-  → S3ObjectCreatedHandler → AttachmentRegistrar.register()
-    → リサイズ画像の判定（スキップ）
-    → サイトの存在確認（ないサイトのキーはスキップ）
-    → マルチサイト対応 (switch_to_blog)
-    → 既存 attachment の重複検出（冪等）
-    → wp_insert_attachment()
-    → GenerateThumbnailsMessage をディスパッチ
-
-GenerateThumbnailsHandler
-  → get_attached_file() → stream wrapper 経由
-  → WordPress の画像エディタでサムネイル生成
-  → wp_update_attachment_metadata()
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    event["S3 Event Notification"] --> sqs["Amazon SQS"]
+    sqs --> consumer["利用側のコンシューマー（Lambda など）"]
+    consumer --> normalizer["S3EventNormalizer::normalize()"] --> bus["MessageBus::dispatch()"] --> handler["S3ObjectCreatedHandler"]
+    subgraph registrar["AttachmentRegistrar::register()"]
+        r1["リサイズ画像の判定（スキップ）"] --> r2["サイトの存在確認<br/>（ないサイトのキーはスキップ）"]
+        r2 --> r3["マルチサイト対応（switch_to_blog）"] --> r4["既存 attachment の重複検出（冪等）"]
+        r4 --> r5["wp_insert_attachment()"]
+    end
+    handler --> r1
+    subgraph thumbs["GenerateThumbnailsHandler"]
+        t1["get_attached_file()<br/>（stream wrapper 経由）"] --> t2["WordPress の画像エディタでサムネイル生成"] --> t3["wp_update_attachment_metadata()"]
+    end
+    r5 -->|"GenerateThumbnailsMessage をディスパッチ"| t1
 ```
 
 このプラグインには SQS を読み取る処理は含まれません。`wppack/sqs-messenger` の `SqsEventHandler` が扱えるのは `SqsTransport` が送った形式のメッセージだけで、S3 の通知をそのまま渡しても処理できません。Lambda などのコンシューマーで WordPress を読み込み、通知を `S3EventNormalizer` でメッセージに変えてからディスパッチしてください:
@@ -170,21 +177,12 @@ S3 の通知にはプレフィックスとしてアップロードパス（例: 
 
 ### ファイルアクセスフロー
 
-```
-WordPress コア / プラグイン
-    │
-    ├─ get_attached_file($id)
-    │     → Media: AttachmentSubscriber
-    │     → s3://bucket/2024/01/photo.jpg
-    │
-    ├─ file_exists() / file_get_contents() / fopen()
-    │     → Storage: StorageStreamWrapper (s3:// プロトコル、ルート名はバケット名)
-    │     → Storage: S3StorageAdapter（アップロードパスを付ける）
-    │     → Amazon S3（キー: uploads/2024/01/photo.jpg）
-    │
-    └─ wp_get_attachment_url($id)
-          → Media: AttachmentSubscriber
-          → https://cdn.example.com/uploads/2024/01/photo.jpg
+```mermaid
+flowchart LR
+    core["WordPress コア / プラグイン"]
+    core --> file["get_attached_file($id)"] --> sub1["Media: AttachmentSubscriber"] --> path["s3://bucket/2024/01/photo.jpg"]
+    core --> read["file_exists()<br/>file_get_contents()<br/>fopen()"] --> wrapper["Storage: StorageStreamWrapper<br/>（s3:// プロトコル、<br/>ルート名はバケット名）"] --> adapter["Storage: S3StorageAdapter<br/>（アップロードパスを付ける）"] --> s3[("Amazon S3<br/>キー: uploads/2024/01/photo.jpg")]
+    core --> url["wp_get_attachment_url($id)"] --> sub2["Media: AttachmentSubscriber"] --> cdn["https://cdn.example.com/uploads/2024/01/photo.jpg"]
 ```
 
 ## 依存パッケージ
@@ -647,15 +645,17 @@ Media コンポーネントには `MigrateCommand`（`media:migrate-storage`）�
 
 ### 登録の経路
 
-```
-Browser → S3 (POST) ─┬─ RegisterAttachmentController
-                     │     → MalwareScanGuard: pending → 202（再試行）/ clean → 登録 / infected → 隔離・削除
-                     │
-                     ├─ S3 Event Notification → S3ObjectCreatedHandler
-                     │     → MalwareScanGuard: clean でなければ何もしない（通常はまだ pending）
-                     │
-                     └─ GuardDuty → EventBridge → SQS → MalwareScanResultHandler
-                           → MalwareScanGuard: clean → 登録 / infected → 隔離・削除
+```mermaid
+flowchart LR
+    browser["ブラウザ"] -->|"POST"| s3[("S3")]
+    s3 --> register["RegisterAttachmentController"] --> guard1{"MalwareScanGuard"}
+    guard1 -->|"pending"| retry["202（再試行）"]
+    guard1 -->|"clean"| ok1["登録"]
+    guard1 -->|"infected"| bad1["隔離・削除"]
+    s3 --> event["S3 Event Notification"] --> created["S3ObjectCreatedHandler"] --> guard2["MalwareScanGuard<br/>clean でなければ何もしない<br/>（通常はまだ pending）"]
+    s3 --> duty["GuardDuty"] --> eb["EventBridge"] --> sqs["SQS"] --> result["MalwareScanResultHandler"] --> guard3{"MalwareScanGuard"}
+    guard3 -->|"clean"| ok3["登録"]
+    guard3 -->|"infected"| bad3["隔離・削除"]
 ```
 
 いずれの経路も `AttachmentRegistrar` が冪等なので、同じオブジェクトが複数回処理されても attachment は 1 件です。ブラウザがスキャン完了前に閉じられても、スキャン結果イベントの経路で登録されます。

@@ -141,31 +141,28 @@ $exporter->exportToFile('/path/to/sp-metadata.xml');
 
 ### SP-initiated SSO
 
-```
-[User clicks the login button]
-    ↓
-SamlEntryPoint::start()
-    ↓ store the ID of the AuthnRequest and the hash of the browser's cookie
-    ↓ send an AuthnRequest to the IdP (HTTP-Redirect)
-[User authenticates at the IdP]
-    ↓ POST the SAMLResponse to the ACS URL
-SamlAuthenticator::supports() → true
-    ↓
-SamlAuthenticator::authenticate()
-    ↓ validate signature, destination, Issuer, expiry, Audience, InResponseTo and replay
-    ↓ dispatch SamlResponseReceivedEvent
-returns a SelfValidatingPassport
-    ↓
-SamlAuthenticator::createToken()
-    ↓ resolve the user with SamlUserResolver
-    ↓
-SamlAuthenticator::onAuthenticationSuccess()
-    ↓ save the NameID and SessionIndex for SLO
-    ↓ return a RedirectResponse to RelayState (same origin only)
-AuthenticationManager
-    ↓ clear the existing session with wp_clear_auth_cookie()
-    ↓ establish the session with wp_set_auth_cookie(), fire wp_login
-    ↓ send the redirect
+```mermaid
+sequenceDiagram
+    actor B as Browser
+    participant E as SamlEntryPoint
+    participant I as IdP
+    participant S as SamlAuthenticator
+    participant A as AuthenticationManager
+
+    B->>E: Click the login button<br/>start()
+    E->>E: Store the ID of the AuthnRequest and<br/>the hash of the browser's cookie
+    E->>I: AuthnRequest (HTTP-Redirect)
+    B->>I: Authenticate at the IdP
+    I->>S: POST the SAMLResponse to the ACS URL<br/>supports() → true
+    Note over S: authenticate()
+    S->>S: Validate signature, destination, Issuer, expiry,<br/>Audience, InResponseTo and replay
+    S->>S: Dispatch SamlResponseReceivedEvent,<br/>return a SelfValidatingPassport
+    S->>S: createToken()<br/>Resolve the user with SamlUserResolver
+    S->>S: onAuthenticationSuccess()<br/>Save the NameID and SessionIndex for SLO
+    S->>A: RedirectResponse to RelayState (same origin only)
+    A->>A: Clear the existing session with wp_clear_auth_cookie()
+    A->>A: Establish the session with wp_set_auth_cookie(), fire wp_login
+    A->>B: Send the redirect
 ```
 
 ### IdP-initiated SSO
@@ -610,35 +607,39 @@ $authenticator = new SamlAuthenticator(
 
 ### Authentication flow diagram
 
-```
-[User clicks login on sub.example.com/wp-login.php]
-    ↓
-SamlEntryPoint::start(returnTo: 'https://sub.example.com/wp-admin/')
-    ↓ RelayState = 'https://sub.example.com/wp-admin/'
-[Authentication at the IdP]
-    ↓ POST the SAMLResponse to main.example.com/saml/acs
-SamlAuthenticator (main.example.com)
-    ↓ CrossSiteRedirector::needsRedirect() → true
-    ↓ POST again to sub.example.com/saml/acs with an auto-submit form
-SamlAuthenticator (sub.example.com)
-    ↓ normal authentication flow (the browser's cookie is checked on this site)
-    ↓ AuthenticationManager establishes the session with wp_set_auth_cookie()
-    ↓ redirect to sub.example.com/wp-admin/
+```mermaid
+sequenceDiagram
+    actor B as Browser
+    participant S as sub.example.com
+    participant I as IdP
+    participant M as main.example.com
+
+    B->>S: Click login on /wp-login.php
+    S->>I: SamlEntryPoint::start(returnTo: 'https://sub.example.com/wp-admin/')<br/>RelayState = 'https://sub.example.com/wp-admin/'
+    B->>I: Authenticate
+    I->>M: POST the SAMLResponse to /saml/acs
+    M->>M: SamlAuthenticator<br/>CrossSiteRedirector::needsRedirect() → true
+    M->>S: POST again to sub.example.com/saml/acs<br/>with an auto-submit form
+    S->>S: SamlAuthenticator<br/>Normal authentication flow<br/>(the browser's cookie is checked on this site)
+    S->>S: AuthenticationManager establishes the session<br/>with wp_set_auth_cookie()
+    S->>B: Redirect to sub.example.com/wp-admin/
 ```
 
 ### SLO flow diagram (multisite)
 
-```
-[User logs out on sub.example.com]
-    ↓
-SamlLogoutListener::onLogout()
-    ↓ returnTo = home_url() = 'https://sub.example.com'
-    ↓ send a LogoutRequest to the IdP (RelayState = returnTo)
-[IdP returns a LogoutResponse]
-    ↓ main.example.com/saml/slo?SAMLResponse=...&RelayState=https://sub.example.com
-SamlSloController
-    ↓ resolvePostLogoutRedirect() → the host of RelayState is registered in the multisite
-    ↓ redirect to https://sub.example.com
+```mermaid
+sequenceDiagram
+    actor B as Browser
+    participant S as sub.example.com
+    participant I as IdP
+    participant M as main.example.com
+
+    B->>S: Log out
+    S->>S: SamlLogoutListener::onLogout()<br/>returnTo = home_url() = 'https://sub.example.com'
+    S->>I: LogoutRequest (RelayState = returnTo)
+    I->>M: LogoutResponse<br/>/saml/slo?SAMLResponse=...&RelayState=https://sub.example.com
+    M->>M: SamlSloController::resolvePostLogoutRedirect()<br/>The host of RelayState is registered in the multisite
+    M->>B: Redirect to https://sub.example.com
 ```
 
 `CrossSiteRedirector` allows a host in these ways:

@@ -229,8 +229,15 @@ public function register(ContainerBuilder $builder): void
 
 `ContainerConfigurator::load()` は内部的に `ServiceDiscovery` を使い、指定ディレクトリを再帰スキャンして**すべての具象クラス**を自動登録します。抽象クラス・インターフェース・`#[Exclude]` 付きクラスと、`exclude()` のパターンに一致するファイルは除外されます。
 
-```
-config/services.php → ContainerConfigurator::load() → ServiceDiscovery::discover() → 全具象クラスを登録
+```mermaid
+flowchart LR
+    n1["config/services.php"]
+    n2["ContainerConfigurator::load()"]
+    n1 --> n2
+    n3["ServiceDiscovery::discover()"]
+    n2 --> n3
+    n4["全具象クラスを登録"]
+    n3 --> n4
 ```
 
 特別なアトリビュートを付与しなくても、`src/` 配下のクラスは自動的にサービスとして登録されます。
@@ -529,8 +536,17 @@ EventDispatcher のリスナー登録は以下の流れで自動処理されま�
 3. コンパイル時に、検出したリスナーの登録呼び出しを `EventDispatcher` のサービス定義に追加
 4. `boot()` で `$container->get(EventDispatcher::class)` を呼ぶと `EventDispatcher` が生成され、リスナーが WordPress の `$wp_filter` に登録される
 
-```
-ServiceDiscovery → ContainerBuilder → RegisterEventListenersPass → EventDispatcher → WordPress ($wp_filter)
+```mermaid
+flowchart LR
+    n1["ServiceDiscovery"]
+    n2["ContainerBuilder"]
+    n1 --> n2
+    n3["RegisterEventListenersPass"]
+    n2 --> n3
+    n4["EventDispatcher"]
+    n3 --> n4
+    n5["WordPress ($wp_filter)"]
+    n4 --> n5
 ```
 
 `RegisterEventListenersPass` は `#[AsEventListener]` アトリビュートまたは `EventSubscriberInterface` を実装したサービスを自動検出するため、リスナーを個別に登録する必要はありません。ただし、`EventDispatcher` を一度も取得しないとリスナーは登録されません。

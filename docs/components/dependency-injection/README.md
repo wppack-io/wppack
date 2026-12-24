@@ -92,15 +92,15 @@ The whole WordPress application uses **one container**. Its lifecycle has three 
 
 ### Relation to the WordPress hook order
 
-```
-WordPress core loads        $wpdb etc. are available
-MU plugins load             ─┐
-each plugin file runs       │ register phase
-plugins_loaded              │ Kernel initialization & plugin/theme registration
-theme functions.php runs    │
-after_setup_theme          ─┘
-init                        ← compile() → Container is final
-wp_loaded and later         run phase (boot has run)
+```mermaid
+flowchart TB
+    core["WordPress core loads<br/>($wpdb etc. are available)"]
+    subgraph register["Register phase: Kernel initialization & plugin/theme registration"]
+        mu["MU plugins load"] --> plugins["Each plugin file runs"] --> loaded["plugins_loaded"] --> theme["Theme functions.php runs"] --> after["after_setup_theme"]
+    end
+    init["init<br/>compile() → Container is final"]
+    run["wp_loaded and later<br/>Run phase (boot has run)"]
+    core --> register --> init --> run
 ```
 
 ### Managed by the Kernel

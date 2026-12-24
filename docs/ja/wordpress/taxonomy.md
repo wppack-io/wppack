@@ -175,15 +175,12 @@ final class WP_Taxonomy {
 
 ### テーブル間のリレーション
 
-```
-wp_posts
-  ↓ object_id
-wp_term_relationships (ジャンクション)
-  ↓ term_taxonomy_id
-wp_term_taxonomy
-  ↓ term_id
-wp_terms
-  ← wp_termmeta (term_id)
+```mermaid
+flowchart TB
+    posts["wp_posts"] -->|"object_id"| rel["wp_term_relationships<br/>（ジャンクション）"]
+    rel -->|"term_taxonomy_id"| tax["wp_term_taxonomy"]
+    tax -->|"term_id"| terms["wp_terms"]
+    meta["wp_termmeta"] -->|"term_id"| terms
 ```
 
 投稿とタームの関係は `wp_term_relationships` を介した多対多リレーションです。`wp_term_taxonomy` はタームをタクソノミーに紐付け、同一のターム名（`wp_terms`）が異なるタクソノミーで使用される場合にそれぞれ独立したレコードを持ちます。

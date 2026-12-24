@@ -59,47 +59,44 @@ src/Plugin/PasskeyLoginPlugin/
 
 #### Passkey registration (attestation)
 
-```
-┌─ Browser (profile screen) ───────────────────────────┐
-│                                                      │
-│  1. Click the "Add Passkey" button                   │
-│     → POST /wppack/v1/passkey/register/options       │
-│     → CeremonyManager::createRegistrationOptions()   │
-│     → Store the challenge in a transient             │
-│                                                      │
-│  2. navigator.credentials.create() calls the         │
-│     authenticator                                    │
-│     → Verify the user by fingerprint/Face ID/PIN     │
-│                                                      │
-│  3. Send the attestation response to the server      │
-│     → POST /wppack/v1/passkey/register/verify        │
-│     → RegistrationController::verify()               │
-│     → Verify, then CredentialRepository::save()      │
-│                                                      │
-└──────────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    participant A as Authenticator
+    actor B as Browser
+    participant W as WordPress
+
+    B->>B: Click the "Add Passkey" button<br/>(profile screen)
+    B->>W: POST /wppack/v1/passkey/register/options
+    W->>W: CeremonyManager::createRegistrationOptions()
+    W->>W: Store the challenge in a transient
+    W-->>B: Options
+    B->>A: navigator.credentials.create()
+    A->>A: Verify the user by fingerprint/Face ID/PIN
+    A-->>B: Attestation response
+    B->>W: POST /wppack/v1/passkey/register/verify
+    W->>W: RegistrationController::verify()
+    W->>W: Verify, then CredentialRepository::save()
 ```
 
 #### Passkey authentication (assertion)
 
-```
-┌─ Browser (login page) ───────────────────────────────┐
-│                                                      │
-│  1. Click the "Log in with Passkey" button, or pick  │
-│     a passkey from the autofill (Conditional UI)     │
-│     → POST /wppack/v1/passkey/authenticate/options   │
-│     → CeremonyManager::createAuthenticationOptions() │
-│     → Store the challenge in a transient             │
-│                                                      │
-│  2. navigator.credentials.get() calls the            │
-│     authenticator                                    │
-│     → Verify the user by fingerprint/Face ID/PIN     │
-│                                                      │
-│  3. Send the assertion response to the server        │
-│     → POST /wppack/v1/passkey/authenticate/verify    │
-│     → AuthenticationController::verify()             │
-│     → Verify signature → start session → redirect    │
-│                                                      │
-└──────────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    participant A as Authenticator
+    actor B as Browser
+    participant W as WordPress
+
+    B->>B: Click the "Log in with Passkey" button, or pick<br/>a passkey from the autofill (Conditional UI)
+    B->>W: POST /wppack/v1/passkey/authenticate/options
+    W->>W: CeremonyManager::createAuthenticationOptions()
+    W->>W: Store the challenge in a transient
+    W-->>B: Options
+    B->>A: navigator.credentials.get()
+    A->>A: Verify the user by fingerprint/Face ID/PIN
+    A-->>B: Assertion response
+    B->>W: POST /wppack/v1/passkey/authenticate/verify
+    W->>W: AuthenticationController::verify()
+    W->>B: Verify signature → start session → redirect
 ```
 
 ## Dependencies

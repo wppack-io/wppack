@@ -11,26 +11,13 @@ WordPress のメディアアップロード（`wp-content/uploads/`）をオブ�
 
 Media Storage 連携は、WordPress のアップロードフローを以下のように書き換えます:
 
-```
-WordPress コアのアップロード処理
-    │
-    ├─ upload_dir フィルタ
-    │     → UploadDirSubscriber
-    │     → path/basedir を stream wrapper パスに書き換え
-    │     → 例: s3://my-bucket/2024/01
-    │
-    ├─ file_put_contents() / fopen() + fwrite()
-    │     → StorageStreamWrapper (s3:// プロトコル、ルート名はバケット名)
-    │     → StorageAdapterInterface（キー: 2024/01/photo.jpg）
-    │     → オブジェクトストレージ
-    │
-    ├─ wp_get_attachment_url()
-    │     → AttachmentSubscriber
-    │     → CDN URL または publicUrl() に変換
-    │
-    └─ wp_generate_attachment_metadata()
-          → WordPress の GD / Imagick エディタ
-          → 元画像をストレージから読み、サムネイルをストレージに書き込む
+```mermaid
+flowchart LR
+    core["WordPress コアの<br/>アップロード処理"]
+    core --> dir["upload_dir フィルタ"] --> dirsub["UploadDirSubscriber"] --> path["path/basedir を stream wrapper<br/>パスに書き換え<br/>例: s3://my-bucket/2024/01"]
+    core --> write["file_put_contents()<br/>fopen() + fwrite()"] --> wrapper["StorageStreamWrapper<br/>（s3:// プロトコル、ルート名はバケット名）"] --> adapter["StorageAdapterInterface<br/>（キー: 2024/01/photo.jpg）"] --> storage[("オブジェクトストレージ")]
+    core --> url["wp_get_attachment_url()"] --> attsub["AttachmentSubscriber"] --> cdn["CDN URL または<br/>publicUrl() に変換"]
+    core --> meta["wp_generate_attachment_metadata()"] --> editor["WordPress の GD / Imagick エディタ"] -->|"元画像を読み、サムネイルを書き込む"| storage
 ```
 
 ## Subscriber 群

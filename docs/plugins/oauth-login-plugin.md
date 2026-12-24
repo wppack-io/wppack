@@ -19,12 +19,14 @@ OAuthLoginPlugin makes the OAuth/OIDC authentication of `wppack/oauth-security` 
 
 ### Packages
 
-```
-wppack/security            ← Authentication foundation (AuthenticationManager, AuthenticatorInterface)
-    ^
-wppack/oauth-security      ← OAuth 2.0 / OIDC implementation (OAuthAuthenticator, OAuthEntryPoint, ...)
-    ^
-wppack/oauth-login-plugin  ← WordPress integration (DI, routing, settings)
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart BT
+    n1["<b>wppack/oauth-login-plugin</b><br/>WordPress integration (DI, routing, settings)"]
+    n2["<b>wppack/oauth-security</b><br/>OAuth 2.0 / OIDC implementation (OAuthAuthenticator, OAuthEntryPoint, ...)"]
+    n1 --> n2
+    n3["<b>wppack/security</b><br/>Authentication foundation (AuthenticationManager, AuthenticatorInterface)"]
+    n2 --> n3
 ```
 
 ### Layers
@@ -53,52 +55,44 @@ The controllers of the endpoints (`OAuthAuthorizeController`, `OAuthCallbackCont
 
 #### SP-initiated OAuth (Authorization Code Flow with PKCE)
 
-```
-┌─ Browser ──────────────────────────────────────────────────┐
-│                                                            │
-│  1. Open /wp-login.php                                     │
-│     → OAuthLoginForm shows the OAuth login buttons         │
-│     (SSO-only with one provider: redirects directly)       │
-│                                                            │
-│  2. Click the "Login with Google" button                   │
-│     → /oauth/google/authorize                              │
-│     → OAuthAuthorizeController                             │
-│     → OAuthEntryPoint creates state + PKCE code_verifier   │
-│     → Redirect to the IdP's Authorization Endpoint         │
-│                                                            │
-│  3. Authenticate at the IdP (username/password, MFA, etc.) │
-│                                                            │
-│  4. The IdP returns an authorization code to               │
-│     /oauth/google/callback                                 │
-│     → OAuthCallbackController                              │
-│     → AuthenticationManager → OAuthAuthenticator           │
-│     → TokenExchanger exchanges the code for tokens         │
-│     → Validate the ID token / fetch UserInfo               │
-│     → OAuthUserResolver resolves the user                  │
-│     → Start the session and redirect                       │
-│                                                            │
-└────────────────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    actor B as Browser
+    participant W as WordPress
+    participant I as IdP
+
+    B->>W: Open /wp-login.php
+    W->>B: OAuthLoginForm shows the OAuth login buttons<br/>(SSO-only with one provider: redirects directly)
+    B->>W: Click the "Login with Google" button<br/>/oauth/google/authorize
+    W->>W: OAuthAuthorizeController<br/>OAuthEntryPoint creates state + PKCE code_verifier
+    W->>B: Redirect to the IdP's Authorization Endpoint
+    B->>I: Authenticate (username/password, MFA, etc.)
+    I->>W: Return an authorization code to /oauth/google/callback
+    W->>W: OAuthCallbackController<br/>AuthenticationManager → OAuthAuthenticator
+    W->>I: TokenExchanger exchanges the code for tokens
+    W->>W: Validate the ID token / fetch UserInfo
+    W->>W: OAuthUserResolver resolves the user
+    W->>B: Start the session and redirect
 ```
 
 #### Cross-site authentication on a multisite
 
-```
-┌─ Multisite ──────────────────────────────────────────────────────┐
-│                                                                  │
-│  1. Click a login button on a subsite (blog2.example.com)        │
-│     → /oauth/google/authorize → redirect to the IdP              │
-│                                                                  │
-│  2. The IdP calls back /oauth/google/callback on the main site   │
-│     (redirect_uri is always built from the main site's URL)      │
-│                                                                  │
-│  3. The main site exchanges the token and resolves the user      │
-│     → CrossSiteRedirector creates a one-time token               │
-│     → POST redirect to /oauth/google/verify on the subsite       │
-│                                                                  │
-│  4. OAuthVerifyController on the subsite verifies the token      │
-│     → Start the session and redirect to the original page        │
-│                                                                  │
-└──────────────────────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    actor B as Browser
+    participant S as Subsite<br/>(blog2.example.com)
+    participant I as IdP
+    participant M as Main site
+
+    B->>S: Click a login button<br/>/oauth/google/authorize
+    S->>I: Redirect to the IdP
+    I->>M: /oauth/google/callback
+    Note over I,M: redirect_uri is always built from<br/>the main site's URL
+    M->>M: Exchange the token and resolve the user
+    M->>M: CrossSiteRedirector creates a one-time token
+    M->>S: POST redirect to /oauth/google/verify
+    S->>S: OAuthVerifyController verifies the token
+    S->>B: Start the session and redirect to the original page
 ```
 
 ## Dependencies

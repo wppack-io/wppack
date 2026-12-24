@@ -344,58 +344,59 @@ $types = ProviderRegistry::types(); // ['amazon', 'apple', ...]
 
 ### シングルサイト
 
-```
-[ユーザーがログインボタンをクリック]
-    ↓
-OAuthEntryPoint::start()
-    ↓ state, nonce, PKCE code_verifier 生成 → サイトトランジェントに保存
-    ↓ ブラウザにバインディング Cookie を発行し、そのハッシュを state と一緒に保存
-    ↓ IdP の authorization endpoint にリダイレクト
-[IdP でユーザー認証]
-    ↓ ?code=xxx&state=yyy で callback URL にリダイレクト（form_post なら POST）
-OAuthAuthenticator::supports() → true（GET / POST + code + state）
-    ↓
-OAuthAuthenticator::authenticate()
-    ↓ state 検証（サイトトランジェントから取得、ワンタイム）
-    ↓ バインディング Cookie が state のハッシュと一致するか検証（ログイン CSRF 対策）
-    ↓ code → token 交換（TokenExchanger）
-    ↓ ID Token 検証（IdTokenValidator + JwksProvider）
-    ↓ OAuthResponseReceivedEvent ディスパッチ
-SelfValidatingPassport を返却
-    ↓
-OAuthAuthenticator::createToken()
-    ↓ OAuthUserResolver でユーザー解決
-    ↓
-OAuthAuthenticator::onAuthenticationSuccess()
-    ↓ state に保存した returnTo への RedirectResponse を返す
-AuthenticationManager
-    ↓ wp_clear_auth_cookie() で既存セッションクリア
-    ↓ wp_set_auth_cookie() でセッション確立、wp_login を発火
-    ↓ リダイレクトを送信
+```mermaid
+sequenceDiagram
+    actor B as ブラウザ
+    participant E as OAuthEntryPoint
+    participant I as IdP
+    participant O as OAuthAuthenticator
+    participant A as AuthenticationManager
+
+    B->>E: ログインボタンをクリック<br/>start()
+    E->>E: state, nonce, PKCE code_verifier を生成し<br/>サイトトランジェントに保存
+    E->>B: バインディング Cookie を発行し、そのハッシュを state と一緒に保存<br/>authorization endpoint にリダイレクト
+    B->>I: IdP でユーザー認証
+    I->>B: ?code=xxx&state=yyy で callback URL に<br/>リダイレクト（form_post なら POST）
+    B->>O: supports() → true (GET / POST + code + state)
+    Note over O: authenticate()
+    O->>O: state 検証（サイトトランジェントから取得、ワンタイム）
+    O->>O: バインディング Cookie が state のハッシュと一致するか検証<br/>（ログイン CSRF 対策）
+    O->>I: code → token 交換（TokenExchanger）
+    O->>O: ID Token 検証（IdTokenValidator + JwksProvider）
+    O->>O: OAuthResponseReceivedEvent をディスパッチし<br/>SelfValidatingPassport を返却
+    O->>O: createToken()<br/>OAuthUserResolver でユーザー解決
+    O->>A: onAuthenticationSuccess()<br/>state に保存した returnTo への RedirectResponse
+    A->>A: wp_clear_auth_cookie() で既存セッションクリア
+    A->>A: wp_set_auth_cookie() でセッション確立、wp_login を発火
+    A->>B: リダイレクトを送信
 ```
 
 token endpoint・JWKS・ID トークン・UserInfo・クロスサイトリダイレクトの実行時エラーは、致命的エラーではなく認証失敗（`AuthenticationException`）として扱います。
 
 ### マルチサイト（クロスサイト SSO）
 
-```
-[ユーザーが sub.example.com でログインクリック]
-    ↓
-OAuthEntryPoint::start(returnTo: 'https://sub.example.com/wp-admin/')
-    ↓ state に returnTo とバインディング Cookie のハッシュを保存（ネットワーク共有のサイトトランジェント）
-    ↓ IdP にリダイレクト（callback URL = main.example.com/oauth/callback）
-[IdP で認証]
-    ↓ main.example.com でコールバック受信
-OAuthAuthenticator::authenticate()
-    ↓ 通常の認証フロー実行
-    ↓ CrossSiteRedirector::needsRedirect(returnTo) → true
-    ↓ ワンタイムトークン生成（HMAC 署名 + サイトトランジェント保存、バインディングのハッシュ付き）
-    ↓ auto-submit フォームで sub.example.com/oauth/verify に POST
-OAuthAuthenticator（sub.example.com）
-    ↓ supports() → true（POST + _wppack_oauth_token）
-    ↓ トークン検証 + sub.example.com のバインディング Cookie を照合 → user 取得
-    ↓ AuthenticationManager が wp_set_auth_cookie() でセッション確立
-    ↓ returnTo にリダイレクト
+```mermaid
+sequenceDiagram
+    actor B as ブラウザ
+    participant S as sub.example.com
+    participant I as IdP
+    participant M as main.example.com
+
+    B->>S: ログインクリック
+    S->>S: OAuthEntryPoint::start(returnTo: 'https://sub.example.com/wp-admin/')<br/>state に returnTo とバインディング Cookie のハッシュを保存<br/>（ネットワーク共有のサイトトランジェント）
+    S->>B: IdP にリダイレクト<br/>（callback URL = main.example.com/oauth/callback）
+    B->>I: 認証
+    I->>M: コールバック
+    Note over M: OAuthAuthenticator::authenticate()
+    M->>M: 通常の認証フロー実行
+    M->>M: CrossSiteRedirector::needsRedirect(returnTo) → true
+    M->>M: ワンタイムトークン生成<br/>（HMAC 署名 + サイトトランジェント保存、バインディングのハッシュ付き）
+    M->>S: auto-submit フォームで<br/>sub.example.com/oauth/verify に POST
+    Note over S: OAuthAuthenticator
+    S->>S: supports() → true (POST + _wppack_oauth_token)
+    S->>S: トークン検証 + sub.example.com の<br/>バインディング Cookie を照合 → user 取得
+    S->>S: AuthenticationManager が<br/>wp_set_auth_cookie() でセッション確立
+    S->>B: returnTo にリダイレクト
 ```
 
 ## コンポーネント

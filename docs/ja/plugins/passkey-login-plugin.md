@@ -59,45 +59,44 @@ src/Plugin/PasskeyLoginPlugin/
 
 #### パスキー登録（Attestation）
 
-```
-┌─ ブラウザ（プロフィール画面） ────────────────────────┐
-│                                                      │
-│  1. 「パスキーを追加」ボタンをクリック                  │
-│     → POST /wppack/v1/passkey/register/options       │
-│     → CeremonyManager::createRegistrationOptions()   │
-│     → チャレンジを Transient に保存                    │
-│                                                      │
-│  2. navigator.credentials.create() で認証器を呼び出し  │
-│     → 指紋/Face ID/PIN で本人確認                     │
-│                                                      │
-│  3. Attestation レスポンスをサーバーに送信              │
-│     → POST /wppack/v1/passkey/register/verify        │
-│     → RegistrationController::verify()               │
-│     → 検証後、CredentialRepository::save() で保存     │
-│                                                      │
-└──────────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    participant A as 認証器
+    actor B as ブラウザ
+    participant W as WordPress
+
+    B->>B: 「パスキーを追加」ボタンをクリック<br/>（プロフィール画面）
+    B->>W: POST /wppack/v1/passkey/register/options
+    W->>W: CeremonyManager::createRegistrationOptions()
+    W->>W: チャレンジを Transient に保存
+    W-->>B: オプション
+    B->>A: navigator.credentials.create()
+    A->>A: 指紋/Face ID/PIN で本人確認
+    A-->>B: Attestation レスポンス
+    B->>W: POST /wppack/v1/passkey/register/verify
+    W->>W: RegistrationController::verify()
+    W->>W: 検証後、CredentialRepository::save() で保存
 ```
 
 #### パスキー認証（Assertion）
 
-```
-┌─ ブラウザ（ログインページ） ─────────────────────────┐
-│                                                      │
-│  1. 「パスキーでログイン」ボタンをクリック              │
-│     または Conditional UI でオートフィル選択           │
-│     → POST /wppack/v1/passkey/authenticate/options   │
-│     → CeremonyManager::createAuthenticationOptions() │
-│     → チャレンジを Transient に保存                    │
-│                                                      │
-│  2. navigator.credentials.get() で認証器を呼び出し    │
-│     → 指紋/Face ID/PIN で本人確認                     │
-│                                                      │
-│  3. Assertion レスポンスをサーバーに送信               │
-│     → POST /wppack/v1/passkey/authenticate/verify    │
-│     → AuthenticationController::verify()             │
-│     → 署名検証 → セッション確立 → リダイレクト        │
-│                                                      │
-└──────────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    participant A as 認証器
+    actor B as ブラウザ
+    participant W as WordPress
+
+    B->>B: 「パスキーでログイン」ボタンをクリック<br/>または Conditional UI でオートフィル選択
+    B->>W: POST /wppack/v1/passkey/authenticate/options
+    W->>W: CeremonyManager::createAuthenticationOptions()
+    W->>W: チャレンジを Transient に保存
+    W-->>B: オプション
+    B->>A: navigator.credentials.get()
+    A->>A: 指紋/Face ID/PIN で本人確認
+    A-->>B: Assertion レスポンス
+    B->>W: POST /wppack/v1/passkey/authenticate/verify
+    W->>W: AuthenticationController::verify()
+    W->>B: 署名検証 → セッション確立 → リダイレクト
 ```
 
 ## 依存パッケージ

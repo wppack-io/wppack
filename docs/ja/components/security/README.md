@@ -62,33 +62,21 @@ if ($security->isGranted('ROLE_ADMINISTRATOR')) {
 
 ### 認証フロー
 
-```
-[リクエスト着信]
-    ↓
-authenticate フィルター (priority 10)
-    ↓
-AuthenticationManager::handleAuthentication()
-    ↓ 各 Authenticator を順に試行
-authenticator->supports($request) ?
-    ↓ yes
-authenticator->authenticate($request) → Passport
-    ↓
-dispatch(CheckPassportEvent) ← Badge 検証（パスワード照合等）
-    ↓
-passport->ensureAllBadgesResolved()
-    ↓
-authenticator->createToken($passport) → TokenInterface
-    ↓
-dispatch(AuthenticationSuccessEvent)
-    ↓
-authenticator->onAuthenticationSuccess($request, $token) → ?Response
-    ↓
-Response を返した場合:
-    AuthenticationManager が Cookie 設定 + レスポンス送信
-null を返した場合:
-    WordPress のデフォルトフローに委譲
-    ↓
-return WP_User ← WordPress に渡す
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    req(["リクエスト着信"]) --> filter["authenticate フィルター（priority 10）"]
+    filter --> handle["AuthenticationManager::handleAuthentication()"]
+    handle -->|"各 Authenticator を順に試行"| supports{"authenticator->supports($request)?"}
+    supports -->|"yes"| auth["authenticator->authenticate($request)<br/>→ Passport"]
+    auth --> check["dispatch(CheckPassportEvent)<br/>Badge 検証（パスワード照合等）"]
+    check --> ensure["passport->ensureAllBadgesResolved()"]
+    ensure --> token["authenticator->createToken($passport)<br/>→ TokenInterface"]
+    token --> success["dispatch(AuthenticationSuccessEvent)"]
+    success --> on{"authenticator->onAuthenticationSuccess($request, $token)<br/>→ ?Response"}
+    on -->|"Response"| send["AuthenticationManager が Cookie 設定 +<br/>レスポンス送信"]
+    on -->|"null"| def["WordPress のデフォルトフローに委譲"]
+    def --> ret["return WP_User<br/>（WordPress に渡す）"]
 ```
 
 ### AuthenticatorInterface

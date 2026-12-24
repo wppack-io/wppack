@@ -29,17 +29,16 @@ composer require wppack/monitoring wppack/cloudwatch-monitoring wppack/cloudflar
 
 ## アーキテクチャ概要
 
-```
-MonitoringProviderInterface    ← プロバイダ検出（Auto-Discovery, ネットワークオプション）
-    ↓
-MonitoringRegistry             ← 全プロバイダ収集
-    ↓
-MonitoringCollector            ← ブリッジ経由でメトリクス取得・キャッシュ
-    ↓
-MetricProviderInterface        ← ブリッジ契約
-    ├── CloudWatchMetricProvider  (wppack/cloudwatch-monitoring)
-    ├── CloudflareMetricProvider  (wppack/cloudflare-monitoring)
-    └── MockMetricProvider        (組み込み、環境タイプが local のとき)
+```mermaid
+flowchart TB
+    provider["MonitoringProviderInterface<br/>プロバイダ検出（Auto-Discovery, ネットワークオプション）"]
+    registry["MonitoringRegistry<br/>全プロバイダ収集"]
+    collector["MonitoringCollector<br/>ブリッジ経由でメトリクス取得・キャッシュ"]
+    metric["MetricProviderInterface<br/>ブリッジ契約"]
+    provider --> registry --> collector --> metric
+    metric --> cw["CloudWatchMetricProvider<br/>(wppack/cloudwatch-monitoring)"]
+    metric --> cf["CloudflareMetricProvider<br/>(wppack/cloudflare-monitoring)"]
+    metric --> mock["MockMetricProvider<br/>（組み込み、環境タイプが local のとき）"]
 ```
 
 ## コアインターフェース

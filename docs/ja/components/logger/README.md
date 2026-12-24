@@ -601,12 +601,13 @@ PHP Error
 | 設定場所 | — | php.ini / `ini_set()` |
 | デフォルト | — | SAPI デフォルト（Apache error log, syslog 等） |
 
-```
-error_log('Something happened')  ← 関数呼び出し
-    ↓
-error_log INI 設定を参照          ← どこに書くか
-    ↓
-/var/log/php-errors.log に出力    ← 実際の書き込み先
+```mermaid
+flowchart TB
+    n1["error_log('Something happened')<br/>（関数呼び出し）"]
+    n2["error_log INI 設定を参照<br/>（どこに書くか）"]
+    n1 --> n2
+    n3["/var/log/php-errors.log に出力<br/>（実際の書き込み先）"]
+    n2 --> n3
 ```
 
 WordPress は `WP_DEBUG_LOG=true` 時に `ini_set('error_log', WP_CONTENT_DIR . '/debug.log')` を実行して INI 設定を変更します。これにより `error_log()` 関数の出力先が `debug.log` になります。
@@ -831,11 +832,15 @@ define('WP_DEBUG_DISPLAY', false);
 
 Debug コンポーネントの `fatal-error-handler.php` drop-in は、WordPress のブートプロセスの最初期に `ErrorLogInterceptor` を登録します。さらに `muplugins_loaded`・`network_plugin_loaded`・`plugins_loaded` フックで再登録し、`wp_debug_mode()` による `ini_set` の上書きに対応します:
 
-```
-fatal-error-handler.php → ErrorLogInterceptor::register()
-  → wp_debug_mode() が ini_set('error_log') を上書き（WP_DEBUG_LOG=true の場合）
-    → muplugins_loaded → ErrorLogInterceptor::register()（再適用）
-      → 通常プラグイン読み込み → error_log() は仮ファイルへ
+```mermaid
+flowchart TB
+    n1["fatal-error-handler.php<br/>ErrorLogInterceptor::register()"]
+    n2["wp_debug_mode() が ini_set('error_log') を上書き<br/>（WP_DEBUG_LOG=true の場合）"]
+    n1 --> n2
+    n3["muplugins_loaded<br/>ErrorLogInterceptor::register()（再適用）"]
+    n2 --> n3
+    n4["通常プラグイン読み込み<br/>error_log() は仮ファイルへ"]
+    n3 --> n4
 ```
 
 drop-in が未インストールの場合は、`LoggerServiceProvider` が登録した `ErrorLogInterceptor` サービスがコンテナから生成されたときに `register()` が呼ばれます。Debug コンポーネントのツールバーを使うと、このサービスが生成されます。
@@ -860,11 +865,13 @@ Logger と Debug の両方のサービスプロバイダーを登録している
 3. **`error_log()` 呼び出し** → 仮ファイル → `ErrorLogInterceptor::collect()` → Logger（`error_log` チャンネル）→ `DebugHandler` → ツールバー
 4. **WordPress deprecation** フック → `LoggerDataCollector` が直接キャプチャ → ツールバー
 
-```
-$logger->info()     → Logger::log() → DebugHandler → LoggerDataCollector
-PHP Error           → ErrorHandler  → Logger::log() → DebugHandler → LoggerDataCollector
-error_log('...')    → 仮ファイル    → ErrorLogInterceptor::collect() → Logger::log() → DebugHandler → LoggerDataCollector
-WP deprecation hook →                                                  LoggerDataCollector
+```mermaid
+flowchart LR
+    info["$logger->info()"] --> log["Logger::log()"]
+    php["PHP Error"] --> eh["ErrorHandler"] --> log
+    raw["error_log('...')"] --> temp["仮ファイル"] --> interceptor["ErrorLogInterceptor::collect()"] --> log
+    log --> dh["DebugHandler"] --> collector["LoggerDataCollector"]
+    dep["WP deprecation hook"] --> collector
 ```
 
 ## 主要クラス

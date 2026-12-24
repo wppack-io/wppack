@@ -42,29 +42,22 @@ AWS SDK として [AsyncAWS](https://async-aws.com/) を採用しています。
 
 ブラウザから S3 に直接アップロードし、サーバーの負荷を回避します。
 
-```
-┌──────────┐  1. 署名付き POST フォーム  ┌──────────┐
-│ Browser  │ ←───────────────────────── │ WordPress│
-│          │  3. attachment の登録       │ (Lambda) │
-│          │ ─────────────────────────→ │          │
-└──────────┘                            └──────────┘
-     │
-     │  2. Direct upload (POST)
-     ▼
-┌──────────┐    S3 Event（任意）         ┌──────────┐
-│  AWS S3  │ ─────────────────────────→ │ AWS SQS  │
-└──────────┘                            └──────────┘
-                                             │
-                                             ▼
-                                        ┌──────────┐
-                                        │  Lambda  │
-                                        │  (Bref)  │
-                                        └──────────┘
-                                             │
-                                             ▼
-                                        WPPack Messenger
-                                        → Handler 実行
-                                        （attachment 登録等）
+```mermaid
+sequenceDiagram
+    participant B as ブラウザ
+    participant W as WordPress (Lambda)
+    participant S as AWS S3
+    participant Q as AWS SQS
+    participant L as Lambda (Bref)
+
+    W->>B: 1. 署名付き POST フォーム
+    B->>S: 2. 直接アップロード（POST）
+    B->>W: 3. attachment の登録
+    opt S3 Event（任意）
+        S->>Q: S3 Event
+        Q->>L: メッセージを配信
+        L->>L: WPPack Messenger が Handler を実行<br/>（attachment 登録等）
+    end
 ```
 
 1. WordPress が署名付き POST フォームを生成してブラウザに返す（`POST /wp-json/wppack/v1/s3/presigned-url`）
@@ -81,39 +74,21 @@ S3StoragePlugin が自分で登録する `MessageBus` にはトランスポー�
 
 `wp_mail()` をフックして SES 経由で送信し、バウンス・苦情の通知を処理します。
 
-```
-┌──────────┐    wp_mail()          ┌──────────┐
-│WordPress │ ────────────────────→ │  Mailer  │
-│          │                       │Component │
-└──────────┘                       └──────────┘
-                                        │
-                                        │ SesApiTransport 等
-                                        ▼
-                                   ┌──────────┐
-                                   │ AWS SES  │
-                                   └──────────┘
-                                        │
-                                        │ Bounce / Complaint
-                                        ▼
-                                   ┌──────────┐
-                                   │ AWS SNS  │
-                                   └──────────┘
-                                        │
-                                        ▼
-                                   ┌──────────┐
-                                   │ AWS SQS  │
-                                   └──────────┘
-                                        │
-                                        ▼
-                                   ┌──────────┐
-                                   │  Lambda  │
-                                   │  (Bref)  │
-                                   └──────────┘
-                                        │
-                                        ▼
-                                   WPPack Messenger
-                                   → Handler 実行
-                                   （バウンス処理等）
+```mermaid
+flowchart TB
+    n1["WordPress"]
+    n2["Mailer コンポーネント"]
+    n1 -->|"wp_mail()"| n2
+    n3["AWS SES"]
+    n2 -->|"SesApiTransport 等"| n3
+    n4["AWS SNS"]
+    n3 -->|"Bounce / Complaint"| n4
+    n5["AWS SQS"]
+    n4 --> n5
+    n6["Lambda (Bref)"]
+    n5 --> n6
+    n7["WPPack Messenger が Handler を実行<br/>（バウンス処理等）"]
+    n6 --> n7
 ```
 
 1. `wp_mail` フィルターで Mailer コンポーネントが送信処理を引き受ける
@@ -127,38 +102,19 @@ S3StoragePlugin が自分で登録する `MessageBus` にはトランスポー�
 
 `wppack/eventbridge-scheduler` が、WP-Cron と Action Scheduler のスケジュールを EventBridge Scheduler に登録します。
 
-```
-┌──────────────────────┐   ┌──────────────────────┐
-│ WP-Cron              │   │ Action Scheduler     │
-│ wp_schedule_event()  │   │ as_schedule_*()      │
-└──────────────────────┘   └──────────────────────┘
-            │                          │
-            │ WpCronInterceptor        │ ActionSchedulerInterceptor
-            ▼                          ▼
-┌─────────────────────────────────────────────────┐
-│ WordPress DB                                    │  ← 一次データソース
-│ （wp_options の cron / Action Scheduler の表）    │
-└─────────────────────────────────────────────────┘
-            │
-            │ 登録・削除のたびに同期
-            ▼
-┌──────────────────────┐
-│ EventBridge          │  ← 時刻の管理
-│ Scheduler            │
-└──────────────────────┘
-            │
-            │ 指定時刻にトリガー
-            ▼
-┌──────────────────────┐
-│ AWS SQS              │
-└──────────────────────┘
-            │
-            ▼
-┌──────────────────────┐
-│ Lambda (Bref)        │
-│ → Messenger          │
-│ → Handler 実行       │
-└──────────────────────┘
+```mermaid
+flowchart TB
+    cron["WP-Cron<br/>wp_schedule_event()"]
+    as["Action Scheduler<br/>as_schedule_*()"]
+    db[("WordPress DB: 一次データソース<br/>（wp_options の cron / Action Scheduler の表）")]
+    eb["EventBridge Scheduler<br/>時刻の管理"]
+    sqs["AWS SQS"]
+    lambda["Lambda (Bref)<br/>Messenger が Handler を実行"]
+    cron -->|"WpCronInterceptor"| db
+    as -->|"ActionSchedulerInterceptor"| db
+    db -->|"登録・削除のたびに同期"| eb
+    eb -->|"指定時刻にトリガー"| sqs
+    sqs --> lambda
 ```
 
 1. `WpCronInterceptor::register()` と `ActionSchedulerInterceptor::register()` を呼ぶと、WP-Cron と Action Scheduler の登録・削除を捕まえるようになる。自動では登録されない

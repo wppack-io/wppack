@@ -154,12 +154,13 @@ The `composer.json` of each package is what users consume after the split.
 3. **Explicit dependencies**: list every dependency in `require` of `composer.json`
 4. **Minimal dependencies**: depend only on the packages you really need
 
-```
-wppack/eventbridge-scheduler
-    ↓ requires
-wppack/scheduler
-    ↓ requires
-wppack/messenger
+```mermaid
+flowchart TB
+    n1["wppack/eventbridge-scheduler"]
+    n2["wppack/scheduler"]
+    n1 -->|"requires"| n2
+    n3["wppack/messenger"]
+    n2 -->|"requires"| n3
 ```
 
 ## Development Flow

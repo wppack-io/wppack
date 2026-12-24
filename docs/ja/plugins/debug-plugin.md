@@ -21,12 +21,14 @@ DebugPlugin は `wppack/debug` の薄いラッパーです:
 
 ### パッケージ構成
 
-```
-wppack/debug            ← デバッグ基盤（DataCollector, Profiler, Toolbar, ErrorHandler, FatalErrorHandler, ExceptionHandler）
-    ↑
-wppack/logger           ← PSR-3 ロガー（エラーハンドラのログ出力）
-    ↑
-wppack/debug-plugin     ← WordPress 統合（ブートストラップ, 設定, DI, ドロップイン管理）
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart BT
+    n1["<b>wppack/debug-plugin</b><br/>WordPress 統合（ブートストラップ, 設定, DI, ドロップイン管理）"]
+    n2["<b>wppack/logger</b><br/>PSR-3 ロガー（エラーハンドラのログ出力）"]
+    n1 --> n2
+    n3["<b>wppack/debug</b><br/>デバッグ基盤（DataCollector, Profiler, Toolbar,<br/>ErrorHandler, FatalErrorHandler, ExceptionHandler）"]
+    n2 --> n3
 ```
 
 ### レイヤー構成

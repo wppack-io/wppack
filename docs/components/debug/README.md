@@ -320,8 +320,17 @@ final class ApiCallsDataCollector extends AbstractDataCollector
 
 Each toolbar panel (indicator + sidebar panel) is drawn by a panel renderer that extends `AbstractPanelRenderer` and implements `RendererInterface`. `AbstractPanelRenderer` provides the collector data, formatters (`getFormatters()`), and `getPhpRenderer()`, which renders partial templates such as tables, performance cards and timelines.
 
-```
-DataCollector → Profile → PanelRenderer → ToolbarRenderer → HTML
+```mermaid
+flowchart LR
+    n1["DataCollector"]
+    n2["Profile"]
+    n1 --> n2
+    n3["PanelRenderer"]
+    n2 --> n3
+    n4["ToolbarRenderer"]
+    n3 --> n4
+    n5["HTML"]
+    n4 --> n5
 ```
 
 There are 30 built-in panel renderers. Some panels combine the data of several collectors, such as `PerformancePanelRenderer`, and `GenericPanelRenderer` is the fallback for collectors without a renderer of their own.
@@ -621,26 +630,24 @@ The `ErrorLogInterceptor` of Logger gathers the output of `error_log()` in a tem
 
 ### Data flow
 
-```
-PHP Error (E_WARNING, E_DEPRECATED, etc.)
-  → ErrorHandler (Logger)
-    → WordPressChannelResolver → "plugin:akismet"
-    → LoggerFactory::create("plugin:akismet")->log("warning", ...)
-      → ErrorLogHandler → error_log()
-      → DebugHandler → LoggerDataCollector → toolbar
-
-WordPress deprecation hook
-  → LoggerDataCollector::captureDeprecation() → toolbar
-
-error_log("...")
-  → temporary file
-    → ErrorLogInterceptor::collect()
-      → LoggerFactory::create("error_log")->log(...)
-        → DebugHandler → LoggerDataCollector → toolbar
-
-Application code: $logger->info("...")
-  → ErrorLogHandler → error_log()
-  → DebugHandler → LoggerDataCollector → toolbar
+```mermaid
+flowchart TB
+    php["PHP Error<br/>(E_WARNING, E_DEPRECATED, etc.)"] --> eh["ErrorHandler (Logger)"]
+    eh --> resolver["WordPressChannelResolver<br/>example: plugin:akismet"]
+    resolver --> log["LoggerFactory::create($channel)->log()"]
+    raw["error_log('...')"] --> temp["temporary file"]
+    temp --> interceptor["ErrorLogInterceptor::collect()"]
+    interceptor --> rawlog["LoggerFactory::create('error_log')->log()"]
+    app["Application code<br/>$logger->info('...')"]
+    log --> elh["ErrorLogHandler"]
+    log --> dh["DebugHandler"]
+    app --> elh
+    app --> dh
+    rawlog --> dh
+    elh --> errorlog["error_log()"]
+    dh --> collector["LoggerDataCollector"]
+    dep["WordPress deprecation hook"] -->|"captureDeprecation()"| collector
+    collector --> toolbar["toolbar"]
 ```
 
 ### DI configuration

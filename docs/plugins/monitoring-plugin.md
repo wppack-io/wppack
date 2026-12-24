@@ -17,26 +17,28 @@ A WordPress plugin that provides an infrastructure monitoring dashboard. It fetc
 
 ### Packages
 
-```
-MonitoringPlugin (wppack/monitoring-plugin)
-├── Dashboard UI (React + WordPress Components)
-├── Metric Templates (sync)
-└── DI Service Registration
-    ↓
-Monitoring (wppack/monitoring)
-├── MonitoringRegistry (provider collection)
-├── MonitoringCollector (query + cache)
-├── MonitoringStore (network option persistence)
-└── REST API Controllers
-    ↓
-Bridges
-├── CloudWatchMetricProvider (wppack/cloudwatch-monitoring)
-│   ├── async-aws/cloud-watch
-│   ├── Metric Templates (RDS, Lambda, etc.)
-│   └── Auto-Discovery (RDS, DSQL, ElastiCache, DynamoDB, SES, S3)
-└── CloudflareMetricProvider (wppack/cloudflare-monitoring)
-    ├── Cloudflare GraphQL API
-    └── Metric Templates (Zone, WAF)
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    subgraph plugin["MonitoringPlugin (wppack/monitoring-plugin)"]
+        direction TB
+        ui["Dashboard UI<br/>(React + WordPress Components)"]
+        sync["Metric Templates (sync)"]
+        di["DI Service Registration"]
+    end
+    subgraph monitoring["Monitoring (wppack/monitoring)"]
+        direction TB
+        registry["MonitoringRegistry<br/>(provider collection)"]
+        collector["MonitoringCollector<br/>(query + cache)"]
+        store["MonitoringStore<br/>(network option persistence)"]
+        rest["REST API Controllers"]
+    end
+    subgraph bridges["Bridges"]
+        direction TB
+        cw["<b>CloudWatchMetricProvider</b><br/>(wppack/cloudwatch-monitoring)<br/>async-aws/cloud-watch<br/>Metric Templates (RDS, Lambda, etc.)<br/>Auto-Discovery (RDS, DSQL, ElastiCache, DynamoDB, SES, S3)"]
+        cf["<b>CloudflareMetricProvider</b><br/>(wppack/cloudflare-monitoring)<br/>Cloudflare GraphQL API<br/>Metric Templates (Zone, WAF)"]
+    end
+    plugin --> monitoring --> bridges
 ```
 
 ### Layers

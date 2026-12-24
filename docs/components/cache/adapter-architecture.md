@@ -423,69 +423,58 @@ Also add it to `individual_components` in `codecov.yml` and to the lists in `doc
 
 ### Normal path (blob storage)
 
-```
-WordPress                    WPPack
-─────────                    ──────
-wp_cache_set('key', $data)
-    │
-    ▼
-object-cache.php
-    │
-    ▼
-ObjectCache::set()
-    ├── Store in the runtime cache
-    ├── Build the key (prefix + blogId:group:key)
-    ├── encode($data) (serialize / igbinary / msgpack)
-    ├── Clamp the TTL to maxTtl
-    └── AdapterInterface::set($fullKey, $serialized, $ttl)
-            │
-            ▼
-        RedisAdapter::doSet()
-            │
-            ▼
-        \Redis::setex($key, $ttl, $value)
+```mermaid
+sequenceDiagram
+    participant W as WordPress
+    participant O as ObjectCache
+    participant A as RedisAdapter
+    participant R as Redis
+
+    W->>O: wp_cache_set('key', $data)<br/>object-cache.php → set()
+    O->>O: Store in the runtime cache
+    O->>O: Build the key (prefix + blogId:group:key)
+    O->>O: encode($data) (serialize / igbinary / msgpack)
+    O->>O: Clamp the TTL to maxTtl
+    O->>A: AdapterInterface::set($fullKey, $serialized, $ttl)<br/>→ doSet()
+    A->>R: setex($key, $ttl, $value)
 ```
 
 ### Hash storage path (alloptions etc.)
 
 When `WPPACK_CACHE_HASH_ALLOPTIONS` is enabled and the adapter implements `HashableAdapterInterface` (applies to `get()` / `set()` / `add()` / `delete()`; other operations such as `getMultiple()` use the normal path):
 
-```
-WordPress                           WPPack
-─────────                           ──────
-wp_cache_set('alloptions', $opts, 'options')
-    │
-    ▼
-ObjectCache::set()
-    ├── Store in the runtime cache
-    ├── findHashStrategy('alloptions', 'options')
-    │       → AllOptionsHashStrategy matches
-    ├── strategy->serialize($opts)
-    │       → ['option_a' => serialize('val_a'), 'option_b' => serialize('val_b'), ...]
-    ├── Diff against the previous hashState
-    │       → Added/changed fields: HMSET
-    │       → Removed fields: HDEL
-    │       → No previous hashState: delete the key and HMSET all fields
-    └── HashableAdapterInterface::hashSetMultiple() / hashDeleteMultiple()
-            │
-            ▼
-        RedisAdapter::doHashSetMultiple()
-            │
-            ▼
-        \Redis::hMSet($key, $fields)
+```mermaid
+sequenceDiagram
+    participant W as WordPress
+    participant O as ObjectCache
+    participant H as AllOptionsHashStrategy
+    participant A as RedisAdapter
+    participant R as Redis
 
-wp_cache_get('alloptions', 'options')
-    │
-    ▼
-ObjectCache::get()
-    ├── findHashStrategy('alloptions', 'options')
-    │       → AllOptionsHashStrategy matches
-    ├── HashableAdapterInterface::hashGetAll()
-    │       → \Redis::hGetAll($key)
-    ├── strategy->deserialize($fields)
-    │       → ['option_a' => 'val_a', 'option_b' => 'val_b', ...]
-    ├── Record hashState (for the diff at the next set)
-    └── Store in the runtime cache
+    W->>O: wp_cache_set('alloptions', $opts, 'options')
+    O->>O: Store in the runtime cache
+    O->>H: findHashStrategy('alloptions', 'options') matches
+    O->>H: serialize($opts)
+    H-->>O: ['option_a' => serialize('val_a'), ...]
+    O->>O: Diff against the previous hashState
+    O->>A: hashSetMultiple() / hashDeleteMultiple()
+    alt No previous hashState
+        A->>R: Delete the key and HMSET all fields
+    else Previous hashState
+        A->>R: HMSET the added and changed fields
+        A->>R: HDEL the removed fields
+    end
+
+    W->>O: wp_cache_get('alloptions', 'options')
+    O->>H: findHashStrategy('alloptions', 'options') matches
+    O->>A: HashableAdapterInterface::hashGetAll()
+    A->>R: hGetAll($key)
+    R-->>O: $fields
+    O->>H: deserialize($fields)
+    H-->>O: ['option_a' => 'val_a', ...]
+    O->>O: Record hashState (for the diff at the next set)
+    O->>O: Store in the runtime cache
+    O-->>W: $opts
 ```
 
 ## Use in the object cache drop-in

@@ -18,11 +18,12 @@ composer require wppack/database-export
 
 どのデータベースエンジンから読み取っても、SQL 出力は **MySQL フォーマット**（wpress 互換）で生成される。
 
-```
-MySQL DB      ──→ MySQL SQL 出力
-SQLite DB     ──→ MySQL SQL 出力（型変換付き）
-PostgreSQL DB ──→ MySQL SQL 出力（型変換付き）
-Aurora DSQL   ──→ MySQL SQL 出力（型変換付き）
+```mermaid
+flowchart LR
+    mysql[("MySQL DB")] --> out["MySQL SQL 出力"]
+    sqlite[("SQLite DB")] -->|"型変換付き"| out
+    pgsql[("PostgreSQL DB")] -->|"型変換付き"| out
+    dsql[("Aurora DSQL")] -->|"型変換付き"| out
 ```
 
 | 機能 | MySQL | SQLite | PostgreSQL | DSQL |
@@ -34,19 +35,20 @@ Aurora DSQL   ──→ MySQL SQL 出力（型変換付き）
 
 ## アーキテクチャ
 
-```
-SchemaReader（エンジン固有）
-    ↓ テーブル一覧 + スキーマ（MySQL DDL 形式）
-TableFilter（WordPress テーブルフィルタ）
-    ↓ 対象テーブル
-DatabaseExporter
-    ↓ バッチ SELECT でデータ読み取り
-RowTransformer（WordPress 固有の変換、任意）
-    ↓ 行データ
-ExportWriter（フォーマット別出力）
-    └── WpressSqlWriter (MySQL SQL)
-    └── JsonWriter (JSON)
-    └── CsvWriter (CSV)
+```mermaid
+flowchart TB
+    schema["SchemaReader<br/>（エンジン固有）"]
+    filter["TableFilter<br/>（WordPress テーブルフィルタ）"]
+    exporter["DatabaseExporter<br/>（バッチ SELECT でデータ読み取り）"]
+    row["RowTransformer<br/>（WordPress 固有の変換、任意）"]
+    writer["ExportWriter<br/>（フォーマット別出力）"]
+    schema -->|"テーブル一覧 + スキーマ（MySQL DDL 形式）"| filter
+    filter -->|"対象テーブル"| exporter
+    exporter --> row
+    row -->|"行データ"| writer
+    writer --> sql["WpressSqlWriter<br/>(MySQL SQL)"]
+    writer --> json["JsonWriter<br/>(JSON)"]
+    writer --> csv["CsvWriter<br/>(CSV)"]
 ```
 
 ## SchemaReader
@@ -204,10 +206,11 @@ $reader = new SqliteSchemaReader(); // PostgreSQL / Aurora DSQL では PostgreSQ
 
 ## 依存関係
 
-```
-wppack/database-export
-    ↓ requires
-wppack/database
+```mermaid
+flowchart TB
+    n1["wppack/database-export"]
+    n2["wppack/database"]
+    n1 -->|"requires"| n2
 ```
 
 SQLite / PostgreSQL の SchemaReader は `wppack/sqlite-database` / `wppack/postgresql-database` にあります。wpress アーカイブを作るには `wppack/wpress` を使います。

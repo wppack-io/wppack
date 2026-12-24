@@ -17,14 +17,16 @@ RedisCachePlugin は `wppack/cache` と `wppack/redis-cache` の薄い統合レ�
 
 ### パッケージ構成
 
-```
-wppack/cache                ← Object Cache 基盤（ObjectCache, AdapterInterface, drop-in）
-    ↑
-wppack/redis-cache          ← Redis アダプタ（RedisAdapterFactory, RedisAdapter）
-    ↑
-wppack/elasticache-auth     ← ElastiCache IAM トークン生成
-    ↑
-wppack/redis-cache-plugin   ← WordPress 統合（ドロップイン管理, 設定, DI）
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart BT
+    n1["<b>wppack/redis-cache-plugin</b><br/>WordPress 統合（ドロップイン管理, 設定, DI）"]
+    n2["<b>wppack/elasticache-auth</b><br/>ElastiCache IAM トークン生成"]
+    n1 --> n2
+    n3["<b>wppack/redis-cache</b><br/>Redis アダプタ（RedisAdapterFactory, RedisAdapter）"]
+    n2 --> n3
+    n4["<b>wppack/cache</b><br/>Object Cache 基盤（ObjectCache, AdapterInterface, drop-in）"]
+    n3 --> n4
 ```
 
 ### レイヤー構成
@@ -46,28 +48,18 @@ src/Plugin/RedisCachePlugin/
 
 ### Object Cache フロー
 
-```
-┌─ WordPress 起動 ──────────────────────────────┐
-│                                                │
-│  wp-content/object-cache.php                   │
-│    → Composer autoloader                       │
-│    → DropInSettings が DSN と設定を取得        │
-│    → Adapter::fromDsn($dsn)                    │
-│      → RedisAdapter (ext-redis)                │
-│        / RelayAdapter / PredisAdapter          │
-│    → new ObjectCache($adapter, $config)        │
-│    → $GLOBALS['wp_object_cache'] = $objectCache│
-│                                                │
-└────────────────────────────────────────────────┘
-            ↓ WordPress のキャッシュ API
-┌─ キャッシュ操作 ──────────────────────────────┐
-│                                                │
-│  wp_cache_get/set/delete/flush()               │
-│    → ObjectCache->get/set/delete/flush()       │
-│      → RedisAdapter->get/set/delete/flush()    │
-│        → Redis サーバー                        │
-│                                                │
-└────────────────────────────────────────────────┘
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    subgraph start["WordPress 起動: wp-content/object-cache.php"]
+        autoload["Composer autoloader"] --> settings["DropInSettings が DSN と設定を取得"]
+        settings --> adapter["Adapter::fromDsn($dsn)<br/>→ RedisAdapter (ext-redis) / RelayAdapter / PredisAdapter"]
+        adapter --> cache["new ObjectCache($adapter, $config)"] --> global["$GLOBALS['wp_object_cache'] = $objectCache"]
+    end
+    subgraph ops["キャッシュ操作"]
+        fn["wp_cache_get/set/delete/flush()"] --> oc["ObjectCache->get/set/delete/flush()"] --> ra["RedisAdapter->get/set/delete/flush()"] --> redis[("Redis サーバー")]
+    end
+    global -->|"WordPress のキャッシュ API"| fn
 ```
 
 Redis に接続できないとき、または DSN がないときは、ドロップインはエラーを出さず、リクエスト内だけのインメモリキャッシュで動作します。

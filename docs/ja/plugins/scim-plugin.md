@@ -19,12 +19,14 @@ ScimPlugin は `wppack/scim` の SCIM 2.0 プロビジョニング機能を Word
 
 ### パッケージ構成
 
-```
-wppack/security              ← 認証基盤（AuthenticationManager, StatelessAuthenticatorInterface）
-    ↑
-wppack/scim                  ← SCIM 2.0 実装（Controller, Repository, Mapper, Filter, Patch）
-    ↑
-wppack/scim-plugin           ← WordPress 統合（DI, 認証, 設定）
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart BT
+    n1["<b>wppack/scim-plugin</b><br/>WordPress 統合（DI, 認証, 設定）"]
+    n2["<b>wppack/scim</b><br/>SCIM 2.0 実装（Controller, Repository, Mapper, Filter, Patch）"]
+    n1 --> n2
+    n3["<b>wppack/security</b><br/>認証基盤（AuthenticationManager, StatelessAuthenticatorInterface）"]
+    n2 --> n3
 ```
 
 ### レイヤー構成
@@ -48,66 +50,52 @@ src/Plugin/ScimPlugin/
 
 ### User CREATE
 
-```
-┌─ IdP ──────────────────────────────────────────┐
-│                                                 │
-│  1. POST /wp-json/scim/v2/Users                 │
-│     Authorization: Bearer {token}               │
-│     Body: { userName, emails, name, ... }       │
-│                                                 │
-│  2. ScimBearerAuthenticator                     │
-│     → hash_equals() でトークン検証               │
-│     → ServiceToken 生成（トークンベース認可）     │
-│                                                 │
-│  3. UserController::create()                    │
-│     → userName と emails の必須チェック          │
-│     → UserAttributeMapper::toWordPress()        │
-│     → externalId 重複チェック                    │
-│     → userName 重複チェック                      │
-│     → ScimUserRepository::create()              │
-│                                                 │
-│  4. UserProvisionedEvent をディスパッチ           │
-│                                                 │
-│  5. HTTP 201 + SCIM User JSON + Location ヘッダー│
-│                                                 │
-└─────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    participant I as IdP
+    participant A as ScimBearerAuthenticator
+    participant U as UserController
+
+    I->>A: POST /wp-json/scim/v2/Users<br/>Authorization: Bearer {token}<br/>Body: { userName, emails, name, ... }
+    A->>A: hash_equals() でトークン検証
+    A->>A: ServiceToken 生成（トークンベース認可）
+    A->>U: create()
+    U->>U: userName と emails の必須チェック
+    U->>U: UserAttributeMapper::toWordPress()
+    U->>U: externalId 重複チェック
+    U->>U: userName 重複チェック
+    U->>U: ScimUserRepository::create()
+    U->>U: UserProvisionedEvent をディスパッチ
+    U-->>I: HTTP 201 + SCIM User JSON + Location ヘッダー
 ```
 
 ### User UPDATE / PATCH
 
-```
-┌─ IdP ──────────────────────────────────────────┐
-│                                                 │
-│  PUT  /wp-json/scim/v2/Users/{id}               │
-│  PATCH /wp-json/scim/v2/Users/{id}              │
-│                                                 │
-│  → userName immutability チェック                │
-│  → PatchProcessor で差分適用（PATCH の場合）      │
-│  → UserAttributeMapper::toWordPress()           │
-│  → active=false の場合 → deactivate()           │
-│  → active=true に戻した場合 → reactivate()      │
-│  → UserUpdatedEvent と、変化に応じて             │
-│    UserDeactivatedEvent / UserReactivatedEvent  │
-│                                                 │
-└─────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    put["PUT /wp-json/scim/v2/Users/{id}"] --> check["userName immutability チェック"]
+    patch["PATCH /wp-json/scim/v2/Users/{id}"] --> check
+    check -->|"PATCH"| apply["PatchProcessor で差分適用"] --> map["UserAttributeMapper::toWordPress()"]
+    check -->|"PUT"| map
+    map --> active{"active"}
+    active -->|"false"| off["deactivate()"] --> e1["UserUpdatedEvent<br/>UserDeactivatedEvent"]
+    active -->|"true に戻した場合"| on["reactivate()"] --> e2["UserUpdatedEvent<br/>UserReactivatedEvent"]
+    active -->|"変化なし"| e3["UserUpdatedEvent"]
 ```
 
 ### Group CRUD
 
-```
-┌─ IdP ──────────────────────────────────────────┐
-│                                                 │
-│  SCIM Group = WordPress ロール                  │
-│                                                 │
-│  POST   /scim/v2/Groups     → ロール作成        │
-│  PUT    /scim/v2/Groups/{id} → ロール更新       │
-│  PATCH  /scim/v2/Groups/{id} → メンバー追加/削除│
-│  DELETE /scim/v2/Groups/{id} → ロール削除       │
-│                                                 │
-│  メンバー変更時:                                 │
-│  → GroupMembershipChangedEvent(added, removed)  │
-│                                                 │
-└─────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    subgraph idp["SCIM Group = WordPress ロール"]
+        post["POST /scim/v2/Groups"] --> create["ロール作成"]
+        put["PUT /scim/v2/Groups/{id}"] --> update["ロール更新"]
+        patch["PATCH /scim/v2/Groups/{id}"] --> members["メンバー追加/削除"]
+        delete["DELETE /scim/v2/Groups/{id}"] --> remove["ロール削除"]
+    end
+    event["GroupMembershipChangedEvent(added, removed)"]
+    update -->|"メンバー変更時"| event
+    members -->|"メンバー変更時"| event
 ```
 
 > **メンバーシップとロール操作**

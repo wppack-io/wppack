@@ -52,28 +52,18 @@ composer require wppack/scim
 
 ### Bearer トークン認証フロー
 
-```
-┌─ IdP ──────────────────────────────────────────┐
-│                                                 │
-│  1. Authorization: Bearer {token} でリクエスト   │
-│                                                 │
-│  2. ScimBearerAuthenticator::supports()         │
-│     → パス /wp-json/scim/v2/* かつ              │
-│       Authorization: Bearer ヘッダーあり？       │
-│                                                 │
-│  3. ScimBearerAuthenticator::authenticate()     │
-│     → hash_equals() で定数時間トークン比較       │
-│     → SelfValidatingPassport（サービス識別子）    │
-│                                                 │
-│  4. ServiceToken 生成                            │
-│     → capabilities: ['scim_provision']           │
-│     → WordPress ユーザーなし（トークンベース認可）│
-│                                                 │
-│  5. CapabilityVoter                              │
-│     → ServiceToken の capabilities をチェック     │
-│     → 'scim_provision' あり → GRANTED            │
-│                                                 │
-└─────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    participant I as IdP
+    participant A as ScimBearerAuthenticator
+    participant V as CapabilityVoter
+
+    I->>A: リクエスト<br/>Authorization: Bearer {token}
+    A->>A: supports()<br/>パス /wp-json/scim/v2/* かつ<br/>Authorization: Bearer ヘッダーあり？
+    A->>A: authenticate()<br/>hash_equals() で定数時間トークン比較<br/>→ SelfValidatingPassport（サービス識別子）
+    A->>A: ServiceToken 生成<br/>capabilities: ['scim_provision']<br/>WordPress ユーザーなし（トークンベース認可）
+    A->>V: ServiceToken
+    V->>V: ServiceToken の capabilities をチェック<br/>'scim_provision' あり → GRANTED
 ```
 
 `ScimBearerAuthenticator` は Security コンポーネントの `StatelessAuthenticatorInterface` を実装し、`determine_current_user` フィルター経由で毎リクエスト検証されます。認証成功時は `ServiceToken` を生成し、WordPress ユーザーに依存しないトークンベースの認可を行います。

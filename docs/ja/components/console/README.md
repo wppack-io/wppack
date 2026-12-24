@@ -340,18 +340,23 @@ public function greetingCommandOutputsMessage(): void
 
 ## アーキテクチャ
 
-```
-AsCommand attribute → RegisterCommandsPass auto-detect → CommandRegistry.add()
-                                                                  ↓
-                                                             register()
-                                                                  ↓
-                                                      WP_CLI::add_command()
-                                                                  ↓
-                                                      CommandRunner(__invoke)
-                                                                  ↓
-                                                WpCliInput + OutputStyle を構築
-                                                                  ↓
-                                                    AbstractCommand::execute()
+```mermaid
+flowchart TB
+    n1["AsCommand attribute"]
+    n2["RegisterCommandsPass が自動検出"]
+    n1 --> n2
+    n3["CommandRegistry::add()"]
+    n2 --> n3
+    n4["register()"]
+    n3 --> n4
+    n5["WP_CLI::add_command()"]
+    n4 --> n5
+    n6["CommandRunner (__invoke)"]
+    n5 --> n6
+    n7["WpCliInput + OutputStyle を構築"]
+    n6 --> n7
+    n8["AbstractCommand::execute()"]
+    n7 --> n8
 ```
 
 ### WP-CLI 互換性

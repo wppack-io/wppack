@@ -116,14 +116,16 @@ SQLite:  SELECT datetime('now'), SUBSTR(title, 1, 3) FROM posts WHERE id > 5 LIM
 
 WPPack uses a hybrid approach that combines the AST with token operations.
 
-```
-SQL → Parser → AST (structure) + TokensList (token list)
-                ↓                        ↓
-      statement type routing      QueryRewriter (consume/skip/add)
-                ↓                        ↓
-      handler per statement ───── refers to the AST context
-                ↓
-         target SQL
+```mermaid
+flowchart TB
+    sql["SQL"] --> parser["Parser"]
+    parser --> ast["AST (structure)"]
+    parser --> tokens["TokensList (token list)"]
+    ast --> routing["statement type routing"]
+    routing --> handler["handler per statement"]
+    tokens --> rewriter["QueryRewriter<br/>(consume / skip / add)"]
+    handler <-->|"refers to the AST context"| rewriter
+    handler --> target["target SQL"]
 ```
 
 **Responsibilities by layer:**

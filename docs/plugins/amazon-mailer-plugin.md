@@ -17,12 +17,14 @@ AmazonMailerPlugin makes the SES transports of `wppack/amazon-mailer` ready to u
 
 ### Packages
 
-```
-wppack/mailer              ← Transport foundation (Mailer, TransportInterface, DSN, Factory)
-    ↑
-wppack/amazon-mailer       ← SES transport implementation (SesApiTransport, SesTransportFactory)
-    ↑
-wppack/amazon-mailer-plugin   ← WordPress integration (wp_mail replacement, bounce handling, settings page, DI)
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart BT
+    n1["<b>wppack/amazon-mailer-plugin</b><br/>WordPress integration (wp_mail replacement, bounce handling, settings page, DI)"]
+    n2["<b>wppack/amazon-mailer</b><br/>SES transport implementation (SesApiTransport, SesTransportFactory)"]
+    n1 --> n2
+    n3["<b>wppack/mailer</b><br/>Transport foundation (Mailer, TransportInterface, DSN, Factory)"]
+    n2 --> n3
 ```
 
 ### Layers
@@ -52,46 +54,30 @@ src/Plugin/AmazonMailerPlugin/
 
 ### Sending flow
 
-```
-┌─ Sending mail ──────────────────────────────┐
-│                                              │
-│  wp_mail() / $mailer->send()                 │
-│    → WPPack\Component\Mailer\Mailer          │
-│    → Transport::fromDsn(DSN)                 │
-│      → SesTransportFactory::create()         │
-│        → SesApiTransport / SesHttpTransport  │
-│          → AsyncAWS SES API                  │
-│        → SesSmtpTransport                    │
-│          → SMTP endpoint of SES              │
-│                                              │
-└──────────────────────────────────────────────┘
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    send["wp_mail() / $mailer->send()"] --> mailer["WPPack\Component\Mailer\Mailer"]
+    mailer --> dsn["Transport::fromDsn(DSN)"] --> factory["SesTransportFactory::create()"]
+    factory --> api["SesApiTransport / SesHttpTransport"] --> ses["AsyncAWS SES API"]
+    factory --> smtp["SesSmtpTransport"] --> endpoint["SMTP endpoint of SES"]
 ```
 
 `Mailer::boot()` registers a `wp_mail` filter and replaces the WordPress global `$phpmailer` with the WPPack `PhpMailer` (which has the SES transport). From then on, every `wp_mail()` call is sent through SES.
 
 ### Bounce/complaint notification flow
 
-```
-┌─ SES notification ──────────────────────────┐
-│                                              │
-│  SES → SNS → SQS                             │
-│                                              │
-└──────────────────────────────────────────────┘
-            ↓ Your consumer (Lambda, etc.)
-┌─ Notification handling ─────────────────────┐
-│                                              │
-│ SesNotificationNormalizer                    │
-│   → SES notification → SesBounceMessage / ...│
-│ MessageBus::dispatch()                       │
-│                                              │
-│ BounceHandler                                │
-│   → Adds permanent bounces to the            │
-│     suppression list                         │
-│                                              │
-│ ComplaintHandler                             │
-│   → Adds to the suppression list             │
-│                                              │
-└──────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph notify["SES notification"]
+        ses["SES"] --> sns["SNS"] --> sqs["SQS"]
+    end
+    subgraph handling["Notification handling"]
+        normalizer["SesNotificationNormalizer<br/>SES notification → SesBounceMessage / ..."] --> bus["MessageBus::dispatch()"]
+        bus --> bounce["BounceHandler<br/>Adds permanent bounces to the suppression list"]
+        bus --> complaint["ComplaintHandler<br/>Adds to the suppression list"]
+    end
+    sqs -->|"Your consumer (Lambda, etc.)"| normalizer
 ```
 
 ## Dependencies

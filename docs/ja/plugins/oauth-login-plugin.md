@@ -19,12 +19,14 @@ OAuthLoginPlugin は `wppack/oauth-security` の OAuth/OIDC 認証機能を Word
 
 ### パッケージ構成
 
-```
-wppack/security            ← 認証基盤（AuthenticationManager, AuthenticatorInterface）
-    ^
-wppack/oauth-security      ← OAuth 2.0 / OIDC 実装（OAuthAuthenticator, OAuthEntryPoint, ...）
-    ^
-wppack/oauth-login-plugin  ← WordPress 統合（DI, ルーティング, 設定）
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart BT
+    n1["<b>wppack/oauth-login-plugin</b><br/>WordPress 統合（DI, ルーティング, 設定）"]
+    n2["<b>wppack/oauth-security</b><br/>OAuth 2.0 / OIDC 実装（OAuthAuthenticator, OAuthEntryPoint, ...）"]
+    n1 --> n2
+    n3["<b>wppack/security</b><br/>認証基盤（AuthenticationManager, AuthenticatorInterface）"]
+    n2 --> n3
 ```
 
 ### レイヤー構成
@@ -53,51 +55,44 @@ src/Plugin/OAuthLoginPlugin/
 
 #### SP-Initiated OAuth（Authorization Code Flow with PKCE）
 
-```
-┌─ ブラウザ ─────────────────────────────────────────────────┐
-│                                                            │
-│  1. /wp-login.php にアクセス                                │
-│     → OAuthLoginForm が OAuth ログインボタンを表示           │
-│     （SSO-only + 単一プロバイダーの場合は直接リダイレクト）    │
-│                                                            │
-│  2. "Login with Google" ボタンをクリック                     │
-│     → /oauth/google/authorize                              │
-│     → OAuthAuthorizeController                             │
-│     → OAuthEntryPoint が state + PKCE code_verifier を生成  │
-│     → IdP の Authorization Endpoint にリダイレクト           │
-│                                                            │
-│  3. IdP で認証（ユーザー名/パスワード、MFA 等）              │
-│                                                            │
-│  4. IdP が /oauth/google/callback に認可コードを返却         │
-│     → OAuthCallbackController                              │
-│     → AuthenticationManager → OAuthAuthenticator            │
-│     → TokenExchanger で認可コードをトークンに交換            │
-│     → ID トークン検証 / UserInfo 取得                       │
-│     → OAuthUserResolver でユーザー解決                      │
-│     → セッション確立、リダイレクト                           │
-│                                                            │
-└────────────────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    actor B as ブラウザ
+    participant W as WordPress
+    participant I as IdP
+
+    B->>W: アクセス /wp-login.php
+    W->>B: OAuthLoginForm が OAuth ログインボタンを表示<br/>（SSO-only + 単一プロバイダーの場合は直接リダイレクト）
+    B->>W: "Login with Google" ボタンをクリック<br/>/oauth/google/authorize
+    W->>W: OAuthAuthorizeController<br/>OAuthEntryPoint が state + PKCE code_verifier を生成
+    W->>B: IdP の Authorization Endpoint にリダイレクト
+    B->>I: 認証（ユーザー名/パスワード、MFA 等）
+    I->>W: /oauth/google/callback に認可コードを返却
+    W->>W: OAuthCallbackController<br/>AuthenticationManager → OAuthAuthenticator
+    W->>I: TokenExchanger で認可コードをトークンに交換
+    W->>W: ID トークン検証 / UserInfo 取得
+    W->>W: OAuthUserResolver でユーザー解決
+    W->>B: セッション確立、リダイレクト
 ```
 
 #### マルチサイトのクロスサイト認証
 
-```
-┌─ マルチサイト環境 ────────────────────────────────────────────────┐
-│                                                                  │
-│  1. サブサイト（blog2.example.com）でログインボタンをクリック      │
-│     → /oauth/google/authorize → IdP にリダイレクト                │
-│                                                                  │
-│  2. IdP が メインサイト の /oauth/google/callback にコールバック   │
-│     （redirect_uri は常にメインサイトの URL で構築）               │
-│                                                                  │
-│  3. メインサイトでトークン交換・ユーザー解決                      │
-│     → CrossSiteRedirector がワンタイムトークンを生成              │
-│     → サブサイトの /oauth/google/verify に POST リダイレクト      │
-│                                                                  │
-│  4. サブサイトの OAuthVerifyController がトークンを検証           │
-│     → セッション確立、元のページにリダイレクト                    │
-│                                                                  │
-└──────────────────────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    actor B as ブラウザ
+    participant S as サブサイト<br/>(blog2.example.com)
+    participant I as IdP
+    participant M as メインサイト
+
+    B->>S: ログインボタンをクリック<br/>/oauth/google/authorize
+    S->>I: IdP にリダイレクト
+    I->>M: /oauth/google/callback
+    Note over I,M: redirect_uri は常に<br/>メインサイトの URL で構築
+    M->>M: トークン交換・ユーザー解決
+    M->>M: CrossSiteRedirector がワンタイムトークンを生成
+    M->>S: /oauth/google/verify に POST リダイレクト
+    S->>S: OAuthVerifyController がトークンを検証
+    S->>B: セッション確立、元のページにリダイレクト
 ```
 
 ## 依存パッケージ
