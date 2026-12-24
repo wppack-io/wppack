@@ -11,12 +11,14 @@ English | [日本語](../ja/plugins/eventbridge-scheduler-plugin.md)
 
 `wppack/eventbridge-scheduler` registers WP-Cron events, Action Scheduler actions and your own messages with Amazon EventBridge Scheduler. At the scheduled time, EventBridge sends a message to SQS, and a consumer such as Lambda (Bref) runs the handler.
 
-```
-WP-Cron / Action Scheduler / SchedulerInterface::schedule()
-  → EventBridgeScheduler (creates the schedule)
-  → Amazon EventBridge Scheduler
-  → Amazon SQS (delivered at the scheduled time)
-  → SqsEventHandler (Lambda) → MessageBus → handler
+```mermaid
+flowchart TB
+    source["WP-Cron / Action Scheduler / SchedulerInterface::schedule()"]
+    source --> scheduler["EventBridgeScheduler"]
+    scheduler -->|"creates the schedule"| eb["Amazon EventBridge Scheduler"]
+    eb -->|"at the scheduled time"| sqs["Amazon SQS"]
+    sqs --> lambda["SqsEventHandler (Lambda)"]
+    lambda --> bus["MessageBus"] --> handler["Handler"]
 ```
 
 Main classes (in the namespace `WPPack\Component\Scheduler\Bridge\EventBridge\`):

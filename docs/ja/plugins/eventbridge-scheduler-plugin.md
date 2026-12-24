@@ -11,12 +11,14 @@
 
 `wppack/eventbridge-scheduler` は、WP-Cron と Action Scheduler の予定、および独自のメッセージを Amazon EventBridge Scheduler に登録します。指定時刻になると EventBridge が SQS にメッセージを送り、Lambda（Bref）などのコンシューマーがハンドラーを実行します。
 
-```
-WP-Cron / Action Scheduler / SchedulerInterface::schedule()
-  → EventBridgeScheduler（スケジュールを作成）
-  → Amazon EventBridge Scheduler
-  → Amazon SQS（指定時刻に配信）
-  → SqsEventHandler（Lambda）→ MessageBus → ハンドラー
+```mermaid
+flowchart TB
+    source["WP-Cron / Action Scheduler / SchedulerInterface::schedule()"]
+    source --> scheduler["EventBridgeScheduler"]
+    scheduler -->|"スケジュールを作成"| eb["Amazon EventBridge Scheduler"]
+    eb -->|"指定時刻に配信"| sqs["Amazon SQS"]
+    sqs --> lambda["SqsEventHandler (Lambda)"]
+    lambda --> bus["MessageBus"] --> handler["ハンドラー"]
 ```
 
 主なクラス（名前空間は `WPPack\Component\Scheduler\Bridge\EventBridge\`）:
