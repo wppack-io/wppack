@@ -75,7 +75,7 @@ WordPress エコシステムにおいて**前例のない規模と設計品質**
 - 開発ガイド 3本（プラグイン / テーマ / セキュリティ）
 - 仕様書 6トピック（Object Cache Pro, S3, SES, wpress, フレームワーク比較等）
 - Database コンポーネントは独自の詳細リファレンス、query translation、plugin-comparison の 3 本立て
-- `CLAUDE.md` にコーディング規約・設計方針を集約
+- `AGENTS.md` と `coding-standards.md` に作業ルール・設計方針・コーディング規約を集約
 
 ### 2.5 クラウドファースト / マルチクラウド対応
 
