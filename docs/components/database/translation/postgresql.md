@@ -60,7 +60,6 @@ Values that PostgreSQL cannot store are replaced when they are saved and restore
 - PHP writes NUL bytes when it serializes an object with `private` or `protected` properties.
 - `LENGTH()` returns the length of the stored form.
 - A value with a NUL byte that is written to a `BYTEA` column as a string is not restored. Use `UNHEX()`.
-- Aurora PostgreSQL (Data API) does not restore zero dates. They are returned as `0001-01-01 00:00:00`.
 
 ## Upper and lower case in identifiers
 

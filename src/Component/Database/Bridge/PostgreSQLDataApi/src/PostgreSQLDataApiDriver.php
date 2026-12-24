@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Component\Database\Bridge\PostgreSQLDataApi;
 
 use AsyncAws\RdsDataService\RdsDataServiceClient;
+use AsyncAws\RdsDataService\ValueObject\ColumnMetadata;
 use AsyncAws\RdsDataService\ValueObject\Field;
 use AsyncAws\RdsDataService\ValueObject\FieldMemberStringValue;
 use AsyncAws\RdsDataService\ValueObject\SqlParameter;
@@ -21,6 +22,7 @@ use WPPack\Component\Database\Bridge\PostgreSQL\NulByte;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLPlatform;
 use WPPack\Component\Database\Bridge\PostgreSQL\Translator\PostgreSQLQueryTranslator;
+use WPPack\Component\Database\Bridge\PostgreSQL\ZeroDate;
 use WPPack\Component\Database\Driver\AbstractDriver;
 use WPPack\Component\Database\Driver\DataApiDriverTrait;
 use WPPack\Component\Database\Platform\PlatformInterface;
@@ -116,11 +118,17 @@ class PostgreSQLDataApiDriver extends AbstractDriver
      */
     private function buildDataApiParameters(array $params): array
     {
-        return $this->buildParameters(array_map(static fn(mixed $value): mixed => \is_string($value) ? NulByte::encode($value) : $value, $params));
+        return $this->buildParameters(array_map(static fn(mixed $value): mixed => \is_string($value) ? NulByte::encode(ZeroDate::encode($value)) : $value, $params));
     }
 
-    private function fieldToPhp(Field $field): mixed
+    private function fieldToPhp(Field $field, ?ColumnMetadata $column = null): mixed
     {
-        return $field instanceof FieldMemberStringValue ? NulByte::decode($field->getStringValue()) : $this->readField($field);
+        if (!$field instanceof FieldMemberStringValue) {
+            return $this->readField($field);
+        }
+
+        return \in_array($column?->getTypeName(), ['date', 'timestamp', 'timestamptz'], true)
+            ? ZeroDate::decode($field->getStringValue())
+            : NulByte::decode($field->getStringValue());
     }
 }

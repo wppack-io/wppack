@@ -18,6 +18,7 @@ use AsyncAws\RdsDataService\Input\CommitTransactionRequest;
 use AsyncAws\RdsDataService\Input\ExecuteStatementRequest;
 use AsyncAws\RdsDataService\Input\RollbackTransactionRequest;
 use AsyncAws\RdsDataService\RdsDataServiceClient;
+use AsyncAws\RdsDataService\ValueObject\ColumnMetadata;
 use AsyncAws\RdsDataService\ValueObject\Field;
 use AsyncAws\RdsDataService\ValueObject\FieldMemberBlobValue;
 use AsyncAws\RdsDataService\ValueObject\FieldMemberBooleanValue;
@@ -155,7 +156,7 @@ trait DataApiDriverTrait
 
             foreach ($record as $i => $field) {
                 $columnNames[$i] ??= "col_{$i}";
-                $row[] = $this->fieldToPhp($field);
+                $row[] = $this->fieldToPhp($field, $columnMetadata[$i] ?? null);
             }
 
             $rows[] = $row;
@@ -475,7 +476,7 @@ trait DataApiDriverTrait
      * FieldMemberIsNull) — so dispatch on the instance instead of the
      * legacy getLongValue()/getStringValue() accessors that ^2 exposed.
      */
-    private function fieldToPhp(Field $field): mixed
+    private function fieldToPhp(Field $field, ?ColumnMetadata $column = null): mixed
     {
         return match (true) {
             $field instanceof FieldMemberIsNull => null,

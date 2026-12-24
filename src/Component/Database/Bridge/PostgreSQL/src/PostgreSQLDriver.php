@@ -353,7 +353,7 @@ class PostgreSQLDriver extends AbstractDriver
                 // MySQL takes the spaces that fill a CHAR off again.
                 self::OID_BPCHAR => static fn(string $value): string => NulByte::decode(rtrim($value, ' ')),
                 self::OID_TEXT, self::OID_VARCHAR, self::OID_UNKNOWN => NulByte::decode(...),
-                self::OID_DATE, self::OID_TIMESTAMP, self::OID_TIMESTAMPTZ => self::restoreZeroDate(...),
+                self::OID_DATE, self::OID_TIMESTAMP, self::OID_TIMESTAMPTZ => ZeroDate::decode(...),
                 default => null,
             };
             $names[] = pg_field_name($pgResult, $i);
@@ -378,15 +378,6 @@ class PostgreSQLDriver extends AbstractDriver
         }
 
         return Result::fromColumns($names, $rows, expressions: $expressions);
-    }
-
-    private static function restoreZeroDate(string $value): string
-    {
-        return match ($value) {
-            '0001-01-01 00:00:00' => '0000-00-00 00:00:00',
-            '0001-01-01' => '0000-00-00',
-            default => $value,
-        };
     }
 
     private function completeStatement(string $sql, \PgSql\Result $pgResult): int
@@ -453,13 +444,7 @@ class PostgreSQLDriver extends AbstractDriver
             if (!\is_string($value)) {
                 continue;
             }
-            if ($value === '0000-00-00 00:00:00') {
-                $params[$key] = '0001-01-01 00:00:00';
-            } elseif ($value === '0000-00-00') {
-                $params[$key] = '0001-01-01';
-            } else {
-                $params[$key] = NulByte::encode($value);
-            }
+            $params[$key] = NulByte::encode(ZeroDate::encode($value));
         }
 
         return $params;

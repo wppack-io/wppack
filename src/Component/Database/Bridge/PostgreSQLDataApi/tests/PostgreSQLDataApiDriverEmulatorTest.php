@@ -92,6 +92,26 @@ final class PostgreSQLDataApiDriverEmulatorTest extends TestCase
     }
 
     #[Test]
+    public function zeroDatesAreRestored(): void
+    {
+        $this->driver->executeStatement("ALTER TABLE {$this->table} ADD COLUMN at timestamp(0)");
+        $this->driver->executeStatement("ALTER TABLE {$this->table} ADD COLUMN day date");
+        $this->driver->executeStatement(
+            "INSERT INTO {$this->table} (name, at, day) VALUES (?, CAST(? AS timestamp), CAST(? AS date)), ('x', '2026-12-24 01:02:03', '2026-12-24')",
+            ['0001-01-01', '0000-00-00 00:00:00', '0000-00-00'],
+        );
+
+        self::assertSame(
+            [
+                // A text that looks like the stored form stays as it is
+                ['name' => '0001-01-01', 'at' => '0000-00-00 00:00:00', 'day' => '0000-00-00'],
+                ['name' => 'x', 'at' => '2026-12-24 01:02:03', 'day' => '2026-12-24'],
+            ],
+            $this->driver->executeQuery("SELECT name, at, day FROM {$this->table} ORDER BY id")->fetchAllAssociative(),
+        );
+    }
+
+    #[Test]
     public function insertReportsTheGeneratedIdOutsideOfATransaction(): void
     {
         $insert = \sprintf('INSERT INTO %s (name) VALUES (?), (?) RETURNING id AS "%s"', $this->table, PostgreSQLDriver::INSERT_ID_COLUMN);

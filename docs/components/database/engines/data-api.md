@@ -45,10 +45,6 @@ Failures caused by API limits and timeouts have exceptions of their own ([Handli
 
 The translation and the differences from MySQL are the same as for [PostgreSQL](postgresql.md#differences-from-mysql), with these exceptions.
 
-### Zero dates
-
-`0000-00-00 00:00:00` is stored as `0001-01-01 00:00:00` and is not restored when it is read. Code that checks for zero dates must consider both values.
-
 ### Specifying the schema
 
 `schema` and `search_path` in the DSN are not supported. To specify a schema, set it inside a transaction, directly on the driver. `SET` with `$wpdb->query()` has no effect.
