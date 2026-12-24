@@ -21,6 +21,7 @@ use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
 use WPPack\Component\Database\Bridge\PostgreSQLDataApi\PostgreSQLDataApiDriver;
 use WPPack\Component\Database\Connection;
 use WPPack\Component\Database\Exception\DriverException;
+use WPPack\Component\Database\WPPackWpdb;
 use WPPack\Tests\Support\AwsEmulatorTrait;
 
 /**
@@ -108,6 +109,23 @@ final class PostgreSQLDataApiDriverEmulatorTest extends TestCase
                 ['name' => 'x', 'at' => '2026-12-24 01:02:03', 'day' => '2026-12-24'],
             ],
             $this->driver->executeQuery("SELECT name, at, day FROM {$this->table} ORDER BY id")->fetchAllAssociative(),
+        );
+    }
+
+    #[Test]
+    public function wpdbWritesDatesAndNumbersGivenAsStrings(): void
+    {
+        $this->driver->executeStatement("ALTER TABLE {$this->table} ADD COLUMN at timestamp(0)");
+        // Its constructor takes the place of the global one
+        $global = $GLOBALS['wpdb'];
+        $wpdb = new WPPackWpdb(writer: $this->driver, translator: $this->driver->getQueryTranslator(), dbname: 'wppack');
+        $GLOBALS['wpdb'] = $global;
+
+        self::assertSame(1, $wpdb->insert($this->table, ['name' => '2026-12-24 00:00:00', 'score' => '1.5', 'at' => '0000-00-00 00:00:00']), $wpdb->last_error);
+        self::assertSame(1, $wpdb->query($wpdb->prepare("UPDATE {$this->table} SET at = %s WHERE id = %s", '2026-12-24 01:02:03', '1')), $wpdb->last_error);
+        self::assertSame(
+            ['name' => '2026-12-24 00:00:00', 'at' => '2026-12-24 01:02:03'],
+            $wpdb->get_row($wpdb->prepare("SELECT name, at FROM {$this->table} WHERE at > %s", '2026-01-01 00:00:00'), ARRAY_A),
         );
     }
 
