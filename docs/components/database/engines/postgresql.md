@@ -40,8 +40,8 @@ define('DATABASE_DSN', 'pgsql://user:pass@host/mydb?search_path=tenant_42,public
 |---|---|
 | Upper and lower case | **Distinguished** by `=`, sorting and unique keys, but not by `LIKE` |
 | Zero dates (`0000-00-00`) | Stored as `0001-01-01` and restored when read |
-| NUL bytes in strings | Stored as other characters and restored when read ([details](../query-translation.md#what-cannot-be-translated)) |
+| NUL bytes in strings | Stored as other characters and restored when read ([details](../translation/postgresql.md#how-values-are-stored)) |
 | Full-text search (`MATCH ... AGAINST`) | Not supported. Throws an `UnsupportedFeatureException` |
 | Spatial functions (`ST_*` and so on) | Run without translation. They need PostGIS |
 
-For the full list, see [Query translation](../query-translation.md). Further differences are in [What cannot be translated](../query-translation.md#what-cannot-be-translated).
+For further differences and SQL that cannot be translated, see [Translation for PostgreSQL](../translation/postgresql.md#limits).

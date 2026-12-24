@@ -76,5 +76,5 @@ try {
 ## Documentation
 
 - [docs/components/database/README.md](../../../docs/components/database/README.md) — full reference: DatabaseManager API, WPPackWpdb internals, production operations (observability / env vars / reconnect / transactions), exception hierarchy, bridge configuration.
-- [docs/components/database/query-translation.md](../../../docs/components/database/query-translation.md) — MySQL→SQLite / PostgreSQL function + statement + DDL translation reference.
+- [docs/components/database/translation/README.md](../../../docs/components/database/translation/README.md) — MySQL→SQLite / PostgreSQL function + statement + DDL translation reference.
 - [docs/components/database/plugin-comparison.md](../../../docs/components/database/plugin-comparison.md) — comparison with SQLite Database Integration, PG4WP.

@@ -66,6 +66,8 @@ DSQL does not wait for locks. If two transactions change the same row at the sam
 
 The wait before a retry starts at 100 milliseconds and grows to at most 5 seconds.
 
+If DSQL is temporarily unavailable (SQLSTATE `XX000`), only reads and failures before the `COMMIT` of `transactional()` are retried. If a `COMMIT` or a single write fails, an exception is thrown, because the change may have been saved.
+
 > [!IMPORTANT]
 > The callback of `transactional()` can run several times. Keep anything that is not a database operation, such as sending email, outside the callback.
 
@@ -125,7 +127,7 @@ In addition to those of [PostgreSQL](postgresql.md#differences-from-mysql):
 | Creating indexes | Asynchronous. A unique index does not reject duplicates until it is complete |
 | PL/pgSQL | `EXCEPTION` blocks and explicit cursors are not available |
 
-For the steps to change the type of a column, see [Query translation](../query-translation.md#cases-that-raise-unsupportedfeatureexception).
+For the steps to change the type of a column, see [Changing the type of a column](../translation/aurora-dsql.md#changing-the-type-of-a-column).
 
 ## Verified version
 

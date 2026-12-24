@@ -218,5 +218,5 @@ The SchemaReaders of SQLite / PostgreSQL are in `wppack/sqlite-database` / `wppa
 ## Related documentation
 
 - [Database component](../database/README.md) — drivers, platforms, query translation
-- [Query Translation Architecture](../database/query-translation.md) — details of the MySQL → SQLite/PostgreSQL conversion
+- [Query translation](../database/translation/README.md) — details of the MySQL → SQLite/PostgreSQL conversion
 - [Plugin comparison](../database/plugin-comparison.md) — feature comparison with existing plugins

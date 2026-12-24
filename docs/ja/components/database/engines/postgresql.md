@@ -40,8 +40,8 @@ define('DATABASE_DSN', 'pgsql://user:pass@host/mydb?search_path=tenant_42,public
 |---|---|
 | 大文字と小文字 | `=`、並べ替え、ユニークキーでは**区別する**。`LIKE` では区別しない |
 | ゼロ日付（`0000-00-00`） | `0001-01-01` として保存し、取得時に元の値に戻す |
-| 文字列に含まれる NUL バイト | 別の文字に置き換えて保存し、取得時に元の値に戻す（[詳細](../query-translation.md#変換できないもの)） |
+| 文字列に含まれる NUL バイト | 別の文字に置き換えて保存し、取得時に元の値に戻す（[詳細](../translation/postgresql.md#値の保存形式)） |
 | 全文検索（`MATCH ... AGAINST`） | 非対応。`UnsupportedFeatureException` がスローされる |
 | 空間関数（`ST_*` など） | 変換せずに実行する。PostGIS が必要 |
 
-変換の一覧は[クエリ変換](../query-translation.md)を、そのほかの違いは[変換できないもの](../query-translation.md#変換できないもの)を参照してください。
+そのほかの違いと、変換できない SQL は、[PostgreSQL での変換](../translation/postgresql.md#制限事項)を参照してください。

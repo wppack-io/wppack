@@ -31,4 +31,4 @@ define('DATABASE_DSN', 'sqlite:///path/to/database.db');
 | Full-text search (`MATCH ... AGAINST`) | Not supported. Throws an `UnsupportedFeatureException` |
 | Spatial functions (`ST_*` and so on) | Not supported. Throw an `UnsupportedFeatureException` |
 
-MySQL functions that SQLite lacks, such as `REGEXP`, `DATE_FORMAT`, `CONCAT_WS`, `MD5` and `GET_LOCK`, are implemented in PHP and registered. For the list and the details of the translation, see [Query translation](../query-translation.md#list-of-sqlite-udfs). What cannot be translated is listed in [What cannot be translated on SQLite](../query-translation.md#what-cannot-be-translated-on-sqlite).
+MySQL functions that SQLite lacks, such as `REGEXP`, `DATE_FORMAT`, `CONCAT_WS`, `MD5` and `GET_LOCK`, are implemented in PHP and registered ([list](../translation/sqlite.md#registered-functions)). For further differences and SQL that cannot be translated, see [Translation for SQLite](../translation/sqlite.md#limits).

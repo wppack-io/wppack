@@ -31,4 +31,4 @@ define('DATABASE_DSN', 'sqlite:///path/to/database.db');
 | 全文検索（`MATCH ... AGAINST`） | 非対応。`UnsupportedFeatureException` がスローされる |
 | 空間関数（`ST_*` など） | 非対応。`UnsupportedFeatureException` がスローされる |
 
-SQLite にない MySQL の関数（`REGEXP`、`DATE_FORMAT`、`CONCAT_WS`、`MD5`、`GET_LOCK` など）は、PHP で実装して登録されます。関数の一覧と変換の詳細は、[クエリ変換](../query-translation.md#sqlite-udf-一覧)を参照してください。変換できないものは、[SQLite で変換できないもの](../query-translation.md#sqlite-で変換できないもの)に記載しています。
+SQLite にない MySQL の関数（`REGEXP`、`DATE_FORMAT`、`CONCAT_WS`、`MD5`、`GET_LOCK` など）は、PHP で実装して登録されます（[一覧](../translation/sqlite.md#登録される関数)）。そのほかの違いと、変換できない SQL は、[SQLite での変換](../translation/sqlite.md#制限事項)を参照してください。

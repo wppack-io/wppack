@@ -19,7 +19,7 @@ To search posts, users and terms, use the [Query component](../query/README.md).
 | Check how `$wpdb` behaves for existing plugins | [Replacing `$wpdb`](wpdb.md) |
 | Configure logging, slow queries, read replicas and reconnection | [Operations](operations.md) |
 | Use `Connection` or `Driver` directly | [Reference](reference.md) |
-| Look up how MySQL statements are translated | [Query translation](query-translation.md) |
+| Look up how MySQL statements are translated | [Query translation](translation/README.md) |
 | Compare with existing SQLite and PostgreSQL plugins | [Plugin comparison](plugin-comparison.md) |
 
 ## Installation

@@ -15,7 +15,7 @@ With the `db.php` drop-in, WordPress runs on databases other than MySQL. The MyS
 | [Aurora (Data API)](data-api.md) | `wppack/mysql-data-api-database`, `wppack/postgresql-data-api-database` | Aurora without a connection to its VPC |
 
 > [!NOTE]
-> On engines other than MySQL, plugins that use SQL which cannot be translated do not work. Test your plugins before going to production. For what is translated, see [Query translation](../query-translation.md).
+> On engines other than MySQL, plugins that use SQL which cannot be translated do not work. Test your plugins before going to production. For what is translated, see [Query translation](../translation/README.md).
 
 ## Setup
 

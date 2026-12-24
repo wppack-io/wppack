@@ -19,7 +19,7 @@ SQL の実行と独自テーブルの管理を行うコンポーネントです�
 | 既存のプラグインが使用する `$wpdb` の動作を確認する | [`$wpdb` の置き換え](wpdb.md) |
 | ログ、スロークエリ、読み書き分離、再接続を設定する | [運用](operations.md) |
 | `Connection` や `Driver` を直接使用する | [リファレンス](reference.md) |
-| MySQL の SQL がどのように変換されるかを調べる | [クエリ変換](query-translation.md) |
+| MySQL の SQL がどのように変換されるかを調べる | [クエリ変換](translation/README.md) |
 | 既存の SQLite / PostgreSQL 対応プラグインと比較する | [プラグイン比較](plugin-comparison.md) |
 
 ## インストール

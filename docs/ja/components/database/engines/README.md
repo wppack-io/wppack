@@ -15,7 +15,7 @@
 | [Aurora（Data API）](data-api.md) | `wppack/mysql-data-api-database`、`wppack/postgresql-data-api-database` | VPC に接続せずに Aurora を使用する環境 |
 
 > [!NOTE]
-> MySQL 以外のエンジンでは、変換できない SQL を使用するプラグインは動作しません。本番環境に導入する前に、使用するプラグインの動作を確認してください。変換の範囲は[クエリ変換](../query-translation.md)を参照してください。
+> MySQL 以外のエンジンでは、変換できない SQL を使用するプラグインは動作しません。本番環境に導入する前に、使用するプラグインの動作を確認してください。変換の範囲は[クエリ変換](../translation/README.md)を参照してください。
 
 ## 導入
 

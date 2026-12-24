@@ -218,5 +218,5 @@ SQLite / PostgreSQL の SchemaReader は `wppack/sqlite-database` / `wppack/post
 ## 関連ドキュメント
 
 - [Database コンポーネント](../database/README.md) — ドライバ、プラットフォーム、クエリ変換
-- [Query Translation Architecture](../database/query-translation.md) — MySQL → SQLite/PostgreSQL 変換の詳細
+- [クエリ変換](../database/translation/README.md) — MySQL → SQLite/PostgreSQL 変換の詳細
 - [プラグイン比較](../database/plugin-comparison.md) — 既存プラグインとの機能比較
