@@ -139,7 +139,7 @@ $scheduler->schedule(
 > [!NOTE]
 > `#[AsSchedule]` を付けたスケジュールプロバイダーを自動で収集する処理は、まだありません。これを担う予定の `wppack/eventbridge-scheduler-plugin` は、現在パッケージ定義だけです。
 
-設定と API の詳細は [EventBridgeScheduler コンポーネント](../components/scheduler/eventbridge-scheduler.md) を参照してください。
+設定と API の詳細は [EventBridgeScheduler コンポーネント](../components/scheduler/eventbridge/README.md) を参照してください。
 
 ### WordPress の DB が一次データソースである理由
 

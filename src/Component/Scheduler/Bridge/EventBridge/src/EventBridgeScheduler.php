@@ -15,6 +15,7 @@ namespace WPPack\Component\Scheduler\Bridge\EventBridge;
 
 use AsyncAws\Scheduler\Exception\ConflictException;
 use AsyncAws\Scheduler\Exception\ResourceNotFoundException;
+use AsyncAws\Scheduler\Input\CreateScheduleGroupInput;
 use AsyncAws\Scheduler\Input\CreateScheduleInput;
 use AsyncAws\Scheduler\Input\DeleteScheduleInput;
 use AsyncAws\Scheduler\Input\GetScheduleInput;
@@ -104,6 +105,7 @@ final class EventBridgeScheduler implements SchedulerInterface
      *
      * Used by WpCronInterceptor to create schedules from raw WP-Cron parameters.
      * Falls back to UpdateScheduleInput on ConflictException for idempotent upsert.
+     * Creates the schedule group if it does not exist.
      */
     public function createScheduleRaw(
         string $scheduleId,
@@ -135,7 +137,13 @@ final class EventBridgeScheduler implements SchedulerInterface
         }
 
         try {
-            $this->schedulerClient->createSchedule(new CreateScheduleInput($input));
+            try {
+                $this->schedulerClient->createSchedule(new CreateScheduleInput($input));
+            } catch (ResourceNotFoundException) {
+                // The first schedule of a site: its group does not exist yet
+                $this->createGroup($input['GroupName']);
+                $this->schedulerClient->createSchedule(new CreateScheduleInput($input));
+            }
         } catch (ConflictException) {
             try {
                 $this->schedulerClient->updateSchedule(new UpdateScheduleInput($input));
@@ -150,6 +158,15 @@ final class EventBridgeScheduler implements SchedulerInterface
                 sprintf('Failed to create schedule "%s": %s', $scheduleId, $e->getMessage()),
                 previous: $e,
             );
+        }
+    }
+
+    private function createGroup(string $name): void
+    {
+        try {
+            $this->schedulerClient->createScheduleGroup(new CreateScheduleGroupInput(['Name' => $name]));
+        } catch (ConflictException) {
+            // Another request created it in the meantime
         }
     }
 }

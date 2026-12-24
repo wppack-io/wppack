@@ -119,11 +119,15 @@ final class EventBridgeSchedulerEmulatorTest extends TestCase
     }
 
     #[Test]
-    public function missingGroupIsReportedOnCreate(): void
+    public function missingGroupIsCreated(): void
     {
-        $this->expectException(EventBridgeException::class);
+        $scheduler = $this->scheduler($this->group . '-new');
 
-        $this->scheduler($this->group . '-none')->createScheduleRaw('job', 'rate(1 hour)', '{}');
+        $scheduler->createScheduleRaw('job', 'rate(1 hour)', '{}');
+        self::assertTrue($scheduler->has('job'));
+
+        $scheduler->createScheduleRaw('other', 'rate(1 hour)', '{}');
+        self::assertTrue($scheduler->has('other'));
     }
 
     private function scheduler(string $group): EventBridgeScheduler

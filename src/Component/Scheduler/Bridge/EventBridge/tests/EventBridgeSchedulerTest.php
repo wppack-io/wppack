@@ -15,6 +15,7 @@ namespace WPPack\Component\Scheduler\Bridge\EventBridge\Tests;
 
 use AsyncAws\Scheduler\Exception\ConflictException;
 use AsyncAws\Scheduler\Exception\ResourceNotFoundException;
+use AsyncAws\Scheduler\Input\CreateScheduleGroupInput;
 use AsyncAws\Scheduler\Input\CreateScheduleInput;
 use AsyncAws\Scheduler\Input\DeleteScheduleInput;
 use AsyncAws\Scheduler\Input\GetScheduleInput;
@@ -101,6 +102,27 @@ final class EventBridgeSchedulerTest extends TestCase
             }));
 
         $this->scheduler->schedule('at-schedule', $message);
+    }
+
+    #[Test]
+    public function groupCreatedByAnotherRequestInTheMeantimeIsUsed(): void
+    {
+        $calls = 0;
+        $this->schedulerClient->expects(self::exactly(2))
+            ->method('createSchedule')
+            ->willReturnCallback(function () use (&$calls): CreateScheduleOutput {
+                if (++$calls === 1) {
+                    throw new ResourceNotFoundException($this->createMockResponse(404));
+                }
+
+                return $this->createMock(CreateScheduleOutput::class);
+            });
+        $this->schedulerClient->expects(self::once())
+            ->method('createScheduleGroup')
+            ->with(self::callback(static fn(CreateScheduleGroupInput $input): bool => $input->getName() === 'test'))
+            ->willThrowException(new ConflictException($this->createMockResponse(409)));
+
+        $this->scheduler->createScheduleRaw('job', 'rate(1 hour)', '{}');
     }
 
     #[Test]
