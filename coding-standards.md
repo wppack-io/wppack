@@ -201,6 +201,48 @@ scannable. Everything that someone might want to look up twice belongs in
   that link to them mark the link "(Japanese)".
 - Package READMEs (`src/**/README.md`) are English.
 
+## Documentation Style
+
+Applies to everything under `docs/`, in both languages. The pages under
+`docs/components/scheduler/` are the model.
+
+**Structure**
+
+- One page, one purpose. Keep the introduction, how-to, troubleshooting and
+  reference apart; split a long page into a directory per component
+  (`components/{name}/README.md` plus topic pages).
+- `README.md` starts with what the component is for, a table of goals with
+  links, installation, and a minimal example that works.
+- Usage first. Internals, conversion rules and class lists go to a reference
+  page. Do not explain the same procedure on two pages; link to it.
+- Draw flows and structures with Mermaid. Keep directory trees, SQL examples
+  and mapping tables as text or tables.
+
+**Wording**
+
+- Write in the register of technical documentation: precise, neutral and
+  impersonal. No conversational phrases, rhetorical questions, metaphors or
+  exaggeration.
+- Choose the exact term and use the same one for the same thing throughout:
+  register / remove a schedule, run, throw, fail, retry.
+- State conditions and results: "If X, Y is thrown", not "Y happens sometimes".
+- Japanese: です・ます. Prefer the established term to the everyday verb:
+
+  | Avoid | Use |
+  |---|---|
+  | 消す、やめる | 削除する、解除する、停止する |
+  | 動かす、動く | 実行する、動作する |
+  | 作る、直す | 作成する、修正する |
+  | 使える、使えない | 使用できる・対応している、対応していない |
+  | 〜になります（例外） | 〜がスローされます |
+  | 落ちる | 異常終了する |
+  | 2 回動く | 重複して実行される |
+  | 自分のメッセージ | 独自のメッセージ |
+  | 〜してみる、迷ったら、ないと | 言い換える（〜する、判断に迷う場合は、〜がない場合） |
+
+- Headings are noun phrases or "〜する"; no spoken forms such as
+  "動かないとき".
+
 ## Parsing DSN Strings
 
 WPPack uses **`WPPack\Component\Dsn\Dsn`** as the canonical DSN parser.

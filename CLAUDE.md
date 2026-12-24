@@ -174,7 +174,8 @@ time. Apply pre-emptively when touching the listed surface:
 - **When updating documentation**: English is `docs/`, Japanese is
   `docs/ja/` at the same path; change both together
   ([coding-standards § Documentation Languages](coding-standards.md#documentation-languages)).
-  Verify link targets actually exist. Path format consistency —
+  Follow [coding-standards § Documentation Style](coding-standards.md#documentation-style)
+  for structure and wording. Verify link targets actually exist. Path format consistency —
   files: `./name.md`, directories: `./name/`.
 - **When updating components**: ensure component names, package names,
   and descriptions stay consistent across
