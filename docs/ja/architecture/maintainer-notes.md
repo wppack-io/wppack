@@ -126,6 +126,61 @@ DSN-driven factory (Database driver / Mailer transport / Cache adapter)
 `AuroraDSQLDriverFactory`, `MemcachedAdapterFactory`,
 `NativeTransportFactory`, `SesTransportFactory`, `AzureTransportFactory`。
 
+### Aurora DSQL: 実クラスターでの確認事項
+
+自動テストで使用する dsqlproxy は、DSQL の構文の制限を再現しますが、
+トランザクションの上限、IAM 認証、接続時間の制限は再現しません。次の項目は
+AWS のドキュメントとプロキシの動作に基づく実装で、実クラスターでは未確認です。
+確認した項目には、日付と結果を記録してください。
+
+**カラムの追加**
+
+- [ ] `ADD COLUMN` と同時に `DEFAULT` または `NOT NULL` を指定でき、既存の行にも
+      値が設定されるか。追加した後の `ALTER COLUMN ... SET DEFAULT` は構文に
+      含まれるが、既存の行には適用されない。`ADD COLUMN` への指定は
+      [構文](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/alter-table-syntax-support.html)
+      に含まれない一方、説明文には「`CREATE TABLE` と同じ構文」とある。
+      既存の行にも設定される場合、行を分割して更新する処理
+      (`AuroraDSQLDriver::executeInBatches()`)は不要になる。
+
+  ```sql
+  CREATE TABLE t_check (id bigint PRIMARY KEY);
+  INSERT INTO t_check VALUES (1);
+  ALTER TABLE t_check ADD COLUMN a int DEFAULT 1;
+  ALTER TABLE t_check ADD COLUMN b int NOT NULL DEFAULT 1;
+  ALTER TABLE t_check ADD COLUMN c int, ALTER COLUMN c SET DEFAULT 1;
+  INSERT INTO t_check (id) VALUES (2);
+  ALTER TABLE t_check ALTER COLUMN c SET NOT NULL;
+  SELECT * FROM t_check ORDER BY id;  -- c は 1 行目が NULL、2 行目が 1 になる想定
+  DROP TABLE t_check;
+  ```
+
+- [ ] 3,000 行を超えるテーブルへの `ADD COLUMN ... DEFAULT`(WPPack 経由)が
+      完了し、すべての行に値が設定されるか。
+- [ ] 1 トランザクションが 10 MiB を超えたときのエラー文が
+      `transaction size limit` を含むか。含まない場合、件数を減らした再試行が
+      行われない。
+- [ ] `CHECK (c IS NOT NULL)` を後から追加し、`NULL` の書き込みが拒否されるか。
+
+**接続と競合**
+
+- [ ] IAM トークンによる接続(`admin` と、それ以外のユーザー)。
+- [ ] 60 分を超えるプロセスでの再接続。
+- [ ] 同じ行を同時に更新したときの再試行(`40001` / `OC000` / `OC001`)。
+
+**クエリ変換**
+
+- [ ] NUL バイトを含む値(シリアライズしたオブジェクト)の保存と取得。
+- [ ] `JSON_VALID()`、`LAST_INSERT_ID(expr)`、`PROCESSLIST`。
+- [ ] `ON UPDATE CURRENT_TIMESTAMP` のトリガー(プロキシは `CREATE TRIGGER`
+      に未対応)。
+
+**WordPress とプラグイン**
+
+- [ ] WordPress のインストールと、投稿・メタ・オプションの保存。
+- [ ] Action Scheduler の登録、実行、失敗、取り消しと、複数のワーカーによる
+      同時実行。
+
 ## Cache Component Notes
 
 アダプタ選択は `CACHE_DSN` 環境変数 / PHP 定数が駆動(旧名
