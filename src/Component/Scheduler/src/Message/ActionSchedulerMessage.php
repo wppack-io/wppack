@@ -17,11 +17,13 @@ final readonly class ActionSchedulerMessage
 {
     /**
      * @param array<mixed> $args
+     * @param string       $scheduledTime the time this run was planned for, as ISO 8601; empty if not known
      */
     public function __construct(
         public string $hook,
         public array $args = [],
         public string $group = '',
         public int $actionId = 0,
+        public string $scheduledTime = '',
     ) {}
 }

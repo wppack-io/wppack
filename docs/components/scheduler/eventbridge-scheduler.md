@@ -33,47 +33,52 @@ Comparison with WP-Cron:
 
 ### Through SchedulerInterface (direct use)
 
-```
-┌─ WordPress ────────────────────────────────────────┐
-│  EventBridgeScheduler::schedule($id, $message)     │
-│  ↓                                                 │
-│  EventBridgeScheduleFactory: Trigger → Expression  │
-│  SqsPayloadFactory: Message → SQS payload          │
-│  ↓                                                 │
-│  SchedulerClient::createSchedule()                 │
-└────────────────────┬───────────────────────────────┘
-                     ↓
-┌─ EventBridge Scheduler ────────────────────────────┐
-│  rate() / cron() / at() schedule                   │
-└────────────────────┬───────────────────────────────┘
-                     ↓ when the schedule runs
-┌─ Amazon SQS ───────────────────────────────────────┐
-│  Message queue                                     │
-└────────────────────┬───────────────────────────────┘
-                     ↓ Lambda trigger
-┌─ Lambda (Bref) ────────────────────────────────────┐
-│  SqsEventHandler → MessageBus → Handler            │
-└────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph wp["WordPress"]
+        schedule["EventBridgeScheduler::schedule($id, $message)"]
+        convert["EventBridgeScheduleFactory: Trigger → Expression<br/>SqsPayloadFactory: Message → SQS payload"]
+        client["SchedulerClient::createSchedule()"]
+        schedule --> convert --> client
+    end
+    subgraph eb["EventBridge Scheduler"]
+        rule["rate() / cron() / at() schedule"]
+    end
+    subgraph sqs["Amazon SQS"]
+        queue["Message queue"]
+    end
+    subgraph lambda["Lambda (Bref)"]
+        handler["SqsEventHandler → MessageBus → Handler"]
+    end
+    client --> rule
+    rule -->|"when the schedule runs"| queue
+    queue -->|"Lambda trigger"| handler
 ```
 
 ### WP-Cron interception (full intercept + local state)
 
 Keeps the existing WP-Cron API and replaces its backend with EventBridge. This is the same approach as Cavalcade (humanmade/Cavalcade).
 
-```
-wp_schedule_event($timestamp, 'hourly', 'my_hook', $args)
-  ↓ pre_schedule_event filter (intercepted by WpCronInterceptor)
-  ↓ Write to wp_options.cron (DB first: always persisted)
-  ↓ Create a rate(1 hour) schedule in EventBridge (best effort: on failure, log and continue)
-  ↓ return true (WordPress sees the event as scheduled)
+```mermaid
+sequenceDiagram
+    participant P as Plugin / WordPress
+    participant I as WpCronInterceptor
+    participant D as wp_options.cron
+    participant E as EventBridge Scheduler
+    participant Q as Amazon SQS
+    participant L as Lambda
 
-EventBridge fires at the scheduled time
-  ↓ Sends a WpCronMessage payload to SQS
-  ↓ Lambda SqsEventHandler (existing, no change needed)
-  ↓ MessageBus dispatches the WpCronMessage
-  ↓ WpCronMessageHandler:
-     - do_action_ref_array($hook, $args) ← existing callbacks run
-     - Updates the next run time in wp_options.cron
+    P->>I: wp_schedule_event()<br/>pre_schedule_event filter
+    I->>D: Write the event (DB first, always persisted)
+    I->>E: Create a rate(1 hour) schedule (best effort)
+    Note over I,E: On failure, log and continue
+    I-->>P: true (the event is scheduled)
+
+    Note over E,L: At the scheduled time
+    E->>Q: WpCronMessage
+    Q->>L: Invoke (SqsEventHandler, MessageBus)
+    L->>L: WpCronMessageHandler<br/>do_action_ref_array($hook, $args)<br/>(existing callbacks run)
+    L->>D: Update the next run time
 ```
 
 **Design:**
@@ -525,19 +530,30 @@ wp_schedule_event(time(), 'hourly', 'my_hook', ['arg1']);
 
 Unlike WP-Cron, Action Scheduler (AS) has no uniform pre-filter such as `pre_schedule_event`. Instead, the `action_scheduler_stored_action` (post-store) hook creates the EventBridge schedule after AS saves the action to the database. The local AS store is left as is, which keeps the admin screens compatible.
 
-```
-as_schedule_recurring_action($timestamp, 3600, 'my_hook', $args)
-  ↓ AS saves the action to the database (status: pending)
-  ↓ The action_scheduler_stored_action hook fires
-  ↓ ActionSchedulerInterceptor creates a rate(1 hour) schedule in EventBridge (best effort)
-  ↓ The AS queue runner is disabled (no local execution)
+```mermaid
+sequenceDiagram
+    participant P as Plugin / WordPress
+    participant D as AS store (database)
+    participant I as ActionSchedulerInterceptor
+    participant E as EventBridge Scheduler
+    participant Q as Amazon SQS
+    participant L as Lambda
 
-EventBridge fires at the scheduled time
-  ↓ Sends an ActionSchedulerMessage payload to SQS
-  ↓ Lambda SqsEventHandler → MessageBus → ActionSchedulerMessageHandler
-  ↓ do_action_ref_array($hook, $args)
-  ↓ (skipped if the action is no longer pending)
-  ↓ Updates the status in the AS store to complete (a recurring action stays pending)
+    P->>D: as_schedule_recurring_action()<br/>Save the action (pending)
+    D->>I: action_scheduler_stored_action
+    I->>E: Create a rate(1 hour) schedule (best effort)
+    Note over P,I: The AS queue runner is off, nothing runs locally
+
+    Note over E,L: At the scheduled time
+    E->>Q: ActionSchedulerMessage
+    Q->>L: Invoke (SqsEventHandler, MessageBus)
+    L->>D: ActionSchedulerMessageHandler<br/>Claim the action
+    alt Ended or already run
+        L->>L: Do not run it
+    else Claimed
+        L->>L: do_action_ref_array($hook, $args)<br/>(existing callbacks run)
+        L->>D: One-time action: complete<br/>Recurring action: stays pending
+    end
 ```
 
 ### ActionSchedulerInterceptor
@@ -569,6 +585,8 @@ $interceptor->unregister(); // Remove the hooks
 | `action_scheduler_bulk_cancel_actions` | `onBulkCanceledActions()` | Deletes the EventBridge schedules of all the actions, one API call each (best effort). AS fires it when a hook or a group is cancelled, e.g. `as_unschedule_all_actions('my_hook')` |
 | `action_scheduler_begin_execute` | `onBeginExecute()` | Deletes the EventBridge schedule when AS runs the action itself (**Run** in the admin, WP-CLI). AS stores a recurring action again as a new one, which gets its own schedule |
 | `action_scheduler_queue_runner_concurrent_batches` | `onConcurrentBatches()` | Returns `0` (disables the queue runner) |
+| `action_scheduler_before_process_queue` | `onProcessQueue()` | Creates a new EventBridge schedule for pending actions that are 15 minutes past their time (up to 25 at a time) |
+| `action_scheduler_failure_period` | `onFailurePeriod()` | At least 900 seconds, the longest a Lambda function runs, before AS marks an action in progress as failed |
 
 #### AS schedule type → EventBridge expression
 
@@ -579,7 +597,7 @@ $interceptor->unregister(); // Remove the hooks
 | `ActionScheduler_IntervalSchedule` (recurring) | `rate(interval)` | `false` |
 | `ActionScheduler_CronSchedule` (cron) | `cron(expression)` | `false` |
 
-For `ActionScheduler_IntervalSchedule`, the first planned time is set as the `StartDate`.
+For `ActionScheduler_IntervalSchedule` and `ActionScheduler_CronSchedule`, the first planned time is used for the `StartDate`. EventBridge counts intervals in minutes, so others are rounded up. A cron expression that EventBridge cannot express, such as one with a year, is logged as an error; the action stays pending and does not run.
 
 ### ActionSchedulerMessageHandler
 
@@ -587,18 +605,39 @@ The handler that processes Action Scheduler messages on Lambda. It has the `#[As
 
 ```php
 // Called through the MessageBus once registered in the HandlerLocator
-// 1. Not pending any more (cancelled, already run, deleted): removes its schedule and stops
-// 2. do_action_ref_array($hook, $args): existing callbacks run
-// 3. Single: updates the status in the AS store to complete
+// 1. Ended (cancelled, complete, deleted): removes its schedule and stops
+// 2. Claims the action, so that no other delivery of the message runs it
+// 3. do_action_ref_array($hook, $args): existing callbacks run
+// 4. Single: updates the status in the AS store to complete
 //    Recurring: leaves it pending (rate()/cron() of EventBridge repeats the action; AS does not reschedule it)
 ```
 
-SQS can deliver a message twice. A single action still runs once, because its first run made it complete.
+#### Duplicates, failures and crashes
+
+SQS can deliver a message twice, also while the first is still handled.
+
+| | Single action | Recurring action |
+|---|---|---|
+| Delivered again after it ran | Not run | Not run: each planned time is run once |
+| Delivered again while it runs | Not run; the message goes back to the queue | Not run |
+| The callback throws | `failed`, with the error in the AS log. Run again when SQS retries the message | Stays pending, with the error in the AS log. Run again when SQS retries the message |
+| Lambda crashes or times out | Stays `in-progress`. Run again by the first delivery after `claimTimeout` | That run is skipped. The next one runs as planned |
+
+If the retries of SQS run out, a single action stays `failed`, or `in-progress` until AS marks it as failed. AS does not run it again.
+
+A crash after the callback did its work, but before the action was marked complete, still runs a single action twice. Write callbacks so that a second run does no harm.
+
+Set the visibility timeout of the queue to at least six times the timeout of the Lambda function, and give the queue a dead-letter queue. `claimTimeout`, the third constructor argument, is 900 seconds by default. You can lower it to the timeout of the function, but not below it.
+
+> [!NOTE]
+> The planned time is part of the message (`<aws.scheduler.scheduled-time>` of EventBridge). Schedules created by an earlier version do not have it, and duplicates of their recurring actions are still run. Call `ActionSchedulerInterceptor::synchronize()` once to update them.
+
+The claim needs the database store of AS, which is its default. With another store, only actions that have ended are skipped.
 
 The first constructor argument is a PSR-3 logger. The second is the scheduler. Without it, an action that has ended is still not run, but its schedule stays. Pass it: AS reports a deletion only after the action is gone, so the schedule of a deleted recurring action is only removed here, at its next run.
 
 > [!NOTE]
-> A recurring action stays pending after each run, so `as_has_scheduled_action()` finds it and `as_unschedule_action()` cancels it together with its EventBridge schedule. The scheduled date stored in Action Scheduler stays that of the first run, so Action Scheduler can report the action as past-due in the admin.
+> A recurring action stays pending after each run, so `as_has_scheduled_action()` finds it and `as_unschedule_action()` cancels it together with its EventBridge schedule. Each run moves its scheduled date on to the next one, so Action Scheduler does not report it as past-due. `as_next_scheduled_action()` still returns the first date.
 
 ### ActionSchedulerCollector
 
@@ -624,6 +663,7 @@ $message = new ActionSchedulerMessage(
     args: ['arg1', 'arg2'],
     group: 'my-group',
     actionId: 42,
+    scheduledTime: '2026-12-24T03:00:00Z', // the time this run was planned for
 );
 ```
 
@@ -662,6 +702,8 @@ $synced = $wpCronInterceptor->synchronize();
 // Synchronize all Action Scheduler actions
 $synced = $asInterceptor->synchronize();
 ```
+
+For Action Scheduler this also happens by itself: when its queue would run (`action_scheduler_run_queue`, every minute), pending actions that are 15 minutes past their time get a new schedule.
 
 `synchronize()` uses `try/catch` per event, so it continues with the rest even if a single event fails. Call it when your plugin is activated, or from your own WP-CLI command.
 

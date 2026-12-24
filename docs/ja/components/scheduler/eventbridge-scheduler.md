@@ -33,47 +33,52 @@ WP-Cron との比較:
 
 ### SchedulerInterface 経由（直接利用）
 
-```
-┌─ WordPress ────────────────────────────────────────┐
-│  EventBridgeScheduler::schedule($id, $message)     │
-│  ↓                                                  │
-│  EventBridgeScheduleFactory: Trigger → Expression   │
-│  SqsPayloadFactory: Message → SQS ペイロード         │
-│  ↓                                                  │
-│  SchedulerClient::createSchedule()                  │
-└────────────────────┬───────────────────────────────┘
-                     ↓
-┌─ EventBridge Scheduler ───────────────────────────┐
-│  rate() / cron() / at() スケジュール               │
-└────────────────────┬───────────────────────────────┘
-                     ↓ スケジュール実行時
-┌─ Amazon SQS ───────────────────────────────────────┐
-│  メッセージキュー                                    │
-└────────────────────┬───────────────────────────────┘
-                     ↓ Lambda トリガー
-┌─ Lambda (Bref) ────────────────────────────────────┐
-│  SqsEventHandler → MessageBus → Handler            │
-└────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph wp["WordPress"]
+        schedule["EventBridgeScheduler::schedule($id, $message)"]
+        convert["EventBridgeScheduleFactory: Trigger → Expression<br/>SqsPayloadFactory: Message → SQS ペイロード"]
+        client["SchedulerClient::createSchedule()"]
+        schedule --> convert --> client
+    end
+    subgraph eb["EventBridge Scheduler"]
+        rule["rate() / cron() / at() スケジュール"]
+    end
+    subgraph sqs["Amazon SQS"]
+        queue["メッセージキュー"]
+    end
+    subgraph lambda["Lambda (Bref)"]
+        handler["SqsEventHandler → MessageBus → Handler"]
+    end
+    client --> rule
+    rule -->|"スケジュール実行時"| queue
+    queue -->|"Lambda トリガー"| handler
 ```
 
 ### WP-Cron インターセプション（Full Intercept + Local State）
 
 既存の WP-Cron API をそのまま使いながら、バックエンドを EventBridge に差し替えます。Cavalcade（humanmade/Cavalcade）と同じアプローチです。
 
-```
-wp_schedule_event($timestamp, 'hourly', 'my_hook', $args)
-  ↓ pre_schedule_event フィルター（WpCronInterceptor がインターセプト）
-  ↓ wp_options.cron に書き込み（DB first — 必ず永続化）
-  ↓ EventBridge に rate(1 hour) スケジュール作成（best-effort — 失敗時はログ出力して継続）
-  ↓ return true（WP は正常にスケジュールされたと認識）
+```mermaid
+sequenceDiagram
+    participant P as プラグイン / WordPress
+    participant I as WpCronInterceptor
+    participant D as wp_options.cron
+    participant E as EventBridge Scheduler
+    participant Q as Amazon SQS
+    participant L as Lambda
 
-EventBridge が指定時刻に発火
-  ↓ SQS に WpCronMessage ペイロード送信
-  ↓ Lambda SqsEventHandler（既存、変更不要）
-  ↓ MessageBus が WpCronMessage をディスパッチ
-  ↓ WpCronMessageHandler:
-     - do_action_ref_array($hook, $args) ← 既存コールバックが動く
-     - wp_options.cron の次回実行時刻を更新
+    P->>I: wp_schedule_event()<br/>pre_schedule_event フィルター
+    I->>D: 予定を書き込む（DB first、必ず永続化）
+    I->>E: rate(1 hour) スケジュールを作成（best-effort）
+    Note over I,E: 失敗時はログに残して継続
+    I-->>P: true（予定は登録済み）
+
+    Note over E,L: 指定時刻になったら
+    E->>Q: WpCronMessage
+    Q->>L: 起動（SqsEventHandler、MessageBus）
+    L->>L: WpCronMessageHandler<br/>do_action_ref_array($hook, $args)<br/>（既存のコールバックが動く）
+    L->>D: 次回の実行時刻を更新
 ```
 
 **設計方針:**
@@ -525,19 +530,30 @@ wp_schedule_event(time(), 'hourly', 'my_hook', ['arg1']);
 
 WP-Cron とは異なり、Action Scheduler（AS）には `pre_schedule_event` のような統一的な pre-filter がありません。代わりに、`action_scheduler_stored_action`（post-store）フックで AS がアクションを DB に保存した後に EventBridge スケジュールを作成します。AS のローカルストアはそのまま残し、管理画面の互換性を維持します。
 
-```
-as_schedule_recurring_action($timestamp, 3600, 'my_hook', $args)
-  ↓ AS がアクションを DB に保存（ステータス: pending）
-  ↓ action_scheduler_stored_action フック発火
-  ↓ ActionSchedulerInterceptor が EventBridge に rate(1 hour) スケジュール作成（best-effort）
-  ↓ AS queue runner は無効化済み（ローカル実行なし）
+```mermaid
+sequenceDiagram
+    participant P as プラグイン / WordPress
+    participant D as AS ストア（DB）
+    participant I as ActionSchedulerInterceptor
+    participant E as EventBridge Scheduler
+    participant Q as Amazon SQS
+    participant L as Lambda
 
-EventBridge が指定時刻に発火
-  ↓ SQS に ActionSchedulerMessage ペイロード送信
-  ↓ Lambda SqsEventHandler → MessageBus → ActionSchedulerMessageHandler
-  ↓ do_action_ref_array($hook, $args)
-  ↓ （アクションが pending でなければ実行しない）
-  ↓ AS ストアのステータスを complete に更新（繰り返しのアクションは pending のまま）
+    P->>D: as_schedule_recurring_action()<br/>アクションを保存（pending）
+    D->>I: action_scheduler_stored_action
+    I->>E: rate(1 hour) スケジュールを作成（best-effort）
+    Note over P,I: AS の queue runner は無効。ローカルでは実行しない
+
+    Note over E,L: 指定時刻になったら
+    E->>Q: ActionSchedulerMessage
+    Q->>L: 起動（SqsEventHandler、MessageBus）
+    L->>D: ActionSchedulerMessageHandler<br/>アクションを確保
+    alt 終わっている、または実行済み
+        L->>L: 実行しない
+    else 確保できた
+        L->>L: do_action_ref_array($hook, $args)<br/>（既存のコールバックが動く）
+        L->>D: 単発: complete にする<br/>繰り返し: pending のまま
+    end
 ```
 
 ### ActionSchedulerInterceptor
@@ -569,6 +585,8 @@ $interceptor->unregister(); // フック解除
 | `action_scheduler_bulk_cancel_actions` | `onBulkCanceledActions()` | 対象のアクションすべての EventBridge スケジュールを、1 件ずつ API を呼んで削除（best-effort）。`as_unschedule_all_actions('my_hook')` のように、フックやグループを指定してまとめて取り消したときに AS が発火する |
 | `action_scheduler_begin_execute` | `onBeginExecute()` | AS 自身がアクションを実行するとき（管理画面の「実行」、WP-CLI）に EventBridge スケジュールを削除。繰り返しのアクションは AS が新しいアクションとして保存し直し、そのスケジュールが作られる |
 | `action_scheduler_queue_runner_concurrent_batches` | `onConcurrentBatches()` | `0` 返却（queue runner 無効化） |
+| `action_scheduler_before_process_queue` | `onProcessQueue()` | 予定時刻を 15 分過ぎても pending のアクションに、EventBridge スケジュールを作り直す（1 度に 25 件まで） |
+| `action_scheduler_failure_period` | `onFailurePeriod()` | AS が実行中のアクションを失敗とみなすまでの時間を、Lambda の最長の実行時間である 900 秒以上にする |
 
 #### AS スケジュール型 → EventBridge 式変換
 
@@ -579,7 +597,7 @@ $interceptor->unregister(); // フック解除
 | `ActionScheduler_IntervalSchedule`（recurring） | `rate(interval)` | `false` |
 | `ActionScheduler_CronSchedule`（cron） | `cron(expression)` | `false` |
 
-`ActionScheduler_IntervalSchedule` には初回の予定時刻を `StartDate` として付けます。
+`ActionScheduler_IntervalSchedule` と `ActionScheduler_CronSchedule` では、初回の予定時刻をもとに `StartDate` を付けます。EventBridge の間隔は分単位なので、端数は切り上げます。年の指定など、EventBridge で表せない cron 式はエラーとしてログに残ります。アクションは pending のまま残り、実行されません。
 
 ### ActionSchedulerMessageHandler
 
@@ -587,18 +605,39 @@ Lambda 上で Action Scheduler メッセージを処理するハンドラー。`
 
 ```php
 // HandlerLocator に登録すると MessageBus 経由で呼び出される
-// 1. pending でない（取り消し済み・実行済み・削除済み）: スケジュールを削除して終了
-// 2. do_action_ref_array($hook, $args) — 既存のコールバックが動作
-// 3. 単発: AS ストアのステータスを complete に更新
+// 1. 終わっている（取り消し済み・完了・削除済み）: スケジュールを削除して終了
+// 2. アクションを確保し、重複して届いたメッセージでは実行されないようにする
+// 3. do_action_ref_array($hook, $args) — 既存のコールバックが動作
+// 4. 単発: AS ストアのステータスを complete に更新
 //    繰り返し: pending のまま残す（EventBridge の rate()/cron() が繰り返しを担当、AS は自動リスケジュールしない）
 ```
 
-SQS は同じメッセージを 2 回届けることがあります。その場合も、単発のアクションは 1 回目の実行で complete になっているため、1 回しか実行されません。
+#### 重複・失敗・クラッシュ
+
+SQS は同じメッセージを 2 回届けることがあります。1 回目の処理中に届くこともあります。
+
+| | 単発のアクション | 繰り返しのアクション |
+|---|---|---|
+| 実行後にもう一度届いた | 実行しない | 実行しない（予定時刻ごとに 1 回だけ実行する） |
+| 実行中にもう一度届いた | 実行せず、メッセージをキューに戻す | 実行しない |
+| コールバックが例外を投げた | `failed` にして、エラーを AS のログに残す。SQS の再試行でもう一度実行する | pending のまま、エラーを AS のログに残す。SQS の再試行でもう一度実行する |
+| Lambda が落ちた、またはタイムアウトした | `in-progress` のまま残る。`claimTimeout` を過ぎてから届いたメッセージで、もう一度実行する | その回は実行しない。次の回は予定どおり実行する |
+
+SQS の再試行を使い切ると、単発のアクションは `failed` のまま残ります。`in-progress` で残ったものは、AS が後で失敗にします。AS がもう一度実行することはありません。
+
+コールバックの処理が終わり、complete にする前に落ちた場合、単発のアクションは 2 回実行されます。2 回実行されても問題のないコールバックにしてください。
+
+キューの可視性タイムアウトは Lambda 関数のタイムアウトの 6 倍以上にし、デッドレターキューを設定してください。コンストラクタの 3 番目の引数 `claimTimeout` の既定値は 900 秒です。関数のタイムアウトまで短くできますが、それより短くしないでください。
+
+> [!NOTE]
+> 予定時刻は、EventBridge の `<aws.scheduler.scheduled-time>` としてメッセージに入ります。以前のバージョンが作ったスケジュールには入っていないため、繰り返しのアクションの重複は実行されます。`ActionSchedulerInterceptor::synchronize()` を 1 度呼んで更新してください。
+
+確保には、AS の既定であるデータベースのストアが必要です。ほかのストアでは、終わったアクションだけを実行の対象から外します。
 
 コンストラクタの 1 番目の引数は PSR-3 ロガー、2 番目はスケジューラーです。スケジューラーを渡さなくても、終わったアクションは実行されませんが、スケジュールは残ります。AS はアクションの削除を削除後にしか知らせないため、削除された繰り返しのアクションのスケジュールは、次の実行時にここで初めて削除されます。必ず渡してください。
 
 > [!NOTE]
-> 繰り返しのアクションは実行後も pending のまま残るため、`as_has_scheduled_action()` で確認でき、`as_unschedule_action()` で EventBridge のスケジュールごと取り消せます。Action Scheduler に保存されている予定日時は初回のままなので、管理画面に期限切れ（past-due）のアクションとして表示されることがあります。
+> 繰り返しのアクションは実行後も pending のまま残るため、`as_has_scheduled_action()` で確認でき、`as_unschedule_action()` で EventBridge のスケジュールごと取り消せます。実行のたびに予定日時を次の回に進めるため、期限切れ（past-due）とは表示されません。`as_next_scheduled_action()` は初回の日時を返します。
 
 ### ActionSchedulerCollector
 
@@ -624,6 +663,7 @@ $message = new ActionSchedulerMessage(
     args: ['arg1', 'arg2'],
     group: 'my-group',
     actionId: 42,
+    scheduledTime: '2026-12-24T03:00:00Z', // この回の予定時刻
 );
 ```
 
@@ -662,6 +702,8 @@ $synced = $wpCronInterceptor->synchronize();
 // Action Scheduler アクションの一括同期
 $synced = $asInterceptor->synchronize();
 ```
+
+Action Scheduler では自動でも復旧します。AS のキューが動くとき（`action_scheduler_run_queue`、1 分ごと）に、予定時刻を 15 分過ぎても pending のアクションのスケジュールを作り直します。
 
 `synchronize()` は per-event で `try/catch` を行い、個別のイベントが失敗しても残りの同期を継続します。プラグインの有効化時や、自作の WP-CLI コマンドから呼び出してください。
 

@@ -35,6 +35,13 @@ use WPPack\Component\Site\BlogContextInterface;
  */
 final class SqsPayloadFactory
 {
+    /**
+     * EventBridge Scheduler puts the planned time of each run in its place.
+     *
+     * @see https://docs.aws.amazon.com/scheduler/latest/UserGuide/managing-schedule-context-attributes.html
+     */
+    private const SCHEDULED_TIME = '<aws.scheduler.scheduled-time>';
+
     private readonly SerializerInterface $serializer;
     private readonly JsonEncoder $jsonEncoder;
 
@@ -118,6 +125,7 @@ final class SqsPayloadFactory
                 args: $args,
                 group: $group,
                 actionId: $actionId,
+                scheduledTime: self::SCHEDULED_TIME,
             ),
             $stamps,
         );

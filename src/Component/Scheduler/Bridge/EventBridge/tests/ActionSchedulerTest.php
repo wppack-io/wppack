@@ -24,6 +24,7 @@ use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Handler\ActionSchedulerMessageHandler;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Interceptor\ActionSchedulerInterceptor;
 use WPPack\Component\Scheduler\Bridge\EventBridge\SqsPayloadFactory;
+use WPPack\Component\Scheduler\Exception\SchedulerException;
 use WPPack\Component\Scheduler\Message\ActionSchedulerMessage;
 use WPPack\Component\Scheduler\Message\ScheduledMessage;
 use WPPack\Component\Scheduler\Scheduler\SchedulerInterface;
@@ -143,6 +144,8 @@ final class ActionSchedulerTest extends TestCase
         self::assertSame(['rate(15 minutes)', false], [$recurring['expression'], $recurring['autoDelete']]);
         self::assertSame($at, $recurring['startDate']?->getTimestamp());
         self::assertSame(['cron(*/15 * * * ? *)', false], [$cron['expression'], $cron['autoDelete']]);
+        // Its first run, which Action Scheduler plans from the start of the minute
+        self::assertGreaterThanOrEqual($at - 60, $cron['startDate']?->getTimestamp());
         self::assertStringStartsWith('at(', $async['expression']);
         self::assertTrue($async['autoDelete']);
 
@@ -185,6 +188,162 @@ final class ActionSchedulerTest extends TestCase
 
         self::assertSame([['日本語', ['n' => 1]]], $this->runs);
         self::assertSame('complete', \ActionScheduler::store()->get_status((string) $id));
+    }
+
+    #[Test]
+    public function singleActionInProgressIsNotRunASecondTime(): void
+    {
+        $id = as_schedule_single_action(time() + 60, 'as_nested');
+        $message = $this->message();
+        $refused = 0;
+        // The duplicate arrives while the first is still handled
+        add_action('as_nested', function () use ($message, &$refused): void {
+            $this->runs[] = [];
+            if (\count($this->runs) > 1) {
+                return;
+            }
+            try {
+                ($this->handler)($message);
+            } catch (SchedulerException) {
+                ++$refused;
+            }
+        });
+
+        ($this->handler)($message);
+
+        self::assertCount(1, $this->runs);
+        self::assertSame(1, $refused);
+        self::assertSame('complete', \ActionScheduler::store()->get_status((string) $id));
+    }
+
+    #[Test]
+    public function crashedSingleActionIsRunAgainAfterTheTimeout(): void
+    {
+        global $wpdb;
+
+        $id = as_schedule_single_action(time() + 60, 'as_job');
+        $message = $this->message();
+        \ActionScheduler::store()->log_execution((string) $id);
+
+        try {
+            ($this->handler)($message);
+            self::fail('The message is to be delivered again.');
+        } catch (SchedulerException) {
+            self::assertSame([], $this->runs);
+        }
+
+        $wpdb->update($wpdb->actionscheduler_actions, ['last_attempt_gmt' => gmdate('Y-m-d H:i:s', time() - 901)], ['action_id' => $id]);
+        ($this->handler)($message);
+
+        self::assertCount(1, $this->runs);
+        self::assertSame('complete', \ActionScheduler::store()->get_status((string) $id));
+    }
+
+    #[Test]
+    public function failureIsRecordedAndRunAgain(): void
+    {
+        $id = as_schedule_single_action(time() + 60, 'as_fails_once');
+        $message = $this->message();
+        add_action('as_fails_once', function (): void {
+            $this->runs[] = [];
+            \count($this->runs) === 1 && throw new \TypeError('no');
+        });
+
+        try {
+            ($this->handler)($message);
+            self::fail('SQS is to retry.');
+        } catch (\TypeError) {
+            self::assertSame('failed', \ActionScheduler::store()->get_status((string) $id));
+            $logs = \ActionScheduler::logger()->get_logs((string) $id);
+            self::assertStringContainsString('EventBridge: no', end($logs)->get_message());
+        }
+
+        ($this->handler)($message);
+        self::assertCount(2, $this->runs);
+        self::assertSame('complete', \ActionScheduler::store()->get_status((string) $id));
+    }
+
+    #[Test]
+    public function eachPlannedTimeOfARecurringActionIsRunOnce(): void
+    {
+        $id = as_schedule_recurring_action(time() - 60, 900, 'as_job', ['x']);
+        $first = $this->message(time() - 60);
+        $second = $this->message(time() + 840);
+
+        ($this->handler)($first);
+        ($this->handler)($first);
+        self::assertCount(1, $this->runs);
+        // Not past-due in the admin
+        self::assertGreaterThan(time(), \ActionScheduler::store()->get_date((string) $id)->getTimestamp());
+
+        ($this->handler)($second);
+        ($this->handler)($first);
+        self::assertCount(2, $this->runs);
+        self::assertSame('pending', \ActionScheduler::store()->get_status((string) $id));
+    }
+
+    #[Test]
+    public function failedRunOfARecurringActionIsRunAgain(): void
+    {
+        $id = as_schedule_recurring_action(time() - 60, 900, 'as_fails_once');
+        $message = $this->message(time() - 60);
+        add_action('as_fails_once', function (): void {
+            $this->runs[] = [];
+            \count($this->runs) === 1 && throw new \RuntimeException('no');
+        });
+
+        try {
+            ($this->handler)($message);
+            self::fail('SQS is to retry.');
+        } catch (\RuntimeException) {
+            self::assertSame('pending', \ActionScheduler::store()->get_status((string) $id));
+        }
+
+        ($this->handler)($message);
+        ($this->handler)($message);
+        self::assertCount(2, $this->runs);
+    }
+
+    #[Test]
+    public function actionsLeftBehindGetANewSchedule(): void
+    {
+        global $wpdb;
+
+        $this->scheduler->fails = true;
+        $single = as_schedule_single_action(time() - 1000, 'as_job', ['single']);
+        $recurring = as_schedule_recurring_action(time() - 1000, 3600, 'as_job', ['recurring']);
+        as_schedule_single_action(time() - 60, 'as_job', ['not yet']);
+
+        do_action('action_scheduler_before_process_queue');
+        self::assertSame([], $this->scheduler->schedules);
+
+        // EventBridge answers again; the last try was a while ago
+        $this->scheduler->fails = false;
+        $wpdb->query("UPDATE {$wpdb->actionscheduler_actions} SET last_attempt_gmt = scheduled_date_gmt");
+        do_action('action_scheduler_before_process_queue');
+
+        $ids = implode('|', array_keys($this->scheduler->schedules)) . '|';
+        self::assertCount(2, $this->scheduler->schedules);
+        self::assertStringContainsString("_{$single}|", $ids);
+        self::assertStringContainsString("_{$recurring}|", $ids);
+
+        // Not again while the new ones are on their way
+        $this->scheduler->schedules = [];
+        do_action('action_scheduler_before_process_queue');
+        self::assertSame([], $this->scheduler->schedules);
+    }
+
+    #[Test]
+    public function expressionThatEventBridgeLacksKeepsNothingElseBack(): void
+    {
+        // With a year, as the cron library of Action Scheduler allows
+        self::assertGreaterThan(0, as_schedule_cron_action(time(), '0 3 * * * 2099', 'as_job', ['year']));
+        self::assertSame(['error'], $this->logger->levels);
+        as_schedule_single_action(time() + 60, 'as_job', ['other']);
+
+        $this->scheduler->schedules = [];
+        $this->interceptor->synchronize();
+        self::assertStringContainsString('other', implode(array_column($this->scheduler->schedules, 'payload')));
     }
 
     #[Test]
@@ -283,9 +442,13 @@ final class ActionSchedulerTest extends TestCase
     /**
      * What EventBridge sends for the last schedule, as the consumer reads it.
      */
-    private function message(): ActionSchedulerMessage
+    private function message(?int $scheduledTime = null): ActionSchedulerMessage
     {
         $payload = (string) (end($this->scheduler->schedules)['payload'] ?? '');
+        self::assertStringContainsString('<aws.scheduler.scheduled-time>', $payload);
+        if ($scheduledTime !== null) {
+            $payload = str_replace('<aws.scheduler.scheduled-time>', gmdate('Y-m-d\TH:i:s\Z', $scheduledTime), $payload);
+        }
         $message = (new JsonSerializer())->decode(json_decode($payload, true, flags: \JSON_THROW_ON_ERROR))->getMessage();
         self::assertInstanceOf(ActionSchedulerMessage::class, $message);
 
