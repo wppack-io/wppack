@@ -132,7 +132,8 @@ final class EventBridgeSchedulerTest extends TestCase
             ->method('deleteSchedule')
             ->with(self::callback(static function (DeleteScheduleInput $input): bool {
                 return $input->getName() === 'test-schedule'
-                    && $input->getGroupName() === 'test';
+                    && $input->getGroupName() === 'test'
+                    && preg_match('/^[a-zA-Z0-9_-]{1,64}$/', (string) $input->getClientToken()) === 1;
             }));
 
         $this->scheduler->unschedule('test-schedule');

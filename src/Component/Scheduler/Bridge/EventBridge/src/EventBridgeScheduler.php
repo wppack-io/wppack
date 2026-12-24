@@ -61,6 +61,8 @@ final class EventBridgeScheduler implements SchedulerInterface
             $this->schedulerClient->deleteSchedule(new DeleteScheduleInput([
                 'Name' => $scheduleId,
                 'GroupName' => $this->groupResolver->resolve(),
+                // Optional by its documentation, but refused without one
+                'ClientToken' => bin2hex(random_bytes(16)),
             ]));
         } catch (ResourceNotFoundException) {
             // Already deleted — idempotent
