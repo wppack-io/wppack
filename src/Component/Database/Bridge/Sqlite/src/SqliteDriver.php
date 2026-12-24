@@ -99,12 +99,12 @@ final class SqliteDriver extends AbstractDriver
     {
         $this->ensureConnected();
 
-        // PDO::quote historically returned false for unsupported input (most
-        // notably embedded NUL bytes on some SQLite builds). PHP 8.5 changed
-        // the contract so the same cases raise PDOException instead. Some
-        // third-party PDO builds raise a bare \Error (e.g. ValueError on
-        // PHP 8.4 in strict mode). Catch \Throwable so every runtime ends
-        // up with a uniform DriverException.
+        // PDO::quote() refuses a NUL byte from PHP 8.5, and SQLite reads a
+        // literal with one only up to there
+        if (str_contains($value, "\0")) {
+            return \sprintf("CAST(X'%s' AS TEXT)", bin2hex($value));
+        }
+
         try {
             $quoted = $this->pdo->quote($value);
         } catch (\Throwable $e) {

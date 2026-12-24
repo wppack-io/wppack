@@ -223,21 +223,12 @@ final class SqliteDriverTest extends TestCase
     }
 
     #[Test]
-    public function quoteStringLiteralHandlesNullByte(): void
+    public function quoteStringLiteralKeepsNullBytes(): void
     {
-        // PHP 8.5 changed SQLite PDO::quote semantics: embedded NUL bytes
-        // now raise PDOException instead of returning false. SqliteDriver
-        // normalises both outcomes into DriverException so callers get a
-        // consistent type. Accept either "string with quotes" (older PHP)
-        // or DriverException (PHP 8.5+) as valid behaviour.
-        try {
-            $quoted = $this->driver->quoteStringLiteral("a\x00b");
+        $value = "a'\0日本\0";
+        $row = $this->driver->executeQuery('SELECT ' . $this->driver->quoteStringLiteral($value) . ' AS v')->fetchAssociative();
 
-            self::assertStringStartsWith("'", $quoted);
-            self::assertStringEndsWith("'", $quoted);
-        } catch (\WPPack\Component\Database\Exception\DriverException $e) {
-            self::assertStringContainsString('null byte', strtolower($e->getMessage()));
-        }
+        self::assertSame(['v' => $value], $row);
     }
 
     // ── Factory ──
