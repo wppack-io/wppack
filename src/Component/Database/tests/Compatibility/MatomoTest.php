@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Piwik\Config;
 use WPPack\Component\Database\Compatibility\Matomo;
 
 #[CoversClass(Matomo::class)]
@@ -120,6 +121,28 @@ final class MatomoTest extends TestCase
             . "( SELECT * FROM ( SELECT v.referrer, COALESCE(v.page, '(none)') as label, SUM(v.hits) AS hits FROM ($visits) AS v WHERE v.hits > 0 GROUP BY v.referrer, label WITH ROLLUP ) AS rollupQuery ORDER BY hits DESC, label ) actualQuery) AS c";
 
         self::assertSame('all-all-9--1,x-all-5--1,y-all-4--1,y-p-4-1,x-q-3-2,x-p-2-3', $wpdb->get_var((string) apply_filters('query', $sql)), $wpdb->last_error);
+    }
+
+    #[Test]
+    public function noTemporaryTablesAreMadeOnAuroraDsql(): void
+    {
+        class_exists(Config::class) || require \dirname(__DIR__) . '/Fixtures/matomo-config.php';
+
+        $wpdb = $GLOBALS['wpdb'];
+        $GLOBALS['wpdb'] = $this->createStub(\wpdb::class);
+        $GLOBALS['wpdb']->method('db_server_info')->willReturn('dsql');
+
+        try {
+            Matomo::register();
+        } finally {
+            $GLOBALS['wpdb'] = $wpdb;
+        }
+
+        apply_filters('query', 'SELECT 1 FROM wp_posts');
+        self::assertSame(1, Config::getInstance()->General['enable_segments_cache']);
+
+        apply_filters('query', 'SELECT idarchive FROM wp_matomo_archive_numeric_2026_11');
+        self::assertSame(['enable_segments_cache' => 0, 'other' => 2], Config::getInstance()->General);
     }
 
     #[Test]

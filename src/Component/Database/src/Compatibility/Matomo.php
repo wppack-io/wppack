@@ -34,6 +34,27 @@ final class Matomo
     public static function register(): void
     {
         add_filter('query', self::withoutVariables(...));
+
+        if ($GLOBALS['wpdb']->db_server_info() === 'dsql') {
+            add_filter('query', self::withoutSegmentTables(...));
+        }
+    }
+
+    /**
+     * Matomo keeps the visits that a report covers in a temporary table, which
+     * Aurora DSQL does not have, unless its setting enable_segments_cache is
+     * off. It looks for the report in its archives before it makes one.
+     */
+    private static function withoutSegmentTables(string $sql): string
+    {
+        $instance = ['Piwik\Config', 'getInstance'];
+        if (str_contains($sql, 'matomo_archive_') && class_exists($instance[0], false) && \is_callable($instance)) {
+            $config = $instance();
+            // Changed as a whole: the property is read through __get()
+            $config->General = ['enable_segments_cache' => 0] + $config->General;
+        }
+
+        return $sql;
     }
 
     private static function withoutVariables(string $sql): string
