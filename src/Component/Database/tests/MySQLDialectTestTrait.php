@@ -15,6 +15,8 @@ namespace WPPack\Component\Database\Tests;
 
 use PHPUnit\Framework\Attributes\Test;
 use WPPack\Component\Database\Compatibility\ActivityLog;
+use WPPack\Component\Database\Compatibility\AllInOneMigration;
+use WPPack\Component\Database\Compatibility\AllInOneMigrationDatabase;
 use WSAL\Entities\Occurrences_Entity;
 
 /**
@@ -881,6 +883,38 @@ trait MySQLDialectTestTrait
             self::assertSame(1, $wpdb->query("DELETE FROM wpt_d_s WHERE name = 'lock' AND value < 1700000100"), $wpdb->last_error);
             self::assertSame(1, $wpdb->query('INSERT INTO wpt_d_s (value, name) VALUES (5, 1)'), $wpdb->last_error);
             self::assertSame(1, $wpdb->delete('wpt_d_s', ['value' => 5], ['%d']), $wpdb->last_error);
+        });
+    }
+
+    #[Test]
+    public function allInOneWPMigrationGoesThroughWpdb(): void
+    {
+        class_exists(\Ai1wm_Database::class, false) || require __DIR__ . '/Fixtures/ai1wm-database.php';
+        $this->withTables(['m' => 'id int NOT NULL AUTO_INCREMENT, name varchar(50), PRIMARY KEY (id)', 'n' => 'id int NOT NULL'], function (\wpdb $wpdb): void {
+            $global = $GLOBALS['wpdb'];
+            $GLOBALS['wpdb'] = $wpdb;
+            try {
+                AllInOneMigration::register();
+            } finally {
+                $GLOBALS['wpdb'] = $global;
+            }
+
+            $client = \Ai1wm_Database_Utility::$client;
+            self::assertInstanceOf(AllInOneMigrationDatabase::class, $client);
+            self::assertTrue($client->has_auto_increment('wpt_d_m'));
+            self::assertFalse($client->has_auto_increment('wpt_d_n'));
+
+            $name = "100% of 'it'\\n\n?";
+            self::assertFalse($client->query("INSERT INTO wpt_d_m (name) VALUES ('" . $client->escape($name) . "'), (NULL)"));
+            $result = $client->query('SELECT name, id FROM wpt_d_m ORDER BY id');
+            self::assertSame(2, $client->num_rows($result));
+            self::assertSame(['name' => $name, 'id' => '1'], $client->fetch_assoc($result));
+            self::assertSame([null, '2'], $client->fetch_row($result));
+            self::assertFalse($client->fetch_row($result));
+
+            $failed = $client->query('SELECT missing FROM wpt_d_m');
+            self::assertFalse($client->fetch_assoc($failed));
+            self::assertNotSame('', $client->error());
         });
     }
 

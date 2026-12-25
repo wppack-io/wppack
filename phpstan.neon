@@ -26,6 +26,7 @@ parameters:
         - web/wp-content/plugins/action-scheduler/
     scanFiles:
         - vendor/wp-cli/wp-cli/php/utils.php
+        - src/Component/Database/tests/Fixtures/ai1wm-database.php
     ignoreErrors:
         -
             identifier: trait.unused

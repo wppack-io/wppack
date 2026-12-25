@@ -23,6 +23,7 @@ final class PluginCompatibility
 {
     /** The class of each plugin, by the directory of the plugin. It adds its own hooks. */
     private const PLUGINS = [
+        'all-in-one-wp-migration' => AllInOneMigration::class,
         'mailpoet' => MailPoet::class,
         'matomo' => Matomo::class,
         'wp-security-audit-log' => ActivityLog::class,
