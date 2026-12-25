@@ -100,6 +100,6 @@ CloudFront のディメンション `Region` は常に `Global` で、メトリ�
 | `ElastiCacheDiscovery` | `redis` | `CACHE_DSN`（定数または環境変数）のホストが `.cache.amazonaws.com` を含む |
 | `DynamoDbDiscovery` | `dynamodb` | `CACHE_DSN` が `dynamodb://{region}/{table}`（テーブル名の省略時は `cache`） |
 | `SesDiscovery` | `ses` | `MAILER_DSN`（定数または `$_ENV`）のスキームが `ses` または `ses+*` |
-| `S3Discovery` | `s3` | S3StoragePlugin の設定。なければ `S3_BUCKET` / `WPPACK_S3_BUCKET` と `S3_REGION` / `WPPACK_S3_REGION`（定数または `$_ENV`） |
+| `S3Discovery` | `s3` | S3StoragePlugin の設定。なければ `S3_BUCKET` と `S3_REGION`（定数または `$_ENV`） |
 
 詳しくは [MonitoringPlugin](../../plugins/monitoring-plugin.md) を参照してください。

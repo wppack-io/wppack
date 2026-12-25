@@ -119,12 +119,12 @@ Some options do not work with every connection mode or client:
 
 ### Overriding with the options array
 
-The `WPPACK_CACHE_OPTIONS` constant overrides / completes the query parameters of the DSN.
+The `CACHE_OPTIONS` constant overrides / completes the query parameters of the DSN.
 
 ```php
 // wp-config.php
 define('CACHE_DSN', 'redis://127.0.0.1:6379');
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     'timeout' => 5,
     'read_timeout' => 3,
     'persistent' => 1,
@@ -132,14 +132,14 @@ define('WPPACK_CACHE_OPTIONS', [
 ]);
 ```
 
-Values in `WPPACK_CACHE_OPTIONS` take precedence over the query parameters of the DSN.
+Values in `CACHE_OPTIONS` take precedence over the query parameters of the DSN.
 
 The following options cannot be set as query parameters of the DSN:
 
 | Option | Type | Description |
 |-----------|-----|------|
-| `compression` | string | Compression algorithm (`none`, `zstd`, `lz4`, `lzf`). With the drop-in, set it with `WPPACK_CACHE_COMPRESSION` |
-| `async_flush` | bool | Use `UNLINK` instead of `DEL`. With the drop-in, set it with `WPPACK_CACHE_ASYNC_FLUSH` |
+| `compression` | string | Compression algorithm (`none`, `zstd`, `lz4`, `lzf`). With the drop-in, set it with `CACHE_COMPRESSION` |
+| `async_flush` | bool | Use `UNLINK` instead of `DEL`. With the drop-in, set it with `CACHE_ASYNC_FLUSH` |
 | `credential_provider` | Closure | Called on connection. Returns a password or `[user, password]` |
 
 ## Connection modes
@@ -231,13 +231,13 @@ The Symfony-compatible `class` option selects the client explicitly:
 
 ```php
 // wp-config.php — in the options array
-define('WPPACK_CACHE_OPTIONS', ['class' => \Relay\Relay::class]);
+define('CACHE_OPTIONS', ['class' => \Relay\Relay::class]);
 
 // As a DSN query parameter
 define('CACHE_DSN', 'redis://127.0.0.1:6379?class=Predis%5CClient');
 ```
 
-With the drop-in, you can also use the `WPPACK_CACHE_REDIS_CLIENT` constant or environment variable. It takes precedence over `class` in `WPPACK_CACHE_OPTIONS`.
+With the drop-in, you can also use the `CACHE_REDIS_CLIENT` constant or environment variable. It takes precedence over `class` in `CACHE_OPTIONS`.
 
 Accepted class names:
 
@@ -373,7 +373,7 @@ composer require wppack/elasticache-auth
 ```php
 // wp-config.php
 define('CACHE_DSN', 'rediss://my-cluster.xxxxx.apne1.cache.amazonaws.com:6379');
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     'iam_auth' => true,
     'iam_region' => 'ap-northeast-1',
     'iam_user_id' => 'my-iam-user',
@@ -388,7 +388,7 @@ define('WPPACK_CACHE_OPTIONS', [
 ```php
 // wp-config.php
 
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     'timeout' => 5,         // Connection timeout (short, as it is inside the VPC)
     'read_timeout' => 3,    // Read timeout
     'tcp_keepalive' => 60,  // TCP keepalive (against NAT/ELB timeouts)
@@ -497,7 +497,7 @@ $adapter = Adapter::fromDsn('redis://127.0.0.1:6379', ['class' => \Relay\Relay::
 ```php
 // 1. Set the DSN in wp-config.php
 define('CACHE_DSN', 'redis://127.0.0.1:6379');
-define('WPPACK_CACHE_PREFIX', 'wp:');
+define('CACHE_PREFIX', 'wp:');
 
 // 2. Install the drop-in
 // cp vendor/wppack/cache/drop-in/object-cache.php wp-content/object-cache.php

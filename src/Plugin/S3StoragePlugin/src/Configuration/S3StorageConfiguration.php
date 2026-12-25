@@ -80,7 +80,7 @@ final readonly class S3StorageConfiguration
         // 1. STORAGE_DSN constant or environment variable
         $dsn = Env::string('STORAGE_DSN');
         if ($dsn !== null) {
-            $uploadsPath = Env::string('WPPACK_STORAGE_UPLOADS_PATH') ?? 'wp-content/uploads';
+            $uploadsPath = Env::string('STORAGE_UPLOADS_PATH') ?? 'wp-content/uploads';
             $parts = self::parseDsn($dsn);
 
             return new self(

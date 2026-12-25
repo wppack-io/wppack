@@ -97,24 +97,24 @@ Enable Redis by defining `CACHE_DSN` as a constant or environment variable, or b
 define('CACHE_DSN', 'redis://127.0.0.1:6379');
 
 // Optional
-define('WPPACK_CACHE_PREFIX', 'wp:');              // Key prefix (default: 'wp:')
-define('WPPACK_CACHE_MAX_TTL', 86400);             // Maximum TTL (seconds; also applied to entries that never expire)
-define('WPPACK_CACHE_HASH_ALLOPTIONS', true);      // Manage alloptions as a Redis HASH
-define('WPPACK_CACHE_ASYNC_FLUSH', true);           // Use UNLINK instead of DEL
-define('WPPACK_CACHE_COMPRESSION', 'zstd');         // Compression: 'none', 'zstd', 'lz4', 'lzf'
-define('WPPACK_CACHE_REDIS_CLIENT', 'Predis\Client'); // Client: 'Redis', 'RedisCluster', 'Relay\Relay', 'Relay\Cluster', 'Predis\Client' (default: auto-detected)
-define('WPPACK_CACHE_OPTIONS', ['timeout' => 5]);   // Connection options (take precedence over the DSN query parameters)
-define('WPPACK_CACHE_ENABLED', false);              // Disable the drop-in (kill switch)
+define('CACHE_PREFIX', 'wp:');              // Key prefix (default: 'wp:')
+define('CACHE_MAX_TTL', 86400);             // Maximum TTL (seconds; also applied to entries that never expire)
+define('CACHE_HASH_ALLOPTIONS', true);      // Manage alloptions as a Redis HASH
+define('CACHE_ASYNC_FLUSH', true);           // Use UNLINK instead of DEL
+define('CACHE_COMPRESSION', 'zstd');         // Compression: 'none', 'zstd', 'lz4', 'lzf'
+define('CACHE_REDIS_CLIENT', 'Predis\Client'); // Client: 'Redis', 'RedisCluster', 'Relay\Relay', 'Relay\Cluster', 'Predis\Client' (default: auto-detected)
+define('CACHE_OPTIONS', ['timeout' => 5]);   // Connection options (take precedence over the DSN query parameters)
+define('CACHE_ENABLED', false);              // Disable the drop-in (kill switch)
 ```
 
-`WPPACK_CACHE_REDIS_SERIALIZER` (Serializer on the settings page) can be `igbinary` or `msgpack` if the PHP extension of that name is loaded; otherwise values are stored with PHP `serialize()`. Each value records its format, so the cache does not have to be flushed when you change this.
+`CACHE_REDIS_SERIALIZER` (Serializer on the settings page) can be `igbinary` or `msgpack` if the PHP extension of that name is loaded; otherwise values are stored with PHP `serialize()`. Each value records its format, so the cache does not have to be flushed when you change this.
 
 ### Where settings are read from
 
 The drop-in reads each setting in this order, and the services of the plugin do the same:
 
 1. The constant (`define` in `wp-config.php`)
-2. The environment variable of the same name (`WPPACK_CACHE_OPTIONS` as JSON)
+2. The environment variable of the same name (`CACHE_OPTIONS` as JSON)
 3. The settings saved on the settings page
 
 The settings saved on the settings page are read only when `CACHE_DSN` is neither a constant nor an environment variable. With the DSN given by a constant or environment variable, the settings page is read-only. Other items given by a constant or environment variable cannot be changed on the page either.
@@ -218,12 +218,12 @@ final readonly class RedisCacheConfiguration
 {
     public function __construct(
         public string $dsn,              // CACHE_DSN (required)
-        public string $prefix = 'wp:',   // WPPACK_CACHE_PREFIX
-        public ?int $maxTtl = null,      // WPPACK_CACHE_MAX_TTL
-        public bool $hashAlloptions = false,  // WPPACK_CACHE_HASH_ALLOPTIONS
-        public bool $asyncFlush = false,      // WPPACK_CACHE_ASYNC_FLUSH
-        public string $compression = 'none',  // WPPACK_CACHE_COMPRESSION
-        public string $serializer = 'none',   // WPPACK_CACHE_REDIS_SERIALIZER
+        public string $prefix = 'wp:',   // CACHE_PREFIX
+        public ?int $maxTtl = null,      // CACHE_MAX_TTL
+        public bool $hashAlloptions = false,  // CACHE_HASH_ALLOPTIONS
+        public bool $asyncFlush = false,      // CACHE_ASYNC_FLUSH
+        public string $compression = 'none',  // CACHE_COMPRESSION
+        public string $serializer = 'none',   // CACHE_REDIS_SERIALIZER
     );
 
     public static function fromEnvironment(): self;
@@ -271,24 +271,24 @@ cp vendor/wppack/cache/drop-in/object-cache.php wp-content/object-cache.php
 3. Removes only the drop-in made by WPPack (the drop-ins of other plugins are protected)
 4. Skipped on a read-only filesystem
 
-### Kill switch (WPPACK_CACHE_ENABLED)
+### Kill switch (CACHE_ENABLED)
 
 On a read-only filesystem such as Lambda, the drop-in file cannot be deleted when the plugin is deactivated. If the drop-in remains while `CACHE_DSN` is defined, it tries to connect to Redis even though the plugin is inactive.
 
-With `WPPACK_CACHE_ENABLED` set to `false`, the drop-in makes no connection to an external cache and works with the in-memory fallback (`ObjectCache(null)`):
+With `CACHE_ENABLED` set to `false`, the drop-in makes no connection to an external cache and works with the in-memory fallback (`ObjectCache(null)`):
 
 ```php
 // wp-config.php
-define('WPPACK_CACHE_ENABLED', false);
+define('CACHE_ENABLED', false);
 ```
 
-- `WPPACK_CACHE_ENABLED` undefined → normal operation (existing behavior is unaffected)
-- `WPPACK_CACHE_ENABLED` = `true` → normal operation
-- `WPPACK_CACHE_ENABLED` = `false` → in-memory fallback (no Redis connection)
+- `CACHE_ENABLED` undefined → normal operation (existing behavior is unaffected)
+- `CACHE_ENABLED` = `true` → normal operation
+- `CACHE_ENABLED` = `false` → in-memory fallback (no Redis connection)
 
 ## Compression
 
-`WPPACK_CACHE_COMPRESSION` selects the compression algorithm of the data stored in Redis:
+`CACHE_COMPRESSION` selects the compression algorithm of the data stored in Redis:
 
 | Value | Description | Requirement |
 |---|------|------|
@@ -301,7 +301,7 @@ If the extension does not support the specified algorithm, or if you use Predis,
 
 ## Hash strategy (alloptions)
 
-With `WPPACK_CACHE_HASH_ALLOPTIONS=true`, the `alloptions` of WordPress (all autoloaded options) are managed as the Redis HASH data type. The caches of `notoptions` and of the network options on multisite are covered as well:
+With `CACHE_HASH_ALLOPTIONS=true`, the `alloptions` of WordPress (all autoloaded options) are managed as the Redis HASH data type. The caches of `notoptions` and of the network options on multisite are covered as well:
 
 - **Benefit**: Options can be updated one at a time, which improves memory efficiency and write performance
 - **When you turn it off**: Run `wp cache flush`. A HASH that is still in the cache is not used and is not replaced until an autoloaded option is updated. Turning it on needs no flush

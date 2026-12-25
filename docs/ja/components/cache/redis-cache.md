@@ -119,12 +119,12 @@ valkey[s]://[[user]:password@][host[:port]][/db-index][?options]
 
 ### オプション配列での上書き
 
-DSN のクエリパラメータは `WPPACK_CACHE_OPTIONS` 定数で上書き / 補完できます。
+DSN のクエリパラメータは `CACHE_OPTIONS` 定数で上書き / 補完できます。
 
 ```php
 // wp-config.php
 define('CACHE_DSN', 'redis://127.0.0.1:6379');
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     'timeout' => 5,
     'read_timeout' => 3,
     'persistent' => 1,
@@ -132,14 +132,14 @@ define('WPPACK_CACHE_OPTIONS', [
 ]);
 ```
 
-`WPPACK_CACHE_OPTIONS` の値は DSN のクエリパラメータよりも優先されます。
+`CACHE_OPTIONS` の値は DSN のクエリパラメータよりも優先されます。
 
 次のオプションは、DSN のクエリパラメータでは指定できません:
 
 | オプション | 型 | 説明 |
 |-----------|-----|------|
-| `compression` | string | 圧縮アルゴリズム（`none`, `zstd`, `lz4`, `lzf`）。ドロップインでは `WPPACK_CACHE_COMPRESSION` で指定する |
-| `async_flush` | bool | `DEL` の代わりに `UNLINK` を使う。ドロップインでは `WPPACK_CACHE_ASYNC_FLUSH` で指定する |
+| `compression` | string | 圧縮アルゴリズム（`none`, `zstd`, `lz4`, `lzf`）。ドロップインでは `CACHE_COMPRESSION` で指定する |
+| `async_flush` | bool | `DEL` の代わりに `UNLINK` を使う。ドロップインでは `CACHE_ASYNC_FLUSH` で指定する |
 | `credential_provider` | Closure | 接続時に呼ばれ、パスワード、または `[ユーザー, パスワード]` を返す |
 
 ## 接続モード
@@ -231,13 +231,13 @@ Symfony 互換の `class` オプションでクライアントを明示的に指
 
 ```php
 // wp-config.php — オプション配列で指定
-define('WPPACK_CACHE_OPTIONS', ['class' => \Relay\Relay::class]);
+define('CACHE_OPTIONS', ['class' => \Relay\Relay::class]);
 
 // DSN クエリパラメータで指定
 define('CACHE_DSN', 'redis://127.0.0.1:6379?class=Predis%5CClient');
 ```
 
-ドロップインでは `WPPACK_CACHE_REDIS_CLIENT` 定数または環境変数でも指定でき、`WPPACK_CACHE_OPTIONS` の `class` より優先されます。
+ドロップインでは `CACHE_REDIS_CLIENT` 定数または環境変数でも指定でき、`CACHE_OPTIONS` の `class` より優先されます。
 
 指定可能なクラス名:
 
@@ -373,7 +373,7 @@ composer require wppack/elasticache-auth
 ```php
 // wp-config.php
 define('CACHE_DSN', 'rediss://my-cluster.xxxxx.apne1.cache.amazonaws.com:6379');
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     'iam_auth' => true,
     'iam_region' => 'ap-northeast-1',
     'iam_user_id' => 'my-iam-user',
@@ -388,7 +388,7 @@ define('WPPACK_CACHE_OPTIONS', [
 ```php
 // wp-config.php
 
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     'timeout' => 5,         // 接続タイムアウト（VPC 内なので短めに）
     'read_timeout' => 3,    // 読み取りタイムアウト
     'tcp_keepalive' => 60,  // TCP keepalive（NAT/ELB タイムアウト対策）
@@ -497,7 +497,7 @@ $adapter = Adapter::fromDsn('redis://127.0.0.1:6379', ['class' => \Relay\Relay::
 ```php
 // 1. wp-config.php で DSN を設定
 define('CACHE_DSN', 'redis://127.0.0.1:6379');
-define('WPPACK_CACHE_PREFIX', 'wp:');
+define('CACHE_PREFIX', 'wp:');
 
 // 2. ドロップインを配置
 // cp vendor/wppack/cache/drop-in/object-cache.php wp-content/object-cache.php

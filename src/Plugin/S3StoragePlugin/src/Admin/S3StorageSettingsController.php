@@ -101,7 +101,7 @@ final class S3StorageSettingsController extends AbstractRestController
             $storages[$constantUri] = ['dsn' => $constantDsn, 'cdnUrl' => null, 'readonly' => true];
 
             $primary = $constantUri;
-            $uploadsPath = Env::string('WPPACK_STORAGE_UPLOADS_PATH') ?? 'wp-content/uploads';
+            $uploadsPath = Env::string('STORAGE_UPLOADS_PATH') ?? 'wp-content/uploads';
         }
 
         $items = [];
@@ -292,7 +292,7 @@ final class S3StorageSettingsController extends AbstractRestController
             default => (string) array_key_first($storages),
         };
         if (Env::string('STORAGE_DSN') !== null) {
-            $uploadsPath = Env::string('WPPACK_STORAGE_UPLOADS_PATH') ?? 'wp-content/uploads';
+            $uploadsPath = Env::string('STORAGE_UPLOADS_PATH') ?? 'wp-content/uploads';
         } else {
             $uploadsPath = \is_string($input['uploadsPath'] ?? null) ? $input['uploadsPath'] : 'wp-content/uploads';
             $saved['uploadsPath'] = $uploadsPath;

@@ -54,7 +54,7 @@ composer require wppack/apcu-cache
 define('CACHE_DSN', 'apcu://');
 
 // Prefix (optional, default 'wp:')
-define('WPPACK_CACHE_PREFIX', 'wp:');
+define('CACHE_PREFIX', 'wp:');
 ```
 
 ### DSN format
@@ -87,7 +87,7 @@ Keys contain the `blogId`, so the caches of the sites in a multisite are separat
 If you run several WordPress installations on the same server, set a different prefix for each installation:
 
 ```php
-define('WPPACK_CACHE_PREFIX', 'site1:');
+define('CACHE_PREFIX', 'site1:');
 ```
 
 ## How flush works
@@ -103,7 +103,7 @@ apcu_delete(new \APCUIterator('/^prefix:/'));
 
 If `APCUIterator` is not available, it falls back to `apcu_clear_cache()`.
 
-`wp_cache_flush()` works the same way and deletes the keys that match `WPPACK_CACHE_PREFIX`.
+`wp_cache_flush()` works the same way and deletes the keys that match `CACHE_PREFIX`.
 
 ### Full flush
 

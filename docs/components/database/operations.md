@@ -12,9 +12,9 @@ Environment variables, or constants of the same name in `wp-config.php`. A const
 |---|---|---|
 | `DATABASE_DSN` | From the `DB_*` constants | The connection |
 | `DATABASE_READER_DSN` | None | The connection for reading |
-| `WPPACK_DB_SLOW_QUERY_MS` | None | The time in milliseconds from which a query is recorded as slow |
-| `WPPACK_DB_QUERIES_MAX` | `10000` | The maximum number of queries recorded with `SAVEQUERIES`. `0` means no limit |
-| `WPPACK_DB_LOG_VALUES` | `0` | `1` writes values to the log. **Do not use it in production** |
+| `DB_SLOW_QUERY_MS` | None | The time in milliseconds from which a query is recorded as slow |
+| `DB_QUERIES_MAX` | `10000` | The maximum number of queries recorded with `SAVEQUERIES`. `0` means no limit |
+| `DB_LOG_VALUES` | `0` | `1` writes values to the log. **Do not use it in production** |
 
 ## Logging queries
 
@@ -37,7 +37,7 @@ Only the type and length of values are recorded, such as `string(21)`. [Values t
 ### Recording slow queries
 
 ```bash
-WPPACK_DB_SLOW_QUERY_MS=500
+DB_SLOW_QUERY_MS=500
 ```
 
 Queries that take 500 milliseconds or longer are recorded as `warning`.

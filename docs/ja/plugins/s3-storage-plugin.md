@@ -604,7 +604,7 @@ Settings → Storage（`/wp-admin/options-general.php?page=wppack-storage`）か
 STORAGE_DSN=s3://AKIAIOSFODNN7EXAMPLE:wJalrXUtnFEMI@my-bucket?region=ap-northeast-1
 
 # アップロードパス（オプション。STORAGE_DSN を定数または環境変数で指定したときだけ有効）
-WPPACK_STORAGE_UPLOADS_PATH=wp-content/uploads
+STORAGE_UPLOADS_PATH=wp-content/uploads
 ```
 
 環境変数が設定されている場合、設定画面で保存した設定より優先されます。AWS 認証情報は IAM ロールを使用する場合は DSN から省略できます:
@@ -664,9 +664,9 @@ flowchart LR
 
 | 項目 | wp_options（`wppack_storage.malwareScan`） | 定数 / 環境変数 | デフォルト |
 |------|-----------------------------------------|----------------|-----------|
-| 有効化 | `enabled` | `WPPACK_STORAGE_MALWARE_SCAN`（`true` / `false`） | `false` |
-| 感染ファイルの扱い | `infectedAction` | `WPPACK_STORAGE_MALWARE_SCAN_INFECTED_ACTION`（`quarantine` / `delete`） | `quarantine` |
-| 隔離先プレフィックス | `quarantinePrefix` | `WPPACK_STORAGE_MALWARE_SCAN_QUARANTINE_PREFIX` | `quarantine/` |
+| 有効化 | `enabled` | `STORAGE_MALWARE_SCAN`（`true` / `false`） | `false` |
+| 感染ファイルの扱い | `infectedAction` | `STORAGE_MALWARE_SCAN_INFECTED_ACTION`（`quarantine` / `delete`） | `quarantine` |
+| 隔離先プレフィックス | `quarantinePrefix` | `STORAGE_MALWARE_SCAN_QUARANTINE_PREFIX` | `quarantine/` |
 
 定数または環境変数で設定した項目は設定画面で読み取り専用になります。
 

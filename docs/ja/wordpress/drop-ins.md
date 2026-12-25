@@ -206,14 +206,14 @@ cp vendor/wppack/cache/drop-in/object-cache.php wp-content/object-cache.php
 
 ### ドロップインの無効化
 
-ファイルを削除できないため、ドロップイン側にキルスイッチを実装する必要があります。WPPack の `object-cache.php` は `WPPACK_CACHE_ENABLED` 定数でこれに対応しています:
+ファイルを削除できないため、ドロップイン側にキルスイッチを実装する必要があります。WPPack の `object-cache.php` は `CACHE_ENABLED` 定数でこれに対応しています:
 
 ```php
 // wp-config.php — ドロップインを無効化
-define('WPPACK_CACHE_ENABLED', false);
+define('CACHE_ENABLED', false);
 ```
 
-`WPPACK_CACHE_ENABLED` が `false` の場合、ドロップインは外部キャッシュへの接続を行わず、インメモリフォールバック（`ObjectCache(null)`）で動作します。
+`CACHE_ENABLED` が `false` の場合、ドロップインは外部キャッシュへの接続を行わず、インメモリフォールバック（`ObjectCache(null)`）で動作します。
 
 ## 管理画面での確認
 

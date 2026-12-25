@@ -16,16 +16,16 @@
  *
  * Configuration (wp-config.php):
  *   define('CACHE_DSN', 'redis://127.0.0.1:6379');
- *   define('WPPACK_CACHE_PREFIX', 'wp:');              // optional, default 'wp:'
- *   define('WPPACK_CACHE_MAX_TTL', 86400);             // optional, max TTL in seconds
- *   define('WPPACK_CACHE_OPTIONS', ['timeout' => 5]);  // optional
- *   define('WPPACK_CACHE_COMPRESSION', 'zstd');         // optional, 'none' (default), 'zstd', 'lz4', 'lzf'
- *   define('WPPACK_CACHE_ASYNC_FLUSH', true);           // optional, default false — use UNLINK instead of DEL
- *   define('WPPACK_CACHE_REDIS_SERIALIZER', 'igbinary');      // optional, 'none' (default), 'php', 'igbinary', 'msgpack'
- *   define('WPPACK_CACHE_ENABLED', false);              // optional, disable drop-in (kill switch)
+ *   define('CACHE_PREFIX', 'wp:');              // optional, default 'wp:'
+ *   define('CACHE_MAX_TTL', 86400);             // optional, max TTL in seconds
+ *   define('CACHE_OPTIONS', ['timeout' => 5]);  // optional
+ *   define('CACHE_COMPRESSION', 'zstd');         // optional, 'none' (default), 'zstd', 'lz4', 'lzf'
+ *   define('CACHE_ASYNC_FLUSH', true);           // optional, default false — use UNLINK instead of DEL
+ *   define('CACHE_REDIS_SERIALIZER', 'igbinary');      // optional, 'none' (default), 'php', 'igbinary', 'msgpack'
+ *   define('CACHE_ENABLED', false);              // optional, disable drop-in (kill switch)
  *
  * An environment variable of the same name stands in for each constant,
- * WPPACK_CACHE_OPTIONS as JSON. With no CACHE_DSN in either, the settings saved
+ * CACHE_OPTIONS as JSON. With no CACHE_DSN in either, the settings saved
  * on the settings page of the Redis Cache plugin are read from the database.
  *
  * @package wppack/cache
@@ -70,7 +70,7 @@ use WPPack\Component\Cache\Strategy\SiteOptionsHashStrategy;
  */
 function wp_cache_init(): void
 {
-    // Kill switch: WPPACK_CACHE_ENABLED = false to disable
+    // Kill switch: CACHE_ENABLED = false to disable
     if (!DropInSettings::isEnabled()) {
         $GLOBALS['wp_object_cache'] = new ObjectCache(null);
 

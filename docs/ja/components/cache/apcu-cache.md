@@ -54,7 +54,7 @@ composer require wppack/apcu-cache
 define('CACHE_DSN', 'apcu://');
 
 // プレフィックス（オプション、デフォルト 'wp:'）
-define('WPPACK_CACHE_PREFIX', 'wp:');
+define('CACHE_PREFIX', 'wp:');
 ```
 
 ### DSN 形式
@@ -87,7 +87,7 @@ apc.enable_cli=1
 同じサーバーで複数の WordPress を動かす場合は、インストールごとに異なるプレフィックスを設定します:
 
 ```php
-define('WPPACK_CACHE_PREFIX', 'site1:');
+define('CACHE_PREFIX', 'site1:');
 ```
 
 ## flush の仕組み
@@ -103,7 +103,7 @@ apcu_delete(new \APCUIterator('/^prefix:/'));
 
 `APCUIterator` が利用できない場合は `apcu_clear_cache()` にフォールバックします。
 
-`wp_cache_flush()` もこの方法で、`WPPACK_CACHE_PREFIX` に一致するキーを削除します。
+`wp_cache_flush()` もこの方法で、`CACHE_PREFIX` に一致するキーを削除します。
 
 ### 全体 flush
 

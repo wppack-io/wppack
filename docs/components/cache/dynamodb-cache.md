@@ -171,7 +171,7 @@ define('CACHE_DSN', 'dynamodb://ap-northeast-1');
 define('CACHE_DSN', 'dynamodb://us-east-1/cache?endpoint=http://localhost:8000');
 
 // Key prefix (default "wp:")
-define('WPPACK_CACHE_PREFIX', 'mysite:');
+define('CACHE_PREFIX', 'mysite:');
 ```
 
 ### DSN syntax
@@ -191,22 +191,22 @@ dynamodb://region[/table-name][?options]
 | `endpoint` | string | — | Custom endpoint URL (DynamoDB Local etc.) |
 | `key_prefix` | string | `wp:` | Key prefix. Must be the same as `prefix` of `ObjectCacheConfig` |
 
-The drop-in passes the value of `WPPACK_CACHE_PREFIX` as `key_prefix`, so a `key_prefix` in the DSN has no effect. Set it in the DSN only when you create an adapter without the drop-in.
+The drop-in passes the value of `CACHE_PREFIX` as `key_prefix`, so a `key_prefix` in the DSN has no effect. Set it in the DSN only when you create an adapter without the drop-in.
 
 ### Overriding with the options array
 
-The `WPPACK_CACHE_OPTIONS` constant overrides / completes the query parameters of the DSN.
+The `CACHE_OPTIONS` constant overrides / completes the query parameters of the DSN.
 
 ```php
 // wp-config.php
 define('CACHE_DSN', 'dynamodb://ap-northeast-1');
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     'table' => 'my_custom_table',          // Table name (when the DSN has none)
     'endpoint' => 'http://localhost:8000', // Override the endpoint
 ]);
 ```
 
-Values in `WPPACK_CACHE_OPTIONS` take precedence over the query parameters of the DSN. `region` and `table`, however, are used only when the host and path of the DSN do not have them.
+Values in `CACHE_OPTIONS` take precedence over the query parameters of the DSN. `region` and `table`, however, are used only when the host and path of the DSN do not have them.
 
 ## AWS IAM policies
 
@@ -519,7 +519,7 @@ $adapter = Adapter::fromDsn('dynamodb://us-east-1/cache?endpoint=http://localhos
 ```php
 // 1. Set the DSN in wp-config.php
 define('CACHE_DSN', 'dynamodb://ap-northeast-1/cache');
-define('WPPACK_CACHE_PREFIX', 'wp:');
+define('CACHE_PREFIX', 'wp:');
 
 // 2. Install the drop-in
 // cp vendor/wppack/cache/drop-in/object-cache.php wp-content/object-cache.php

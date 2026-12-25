@@ -59,13 +59,13 @@ aws dynamodb update-time-to-live \
 'dynamodb://ap-northeast-1'
 ```
 
-Set the key prefix with `WPPACK_CACHE_PREFIX` (below). The drop-in ignores a `key_prefix` in the DSN.
+Set the key prefix with `CACHE_PREFIX` (below). The drop-in ignores a `key_prefix` in the DSN.
 
 ## Configuration (wp-config.php)
 
 ```php
 define('CACHE_DSN', 'dynamodb://ap-northeast-1/cache');
-define('WPPACK_CACHE_PREFIX', 'wp:');
+define('CACHE_PREFIX', 'wp:');
 ```
 
 ## Local Development with DynamoDB Local

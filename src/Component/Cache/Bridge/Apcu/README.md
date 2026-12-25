@@ -27,7 +27,7 @@ composer require wppack/apcu-cache
 
 ```php
 define('CACHE_DSN', 'apcu://');
-define('WPPACK_CACHE_PREFIX', 'wp:');
+define('CACHE_PREFIX', 'wp:');
 ```
 
 ## CLI Usage

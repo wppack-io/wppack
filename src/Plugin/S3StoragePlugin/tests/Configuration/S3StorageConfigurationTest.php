@@ -23,9 +23,9 @@ final class S3StorageConfigurationTest extends TestCase
     protected function tearDown(): void
     {
         putenv('STORAGE_DSN');
-        putenv('WPPACK_STORAGE_UPLOADS_PATH');
+        putenv('STORAGE_UPLOADS_PATH');
 
-        unset($_ENV['STORAGE_DSN'], $_ENV['WPPACK_STORAGE_UPLOADS_PATH']);
+        unset($_ENV['STORAGE_DSN'], $_ENV['STORAGE_UPLOADS_PATH']);
 
         delete_site_option(S3StorageConfiguration::OPTION_NAME);
     }
@@ -137,7 +137,7 @@ final class S3StorageConfigurationTest extends TestCase
     public function fromEnvironmentOrOptionsReadsUploadsPathFromEnv(): void
     {
         putenv('STORAGE_DSN=s3://my-bucket?region=us-east-1');
-        putenv('WPPACK_STORAGE_UPLOADS_PATH=custom/uploads');
+        putenv('STORAGE_UPLOADS_PATH=custom/uploads');
 
         $config = S3StorageConfiguration::fromEnvironmentOrOptions();
 

@@ -40,7 +40,7 @@ composer require wppack/memcached-cache
 
 ```php
 define('CACHE_DSN', 'memcached://127.0.0.1:11211');
-define('WPPACK_CACHE_PREFIX', 'wp:');
+define('CACHE_PREFIX', 'wp:');
 ```
 
 ## Options

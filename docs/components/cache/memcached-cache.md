@@ -42,10 +42,10 @@ composer require wppack/memcached-cache
 define('CACHE_DSN', 'memcached://127.0.0.1:11211');
 
 // Prefix (optional, default 'wp:')
-define('WPPACK_CACHE_PREFIX', 'wp:');
+define('CACHE_PREFIX', 'wp:');
 
 // Options array (optional)
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     'timeout' => 2000,      // Connection timeout (ms)
     'persistent_id' => 'wp', // Persistent connection ID
 ]);
@@ -76,7 +76,7 @@ The DSN format is compatible with Symfony Cache.
 
 | Parameter | Default | Description |
 |-----------|-----------|------|
-| `host` | — | Server host. Set it in the DSN (the value in `WPPACK_CACHE_OPTIONS` is used only when the DSN has none). With neither, an `InvalidArgumentException` is thrown |
+| `host` | — | Server host. Set it in the DSN (the value in `CACHE_OPTIONS` is used only when the DSN has none). With neither, an `InvalidArgumentException` is thrown |
 | `port` | `11211` | Server port (same as above) |
 | `weight` | `0` | Server weight. All servers get the same value |
 | `persistent_id` | — | Persistent connection ID |
@@ -89,7 +89,7 @@ The DSN format is compatible with Symfony Cache.
 | `binary_protocol` | `true` | Use the binary protocol |
 | `libketama_compatible` | `true` | Consistent hashing |
 
-Except for `host`, `port`, `username`, and `password`, you can set these both as query parameters of the DSN and in `WPPACK_CACHE_OPTIONS`, which takes precedence. To turn off a boolean in the DSN, use `0` (e.g. `?binary_protocol=0`).
+Except for `host`, `port`, `username`, and `password`, you can set these both as query parameters of the DSN and in `CACHE_OPTIONS`, which takes precedence. To turn off a boolean in the DSN, use `0` (e.g. `?binary_protocol=0`).
 
 ### Default Memcached options
 
@@ -129,7 +129,7 @@ Keys contain the `blogId`, so the caches of the sites in a multisite are separat
 If several WordPress installations use the same Memcached server, set a different prefix for each installation:
 
 ```php
-define('WPPACK_CACHE_PREFIX', 'site1:');
+define('CACHE_PREFIX', 'site1:');
 ```
 
 ## Limitations of flush
@@ -197,7 +197,7 @@ Memcached: AUTHENTICATION_FAILURE
 
 ```php
 // Extend the timeout
-define('WPPACK_CACHE_OPTIONS', ['timeout' => 5000]);
+define('CACHE_OPTIONS', ['timeout' => 5000]);
 ```
 
 ### The server is unavailable

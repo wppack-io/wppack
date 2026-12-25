@@ -95,7 +95,7 @@ The classes of `wppack/cloudwatch-monitoring` (`WPPack\Component\Monitoring\Brid
 | `ElastiCacheDiscovery` | `CACHE_DSN` | Assumes ElastiCache when the host contains `.cache.amazonaws.com` |
 | `DynamoDbDiscovery` | `CACHE_DSN` | Detects the table name and region from `dynamodb://{region}/{table}` |
 | `SesDiscovery` | `MAILER_DSN` | Detects SES from the `ses` / `ses+*` schemes |
-| `S3Discovery` | Storage settings | Detects the bucket name and region from the settings of S3StoragePlugin; without them, from `S3_BUCKET` / `WPPACK_S3_BUCKET` and `S3_REGION` / `WPPACK_S3_REGION` as constants or environment variables |
+| `S3Discovery` | Storage settings | Detects the bucket name and region from the settings of S3StoragePlugin; without them, from `S3_BUCKET` and `S3_REGION` as constants or environment variables |
 
 `DB_HOST` is read from the constant, and `DATABASE_DSN`, `CACHE_DSN` and `MAILER_DSN` from constants or environment variables. A DSN saved on the settings page of the cache or mail plugin is not used for detection.
 

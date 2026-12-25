@@ -764,7 +764,7 @@ final class WPPackWpdb extends \wpdb
      * (e.g. `#0 => 'string(7)'`), so password hashes, session tokens, PII
      * etc. don't leak through APM / Elastic ingest.
      *
-     * Setting the `WPPACK_DB_LOG_VALUES=1` environment variable opts in to
+     * Setting the `DB_LOG_VALUES=1` environment variable opts in to
      * including the raw values (and an interpolated SQL string) for local
      * debugging only — do not enable this in production.
      *
@@ -819,11 +819,11 @@ final class WPPackWpdb extends \wpdb
 
     private function shouldLogRawValues(): bool
     {
-        return Env::bool('WPPACK_DB_LOG_VALUES') ?? false;
+        return Env::bool('DB_LOG_VALUES') ?? false;
     }
 
     /**
-     * Read the slow-query threshold (ms) from WPPACK_DB_SLOW_QUERY_MS.
+     * Read the slow-query threshold (ms) from DB_SLOW_QUERY_MS.
      *
      * When set to a positive number, every query whose wall-clock
      * execution time meets or exceeds that threshold gets logged at
@@ -833,21 +833,21 @@ final class WPPackWpdb extends \wpdb
      */
     private function slowQueryThresholdMs(): ?float
     {
-        $threshold = (float) Env::string('WPPACK_DB_SLOW_QUERY_MS');
+        $threshold = (float) Env::string('DB_SLOW_QUERY_MS');
 
         return $threshold > 0 ? $threshold : null;
     }
 
     /**
      * Cap on the number of SAVEQUERIES entries we retain in
-     * $this->queries. Configurable via `WPPACK_DB_QUERIES_MAX`; 0 leaves
+     * $this->queries. Configurable via `DB_QUERIES_MAX`; 0 leaves
      * the array unbounded (matching standard wpdb). Default of 10_000 is
      * large enough for typical debugging needs without letting a
      * long-running worker blow up.
      */
     private function queriesMaxEntries(): int
     {
-        return max(0, Env::int('WPPACK_DB_QUERIES_MAX') ?? 10000);
+        return max(0, Env::int('DB_QUERIES_MAX') ?? 10000);
     }
 
     /**

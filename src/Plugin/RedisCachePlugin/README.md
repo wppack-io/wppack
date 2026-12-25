@@ -35,14 +35,14 @@ Set constants in `wp-config.php` or environment variables, or save the settings 
 define('CACHE_DSN', 'redis://127.0.0.1:6379');
 
 // Optional
-define('WPPACK_CACHE_PREFIX', 'wp:');              // Key prefix (default: 'wp:')
-define('WPPACK_CACHE_MAX_TTL', 86400);             // Max TTL in seconds
-define('WPPACK_CACHE_HASH_ALLOPTIONS', true);      // Use Redis HASH for alloptions
-define('WPPACK_CACHE_ASYNC_FLUSH', true);           // Use UNLINK instead of DEL
-define('WPPACK_CACHE_COMPRESSION', 'zstd');         // 'none', 'zstd', 'lz4', 'lzf'
-define('WPPACK_CACHE_REDIS_CLIENT', 'Predis\Client'); // Client library (default: auto-detected)
-define('WPPACK_CACHE_OPTIONS', ['timeout' => 5]);   // Connection options (JSON as an environment variable)
-define('WPPACK_CACHE_ENABLED', false);              // Disable drop-in (kill switch)
+define('CACHE_PREFIX', 'wp:');              // Key prefix (default: 'wp:')
+define('CACHE_MAX_TTL', 86400);             // Max TTL in seconds
+define('CACHE_HASH_ALLOPTIONS', true);      // Use Redis HASH for alloptions
+define('CACHE_ASYNC_FLUSH', true);           // Use UNLINK instead of DEL
+define('CACHE_COMPRESSION', 'zstd');         // 'none', 'zstd', 'lz4', 'lzf'
+define('CACHE_REDIS_CLIENT', 'Predis\Client'); // Client library (default: auto-detected)
+define('CACHE_OPTIONS', ['timeout' => 5]);   // Connection options (JSON as an environment variable)
+define('CACHE_ENABLED', false);              // Disable drop-in (kill switch)
 ```
 
 A password goes in the DSN: `redis://:your-password@127.0.0.1:6379`, or `redis://user:your-password@127.0.0.1:6379` for an ACL user.
@@ -70,10 +70,10 @@ define('CACHE_DSN', 'valkeys://my-cluster.xxxxxx.0001.apne1.cache.amazonaws.com:
 
 ### Kill Switch
 
-On read-only filesystems (Lambda, containers), the drop-in cannot be deleted on plugin deactivation. Set `WPPACK_CACHE_ENABLED` to `false` to disable external cache connections without removing the file:
+On read-only filesystems (Lambda, containers), the drop-in cannot be deleted on plugin deactivation. Set `CACHE_ENABLED` to `false` to disable external cache connections without removing the file:
 
 ```php
-define('WPPACK_CACHE_ENABLED', false); // Falls back to in-memory cache
+define('CACHE_ENABLED', false); // Falls back to in-memory cache
 ```
 
 ## Drop-in Management

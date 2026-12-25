@@ -46,13 +46,13 @@ final class RedisCacheSettingsController extends AbstractRestController
     ];
 
     private const GLOBAL_OPTION_CONSTANTS = [
-        'prefix' => 'WPPACK_CACHE_PREFIX',
-        'maxTtl' => 'WPPACK_CACHE_MAX_TTL',
-        'hashAlloptions' => 'WPPACK_CACHE_HASH_ALLOPTIONS',
-        'asyncFlush' => 'WPPACK_CACHE_ASYNC_FLUSH',
-        'compression' => 'WPPACK_CACHE_COMPRESSION',
-        'serializer' => 'WPPACK_CACHE_REDIS_SERIALIZER',
-        'clientLibrary' => 'WPPACK_CACHE_REDIS_CLIENT',
+        'prefix' => 'CACHE_PREFIX',
+        'maxTtl' => 'CACHE_MAX_TTL',
+        'hashAlloptions' => 'CACHE_HASH_ALLOPTIONS',
+        'asyncFlush' => 'CACHE_ASYNC_FLUSH',
+        'compression' => 'CACHE_COMPRESSION',
+        'serializer' => 'CACHE_REDIS_SERIALIZER',
+        'clientLibrary' => 'CACHE_REDIS_CLIENT',
     ];
 
     public function __construct(

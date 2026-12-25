@@ -74,7 +74,7 @@ final class ElastiCacheIamTokenGenerator
     }
 
     /**
-     * Create a credential_provider closure for use with WPPACK_CACHE_OPTIONS.
+     * Create a credential_provider closure for use with CACHE_OPTIONS.
      *
      * @return \Closure(): array{string, string} the user and their token
      */

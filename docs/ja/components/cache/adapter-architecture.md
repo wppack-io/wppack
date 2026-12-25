@@ -441,7 +441,7 @@ sequenceDiagram
 
 ### Hash 格納パス（alloptions 等）
 
-`WPPACK_CACHE_HASH_ALLOPTIONS` が有効で、アダプタが `HashableAdapterInterface` を実装している場合（`get()` / `set()` / `add()` / `delete()` に適用。`getMultiple()` などほかの操作は通常パス）:
+`CACHE_HASH_ALLOPTIONS` が有効で、アダプタが `HashableAdapterInterface` を実装している場合（`get()` / `set()` / `add()` / `delete()` に適用。`getMultiple()` などほかの操作は通常パス）:
 
 ```mermaid
 sequenceDiagram

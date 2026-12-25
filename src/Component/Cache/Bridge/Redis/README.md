@@ -65,7 +65,7 @@ To force a specific client:
 
 ```php
 // Via options array
-define('WPPACK_CACHE_OPTIONS', ['class' => \Relay\Relay::class]);
+define('CACHE_OPTIONS', ['class' => \Relay\Relay::class]);
 
 // Via DSN query parameter
 define('CACHE_DSN', 'redis://127.0.0.1:6379?class=Relay%5CRelay');
@@ -73,11 +73,11 @@ define('CACHE_DSN', 'redis://127.0.0.1:6379?class=Relay%5CRelay');
 
 ### Hash Alloptions
 
-When `WPPACK_CACHE_HASH_ALLOPTIONS` is enabled, WordPress's `alloptions` cache key is stored as a Redis Hash with one field per option instead of a serialized blob, which avoids lost updates on concurrent requests. Run `wp cache flush` when you turn it off. See [Hash storage of alloptions](../../../../../docs/components/cache/README.md#hash-storage-of-alloptions) for details.
+When `CACHE_HASH_ALLOPTIONS` is enabled, WordPress's `alloptions` cache key is stored as a Redis Hash with one field per option instead of a serialized blob, which avoids lost updates on concurrent requests. Run `wp cache flush` when you turn it off. See [Hash storage of alloptions](../../../../../docs/components/cache/README.md#hash-storage-of-alloptions) for details.
 
 ```php
 // wp-config.php
-define('WPPACK_CACHE_HASH_ALLOPTIONS', true);
+define('CACHE_HASH_ALLOPTIONS', true);
 ```
 
 ## Supported Schemes

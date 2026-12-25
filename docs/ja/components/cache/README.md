@@ -180,39 +180,39 @@ composer require wppack/redis-cache
 define('CACHE_DSN', 'redis://127.0.0.1:6379');
 
 // プレフィックス（オプション、デフォルト 'wp:'）
-define('WPPACK_CACHE_PREFIX', 'wp:');
+define('CACHE_PREFIX', 'wp:');
 
 // Maximum TTL（オプション、秒単位。TTL 0 や過大な TTL を強制クランプ）
-define('WPPACK_CACHE_MAX_TTL', 86400);
+define('CACHE_MAX_TTL', 86400);
 
 // alloptions Hash 格納（オプション、デフォルト false）
-define('WPPACK_CACHE_HASH_ALLOPTIONS', true);
+define('CACHE_HASH_ALLOPTIONS', true);
 
 // 圧縮（オプション、'none'（デフォルト）、'zstd'、'lz4'、'lzf'）
 // phpredis / Relay の OPT_COMPRESSOR で処理（Predis は非対応）
-define('WPPACK_CACHE_COMPRESSION', 'zstd');
+define('CACHE_COMPRESSION', 'zstd');
 
 // シリアライザ（オプション、'igbinary' または 'msgpack'。デフォルトは PHP の serialize()）
-define('WPPACK_CACHE_REDIS_SERIALIZER', 'igbinary');
+define('CACHE_REDIS_SERIALIZER', 'igbinary');
 
 // Redis クライアントのクラス名（オプション、デフォルトは自動検出）
-define('WPPACK_CACHE_REDIS_CLIENT', 'Relay\Relay');
+define('CACHE_REDIS_CLIENT', 'Relay\Relay');
 
 // Async Flush（オプション、デフォルト false — DEL の代わりに UNLINK を使用）
-define('WPPACK_CACHE_ASYNC_FLUSH', true);
+define('CACHE_ASYNC_FLUSH', true);
 
 // オプション配列（オプション、DSN パラメータを上書き/補完）
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     'timeout' => 5,
     'read_timeout' => 3,
     'persistent' => 1,
 ]);
 
 // ドロップインの無効化（オプション。false でバックエンドに接続せず、リクエスト内メモリだけで動作）
-define('WPPACK_CACHE_ENABLED', false);
+define('CACHE_ENABLED', false);
 ```
 
-定数の代わりに、同じ名前の環境変数も使えます（`WPPACK_CACHE_OPTIONS` は JSON で指定）。`CACHE_DSN` が定数にも環境変数にもないときは、Redis Cache プラグインの設定画面で保存した設定をデータベースから読みます（`DropInSettings`）。
+定数の代わりに、同じ名前の環境変数も使えます（`CACHE_OPTIONS` は JSON で指定）。`CACHE_DSN` が定数にも環境変数にもないときは、Redis Cache プラグインの設定画面で保存した設定をデータベースから読みます（`DropInSettings`）。
 
 **3. ドロップインの配置**
 
@@ -275,12 +275,12 @@ TTL 0（無期限）や過大な TTL で `set()` されたキーに最大 TTL �
 
 ```php
 // wp-config.php
-define('WPPACK_CACHE_MAX_TTL', 86400); // 24 時間
+define('CACHE_MAX_TTL', 86400); // 24 時間
 ```
 
 | 設定値 | 動作 |
 |-------|------|
-| `WPPACK_CACHE_MAX_TTL` 未定義 / `null` | 制限なし（デフォルト） |
+| `CACHE_MAX_TTL` 未定義 / `null` | 制限なし（デフォルト） |
 | `0` | 制限なし |
 | `86400` 等の正の整数 | TTL 0（無期限）および `maxTtl` を超える TTL を `maxTtl` にクランプ |
 
@@ -291,13 +291,13 @@ define('WPPACK_CACHE_MAX_TTL', 86400); // 24 時間
 
 ### 圧縮
 
-`ObjectCache` は PHP 標準の `serialize()`、または `WPPACK_CACHE_REDIS_SERIALIZER` で選んだ igbinary / msgpack でデータをシリアライズします。igbinary / msgpack には同じ名前の PHP 拡張が必要で、ない場合は `serialize()` を使います。値ごとに形式を記録するため、設定を変えても以前の値を読み取れます。0 以上の整数は、バックエンドで増減できるように数字のまま保存します。Hash 格納のフィールドは常に `serialize()` を使います。
+`ObjectCache` は PHP 標準の `serialize()`、または `CACHE_REDIS_SERIALIZER` で選んだ igbinary / msgpack でデータをシリアライズします。igbinary / msgpack には同じ名前の PHP 拡張が必要で、ない場合は `serialize()` を使います。値ごとに形式を記録するため、設定を変えても以前の値を読み取れます。0 以上の整数は、バックエンドで増減できるように数字のまま保存します。Hash 格納のフィールドは常に `serialize()` を使います。
 
 圧縮は phpredis / Relay の `OPT_COMPRESSOR` でアダプタレベルで処理されます。
 
 ```php
 // wp-config.php
-define('WPPACK_CACHE_COMPRESSION', 'zstd');
+define('CACHE_COMPRESSION', 'zstd');
 ```
 
 **対応圧縮アルゴリズム:**
@@ -320,12 +320,12 @@ Async Flush を有効にすると、アダプタの `delete`, `deleteMultiple`, 
 
 ```php
 // wp-config.php
-define('WPPACK_CACHE_ASYNC_FLUSH', true);
+define('CACHE_ASYNC_FLUSH', true);
 ```
 
 | 設定値 | 動作 |
 |-------|------|
-| `WPPACK_CACHE_ASYNC_FLUSH` 未定義 / `false` | `DEL`（デフォルト、同期削除） |
+| `CACHE_ASYNC_FLUSH` 未定義 / `false` | `DEL`（デフォルト、同期削除） |
 | `true` | `UNLINK`（非同期削除） |
 
 - `flushdb()`（プレフィックスなしの全削除）は `FLUSHDB` コマンドを使用するため対象外。`wp_cache_flush()` は常にプレフィックスを渡すため、SCAN のパスを使う
@@ -360,7 +360,7 @@ alloptions Hash 格納は、この blob を Redis Hash に変換し、各オプ�
 `wp-config.php` に以下を追加します:
 
 ```php
-define('WPPACK_CACHE_HASH_ALLOPTIONS', true);
+define('CACHE_HASH_ALLOPTIONS', true);
 ```
 
 有効化すると、以下の 4 つの Hash 戦略が自動的に登録されます:
@@ -385,7 +385,7 @@ Hash 格納にはアダプタが `HashableAdapterInterface` を実装してい�
 | APCu | 非対応 | blob フォールバック（従来動作） |
 | DynamoDB | 非対応 | blob フォールバック（従来動作） |
 
-非対応バックエンドでは `WPPACK_CACHE_HASH_ALLOPTIONS` を `true` に設定しても、アダプタが `HashableAdapterInterface` を実装していないため自動的に blob フォールバックになります。
+非対応バックエンドでは `CACHE_HASH_ALLOPTIONS` を `true` に設定しても、アダプタが `HashableAdapterInterface` を実装していないため自動的に blob フォールバックになります。
 
 #### マイグレーション注意事項
 

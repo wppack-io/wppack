@@ -64,7 +64,7 @@ AGENTS.md の作業ルールと分離した、コンポーネント固有の深�
   ```
 - **PSR-3 logger + PSR-14 events は生 bind 値を絶対に漏らさない。**
   ペイロードは `paramsSummary()`(`#0 => 'string(7)'` 型/長さ記述子)を
-  通す。`WPPACK_DB_LOG_VALUES=1` はローカル開発専用。生 `$params` を
+  通す。`DB_LOG_VALUES=1` はローカル開発専用。生 `$params` を
   logger context に埋めない。
 - **Reader/Writer routing.** `WPPackWpdb::selectDriver()` が単一ディス
   パッチ点。SELECT vs 書き込み、トランザクション vs 平文の振り分けを
@@ -183,9 +183,8 @@ AWS のドキュメントとプロキシの動作に基づく実装で、実ク�
 
 ## Cache Component Notes
 
-アダプタ選択は `CACHE_DSN` 環境変数 / PHP 定数が駆動(旧名
-`WPPACK_CACHE_DSN` から rename)。`object-cache.php` drop-in もこれを
-参照し、`CloudWatch` 自動検出・`RedisCacheConfiguration` も同様。
+アダプタ選択は `CACHE_DSN` 環境変数 / PHP 定数が駆動。
+`object-cache.php` drop-in もこれを参照し、`CloudWatch` 自動検出・`RedisCacheConfiguration` も同様。
 
 ## Plugin Settings Pages (`@wordpress/boot`)
 

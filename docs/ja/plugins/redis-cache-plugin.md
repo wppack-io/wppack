@@ -97,24 +97,24 @@ WPPack\Plugin\RedisCachePlugin\
 define('CACHE_DSN', 'redis://127.0.0.1:6379');
 
 // オプション
-define('WPPACK_CACHE_PREFIX', 'wp:');              // キープレフィックス（デフォルト: 'wp:'）
-define('WPPACK_CACHE_MAX_TTL', 86400);             // 最大 TTL（秒。期限のないキャッシュにも適用）
-define('WPPACK_CACHE_HASH_ALLOPTIONS', true);      // alloptions を Redis HASH で管理
-define('WPPACK_CACHE_ASYNC_FLUSH', true);           // DEL の代わりに UNLINK を使用
-define('WPPACK_CACHE_COMPRESSION', 'zstd');         // 圧縮: 'none', 'zstd', 'lz4', 'lzf'
-define('WPPACK_CACHE_REDIS_CLIENT', 'Predis\Client'); // クライアント: 'Redis', 'RedisCluster', 'Relay\Relay', 'Relay\Cluster', 'Predis\Client'（デフォルト: 自動検出）
-define('WPPACK_CACHE_OPTIONS', ['timeout' => 5]);   // 接続オプション（DSN のクエリパラメータより優先）
-define('WPPACK_CACHE_ENABLED', false);              // ドロップイン無効化（キルスイッチ）
+define('CACHE_PREFIX', 'wp:');              // キープレフィックス（デフォルト: 'wp:'）
+define('CACHE_MAX_TTL', 86400);             // 最大 TTL（秒。期限のないキャッシュにも適用）
+define('CACHE_HASH_ALLOPTIONS', true);      // alloptions を Redis HASH で管理
+define('CACHE_ASYNC_FLUSH', true);           // DEL の代わりに UNLINK を使用
+define('CACHE_COMPRESSION', 'zstd');         // 圧縮: 'none', 'zstd', 'lz4', 'lzf'
+define('CACHE_REDIS_CLIENT', 'Predis\Client'); // クライアント: 'Redis', 'RedisCluster', 'Relay\Relay', 'Relay\Cluster', 'Predis\Client'（デフォルト: 自動検出）
+define('CACHE_OPTIONS', ['timeout' => 5]);   // 接続オプション（DSN のクエリパラメータより優先）
+define('CACHE_ENABLED', false);              // ドロップイン無効化（キルスイッチ）
 ```
 
-`WPPACK_CACHE_REDIS_SERIALIZER`（設定画面の Serializer）には、同じ名前の PHP 拡張があれば `igbinary` か `msgpack` を指定できます。それ以外では PHP の `serialize()` で保存します。値ごとに形式を記録しているので、変更してもキャッシュを消す必要はありません。
+`CACHE_REDIS_SERIALIZER`（設定画面の Serializer）には、同じ名前の PHP 拡張があれば `igbinary` か `msgpack` を指定できます。それ以外では PHP の `serialize()` で保存します。値ごとに形式を記録しているので、変更してもキャッシュを消す必要はありません。
 
 ### 設定を読む順番
 
 ドロップインは、設定ごとに次の順番で読みます。プラグインのサービスも同じ順番で読みます。
 
 1. 定数（`wp-config.php` の `define`）
-2. 同じ名前の環境変数（`WPPACK_CACHE_OPTIONS` は JSON で指定）
+2. 同じ名前の環境変数（`CACHE_OPTIONS` は JSON で指定）
 3. 設定画面で保存した設定
 
 設定画面で保存した設定は、`CACHE_DSN` が定数にも環境変数にもないときだけ読みます。DSN を定数か環境変数で指定すると、設定画面は読み取り専用になります。定数か環境変数で指定したほかの項目も、画面では変更できません。
@@ -218,12 +218,12 @@ final readonly class RedisCacheConfiguration
 {
     public function __construct(
         public string $dsn,              // CACHE_DSN（必須）
-        public string $prefix = 'wp:',   // WPPACK_CACHE_PREFIX
-        public ?int $maxTtl = null,      // WPPACK_CACHE_MAX_TTL
-        public bool $hashAlloptions = false,  // WPPACK_CACHE_HASH_ALLOPTIONS
-        public bool $asyncFlush = false,      // WPPACK_CACHE_ASYNC_FLUSH
-        public string $compression = 'none',  // WPPACK_CACHE_COMPRESSION
-        public string $serializer = 'none',   // WPPACK_CACHE_REDIS_SERIALIZER
+        public string $prefix = 'wp:',   // CACHE_PREFIX
+        public ?int $maxTtl = null,      // CACHE_MAX_TTL
+        public bool $hashAlloptions = false,  // CACHE_HASH_ALLOPTIONS
+        public bool $asyncFlush = false,      // CACHE_ASYNC_FLUSH
+        public string $compression = 'none',  // CACHE_COMPRESSION
+        public string $serializer = 'none',   // CACHE_REDIS_SERIALIZER
     );
 
     public static function fromEnvironment(): self;
@@ -271,24 +271,24 @@ cp vendor/wppack/cache/drop-in/object-cache.php wp-content/object-cache.php
 3. WPPack 製のドロップインのみ削除（他のプラグインのドロップインは保護）
 4. 読み取り専用ファイルシステムではスキップ
 
-### キルスイッチ（WPPACK_CACHE_ENABLED）
+### キルスイッチ（CACHE_ENABLED）
 
 Lambda 等の読み取り専用ファイルシステムでは、プラグイン無効化時にドロップインファイルを削除できません。`CACHE_DSN` が定義済みのままドロップインが残ると、プラグインが無効なのに Redis 接続を試みてしまいます。
 
-`WPPACK_CACHE_ENABLED` を `false` に設定すると、ドロップインは外部キャッシュへの接続を一切行わず、インメモリフォールバック（`ObjectCache(null)`）で動作します:
+`CACHE_ENABLED` を `false` に設定すると、ドロップインは外部キャッシュへの接続を一切行わず、インメモリフォールバック（`ObjectCache(null)`）で動作します:
 
 ```php
 // wp-config.php
-define('WPPACK_CACHE_ENABLED', false);
+define('CACHE_ENABLED', false);
 ```
 
-- `WPPACK_CACHE_ENABLED` 未定義 → 通常動作（既存の挙動に影響なし）
-- `WPPACK_CACHE_ENABLED` = `true` → 通常動作
-- `WPPACK_CACHE_ENABLED` = `false` → インメモリフォールバック（Redis 接続なし）
+- `CACHE_ENABLED` 未定義 → 通常動作（既存の挙動に影響なし）
+- `CACHE_ENABLED` = `true` → 通常動作
+- `CACHE_ENABLED` = `false` → インメモリフォールバック（Redis 接続なし）
 
 ## 圧縮
 
-`WPPACK_CACHE_COMPRESSION` で Redis に格納するデータの圧縮アルゴリズムを選択できます:
+`CACHE_COMPRESSION` で Redis に格納するデータの圧縮アルゴリズムを選択できます:
 
 | 値 | 説明 | 要件 |
 |---|------|------|
@@ -301,7 +301,7 @@ define('WPPACK_CACHE_ENABLED', false);
 
 ## Hash 戦略（alloptions）
 
-`WPPACK_CACHE_HASH_ALLOPTIONS=true` を設定すると、WordPress の `alloptions`（自動読み込みされる全オプション）を Redis の HASH データ型で管理します。`notoptions` と、マルチサイトのネットワークオプションのキャッシュも対象です:
+`CACHE_HASH_ALLOPTIONS=true` を設定すると、WordPress の `alloptions`（自動読み込みされる全オプション）を Redis の HASH データ型で管理します。`notoptions` と、マルチサイトのネットワークオプションのキャッシュも対象です:
 
 - **メリット**: オプション単位の更新が可能になり、メモリ効率と書き込みパフォーマンスが向上
 - **無効にするとき**: `wp cache flush` を実行してください。キャッシュに残った HASH は使われず、自動読み込みのオプションが更新されるまで置き換わりません。有効にするときは、キャッシュを消す必要はありません

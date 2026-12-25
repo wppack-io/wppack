@@ -20,9 +20,9 @@ composer require wppack/env
 use WPPack\Component\Env\Env;
 
 $dsn = Env::string('CACHE_DSN');                        // ?string
-$ttl = Env::int('WPPACK_CACHE_MAX_TTL');                // ?int
-$enabled = Env::bool('WPPACK_CACHE_ENABLED') ?? true;
-$options = Env::json('WPPACK_CACHE_OPTIONS') ?? [];
+$ttl = Env::int('CACHE_MAX_TTL');                // ?int
+$enabled = Env::bool('CACHE_ENABLED') ?? true;
+$options = Env::json('CACHE_OPTIONS') ?? [];
 ```
 
 設定がない場合と、値が指定の型でない場合は `null` を返します。デフォルト値は `??` で指定します。

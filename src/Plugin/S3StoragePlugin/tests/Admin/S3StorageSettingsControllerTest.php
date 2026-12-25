@@ -37,9 +37,9 @@ final class S3StorageSettingsControllerTest extends TestCase
         delete_site_option(S3StorageConfiguration::OPTION_NAME);
 
         putenv('STORAGE_DSN');
-        putenv('WPPACK_STORAGE_UPLOADS_PATH');
-        putenv('WPPACK_STORAGE_MALWARE_SCAN');
-        unset($_ENV['STORAGE_DSN'], $_ENV['WPPACK_STORAGE_UPLOADS_PATH'], $_ENV['WPPACK_STORAGE_MALWARE_SCAN']);
+        putenv('STORAGE_UPLOADS_PATH');
+        putenv('STORAGE_MALWARE_SCAN');
+        unset($_ENV['STORAGE_DSN'], $_ENV['STORAGE_UPLOADS_PATH'], $_ENV['STORAGE_MALWARE_SCAN']);
     }
 
     /**
@@ -107,7 +107,7 @@ final class S3StorageSettingsControllerTest extends TestCase
     public function saveSettingsKeepsMalwareScanSetByEnvironment(): void
     {
         update_site_option(S3StorageConfiguration::OPTION_NAME, ['malwareScan' => ['enabled' => false]]);
-        putenv('WPPACK_STORAGE_MALWARE_SCAN=1');
+        putenv('STORAGE_MALWARE_SCAN=1');
 
         $response = $this->save(['malwareScan' => ['enabled' => false, 'infectedAction' => 'delete']]);
 
@@ -527,7 +527,7 @@ final class S3StorageSettingsControllerTest extends TestCase
     public function getSettingsConstantSourceReadsUploadsPathFromEnv(): void
     {
         putenv('STORAGE_DSN=s3://env-bucket?region=us-east-1');
-        putenv('WPPACK_STORAGE_UPLOADS_PATH=custom/path');
+        putenv('STORAGE_UPLOADS_PATH=custom/path');
 
         $response = $this->controller->getSettings();
 
@@ -609,7 +609,7 @@ final class S3StorageSettingsControllerTest extends TestCase
     #[Test]
     public function uploadsPathOfTheEnvironmentNeedsItsDsn(): void
     {
-        putenv('WPPACK_STORAGE_UPLOADS_PATH=custom/path');
+        putenv('STORAGE_UPLOADS_PATH=custom/path');
 
         $data = $this->save(['uploadsPath' => 'saved/path'])->data;
 

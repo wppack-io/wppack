@@ -42,10 +42,10 @@ composer require wppack/memcached-cache
 define('CACHE_DSN', 'memcached://127.0.0.1:11211');
 
 // プレフィックス（オプション、デフォルト 'wp:'）
-define('WPPACK_CACHE_PREFIX', 'wp:');
+define('CACHE_PREFIX', 'wp:');
 
 // オプション配列（オプション）
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     'timeout' => 2000,      // 接続タイムアウト (ms)
     'persistent_id' => 'wp', // 永続接続 ID
 ]);
@@ -76,7 +76,7 @@ Symfony Cache 互換の DSN 形式をサポートします。
 
 | パラメータ | デフォルト | 説明 |
 |-----------|-----------|------|
-| `host` | — | サーバーホスト。DSN で指定する（DSN にない場合のみ `WPPACK_CACHE_OPTIONS` の値を使う）。どちらにもない場合は `InvalidArgumentException` |
+| `host` | — | サーバーホスト。DSN で指定する（DSN にない場合のみ `CACHE_OPTIONS` の値を使う）。どちらにもない場合は `InvalidArgumentException` |
 | `port` | `11211` | サーバーポート（同上） |
 | `weight` | `0` | サーバーウェイト。すべてのサーバーに同じ値を設定する |
 | `persistent_id` | — | 永続接続 ID |
@@ -89,7 +89,7 @@ Symfony Cache 互換の DSN 形式をサポートします。
 | `binary_protocol` | `true` | バイナリプロトコル使用 |
 | `libketama_compatible` | `true` | 一貫性ハッシュ |
 
-`host`, `port`, `username`, `password` 以外は DSN のクエリパラメータと `WPPACK_CACHE_OPTIONS` のどちらでも指定でき、`WPPACK_CACHE_OPTIONS` が優先されます。DSN で真偽値を無効にするには `0` を指定します（例: `?binary_protocol=0`）。
+`host`, `port`, `username`, `password` 以外は DSN のクエリパラメータと `CACHE_OPTIONS` のどちらでも指定でき、`CACHE_OPTIONS` が優先されます。DSN で真偽値を無効にするには `0` を指定します（例: `?binary_protocol=0`）。
 
 ### デフォルト Memcached オプション
 
@@ -129,7 +129,7 @@ define('CACHE_DSN', 'memcached://user:password@my-cluster.xxxxx.cfg.apne1.cache.
 複数の WordPress で同じ Memcached サーバーを使う場合は、インストールごとに異なるプレフィックスを設定します:
 
 ```php
-define('WPPACK_CACHE_PREFIX', 'site1:');
+define('CACHE_PREFIX', 'site1:');
 ```
 
 ## flush の制限事項
@@ -197,7 +197,7 @@ Memcached: AUTHENTICATION_FAILURE
 
 ```php
 // タイムアウトを延長
-define('WPPACK_CACHE_OPTIONS', ['timeout' => 5000]);
+define('CACHE_OPTIONS', ['timeout' => 5000]);
 ```
 
 ### サーバーが利用不可

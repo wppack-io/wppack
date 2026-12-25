@@ -86,7 +86,7 @@ final class S3Discovery implements MonitoringProviderInterface
      * Priority:
      * 1. STORAGE_DSN constant/env (if S3 scheme)
      * 2. wp_options primary storage (if S3 scheme)
-     * 3. Legacy S3_BUCKET / WPPACK_S3_BUCKET constants
+     * 3. S3_BUCKET and S3_REGION constants or environment variables
      *
      * @return array{bucket: string, region: string}|null
      */
@@ -124,11 +124,11 @@ final class S3Discovery implements MonitoringProviderInterface
 
     private function resolveLegacyBucket(): string
     {
-        return Env::string('S3_BUCKET') ?? Env::string('WPPACK_S3_BUCKET') ?? '';
+        return Env::string('S3_BUCKET') ?? '';
     }
 
     private function resolveLegacyRegion(): string
     {
-        return Env::string('S3_REGION') ?? Env::string('WPPACK_S3_REGION') ?? Env::string('AWS_DEFAULT_REGION') ?? 'us-east-1';
+        return Env::string('S3_REGION') ?? Env::string('AWS_DEFAULT_REGION') ?? 'us-east-1';
     }
 }

@@ -26,7 +26,7 @@ The simplest way. Add IAM parameters to your cache options:
 ```php
 // wp-config.php
 define('CACHE_DSN', 'rediss://my-cluster.xxxxx.apne1.cache.amazonaws.com:6379');
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     'iam_auth' => true,
     'iam_region' => 'ap-northeast-1',
     'iam_user_id' => 'my-iam-user',
@@ -52,7 +52,7 @@ $generator = new ElastiCacheIamTokenGenerator(
 );
 
 define('CACHE_DSN', 'rediss://my-cluster.xxxxx.apne1.cache.amazonaws.com:6379');
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     // The ID of the replication group. For a serverless cache:
     // createProvider('my-cache', serverless: true)
     'credential_provider' => $generator->createProvider('my-cluster'),

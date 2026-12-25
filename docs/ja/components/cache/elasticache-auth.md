@@ -49,7 +49,7 @@ composer require wppack/elasticache-auth
 ```php
 // wp-config.php
 define('CACHE_DSN', 'rediss://my-cluster.xxxxx.apne1.cache.amazonaws.com:6379');
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     'iam_auth' => true,
     'iam_region' => 'ap-northeast-1',
     'iam_user_id' => 'my-iam-user',
@@ -84,7 +84,7 @@ $generator = new ElastiCacheIamTokenGenerator(
 );
 
 define('CACHE_DSN', 'rediss://my-cluster.xxxxx.apne1.cache.amazonaws.com:6379');
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     // レプリケーショングループの ID。サーバーレスキャッシュでは
     // createProvider('my-cache', serverless: true)
     'credential_provider' => $generator->createProvider('my-cluster'),
@@ -190,7 +190,7 @@ metadata:
 - `tcp_keepalive` を設定して接続の生存を確認することを推奨します（Standalone のみ）
 
 ```php
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     'iam_auth' => true,
     'iam_region' => 'ap-northeast-1',
     'iam_user_id' => 'my-iam-user',

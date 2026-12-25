@@ -12,9 +12,9 @@
 |---|---|---|
 | `DATABASE_DSN` | `DB_*` 定数から作成 | 接続先 |
 | `DATABASE_READER_DSN` | なし | 読み取り用の接続先 |
-| `WPPACK_DB_SLOW_QUERY_MS` | なし | スロークエリとして記録する時間（ミリ秒） |
-| `WPPACK_DB_QUERIES_MAX` | `10000` | `SAVEQUERIES` で記録するクエリの上限。`0` を指定すると無制限 |
-| `WPPACK_DB_LOG_VALUES` | `0` | `1` を指定すると、値をログに記録する。**本番環境では使用しないこと** |
+| `DB_SLOW_QUERY_MS` | なし | スロークエリとして記録する時間（ミリ秒） |
+| `DB_QUERIES_MAX` | `10000` | `SAVEQUERIES` で記録するクエリの上限。`0` を指定すると無制限 |
+| `DB_LOG_VALUES` | `0` | `1` を指定すると、値をログに記録する。**本番環境では使用しないこと** |
 
 ## クエリをログに記録する
 
@@ -37,7 +37,7 @@ if ($wpdb instanceof \WPPack\Component\Database\WPPackWpdb) {
 ### スロークエリを記録する
 
 ```bash
-WPPACK_DB_SLOW_QUERY_MS=500
+DB_SLOW_QUERY_MS=500
 ```
 
 500 ミリ秒以上のクエリが、`warning` として記録されます。

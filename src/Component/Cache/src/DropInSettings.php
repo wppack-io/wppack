@@ -59,26 +59,26 @@ final readonly class DropInSettings
             }
         }
 
-        $maxTtl = Env::string('WPPACK_CACHE_MAX_TTL') ?? self::storedString($stored, 'maxTtl');
+        $maxTtl = Env::string('CACHE_MAX_TTL') ?? self::storedString($stored, 'maxTtl');
 
         return new self(
             dsn: $dsn,
-            prefix: Env::string('WPPACK_CACHE_PREFIX') ?? self::storedString($stored, 'prefix') ?? 'wp:',
+            prefix: Env::string('CACHE_PREFIX') ?? self::storedString($stored, 'prefix') ?? 'wp:',
             maxTtl: $maxTtl !== null && is_numeric($maxTtl) ? (int) $maxTtl : null,
-            hashAlloptions: Env::bool('WPPACK_CACHE_HASH_ALLOPTIONS') ?? self::storedBool($stored, 'hashAlloptions') ?? false,
-            asyncFlush: Env::bool('WPPACK_CACHE_ASYNC_FLUSH') ?? self::storedBool($stored, 'asyncFlush') ?? false,
-            compression: Env::string('WPPACK_CACHE_COMPRESSION') ?? self::storedString($stored, 'compression') ?? 'none',
-            serializer: Env::string('WPPACK_CACHE_REDIS_SERIALIZER') ?? self::storedString($stored, 'serializer') ?? 'none',
-            clientLibrary: Env::string('WPPACK_CACHE_REDIS_CLIENT') ?? self::storedString($stored, 'clientLibrary') ?? '',
+            hashAlloptions: Env::bool('CACHE_HASH_ALLOPTIONS') ?? self::storedBool($stored, 'hashAlloptions') ?? false,
+            asyncFlush: Env::bool('CACHE_ASYNC_FLUSH') ?? self::storedBool($stored, 'asyncFlush') ?? false,
+            compression: Env::string('CACHE_COMPRESSION') ?? self::storedString($stored, 'compression') ?? 'none',
+            serializer: Env::string('CACHE_REDIS_SERIALIZER') ?? self::storedString($stored, 'serializer') ?? 'none',
+            clientLibrary: Env::string('CACHE_REDIS_CLIENT') ?? self::storedString($stored, 'clientLibrary') ?? '',
         );
     }
 
     /**
-     * The kill switch WPPACK_CACHE_ENABLED.
+     * The kill switch CACHE_ENABLED.
      */
     public static function isEnabled(): bool
     {
-        return Env::bool('WPPACK_CACHE_ENABLED') ?? true;
+        return Env::bool('CACHE_ENABLED') ?? true;
     }
 
     /**
@@ -86,7 +86,7 @@ final readonly class DropInSettings
      */
     public static function options(): array
     {
-        return Env::json('WPPACK_CACHE_OPTIONS') ?? [];
+        return Env::json('CACHE_OPTIONS') ?? [];
     }
 
     /**

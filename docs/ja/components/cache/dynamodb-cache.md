@@ -171,7 +171,7 @@ define('CACHE_DSN', 'dynamodb://ap-northeast-1');
 define('CACHE_DSN', 'dynamodb://us-east-1/cache?endpoint=http://localhost:8000');
 
 // キープレフィックス（デフォルト "wp:"）
-define('WPPACK_CACHE_PREFIX', 'mysite:');
+define('CACHE_PREFIX', 'mysite:');
 ```
 
 ### DSN 書式
@@ -191,22 +191,22 @@ dynamodb://region[/table-name][?options]
 | `endpoint` | string | — | カスタムエンドポイント URL（DynamoDB Local 等） |
 | `key_prefix` | string | `wp:` | キープレフィックス。`ObjectCacheConfig` の `prefix` と同じ値にする |
 
-ドロップインは `key_prefix` に `WPPACK_CACHE_PREFIX` の値を渡すため、DSN の `key_prefix` は使われません。DSN で指定するのは、ドロップインを使わずにアダプタを作る場合だけです。
+ドロップインは `key_prefix` に `CACHE_PREFIX` の値を渡すため、DSN の `key_prefix` は使われません。DSN で指定するのは、ドロップインを使わずにアダプタを作る場合だけです。
 
 ### オプション配列での上書き
 
-DSN のクエリパラメータは `WPPACK_CACHE_OPTIONS` 定数で上書き / 補完できます。
+DSN のクエリパラメータは `CACHE_OPTIONS` 定数で上書き / 補完できます。
 
 ```php
 // wp-config.php
 define('CACHE_DSN', 'dynamodb://ap-northeast-1');
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     'table' => 'my_custom_table',          // テーブル名（DSN で省略した場合）
     'endpoint' => 'http://localhost:8000', // エンドポイント上書き
 ]);
 ```
 
-`WPPACK_CACHE_OPTIONS` の値は DSN のクエリパラメータよりも優先されます。ただし `region` と `table` は、DSN のホスト部とパスにない場合だけ使われます。
+`CACHE_OPTIONS` の値は DSN のクエリパラメータよりも優先されます。ただし `region` と `table` は、DSN のホスト部とパスにない場合だけ使われます。
 
 ## AWS IAM ポリシー
 
@@ -519,7 +519,7 @@ $adapter = Adapter::fromDsn('dynamodb://us-east-1/cache?endpoint=http://localhos
 ```php
 // 1. wp-config.php で DSN を設定
 define('CACHE_DSN', 'dynamodb://ap-northeast-1/cache');
-define('WPPACK_CACHE_PREFIX', 'wp:');
+define('CACHE_PREFIX', 'wp:');
 
 // 2. ドロップインを配置
 // cp vendor/wppack/cache/drop-in/object-cache.php wp-content/object-cache.php

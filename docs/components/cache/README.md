@@ -180,39 +180,39 @@ composer require wppack/redis-cache
 define('CACHE_DSN', 'redis://127.0.0.1:6379');
 
 // Prefix (optional, default 'wp:')
-define('WPPACK_CACHE_PREFIX', 'wp:');
+define('CACHE_PREFIX', 'wp:');
 
 // Maximum TTL (optional, in seconds; clamps TTL 0 and longer TTLs)
-define('WPPACK_CACHE_MAX_TTL', 86400);
+define('CACHE_MAX_TTL', 86400);
 
 // Hash storage of alloptions (optional, default false)
-define('WPPACK_CACHE_HASH_ALLOPTIONS', true);
+define('CACHE_HASH_ALLOPTIONS', true);
 
 // Compression (optional: 'none' (default), 'zstd', 'lz4', 'lzf')
 // Done by OPT_COMPRESSOR of phpredis / Relay (not supported by Predis)
-define('WPPACK_CACHE_COMPRESSION', 'zstd');
+define('CACHE_COMPRESSION', 'zstd');
 
 // Serializer (optional: 'igbinary' or 'msgpack'; default is PHP's serialize())
-define('WPPACK_CACHE_REDIS_SERIALIZER', 'igbinary');
+define('CACHE_REDIS_SERIALIZER', 'igbinary');
 
 // Class name of the Redis client (optional, detected by default)
-define('WPPACK_CACHE_REDIS_CLIENT', 'Relay\Relay');
+define('CACHE_REDIS_CLIENT', 'Relay\Relay');
 
 // Async flush (optional, default false — use UNLINK instead of DEL)
-define('WPPACK_CACHE_ASYNC_FLUSH', true);
+define('CACHE_ASYNC_FLUSH', true);
 
 // Options array (optional, overrides / completes the DSN parameters)
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     'timeout' => 5,
     'read_timeout' => 3,
     'persistent' => 1,
 ]);
 
 // Disable the drop-in (optional; false means no backend, only in-request memory)
-define('WPPACK_CACHE_ENABLED', false);
+define('CACHE_ENABLED', false);
 ```
 
-Environment variables of the same names work in place of the constants (`WPPACK_CACHE_OPTIONS` as JSON). When `CACHE_DSN` is neither a constant nor an environment variable, the drop-in reads the settings saved on the settings page of the Redis Cache plugin from the database (`DropInSettings`).
+Environment variables of the same names work in place of the constants (`CACHE_OPTIONS` as JSON). When `CACHE_DSN` is neither a constant nor an environment variable, the drop-in reads the settings saved on the settings page of the Redis Cache plugin from the database (`DropInSettings`).
 
 **3. Install the drop-in**
 
@@ -275,12 +275,12 @@ Applies a maximum TTL to keys that are `set()` with TTL 0 (no expiration) or a v
 
 ```php
 // wp-config.php
-define('WPPACK_CACHE_MAX_TTL', 86400); // 24 hours
+define('CACHE_MAX_TTL', 86400); // 24 hours
 ```
 
 | Value | Behavior |
 |-------|------|
-| `WPPACK_CACHE_MAX_TTL` undefined / `null` | No limit (default) |
+| `CACHE_MAX_TTL` undefined / `null` | No limit (default) |
 | `0` | No limit |
 | A positive integer such as `86400` | Clamps TTL 0 (no expiration) and TTLs above `maxTtl` to `maxTtl` |
 
@@ -291,13 +291,13 @@ define('WPPACK_CACHE_MAX_TTL', 86400); // 24 hours
 
 ### Compression
 
-`ObjectCache` serializes data with PHP's standard `serialize()`, or with igbinary / msgpack if you select one with `WPPACK_CACHE_REDIS_SERIALIZER`. igbinary / msgpack need the PHP extension of the same name; without it, `serialize()` is used. Each value records its format, so earlier values stay readable after you change the setting. Non-negative integers are stored as plain digits, so that the backend can count with them. Fields in Hash storage always use `serialize()`.
+`ObjectCache` serializes data with PHP's standard `serialize()`, or with igbinary / msgpack if you select one with `CACHE_REDIS_SERIALIZER`. igbinary / msgpack need the PHP extension of the same name; without it, `serialize()` is used. Each value records its format, so earlier values stay readable after you change the setting. Non-negative integers are stored as plain digits, so that the backend can count with them. Fields in Hash storage always use `serialize()`.
 
 Compression happens at the adapter level, through `OPT_COMPRESSOR` of phpredis / Relay.
 
 ```php
 // wp-config.php
-define('WPPACK_CACHE_COMPRESSION', 'zstd');
+define('CACHE_COMPRESSION', 'zstd');
 ```
 
 **Supported compression algorithms:**
@@ -320,12 +320,12 @@ With async flush enabled, the command used by `delete`, `deleteMultiple`, `flush
 
 ```php
 // wp-config.php
-define('WPPACK_CACHE_ASYNC_FLUSH', true);
+define('CACHE_ASYNC_FLUSH', true);
 ```
 
 | Value | Behavior |
 |-------|------|
-| `WPPACK_CACHE_ASYNC_FLUSH` undefined / `false` | `DEL` (default, synchronous deletion) |
+| `CACHE_ASYNC_FLUSH` undefined / `false` | `DEL` (default, synchronous deletion) |
 | `true` | `UNLINK` (asynchronous deletion) |
 
 - `flushdb()` (deleting everything without a prefix) uses the `FLUSHDB` command and is not affected. `wp_cache_flush()` always passes a prefix, so it uses the SCAN path
@@ -360,7 +360,7 @@ Hash storage turns this blob into a Redis Hash and stores each option as a separ
 Add the following to `wp-config.php`:
 
 ```php
-define('WPPACK_CACHE_HASH_ALLOPTIONS', true);
+define('CACHE_HASH_ALLOPTIONS', true);
 ```
 
 This registers the following four Hash strategies:
@@ -385,7 +385,7 @@ Hash storage requires an adapter that implements `HashableAdapterInterface`.
 | APCu | No | Falls back to a blob (standard behavior) |
 | DynamoDB | No | Falls back to a blob (standard behavior) |
 
-On an unsupported backend, setting `WPPACK_CACHE_HASH_ALLOPTIONS` to `true` falls back to a blob automatically, because the adapter does not implement `HashableAdapterInterface`.
+On an unsupported backend, setting `CACHE_HASH_ALLOPTIONS` to `true` falls back to a blob automatically, because the adapter does not implement `HashableAdapterInterface`.
 
 #### Migration notes
 

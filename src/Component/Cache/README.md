@@ -41,10 +41,10 @@ The settings below apply to the [object cache drop-in](#object-cache-drop-in). E
 
 ```php
 // wp-config.php
-define('WPPACK_CACHE_MAX_TTL', 86400); // 24 hours
+define('CACHE_MAX_TTL', 86400); // 24 hours
 ```
 
-Keys with TTL 0 (no expiration) or TTL exceeding `WPPACK_CACHE_MAX_TTL` are clamped to the configured value. Negative TTLs (immediate deletion) pass through unchanged. Does not apply to `increment()` / `decrement()`, which keep the expiration of the key, and to keys in Hash storage.
+Keys with TTL 0 (no expiration) or TTL exceeding `CACHE_MAX_TTL` are clamped to the configured value. Negative TTLs (immediate deletion) pass through unchanged. Does not apply to `increment()` / `decrement()`, which keep the expiration of the key, and to keys in Hash storage.
 
 ### Compression
 
@@ -52,7 +52,7 @@ Enable adapter-level compression via phpredis / Relay `OPT_COMPRESSOR`:
 
 ```php
 // wp-config.php
-define('WPPACK_CACHE_COMPRESSION', 'zstd'); // 'none' (default), 'zstd', 'lz4', 'lzf'
+define('CACHE_COMPRESSION', 'zstd'); // 'none' (default), 'zstd', 'lz4', 'lzf'
 ```
 
 Compression is handled by the native extension (ext-redis or Relay). Predis does not support compression.
@@ -63,7 +63,7 @@ Use Redis `UNLINK` (non-blocking) instead of `DEL` (blocking) for key deletions.
 
 ```php
 // wp-config.php
-define('WPPACK_CACHE_ASYNC_FLUSH', true);
+define('CACHE_ASYNC_FLUSH', true);
 ```
 
 Applies to `delete`, `deleteMultiple`, prefix-based `flush`, and `hashDelete`. Does not affect `FLUSHDB` or `HDEL`. Requires Redis 4.0+ / Valkey.
@@ -74,7 +74,7 @@ WordPress stores all autoloaded options in a single serialized blob (`alloptions
 
 ```php
 // wp-config.php
-define('WPPACK_CACHE_HASH_ALLOPTIONS', true);
+define('CACHE_HASH_ALLOPTIONS', true);
 ```
 
 Requires Redis / Valkey. Other backends (Memcached, APCu, DynamoDB) keep using the blob.

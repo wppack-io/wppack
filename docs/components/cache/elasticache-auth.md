@@ -49,7 +49,7 @@ The simplest configuration. `RedisAdapterFactory` sets up `ElastiCacheIamTokenGe
 ```php
 // wp-config.php
 define('CACHE_DSN', 'rediss://my-cluster.xxxxx.apne1.cache.amazonaws.com:6379');
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     'iam_auth' => true,
     'iam_region' => 'ap-northeast-1',
     'iam_user_id' => 'my-iam-user',
@@ -84,7 +84,7 @@ $generator = new ElastiCacheIamTokenGenerator(
 );
 
 define('CACHE_DSN', 'rediss://my-cluster.xxxxx.apne1.cache.amazonaws.com:6379');
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     // The ID of the replication group. For a serverless cache:
     // createProvider('my-cache', serverless: true)
     'credential_provider' => $generator->createProvider('my-cluster'),
@@ -190,7 +190,7 @@ With persistent connections (`persistent=1`), an adapter also generates a new to
 - We recommend setting `tcp_keepalive` to check that the connection is alive (Standalone only)
 
 ```php
-define('WPPACK_CACHE_OPTIONS', [
+define('CACHE_OPTIONS', [
     'iam_auth' => true,
     'iam_region' => 'ap-northeast-1',
     'iam_user_id' => 'my-iam-user',

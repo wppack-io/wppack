@@ -23,15 +23,13 @@ final class S3DiscoveryTest extends TestCase
     protected function tearDown(): void
     {
         putenv('STORAGE_DSN');
-        putenv('WPPACK_STORAGE_UPLOADS_PATH');
+        putenv('STORAGE_UPLOADS_PATH');
 
         unset(
             $_ENV['STORAGE_DSN'],
-            $_ENV['WPPACK_STORAGE_UPLOADS_PATH'],
+            $_ENV['STORAGE_UPLOADS_PATH'],
             $_ENV['S3_BUCKET'],
-            $_ENV['WPPACK_S3_BUCKET'],
             $_ENV['S3_REGION'],
-            $_ENV['WPPACK_S3_REGION'],
             $_ENV['AWS_DEFAULT_REGION'],
         );
 
@@ -184,22 +182,6 @@ final class S3DiscoveryTest extends TestCase
 
         $firstMetric = $providers[0]->metrics[0];
         self::assertSame('legacy-bucket', $firstMetric->dimensions['BucketName']);
-    }
-
-    #[Test]
-    public function discoversFromLegacyWppackS3BucketEnv(): void
-    {
-        $_ENV['WPPACK_S3_BUCKET'] = 'wppack-bucket';
-        $_ENV['WPPACK_S3_REGION'] = 'eu-central-1';
-
-        $discovery = new S3Discovery();
-        $providers = $discovery->getProviders();
-
-        self::assertCount(1, $providers);
-        self::assertSame('eu-central-1', $providers[0]->settings->region);
-
-        $firstMetric = $providers[0]->metrics[0];
-        self::assertSame('wppack-bucket', $firstMetric->dimensions['BucketName']);
     }
 
     #[Test]

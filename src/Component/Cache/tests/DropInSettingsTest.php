@@ -21,7 +21,7 @@ use WPPack\Component\Cache\DropInSettings;
 #[CoversClass(DropInSettings::class)]
 final class DropInSettingsTest extends TestCase
 {
-    private const VARIABLES = ['CACHE_DSN', 'WPPACK_CACHE_PREFIX', 'WPPACK_CACHE_HASH_ALLOPTIONS', 'WPPACK_CACHE_ENABLED', 'WPPACK_CACHE_OPTIONS'];
+    private const VARIABLES = ['CACHE_DSN', 'CACHE_PREFIX', 'CACHE_HASH_ALLOPTIONS', 'CACHE_ENABLED', 'CACHE_OPTIONS'];
 
     protected function tearDown(): void
     {
@@ -59,8 +59,8 @@ final class DropInSettingsTest extends TestCase
     #[Test]
     public function aVariableComesBeforeASavedSetting(): void
     {
-        putenv('WPPACK_CACHE_PREFIX=env:');
-        putenv('WPPACK_CACHE_HASH_ALLOPTIONS=false');
+        putenv('CACHE_PREFIX=env:');
+        putenv('CACHE_HASH_ALLOPTIONS=false');
 
         $settings = DropInSettings::resolve(static fn(): array => [
             'dsn' => 'redis://saved:6379',
@@ -117,12 +117,12 @@ final class DropInSettingsTest extends TestCase
         self::assertTrue(DropInSettings::isEnabled());
         self::assertSame([], DropInSettings::options());
 
-        putenv('WPPACK_CACHE_ENABLED=false');
-        putenv('WPPACK_CACHE_OPTIONS={"timeout":5}');
+        putenv('CACHE_ENABLED=false');
+        putenv('CACHE_OPTIONS={"timeout":5}');
         self::assertFalse(DropInSettings::isEnabled());
         self::assertSame(['timeout' => 5], DropInSettings::options());
 
-        putenv('WPPACK_CACHE_OPTIONS=timeout');
+        putenv('CACHE_OPTIONS=timeout');
         $warnings = [];
         set_error_handler(static function (int $level, string $message) use (&$warnings): bool {
             $warnings[] = $message;
@@ -135,6 +135,6 @@ final class DropInSettingsTest extends TestCase
             restore_error_handler();
         }
         self::assertCount(1, $warnings);
-        self::assertStringContainsString('WPPACK_CACHE_OPTIONS', $warnings[0]);
+        self::assertStringContainsString('CACHE_OPTIONS', $warnings[0]);
     }
 }

@@ -604,7 +604,7 @@ On multisite, there is one set of settings for the whole network (a network opti
 STORAGE_DSN=s3://AKIAIOSFODNN7EXAMPLE:wJalrXUtnFEMI@my-bucket?region=ap-northeast-1
 
 # Uploads path (optional; only effective when STORAGE_DSN is set by a constant or environment variable)
-WPPACK_STORAGE_UPLOADS_PATH=wp-content/uploads
+STORAGE_UPLOADS_PATH=wp-content/uploads
 ```
 
 When the environment variable is set, it takes precedence over the settings saved on the settings page. If you use an IAM role, you can omit the AWS credentials from the DSN:
@@ -664,9 +664,9 @@ flowchart LR
 
 | Item | wp_options (`wppack_storage.malwareScan`) | Constant / environment variable | Default |
 |------|-----------------------------------------|----------------|-----------|
-| Enable | `enabled` | `WPPACK_STORAGE_MALWARE_SCAN` (`true` / `false`) | `false` |
-| Infected files | `infectedAction` | `WPPACK_STORAGE_MALWARE_SCAN_INFECTED_ACTION` (`quarantine` / `delete`) | `quarantine` |
-| Quarantine prefix | `quarantinePrefix` | `WPPACK_STORAGE_MALWARE_SCAN_QUARANTINE_PREFIX` | `quarantine/` |
+| Enable | `enabled` | `STORAGE_MALWARE_SCAN` (`true` / `false`) | `false` |
+| Infected files | `infectedAction` | `STORAGE_MALWARE_SCAN_INFECTED_ACTION` (`quarantine` / `delete`) | `quarantine` |
+| Quarantine prefix | `quarantinePrefix` | `STORAGE_MALWARE_SCAN_QUARANTINE_PREFIX` | `quarantine/` |
 
 An item set by a constant or environment variable is read-only on the settings page.
 

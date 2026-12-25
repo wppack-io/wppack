@@ -36,12 +36,12 @@ final readonly class RedisCacheConfiguration
     {
         return new self(
             dsn: Env::string('CACHE_DSN') ?? throw new \RuntimeException('CACHE_DSN is not configured.'),
-            prefix: Env::string('WPPACK_CACHE_PREFIX') ?? 'wp:',
-            maxTtl: Env::int('WPPACK_CACHE_MAX_TTL'),
-            hashAlloptions: Env::bool('WPPACK_CACHE_HASH_ALLOPTIONS') ?? false,
-            asyncFlush: Env::bool('WPPACK_CACHE_ASYNC_FLUSH') ?? false,
-            compression: Env::string('WPPACK_CACHE_COMPRESSION') ?? 'none',
-            serializer: Env::string('WPPACK_CACHE_REDIS_SERIALIZER') ?? 'none',
+            prefix: Env::string('CACHE_PREFIX') ?? 'wp:',
+            maxTtl: Env::int('CACHE_MAX_TTL'),
+            hashAlloptions: Env::bool('CACHE_HASH_ALLOPTIONS') ?? false,
+            asyncFlush: Env::bool('CACHE_ASYNC_FLUSH') ?? false,
+            compression: Env::string('CACHE_COMPRESSION') ?? 'none',
+            serializer: Env::string('CACHE_REDIS_SERIALIZER') ?? 'none',
         );
     }
 

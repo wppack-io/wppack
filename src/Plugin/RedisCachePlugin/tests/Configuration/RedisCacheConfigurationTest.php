@@ -24,11 +24,11 @@ final class RedisCacheConfigurationTest extends TestCase
     /** @var list<string> */
     private array $envVars = [
         'CACHE_DSN',
-        'WPPACK_CACHE_PREFIX',
-        'WPPACK_CACHE_MAX_TTL',
-        'WPPACK_CACHE_HASH_ALLOPTIONS',
-        'WPPACK_CACHE_ASYNC_FLUSH',
-        'WPPACK_CACHE_COMPRESSION',
+        'CACHE_PREFIX',
+        'CACHE_MAX_TTL',
+        'CACHE_HASH_ALLOPTIONS',
+        'CACHE_ASYNC_FLUSH',
+        'CACHE_COMPRESSION',
     ];
 
     protected function tearDown(): void
@@ -107,7 +107,7 @@ final class RedisCacheConfigurationTest extends TestCase
     public function fromEnvironmentReadsOptionalPrefix(): void
     {
         putenv('CACHE_DSN=redis://localhost:6379');
-        putenv('WPPACK_CACHE_PREFIX=site1:');
+        putenv('CACHE_PREFIX=site1:');
 
         $config = RedisCacheConfiguration::fromEnvironment();
 
@@ -118,7 +118,7 @@ final class RedisCacheConfigurationTest extends TestCase
     public function fromEnvironmentReadsOptionalMaxTtl(): void
     {
         putenv('CACHE_DSN=redis://localhost:6379');
-        putenv('WPPACK_CACHE_MAX_TTL=7200');
+        putenv('CACHE_MAX_TTL=7200');
 
         $config = RedisCacheConfiguration::fromEnvironment();
 
@@ -139,7 +139,7 @@ final class RedisCacheConfigurationTest extends TestCase
     public function fromEnvironmentReadsOptionalHashAlloptions(): void
     {
         putenv('CACHE_DSN=redis://localhost:6379');
-        putenv('WPPACK_CACHE_HASH_ALLOPTIONS=true');
+        putenv('CACHE_HASH_ALLOPTIONS=true');
 
         $config = RedisCacheConfiguration::fromEnvironment();
 
@@ -150,7 +150,7 @@ final class RedisCacheConfigurationTest extends TestCase
     public function fromEnvironmentReadsOptionalAsyncFlush(): void
     {
         putenv('CACHE_DSN=redis://localhost:6379');
-        putenv('WPPACK_CACHE_ASYNC_FLUSH=1');
+        putenv('CACHE_ASYNC_FLUSH=1');
 
         $config = RedisCacheConfiguration::fromEnvironment();
 
@@ -161,7 +161,7 @@ final class RedisCacheConfigurationTest extends TestCase
     public function fromEnvironmentReadsOptionalCompression(): void
     {
         putenv('CACHE_DSN=redis://localhost:6379');
-        putenv('WPPACK_CACHE_COMPRESSION=zstd');
+        putenv('CACHE_COMPRESSION=zstd');
 
         $config = RedisCacheConfiguration::fromEnvironment();
 
@@ -189,7 +189,7 @@ final class RedisCacheConfigurationTest extends TestCase
 
         foreach ($trueValues as $value) {
             putenv('CACHE_DSN=redis://localhost:6379');
-            putenv('WPPACK_CACHE_HASH_ALLOPTIONS=' . $value);
+            putenv('CACHE_HASH_ALLOPTIONS=' . $value);
 
             $config = RedisCacheConfiguration::fromEnvironment();
 
@@ -204,7 +204,7 @@ final class RedisCacheConfigurationTest extends TestCase
 
         foreach ($trueValues as $value) {
             putenv('CACHE_DSN=redis://localhost:6379');
-            putenv('WPPACK_CACHE_HASH_ALLOPTIONS=' . $value);
+            putenv('CACHE_HASH_ALLOPTIONS=' . $value);
 
             $config = RedisCacheConfiguration::fromEnvironment();
 
@@ -219,7 +219,7 @@ final class RedisCacheConfigurationTest extends TestCase
 
         foreach ($falseValues as $value) {
             putenv('CACHE_DSN=redis://localhost:6379');
-            putenv('WPPACK_CACHE_ASYNC_FLUSH=' . $value);
+            putenv('CACHE_ASYNC_FLUSH=' . $value);
 
             $config = RedisCacheConfiguration::fromEnvironment();
 
@@ -414,7 +414,7 @@ final class RedisCacheConfigurationTest extends TestCase
     public function anEnvironmentVariableComesBeforeASavedSetting(): void
     {
         update_site_option(RedisCacheConfiguration::OPTION_NAME, ['dsn' => 'redis://saved:6379', 'prefix' => 'saved:']);
-        putenv('WPPACK_CACHE_PREFIX=env:');
+        putenv('CACHE_PREFIX=env:');
 
         try {
             $config = RedisCacheConfiguration::fromEnvironmentOrOptions();
@@ -422,7 +422,7 @@ final class RedisCacheConfigurationTest extends TestCase
             self::assertSame('redis://saved:6379', $config->dsn);
             self::assertSame('env:', $config->prefix);
         } finally {
-            putenv('WPPACK_CACHE_PREFIX');
+            putenv('CACHE_PREFIX');
             delete_site_option(RedisCacheConfiguration::OPTION_NAME);
         }
     }

@@ -80,7 +80,7 @@ const attachment = await regResponse.json();
 
 ### Malware Scan (Amazon GuardDuty Malware Protection for S3)
 
-Off by default. When enabled (Settings → Storage, or `WPPACK_STORAGE_MALWARE_SCAN=true`), a direct upload is registered as an attachment only once GuardDuty has tagged it `GuardDutyMalwareScanStatus=NO_THREATS_FOUND`. While the scan is pending the registration endpoint answers `202`; infected files are quarantined or deleted. See the [full documentation](../../../docs/plugins/s3-storage-plugin.md) for the bucket policy and EventBridge setup.
+Off by default. When enabled (Settings → Storage, or `STORAGE_MALWARE_SCAN=true`), a direct upload is registered as an attachment only once GuardDuty has tagged it `GuardDutyMalwareScanStatus=NO_THREATS_FOUND`. While the scan is pending the registration endpoint answers `202`; infected files are quarantined or deleted. See the [full documentation](../../../docs/plugins/s3-storage-plugin.md) for the bucket policy and EventBridge setup.
 
 ### S3 Event Handling
 
@@ -113,7 +113,7 @@ Set `STORAGE_DSN` as an environment variable or PHP constant:
 STORAGE_DSN=s3://AKIAIOSFODNN7EXAMPLE:secretKey@my-bucket?region=ap-northeast-1
 
 # Uploads path prefix (optional, defaults to wp-content/uploads; read only together with STORAGE_DSN)
-WPPACK_STORAGE_UPLOADS_PATH=wp-content/uploads
+STORAGE_UPLOADS_PATH=wp-content/uploads
 ```
 
 When using IAM roles, credentials can be omitted:
