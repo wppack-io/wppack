@@ -1620,7 +1620,19 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         if ($zeros === 0 && (($isComparison || $next?->keyword === 'BETWEEN' || \in_array($next?->token, self::ARITHMETIC, true))
             && ($this->isCurrentTime($rw, $offset + 1) || $second?->type === TokenType::Number || (\in_array($second?->token, ['-', '+'], true) && $rw->peekNth($offset + 2)?->type === TokenType::Number))
             || $isArithmetic)) {
-            if (!$this->isCoerced($name) || !$this->isTextColumn($name)) {
+            if (!$this->isCoerced($name)) {
+                return false;
+            }
+
+            // The digits of a number in a binary column
+            if ($this->columnType($name) === 'bytea') {
+                $this->takeName($rw, $offset - 1);
+                $rw->add($this->functions->number(\sprintf("encode(%s, 'escape')", $this->nameSql($name))));
+
+                return true;
+            }
+
+            if (!$this->isTextColumn($name)) {
                 return false;
             }
         } elseif ($zeros === 0) {

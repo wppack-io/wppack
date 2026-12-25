@@ -865,6 +865,25 @@ trait MySQLDialectTestTrait
         });
     }
 
+    /**
+     * Wordfence keeps the time of a lock in a column of binary data.
+     */
+    #[Test]
+    public function numbersAreKeptInBinaryColumns(): void
+    {
+        $this->withTables(['s' => "name varchar(20) NOT NULL, value longblob, autoload varchar(3) NOT NULL DEFAULT 'yes', PRIMARY KEY (name)"], function (\wpdb $wpdb): void {
+            $insert = "INSERT IGNORE INTO wpt_d_s (name, value, autoload) VALUES ('lock', 1700000060, 'no')";
+            self::assertSame(1, $wpdb->query($insert), $wpdb->last_error);
+            self::assertSame(0, $wpdb->query($insert), $wpdb->last_error);
+            self::assertSame('1700000060', $wpdb->get_var("SELECT value FROM wpt_d_s WHERE name = 'lock'"));
+            self::assertSame(0, $wpdb->query("DELETE FROM wpt_d_s WHERE name = 'lock' AND value < 1700000000"), $wpdb->last_error);
+            self::assertSame(0, $wpdb->delete('wpt_d_s', ['name' => 'lock', 'value' => 1], ['%s', '%d']), $wpdb->last_error);
+            self::assertSame(1, $wpdb->query("DELETE FROM wpt_d_s WHERE name = 'lock' AND value < 1700000100"), $wpdb->last_error);
+            self::assertSame(1, $wpdb->query('INSERT INTO wpt_d_s (value, name) VALUES (5, 1)'), $wpdb->last_error);
+            self::assertSame(1, $wpdb->delete('wpt_d_s', ['value' => 5], ['%d']), $wpdb->last_error);
+        });
+    }
+
     #[Test]
     public function groupConcatOrdersBySeveralColumns(): void
     {

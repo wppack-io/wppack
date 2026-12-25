@@ -581,7 +581,7 @@ final class PostgreSQLWriteTranslator
      */
     private function typedRows(string $rows, array $names, array $known): string
     {
-        if (!preg_match('/\b(?:NULLIF|IFNULL|COALESCE|IF)\s*\(|[\'"]/i', $rows)) {
+        if (!preg_match('/\b(?:NULLIF|IFNULL|COALESCE|IF)\s*\(|[\'"]/i', $rows) && !\in_array('bytea', array_column($known, 'type'), true)) {
             return $rows;
         }
 
@@ -610,10 +610,15 @@ final class PostgreSQLWriteTranslator
     }
 
     /**
-     * '' for a number, which MySQL stores as 0.
+     * '' for a number, which MySQL stores as 0, and a number for a binary
+     * column, which MySQL stores as text.
      */
     private function typedLiteral(string $value, string $type): string
     {
+        if ($type === 'bytea' && is_numeric($value)) {
+            return "'$value'";
+        }
+
         if (preg_match('/^([\'"])([^\'"\\\\]*)\1$/', $value, $m) !== 1) {
             return $value;
         }
