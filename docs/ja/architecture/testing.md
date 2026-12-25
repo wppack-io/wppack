@@ -435,4 +435,4 @@ GitHub Actions のワークフロー（`.github/workflows/ci.yml`）が、`1.x` 
 - Valkey Cluster: 3 ノードを `docker run` で個別起動し、`valkey-cli --cluster create` でクラスタ構成
 - Valkey Sentinel: master + replica を起動後、3 つの Sentinel プロセスを起動し、master 検出を待機
 
-**カバレッジ:** Xdebug でカバレッジを取得し、Codecov OIDC（`use_oidc: true`）でアップロード。テスト結果（JUnit XML）も同様にアップロード。
+**カバレッジ:** PCOV でカバレッジを取得し、Codecov OIDC（`use_oidc: true`）でアップロード。テスト結果（JUnit XML）も同様にアップロード。

@@ -166,7 +166,7 @@ jobs:
           extensions: redis, relay, memcached, apcu, pgsql, pdo_sqlite
           ini-values: apc.enable_cli=1
           tools: composer:v2
-          coverage: xdebug
+          coverage: pcov
 
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist

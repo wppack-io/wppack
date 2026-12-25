@@ -435,4 +435,4 @@ In addition, `.github/workflows/verify-lockfile.yml` verifies that `actions.lock
 - Valkey Cluster: starts 3 nodes individually with `docker run` and forms a cluster with `valkey-cli --cluster create`
 - Valkey Sentinel: starts a master and a replica, then 3 Sentinel processes, and waits for them to discover the master
 
-**Coverage:** collected with Xdebug and uploaded with Codecov OIDC (`use_oidc: true`). Test results (JUnit XML) are uploaded the same way.
+**Coverage:** collected with PCOV and uploaded with Codecov OIDC (`use_oidc: true`). Test results (JUnit XML) are uploaded the same way.
