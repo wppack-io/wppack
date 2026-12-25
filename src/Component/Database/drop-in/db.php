@@ -12,7 +12,7 @@
 declare(strict_types=1);
 
 // Each setting is a constant or an environment variable of the same name
-$wppackSetting = static fn(string $name): string => (string) (\defined($name) ? \constant($name) : ($_ENV[$name] ?? getenv($name)));
+$wppackSetting = static fn(string $name): string => (string) (\defined($name) && !\in_array(\constant($name), ['', false, null], true) ? \constant($name) : ($_ENV[$name] ?? getenv($name)));
 
 // Build DSN: explicit DATABASE_DSN or auto-build from WordPress DB_* constants
 $wppackDatabaseDsn = $wppackSetting('DATABASE_DSN');
@@ -169,7 +169,7 @@ $wpdb = new \WPPack\Component\Database\WPPackWpdb(
     dbpassword: $wppackConnection['DB_PASSWORD'],
 );
 
-if (!$wppackWriter->getNativeConnection() instanceof \mysqli) {
+if (!$wpdb->getTranslator() instanceof \WPPack\Component\Database\Translator\NullQueryTranslator) {
     \WPPack\Component\Database\Compatibility\PluginCompatibility::register();
 }
 

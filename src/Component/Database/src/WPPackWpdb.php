@@ -557,7 +557,7 @@ final class WPPackWpdb extends \wpdb
      *
      * @return int|bool
      */
-    private function executeWithDriver(string $sql, array $params): int|bool
+    private function executeWithDriver(string $sql, array $params, bool $isRetry = false): int|bool
     {
         $start = microtime(true);
         $this->time_start = $start;
@@ -636,8 +636,8 @@ final class WPPackWpdb extends \wpdb
             $driver instanceof MySQLTransactionInterface ? $driver->runAsMySQL($sql, $run) : $run();
         } catch (\Throwable $e) {
             // True when what made the statement fail is gone
-            if (apply_filters('wppack_db_retry_query', false, $e->getMessage()) === true) {
-                return $this->executeWithDriver($sql, $params);
+            if (!$isRetry && apply_filters('wppack_db_retry_query', false, $e->getMessage()) === true) {
+                return $this->executeWithDriver($sql, $params, true);
             }
 
             $this->logger?->error('Query failed', $this->buildLogContext($translatedSql, $params, [

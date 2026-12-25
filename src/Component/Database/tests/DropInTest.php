@@ -108,6 +108,8 @@ final class DropInTest extends TestCase
         yield 'DB_NAME is kept' => [['DB_NAME' => 'mine'], ['DATABASE_DSN' => $mysql], [$wpdb, 'wppack_test', 'mine']];
         yield 'SQLite' => [[], ['DATABASE_DSN' => $a], [$wpdb, 'main', 'main']];
         yield 'connection of WordPress' => [[], ['DATABASE_DSN' => 'wpdb://default'], [null, null, null]];
+        yield 'empty constant' => [['DATABASE_DSN' => ''], ['DATABASE_DSN' => $mysql], [$wpdb, 'wppack_test', 'wppack_test']];
+        yield 'constant that is false' => [['DATABASE_DSN' => false], ['DATABASE_DSN' => $mysql], [$wpdb, 'wppack_test', 'wppack_test']];
         yield 'constant before environment variable' => [['DATABASE_DSN' => $mysql], ['DATABASE_DSN' => $a], [$wpdb, 'wppack_test', 'wppack_test']];
     }
 }

@@ -65,6 +65,23 @@ final class WPPackWpdbTest extends TestCase
     // ── prepare() ──
 
     #[Test]
+    public function aStatementIsRetriedOnce(): void
+    {
+        $driver = $this->createMock(DriverInterface::class);
+        $driver->expects(self::exactly(2))->method('executeStatement')->willThrowException(new DriverException('no such table: t'));
+        $wpdb = new WPPackWpdb(writer: $driver, translator: new NullQueryTranslator(), dbname: 'test');
+        $wpdb->suppress_errors();
+        add_filter('wppack_db_retry_query', '__return_true');
+
+        try {
+            self::assertFalse($wpdb->query('UPDATE t SET a = 1'));
+            self::assertSame('no such table: t', $wpdb->last_error);
+        } finally {
+            remove_filter('wppack_db_retry_query', '__return_true');
+        }
+    }
+
+    #[Test]
     public function aNumberIsEscapedAsItsString(): void
     {
         self::assertSame('42', $this->wpdb->_real_escape(42));

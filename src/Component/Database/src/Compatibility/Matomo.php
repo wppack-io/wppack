@@ -41,9 +41,9 @@ final class Matomo
     }
 
     /**
-     * Matomo keeps the visits that a report covers in a temporary table, which
-     * Aurora DSQL does not have, unless its setting enable_segments_cache is
-     * off. It looks for the report in its archives before it makes one.
+     * Matomo keeps the visits that a report covers in a temporary table unless
+     * its setting enable_segments_cache is off. On Aurora DSQL each one is an
+     * ordinary table to create and to drop, which takes longer than it saves. It looks for the report in its archives before it makes one.
      */
     private static function withoutSegmentTables(string $sql): string
     {
