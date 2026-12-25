@@ -233,18 +233,19 @@ final class PasskeyLoginSettingsControllerTest extends TestCase
     }
 
     #[Test]
-    public function aSavedValueIsShownOverAnEnvironmentVariableAsItIsInForce(): void
+    public function anEnvironmentVariableIsShownOverASavedValueAsItIsInForce(): void
     {
         putenv('PASSKEY_RP_NAME=From env');
 
         try {
-            $setting = $this->decode($this->controller->getSettings())['settings']['rpName'];
-            self::assertSame(['value' => 'From env', 'source' => 'env', 'readonly' => false], $setting);
-
             update_site_option(PasskeyLoginConfiguration::OPTION_NAME, ['rpName' => 'Saved']);
             $setting = $this->decode($this->controller->getSettings())['settings']['rpName'];
+            self::assertSame(['value' => 'From env', 'source' => 'env', 'readonly' => true], $setting);
+            self::assertSame('From env', PasskeyLoginConfiguration::fromEnvironmentOrOptions()->rpName);
+
+            putenv('PASSKEY_RP_NAME');
+            $setting = $this->decode($this->controller->getSettings())['settings']['rpName'];
             self::assertSame(['value' => 'Saved', 'source' => 'option', 'readonly' => false], $setting);
-            self::assertSame('Saved', PasskeyLoginConfiguration::fromEnvironmentOrOptions()->rpName);
         } finally {
             putenv('PASSKEY_RP_NAME');
         }

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\PasskeyLoginPlugin\Admin;
 
+use WPPack\Component\Env\Env;
 use WPPack\Component\HttpFoundation\JsonResponse;
 use WPPack\Component\Option\SiteOptionManager;
 use WPPack\Component\Rest\AbstractRestController;
@@ -79,51 +80,16 @@ final class PasskeyLoginSettingsController extends AbstractRestController
         $raw = $this->siteOptions->get(PasskeyLoginConfiguration::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
-        $fields = [
-            'enabled' => ['const' => 'PASSKEY_ENABLED', 'default' => true],
-            'rpName' => ['const' => 'PASSKEY_RP_NAME', 'default' => ''],
-            'rpId' => ['const' => 'PASSKEY_RP_ID', 'default' => ''],
-            'allowSignup' => ['const' => 'PASSKEY_ALLOW_SIGNUP', 'default' => false],
-            'requireUserVerification' => ['const' => 'PASSKEY_REQUIRE_USER_VERIFICATION', 'default' => 'preferred'],
-            'algorithms' => ['const' => 'PASSKEY_ALGORITHMS', 'default' => [-7, -257]],
-            'attestation' => ['const' => 'PASSKEY_ATTESTATION', 'default' => 'none'],
-            'authenticatorAttachment' => ['const' => 'PASSKEY_AUTHENTICATOR_ATTACHMENT', 'default' => ''],
-            'timeout' => ['const' => 'PASSKEY_TIMEOUT', 'default' => 60000],
-            'residentKey' => ['const' => 'PASSKEY_RESIDENT_KEY', 'default' => 'required'],
-            'buttonDisplay' => ['const' => 'PASSKEY_BUTTON_DISPLAY', 'default' => 'icon-text'],
-            'maxCredentialsPerUser' => ['const' => 'PASSKEY_MAX_CREDENTIALS_PER_USER', 'default' => 3],
-        ];
+        $configuration = PasskeyLoginConfiguration::fromEnvironmentOrOptions();
 
         $settings = [];
-        foreach ($fields as $key => $meta) {
-            $source = 'default';
-            $value = $meta['default'];
-
-            if (\defined($meta['const'])) {
-                $source = 'constant';
-                $value = \constant($meta['const']);
-            } elseif (\array_key_exists($key, $saved)) {
-                $source = 'option';
-                $value = $saved[$key];
-            } elseif (getenv($meta['const']) !== false) {
-                $source = 'env';
-                $value = getenv($meta['const']);
-            }
-
-            // Cast booleans
-            if (\is_bool($meta['default'])) {
-                $value = filter_var($value, \FILTER_VALIDATE_BOOLEAN);
-            }
-
-            // Cast int
-            if (\is_int($meta['default'])) {
-                $value = (int) $value;
-            }
+        foreach (PasskeyLoginConfiguration::ENV_MAP as $key => $name) {
+            $environmentSource = Env::source($name);
 
             $settings[$key] = [
-                'value' => $value,
-                'source' => $source,
-                'readonly' => $source === 'constant',
+                'value' => $configuration->{$key},
+                'source' => $environmentSource ?? (\array_key_exists($key, $saved) ? 'option' : 'default'),
+                'readonly' => $environmentSource !== null,
             ];
         }
 
@@ -140,21 +106,6 @@ final class PasskeyLoginSettingsController extends AbstractRestController
         $raw = $this->siteOptions->get(PasskeyLoginConfiguration::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
-        $fieldMap = [
-            'enabled' => 'PASSKEY_ENABLED',
-            'rpName' => 'PASSKEY_RP_NAME',
-            'rpId' => 'PASSKEY_RP_ID',
-            'allowSignup' => 'PASSKEY_ALLOW_SIGNUP',
-            'requireUserVerification' => 'PASSKEY_REQUIRE_USER_VERIFICATION',
-            'algorithms' => 'PASSKEY_ALGORITHMS',
-            'attestation' => 'PASSKEY_ATTESTATION',
-            'authenticatorAttachment' => 'PASSKEY_AUTHENTICATOR_ATTACHMENT',
-            'timeout' => 'PASSKEY_TIMEOUT',
-            'residentKey' => 'PASSKEY_RESIDENT_KEY',
-            'buttonDisplay' => 'PASSKEY_BUTTON_DISPLAY',
-            'maxCredentialsPerUser' => 'PASSKEY_MAX_CREDENTIALS_PER_USER',
-        ];
-
         $allowedUserVerification = ['preferred', 'required', 'discouraged'];
         $allowedAttestation = ['none', 'indirect', 'direct', 'enterprise'];
         $allowedAttachment = ['', 'platform', 'cross-platform'];
@@ -162,8 +113,8 @@ final class PasskeyLoginSettingsController extends AbstractRestController
         $allowedButtonDisplay = ['icon-text', 'icon-left', 'icon-only', 'text-only'];
         $validCoseIds = [-7, -257, -8, -35, -36, -258, -259];
 
-        foreach ($fieldMap as $key => $constName) {
-            if (\defined($constName) || !\array_key_exists($key, $input)) {
+        foreach (PasskeyLoginConfiguration::ENV_MAP as $key => $constName) {
+            if (Env::source($constName) !== null || !\array_key_exists($key, $input)) {
                 continue;
             }
 

@@ -41,7 +41,7 @@ The full documentation lists the other settings (button display, algorithms, att
 
 Settings can also be changed at **Settings > Passkey Login** (the network admin on a multisite). They are stored in the `wppack_passkey_login` option, a network option on a multisite.
 
-Priority: constant > option > environment variable > default.
+Priority: constant > environment variable > option > default.
 
 ## DI Services
 

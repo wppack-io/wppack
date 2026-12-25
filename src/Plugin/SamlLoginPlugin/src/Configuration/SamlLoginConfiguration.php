@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\SamlLoginPlugin\Configuration;
 
+use WPPack\Component\Env\Env;
 use WPPack\Component\Security\Authentication\ExistingUserLinking;
 
 final readonly class SamlLoginConfiguration
@@ -83,7 +84,7 @@ final readonly class SamlLoginConfiguration
     /**
      * Create from environment variables/constants with wp_options fallback.
      *
-     * Priority: constant > wp_options > env > default
+     * Priority: constant > env > wp_options > default
      */
     public static function fromEnvironmentOrOptions(): self
     {
@@ -94,22 +95,21 @@ final readonly class SamlLoginConfiguration
         $options = \is_array($raw) ? $raw : [];
 
         return new self(
-            idpEntityId: self::resolveString('SAML_IDP_ENTITY_ID', $options, '') ?: self::getEnv('SAML_IDP_ENTITY_ID') ?? '',
-            idpSsoUrl: self::resolveString('SAML_IDP_SSO_URL', $options, '') ?: self::getEnv('SAML_IDP_SSO_URL') ?? '',
-            idpX509Cert: self::resolveString('SAML_IDP_X509_CERT', $options, '') ?: self::loadCertificateOrEmpty(),
-            idpSloUrl: self::resolveNullableString('SAML_IDP_SLO_URL', $options),
+            idpEntityId: self::resolveString('SAML_IDP_ENTITY_ID', $options, ''),
+            idpSsoUrl: self::resolveString('SAML_IDP_SSO_URL', $options, ''),
+            idpX509Cert: str_replace('\\n', "\n", self::resolveString('SAML_IDP_X509_CERT', $options, '')) ?: self::loadCertificateOrEmpty(),
+            idpSloUrl: self::resolveString('SAML_IDP_SLO_URL', $options, '') ?: null,
             spEntityId: self::resolveString('SAML_SP_ENTITY_ID', $options, ''),
             spNameIdFormat: self::resolveNameIdFormat(self::resolveString('SAML_SP_NAMEID_FORMAT', $options, 'unspecified')),
             wantAssertionsSigned: self::resolveBool('SAML_WANT_ASSERTIONS_SIGNED', $options, true),
             autoProvision: self::resolveBool('SAML_AUTO_PROVISION', $options, false),
             linkExistingUsers: self::parseLinking(
-                \defined('SAML_LINK_EXISTING_USERS') ? \constant('SAML_LINK_EXISTING_USERS')
-                    : ($options['linkExistingUsers'] ?? self::getEnv('SAML_LINK_EXISTING_USERS')),
+                Env::string('SAML_LINK_EXISTING_USERS') ?? $options['linkExistingUsers'] ?? null,
             ),
             emailAttribute: self::resolveString('SAML_EMAIL_ATTRIBUTE', $options, 'email'),
-            firstNameAttribute: self::resolveNullableString('SAML_FIRST_NAME_ATTRIBUTE', $options) ?? 'firstName',
-            lastNameAttribute: self::resolveNullableString('SAML_LAST_NAME_ATTRIBUTE', $options) ?? 'lastName',
-            displayNameAttribute: self::resolveNullableString('SAML_DISPLAY_NAME_ATTRIBUTE', $options) ?? 'displayName',
+            firstNameAttribute: self::resolveString('SAML_FIRST_NAME_ATTRIBUTE', $options, 'firstName'),
+            lastNameAttribute: self::resolveString('SAML_LAST_NAME_ATTRIBUTE', $options, 'lastName'),
+            displayNameAttribute: self::resolveString('SAML_DISPLAY_NAME_ATTRIBUTE', $options, 'displayName'),
             ssoOnly: self::resolveBool('SAML_SSO_ONLY', $options, false),
             metadataPath: self::resolveString('SAML_METADATA_PATH', $options, '/saml/metadata'),
             acsPath: self::resolveString('SAML_ACS_PATH', $options, '/saml/acs'),
@@ -120,32 +120,32 @@ final readonly class SamlLoginConfiguration
     public static function fromEnvironment(): self
     {
         return new self(
-            idpEntityId: self::requireEnv('SAML_IDP_ENTITY_ID'),
-            idpSsoUrl: self::requireEnv('SAML_IDP_SSO_URL'),
+            idpEntityId: self::required('SAML_IDP_ENTITY_ID'),
+            idpSsoUrl: self::required('SAML_IDP_SSO_URL'),
             idpX509Cert: self::loadCertificate(),
-            idpSloUrl: self::getEnv('SAML_IDP_SLO_URL'),
-            spEntityId: self::getEnv('SAML_SP_ENTITY_ID') ?? '',
-            spNameIdFormat: self::resolveNameIdFormat(self::getEnv('SAML_SP_NAMEID_FORMAT') ?? 'unspecified'),
-            wantAssertionsSigned: self::getBool('SAML_WANT_ASSERTIONS_SIGNED', true),
-            autoProvision: self::getBool('SAML_AUTO_PROVISION', false),
+            idpSloUrl: Env::string('SAML_IDP_SLO_URL'),
+            spEntityId: Env::string('SAML_SP_ENTITY_ID') ?? '',
+            spNameIdFormat: self::resolveNameIdFormat(Env::string('SAML_SP_NAMEID_FORMAT') ?? 'unspecified'),
+            wantAssertionsSigned: Env::bool('SAML_WANT_ASSERTIONS_SIGNED') ?? true,
+            autoProvision: Env::bool('SAML_AUTO_PROVISION') ?? false,
             linkExistingUsers: self::parseLinking(
-                \defined('SAML_LINK_EXISTING_USERS') ? \constant('SAML_LINK_EXISTING_USERS') : self::getEnv('SAML_LINK_EXISTING_USERS'),
+                Env::string('SAML_LINK_EXISTING_USERS'),
             ),
-            emailAttribute: self::getEnv('SAML_EMAIL_ATTRIBUTE') ?? 'email',
-            firstNameAttribute: self::getEnv('SAML_FIRST_NAME_ATTRIBUTE') ?? 'firstName',
-            lastNameAttribute: self::getEnv('SAML_LAST_NAME_ATTRIBUTE') ?? 'lastName',
-            displayNameAttribute: self::getEnv('SAML_DISPLAY_NAME_ATTRIBUTE') ?? 'displayName',
-            ssoOnly: self::getBool('SAML_SSO_ONLY', false),
-            metadataPath: self::getEnv('SAML_METADATA_PATH') ?? '/saml/metadata',
-            acsPath: self::getEnv('SAML_ACS_PATH') ?? '/saml/acs',
-            sloPath: self::getEnv('SAML_SLO_PATH') ?? '/saml/slo',
+            emailAttribute: Env::string('SAML_EMAIL_ATTRIBUTE') ?? 'email',
+            firstNameAttribute: Env::string('SAML_FIRST_NAME_ATTRIBUTE') ?? 'firstName',
+            lastNameAttribute: Env::string('SAML_LAST_NAME_ATTRIBUTE') ?? 'lastName',
+            displayNameAttribute: Env::string('SAML_DISPLAY_NAME_ATTRIBUTE') ?? 'displayName',
+            ssoOnly: Env::bool('SAML_SSO_ONLY') ?? false,
+            metadataPath: Env::string('SAML_METADATA_PATH') ?? '/saml/metadata',
+            acsPath: Env::string('SAML_ACS_PATH') ?? '/saml/acs',
+            sloPath: Env::string('SAML_SLO_PATH') ?? '/saml/slo',
         );
     }
 
     private static function loadCertificate(): string
     {
         // File path takes priority (recommended for production)
-        $certFile = self::getEnv('SAML_IDP_X509_CERT_FILE');
+        $certFile = Env::string('SAML_IDP_X509_CERT_FILE');
 
         if ($certFile !== null) {
             if (!file_exists($certFile) || !is_readable($certFile)) {
@@ -167,9 +167,14 @@ final readonly class SamlLoginConfiguration
         }
 
         // Direct certificate value (convert literal \n to newlines)
-        $cert = self::requireEnv('SAML_IDP_X509_CERT');
+        $cert = self::required('SAML_IDP_X509_CERT');
 
         return str_replace('\\n', "\n", $cert);
+    }
+
+    private static function required(string $name): string
+    {
+        return Env::string($name) ?? throw new \RuntimeException(\sprintf('Required environment variable "%s" is not set.', $name));
     }
 
     private static function resolveNameIdFormat(string $format): string
@@ -177,95 +182,22 @@ final readonly class SamlLoginConfiguration
         return self::NAMEID_FORMAT_MAP[$format] ?? $format;
     }
 
-    private static function requireEnv(string $name): string
-    {
-        $value = self::getEnv($name);
-
-        if ($value === null) {
-            throw new \RuntimeException(\sprintf('Required environment variable "%s" is not set.', $name));
-        }
-
-        return $value;
-    }
-
-    private static function getEnv(string $name): ?string
-    {
-        if (\defined($name)) {
-            $value = \constant($name);
-
-            return \is_string($value) && $value !== '' ? $value : null;
-        }
-
-        $value = $_ENV[$name] ?? false;
-
-        if ($value !== false && $value !== '') {
-            return $value;
-        }
-
-        $value = getenv($name);
-
-        return ($value !== false && $value !== '') ? $value : null;
-    }
-
     /**
-     * Resolve string: constant > option > env > default.
-     *
      * @param array<string, mixed> $options
      */
     private static function resolveString(string $envName, array $options, string $default): string
     {
-        if (\defined($envName)) {
-            $v = \constant($envName);
+        $saved = $options[self::envToParam($envName)] ?? null;
 
-            return \is_string($v) && $v !== '' ? $v : $default;
-        }
-
-        $paramName = self::envToParam($envName);
-        if (isset($options[$paramName]) && \is_string($options[$paramName]) && $options[$paramName] !== '') {
-            return $options[$paramName];
-        }
-
-        return self::getEnv($envName) ?? $default;
+        return Env::string($envName) ?? (\is_string($saved) && $saved !== '' ? $saved : $default);
     }
 
     /**
-     * Resolve nullable string: constant > option > env > null.
-     *
-     * @param array<string, mixed> $options
-     */
-    private static function resolveNullableString(string $envName, array $options): ?string
-    {
-        if (\defined($envName)) {
-            $v = \constant($envName);
-
-            return \is_string($v) && $v !== '' ? $v : null;
-        }
-
-        $paramName = self::envToParam($envName);
-        if (isset($options[$paramName]) && \is_string($options[$paramName]) && $options[$paramName] !== '') {
-            return $options[$paramName];
-        }
-
-        return self::getEnv($envName);
-    }
-
-    /**
-     * Resolve bool: constant > option > env > default.
-     *
      * @param array<string, mixed> $options
      */
     private static function resolveBool(string $envName, array $options, bool $default): bool
     {
-        if (\defined($envName)) {
-            return (bool) \constant($envName);
-        }
-
-        $paramName = self::envToParam($envName);
-        if (isset($options[$paramName])) {
-            return (bool) $options[$paramName];
-        }
-
-        return self::getBool($envName, $default);
+        return Env::bool($envName) ?? (bool) ($options[self::envToParam($envName)] ?? $default);
     }
 
     /**
@@ -302,24 +234,5 @@ final readonly class SamlLoginConfiguration
         $flipped ??= array_flip(self::ENV_MAP);
 
         return $flipped[$envName] ?? $envName;
-    }
-
-    private static function getBool(string $name, bool $default): bool
-    {
-        if (\defined($name)) {
-            return (bool) \constant($name);
-        }
-
-        $value = $_ENV[$name] ?? false;
-
-        if ($value === false) {
-            $value = getenv($name);
-        }
-
-        if ($value === false) {
-            return $default;
-        }
-
-        return \in_array(strtolower((string) $value), ['1', 'true', 'yes', 'on'], true);
     }
 }

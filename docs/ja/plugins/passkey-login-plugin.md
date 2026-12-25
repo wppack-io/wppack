@@ -35,7 +35,7 @@ src/Plugin/PasskeyLoginPlugin/
 ├── src/
 │   ├── PasskeyLoginPlugin.php                         <- AbstractPlugin 実装
 │   ├── Configuration/
-│   │   └── PasskeyLoginConfiguration.php              <- 設定 VO（定数 / オプション / 環境変数）
+│   │   └── PasskeyLoginConfiguration.php              <- 設定 VO（定数 / 環境変数 / オプション）
 │   ├── DependencyInjection/
 │   │   └── PasskeyLoginPluginServiceProvider.php      <- サービス登録
 │   ├── Admin/
@@ -125,7 +125,7 @@ WPPack\Plugin\PasskeyLoginPlugin\
 
 `wp-config.php` で `define()` を使って設定します。環境変数（`$_ENV`, `getenv()`）にも対応。未設定の場合は管理画面（設定 > パスキーログイン）から設定可能です。
 
-優先順位: **定数 > オプション（マルチサイトではネットワークオプション） > 環境変数 > デフォルト**
+優先順位: **定数 > 環境変数 > オプション（マルチサイトではネットワークオプション） > デフォルト**
 
 | 変数 | デフォルト | 説明 |
 |------|-----------|------|

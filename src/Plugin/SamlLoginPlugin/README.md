@@ -28,7 +28,7 @@ SamlLoginPlugin implements `PluginInterface` and bootstraps via `Kernel::registe
 
 ## Configuration
 
-Set constants in `wp-config.php`, environment variables, or the settings page (**Settings > SAML Login**). Priority: constant > option > environment variable > default.
+Set constants in `wp-config.php`, environment variables, or the settings page (**Settings > SAML Login**). Priority: constant > environment variable > option > default.
 
 ```php
 // Required

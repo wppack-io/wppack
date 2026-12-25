@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\PasskeyLoginPlugin\Configuration;
 
+use WPPack\Component\Env\Env;
+
 final readonly class PasskeyLoginConfiguration
 {
     public const OPTION_NAME = 'wppack_passkey_login';
@@ -58,7 +60,7 @@ final readonly class PasskeyLoginConfiguration
     /**
      * Create from environment variables/constants with wp_options fallback.
      *
-     * Priority: constant > wp_options > env > default
+     * Priority: constant > env > wp_options > default
      */
     public static function fromEnvironmentOrOptions(): self
     {
@@ -85,70 +87,36 @@ final readonly class PasskeyLoginConfiguration
     }
 
     /**
-     * Resolve string: constant > option > env > default.
-     *
      * @param array<string, mixed> $options
      */
     private static function resolveString(string $envName, array $options, string $default): string
     {
-        if (\defined($envName)) {
-            $v = \constant($envName);
+        $saved = $options[self::envToParam($envName)] ?? null;
 
-            return \is_string($v) && $v !== '' ? $v : $default;
-        }
-
-        $paramName = self::envToParam($envName);
-        if (isset($options[$paramName]) && \is_string($options[$paramName]) && $options[$paramName] !== '') {
-            return $options[$paramName];
-        }
-
-        return self::getEnv($envName) ?? $default;
+        return Env::string($envName) ?? (\is_string($saved) && $saved !== '' ? $saved : $default);
     }
 
     /**
-     * Resolve bool: constant > option > env > default.
-     *
      * @param array<string, mixed> $options
      */
     private static function resolveBool(string $envName, array $options, bool $default): bool
     {
-        if (\defined($envName)) {
-            return (bool) \constant($envName);
-        }
-
-        $paramName = self::envToParam($envName);
-        if (isset($options[$paramName])) {
-            return (bool) $options[$paramName];
-        }
-
-        return self::getBool($envName, $default);
+        return Env::bool($envName) ?? (bool) ($options[self::envToParam($envName)] ?? $default);
     }
 
     /**
-     * Resolve int: constant > option > env > default.
-     *
      * @param array<string, mixed> $options
      */
     private static function resolveInt(string $envName, array $options, int $default): int
     {
-        if (\defined($envName)) {
-            return (int) \constant($envName);
-        }
+        $saved = $options[self::envToParam($envName)] ?? null;
 
-        $paramName = self::envToParam($envName);
-        if (isset($options[$paramName]) && is_numeric($options[$paramName])) {
-            return (int) $options[$paramName];
-        }
-
-        $env = self::getEnv($envName);
-
-        return $env !== null && is_numeric($env) ? (int) $env : $default;
+        return Env::int($envName) ?? (is_numeric($saved) ? (int) $saved : $default);
     }
 
     /**
-     * Resolve algorithms: constant > option > env > default.
-     *
-     * Constant/env value is a comma-separated string of COSE IDs (e.g. "-7,-257,-8").
+     * A constant or environment variable is a comma-separated string of COSE
+     * IDs (e.g. "-7,-257,-8").
      *
      * @param array<string, mixed> $options
      * @param list<int>            $default
@@ -157,20 +125,14 @@ final readonly class PasskeyLoginConfiguration
      */
     private static function resolveAlgorithms(string $envName, array $options, array $default): array
     {
-        if (\defined($envName)) {
-            $v = \constant($envName);
-
-            return \is_string($v) ? self::parseAlgorithms($v) : $default;
+        $value = Env::string($envName);
+        if ($value !== null) {
+            return self::parseAlgorithms($value);
         }
 
-        $paramName = self::envToParam($envName);
-        if (isset($options[$paramName]) && \is_array($options[$paramName])) {
-            return array_values(array_map('intval', $options[$paramName]));
-        }
+        $saved = $options[self::envToParam($envName)] ?? null;
 
-        $env = self::getEnv($envName);
-
-        return $env !== null ? self::parseAlgorithms($env) : $default;
+        return \is_array($saved) ? array_values(array_map('intval', $saved)) : $default;
     }
 
     /**
@@ -183,44 +145,6 @@ final readonly class PasskeyLoginConfiguration
         $parts = array_filter(array_map('trim', explode(',', $value)), static fn(string $s): bool => $s !== '');
 
         return array_values(array_map('intval', $parts));
-    }
-
-    private static function getEnv(string $name): ?string
-    {
-        if (\defined($name)) {
-            $value = \constant($name);
-
-            return \is_string($value) && $value !== '' ? $value : null;
-        }
-
-        $value = $_ENV[$name] ?? false;
-
-        if ($value !== false && $value !== '') {
-            return $value;
-        }
-
-        $value = getenv($name);
-
-        return ($value !== false && $value !== '') ? $value : null;
-    }
-
-    private static function getBool(string $name, bool $default): bool
-    {
-        if (\defined($name)) {
-            return (bool) \constant($name);
-        }
-
-        $value = $_ENV[$name] ?? false;
-
-        if ($value === false) {
-            $value = getenv($name);
-        }
-
-        if ($value === false) {
-            return $default;
-        }
-
-        return \in_array(strtolower((string) $value), ['1', 'true', 'yes', 'on'], true);
     }
 
     /**

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\SamlLoginPlugin\Admin;
 
+use WPPack\Component\Env\Env;
 use WPPack\Component\HttpFoundation\JsonResponse;
 use WPPack\Component\HttpFoundation\Response;
 use WPPack\Component\Option\OptionManager;
@@ -42,7 +43,6 @@ final class SamlLoginSettingsController extends AbstractRestController
     private const URL_FIELDS = ['idpSsoUrl', 'idpSloUrl', 'spEntityId'];
 
     private const PATH_FIELDS = ['metadataPath', 'acsPath', 'sloPath'];
-
 
     public function __construct(
         private SamlLoginConfiguration $configuration,
@@ -125,14 +125,7 @@ final class SamlLoginSettingsController extends AbstractRestController
             $name = $param->getName();
             $envName = SamlLoginConfiguration::ENV_MAP[$name] ?? null;
 
-            $source = 'default';
-            if ($envName !== null && \defined($envName)) {
-                $source = 'constant';
-            } elseif (isset($options[$name])) {
-                $source = 'option';
-            } elseif ($envName !== null && $this->getEnvValue($envName) !== null) {
-                $source = 'env';
-            }
+            $environmentSource = $envName !== null ? Env::source($envName) : null;
 
             $value = $this->configuration->{$name};
             if (\in_array($name, self::SENSITIVE_FIELDS, true) && $value !== null && $value !== '') {
@@ -141,8 +134,8 @@ final class SamlLoginSettingsController extends AbstractRestController
 
             $result[$name] = [
                 'value' => $value,
-                'source' => $source,
-                'readonly' => $source === 'constant',
+                'source' => $environmentSource ?? (isset($options[$name]) ? 'option' : 'default'),
+                'readonly' => $environmentSource !== null,
             ];
         }
 
@@ -163,7 +156,7 @@ final class SamlLoginSettingsController extends AbstractRestController
             $name = $param->getName();
             $envName = SamlLoginConfiguration::ENV_MAP[$name] ?? null;
 
-            if ($envName !== null && \defined($envName)) {
+            if ($envName !== null && Env::source($envName) !== null) {
                 continue;
             }
 
@@ -194,23 +187,5 @@ final class SamlLoginSettingsController extends AbstractRestController
         }
 
         $this->siteOptions->update(self::OPTION_NAME, $options);
-    }
-
-    private function getEnvValue(string $name): ?string
-    {
-        if (\defined($name)) {
-            $value = \constant($name);
-
-            return \is_string($value) && $value !== '' ? $value : null;
-        }
-
-        $value = $_ENV[$name] ?? false;
-        if ($value !== false && $value !== '') {
-            return $value;
-        }
-
-        $value = getenv($name);
-
-        return ($value !== false && $value !== '') ? $value : null;
     }
 }

@@ -42,7 +42,7 @@ src/Plugin/SamlLoginPlugin/
 │   │   ├── SamlLoginSettingsPage.php            ← Settings page
 │   │   └── SamlLoginSettingsController.php      ← Settings REST API
 │   ├── Configuration/
-│   │   └── SamlLoginConfiguration.php           ← Settings VO (constants / options / environment variables)
+│   │   └── SamlLoginConfiguration.php           ← Settings VO (constants / environment variables / options)
 │   └── DependencyInjection/
 │       └── SamlLoginPluginServiceProvider.php   ← Service registration
 └── tests/
@@ -121,7 +121,7 @@ WPPack\Plugin\SamlLoginPlugin\
 
 Configure the plugin with `define()` in `wp-config.php`. Environment variables (`$_ENV`, `getenv()`) are supported too. Whatever is not set there can be set in the admin (Settings → SAML Login).
 
-Precedence: **constant > option (network option on a multisite) > environment variable > default**
+Precedence: **constant > environment variable > option (network option on a multisite) > default**
 
 #### Required
 

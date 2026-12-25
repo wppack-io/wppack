@@ -42,7 +42,7 @@ src/Plugin/SamlLoginPlugin/
 │   │   ├── SamlLoginSettingsPage.php            ← 設定ページ
 │   │   └── SamlLoginSettingsController.php      ← 設定 REST API
 │   ├── Configuration/
-│   │   └── SamlLoginConfiguration.php           ← 設定 VO（定数 / オプション / 環境変数）
+│   │   └── SamlLoginConfiguration.php           ← 設定 VO（定数 / 環境変数 / オプション）
 │   └── DependencyInjection/
 │       └── SamlLoginPluginServiceProvider.php   ← サービス登録
 └── tests/
@@ -121,7 +121,7 @@ WPPack\Plugin\SamlLoginPlugin\
 
 `wp-config.php` で `define()` を使って設定します。環境変数（`$_ENV`, `getenv()`）にも対応。未設定の項目は管理画面（設定 → SAML ログイン）で設定できます。
 
-優先順位: **定数 > オプション（マルチサイトではネットワークオプション） > 環境変数 > デフォルト**
+優先順位: **定数 > 環境変数 > オプション（マルチサイトではネットワークオプション） > デフォルト**
 
 #### 必須
 

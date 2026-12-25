@@ -35,7 +35,7 @@ src/Plugin/PasskeyLoginPlugin/
 ├── src/
 │   ├── PasskeyLoginPlugin.php                         <- AbstractPlugin implementation
 │   ├── Configuration/
-│   │   └── PasskeyLoginConfiguration.php              <- Settings VO (constants / options / environment variables)
+│   │   └── PasskeyLoginConfiguration.php              <- Settings VO (constants / environment variables / options)
 │   ├── DependencyInjection/
 │   │   └── PasskeyLoginPluginServiceProvider.php      <- Service registration
 │   ├── Admin/
@@ -125,7 +125,7 @@ WPPack\Plugin\PasskeyLoginPlugin\
 
 Configure the plugin with `define()` in `wp-config.php`. Environment variables (`$_ENV`, `getenv()`) are supported too. Whatever is not set there can be set in the admin (Settings > Passkey Login).
 
-Precedence: **constant > option (network option on a multisite) > environment variable > default**
+Precedence: **constant > environment variable > option (network option on a multisite) > default**
 
 | Variable | Default | Description |
 |------|-----------|------|

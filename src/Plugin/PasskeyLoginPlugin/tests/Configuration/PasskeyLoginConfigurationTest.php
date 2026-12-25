@@ -113,14 +113,14 @@ final class PasskeyLoginConfigurationTest extends TestCase
     }
 
     #[Test]
-    public function wpOptionOverridesEnvironment(): void
+    public function environmentOverridesTheSavedOption(): void
     {
         $_ENV['PASSKEY_RP_NAME'] = 'From ENV';
         update_site_option(PasskeyLoginConfiguration::OPTION_NAME, ['rpName' => 'From Options']);
 
         $config = PasskeyLoginConfiguration::fromEnvironmentOrOptions();
 
-        self::assertSame('From Options', $config->rpName, 'wp_option takes precedence over env');
+        self::assertSame('From ENV', $config->rpName);
 
         unset($_ENV['PASSKEY_RP_NAME']);
     }

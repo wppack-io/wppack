@@ -290,6 +290,7 @@ final class SamlLoginSettingsControllerTest extends TestCase
         // env source for idpEntityId
         if (!\defined('SAML_IDP_ENTITY_ID')) {
             self::assertSame('env', $data['fields']['idpEntityId']['source']);
+            self::assertTrue($data['fields']['idpEntityId']['readonly']);
         }
 
         putenv('SAML_IDP_ENTITY_ID');
