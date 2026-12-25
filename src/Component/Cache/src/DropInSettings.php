@@ -72,6 +72,30 @@ final readonly class DropInSettings
     }
 
     /**
+     * The kill switch WPPACK_CACHE_ENABLED.
+     */
+    public static function isEnabled(): bool
+    {
+        return self::bool('WPPACK_CACHE_ENABLED') ?? true;
+    }
+
+    /**
+     * WPPACK_CACHE_OPTIONS: an array as a constant, JSON as an environment
+     * variable.
+     *
+     * @return array<string, mixed>
+     */
+    public static function options(): array
+    {
+        $options = \defined('WPPACK_CACHE_OPTIONS') ? \constant('WPPACK_CACHE_OPTIONS') : json_decode(self::env('WPPACK_CACHE_OPTIONS') ?? '[]', true);
+        if (!\is_array($options)) {
+            trigger_error('WPPACK_CACHE_OPTIONS has to be an array, or a JSON object as an environment variable. It is ignored.', \E_USER_WARNING);
+        }
+
+        return \is_array($options) ? $options : [];
+    }
+
+    /**
      * Reads the saved settings from the database: on a multisite, those of the
      * main network, as the cache serves the whole installation.
      *

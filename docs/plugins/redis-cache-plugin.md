@@ -114,7 +114,7 @@ define('WPPACK_CACHE_ENABLED', false);              // Disable the drop-in (kill
 The drop-in reads each setting in this order, and the services of the plugin do the same:
 
 1. The constant (`define` in `wp-config.php`)
-2. The environment variable of the same name (`WPPACK_CACHE_OPTIONS` and `WPPACK_CACHE_ENABLED` are constants only)
+2. The environment variable of the same name (`WPPACK_CACHE_OPTIONS` as JSON)
 3. The settings saved on the settings page
 
 The settings saved on the settings page are read only when `CACHE_DSN` is neither a constant nor an environment variable. With the DSN given by a constant or environment variable, the settings page is read-only. Other items given by a constant or environment variable cannot be changed on the page either.

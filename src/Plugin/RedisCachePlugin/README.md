@@ -41,8 +41,8 @@ define('WPPACK_CACHE_HASH_ALLOPTIONS', true);      // Use Redis HASH for allopti
 define('WPPACK_CACHE_ASYNC_FLUSH', true);           // Use UNLINK instead of DEL
 define('WPPACK_CACHE_COMPRESSION', 'zstd');         // 'none', 'zstd', 'lz4', 'lzf'
 define('WPPACK_CACHE_REDIS_CLIENT', 'Predis\Client'); // Client library (default: auto-detected)
-define('WPPACK_CACHE_OPTIONS', ['timeout' => 5]);   // Connection options (constant only)
-define('WPPACK_CACHE_ENABLED', false);              // Disable drop-in (kill switch, constant only)
+define('WPPACK_CACHE_OPTIONS', ['timeout' => 5]);   // Connection options (JSON as an environment variable)
+define('WPPACK_CACHE_ENABLED', false);              // Disable drop-in (kill switch)
 ```
 
 A password goes in the DSN: `redis://:your-password@127.0.0.1:6379`, or `redis://user:your-password@127.0.0.1:6379` for an ACL user.

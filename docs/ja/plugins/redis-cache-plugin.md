@@ -114,7 +114,7 @@ define('WPPACK_CACHE_ENABLED', false);              // ドロップイン無効�
 ドロップインは、設定ごとに次の順番で読みます。プラグインのサービスも同じ順番で読みます。
 
 1. 定数（`wp-config.php` の `define`）
-2. 同じ名前の環境変数（`WPPACK_CACHE_OPTIONS` と `WPPACK_CACHE_ENABLED` は定数だけ）
+2. 同じ名前の環境変数（`WPPACK_CACHE_OPTIONS` は JSON で指定）
 3. 設定画面で保存した設定
 
 設定画面で保存した設定は、`CACHE_DSN` が定数にも環境変数にもないときだけ読みます。DSN を定数か環境変数で指定すると、設定画面は読み取り専用になります。定数か環境変数で指定したほかの項目も、画面では変更できません。

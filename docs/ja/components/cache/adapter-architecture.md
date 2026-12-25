@@ -493,7 +493,7 @@ function wp_cache_init(): void
 
     if ($settings->dsn !== null) {
         try {
-            $options = defined('WPPACK_CACHE_OPTIONS') ? WPPACK_CACHE_OPTIONS : [];
+            $options = DropInSettings::options();
             $options['key_prefix'] ??= $settings->prefix;
             if ($settings->asyncFlush) {
                 $options['async_flush'] = true;

@@ -24,10 +24,9 @@
  *   define('WPPACK_CACHE_REDIS_SERIALIZER', 'igbinary');      // optional, 'none' (default), 'php', 'igbinary', 'msgpack'
  *   define('WPPACK_CACHE_ENABLED', false);              // optional, disable drop-in (kill switch)
  *
- * An environment variable of the same name stands in for each constant but
- * WPPACK_CACHE_OPTIONS and WPPACK_CACHE_ENABLED. With no CACHE_DSN in either,
- * the settings saved on the settings page of the Redis Cache plugin are read
- * from the database.
+ * An environment variable of the same name stands in for each constant,
+ * WPPACK_CACHE_OPTIONS as JSON. With no CACHE_DSN in either, the settings saved
+ * on the settings page of the Redis Cache plugin are read from the database.
  *
  * @package wppack/cache
  */
@@ -71,8 +70,8 @@ use WPPack\Component\Cache\Strategy\SiteOptionsHashStrategy;
  */
 function wp_cache_init(): void
 {
-    // Kill switch: define('WPPACK_CACHE_ENABLED', false) to disable
-    if (\defined('WPPACK_CACHE_ENABLED') && !WPPACK_CACHE_ENABLED) {
+    // Kill switch: WPPACK_CACHE_ENABLED = false to disable
+    if (!DropInSettings::isEnabled()) {
         $GLOBALS['wp_object_cache'] = new ObjectCache(null);
 
         return;
@@ -88,7 +87,7 @@ function wp_cache_init(): void
 
     if ($settings->dsn !== null) {
         try {
-            $options = \defined('WPPACK_CACHE_OPTIONS') ? WPPACK_CACHE_OPTIONS : [];
+            $options = DropInSettings::options();
             $options['key_prefix'] ??= $settings->prefix;
             if ($settings->asyncFlush) {
                 $options['async_flush'] = true;

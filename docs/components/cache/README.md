@@ -212,7 +212,7 @@ define('WPPACK_CACHE_OPTIONS', [
 define('WPPACK_CACHE_ENABLED', false);
 ```
 
-Environment variables of the same names work in place of the constants (except `WPPACK_CACHE_OPTIONS` and `WPPACK_CACHE_ENABLED`, which are constants only). When `CACHE_DSN` is neither a constant nor an environment variable, the drop-in reads the settings saved on the settings page of the Redis Cache plugin from the database (`DropInSettings`).
+Environment variables of the same names work in place of the constants (`WPPACK_CACHE_OPTIONS` as JSON). When `CACHE_DSN` is neither a constant nor an environment variable, the drop-in reads the settings saved on the settings page of the Redis Cache plugin from the database (`DropInSettings`).
 
 **3. Install the drop-in**
 
