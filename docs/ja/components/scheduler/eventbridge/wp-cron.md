@@ -33,7 +33,10 @@ $interceptor->register();
 $count = $interceptor->synchronize(); // 登録した件数
 ```
 
-Lambda には `WpCronMessageHandler` を登録します（[例](README.md#3-lambda-でメッセージを処理する)）。
+Lambda には `WpCronMessageHandler` を登録します（[例](README.md#3-lambda-でメッセージを処理する)）。`scheduler` は、取り消された繰り返しの予定のスケジュールを削除するために使用します。
+
+> [!NOTE]
+> 以前のバージョンから更新した場合は、WordPress と Lambda の両方を更新してから、`synchronize()` を 1 度実行してください。以前のバージョンで作成されたスケジュールのメッセージは、形式が異なるため処理できません。
 
 ## 切り替え後の動作
 
@@ -57,9 +60,11 @@ sequenceDiagram
     W->>E: スケジュールを作成
     Note over E,L: 指定時刻（SQS を経由）
     E->>L: メッセージ
+    L->>W: 予定を取り除く（繰り返しは次回の時刻に移す）
     L->>L: フックを実行
-    L->>W: 次回の予定時刻を更新
 ```
+
+`wp-cron.php` と同じく、フックを実行する前に予定を取り除きます。同じメッセージが複数回届いても、実行されるのは 1 回です（[仕組み](operations.md#重複実行の防止)）。
 
 予定は先に `wp_options` に保存されるため、EventBridge への登録に失敗しても失われません。ただし、[再登録](operations.md#予定の登録に失敗する)するまで実行されません。
 

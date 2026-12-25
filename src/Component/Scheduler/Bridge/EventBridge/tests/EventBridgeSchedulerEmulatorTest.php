@@ -86,7 +86,7 @@ final class EventBridgeSchedulerEmulatorTest extends TestCase
     {
         $scheduler = $this->scheduler($this->group);
         $at = time() - 60; // Overdue: the emulator never runs a past at() itself
-        $message = new WpCronMessage('my_hook', ['a' => 1], false, $at);
+        $message = new WpCronMessage('my_hook', 'k', false, $at);
 
         $scheduler->createScheduleRaw(
             'once',

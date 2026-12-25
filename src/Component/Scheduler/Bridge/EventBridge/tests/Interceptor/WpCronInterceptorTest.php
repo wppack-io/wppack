@@ -29,6 +29,7 @@ final class WpCronInterceptorTest extends TestCase
 
     protected function setUp(): void
     {
+        _set_cron_array([]);
         $this->scheduler = new SpyScheduler();
         $this->interceptor = new WpCronInterceptor(
             $this->scheduler,
@@ -40,6 +41,71 @@ final class WpCronInterceptorTest extends TestCase
     protected function tearDown(): void
     {
         $this->interceptor->unregister();
+        _set_cron_array([]);
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function timesOf(string $hook): array
+    {
+        return array_keys(array_filter(_get_cron_array(), static fn(array $hooks): bool => isset($hooks[$hook])));
+    }
+
+    #[Test]
+    public function eventRunByHandKeepsItsSchedule(): void
+    {
+        $this->interceptor->register();
+        $timestamp = time() + 600;
+        wp_schedule_event($timestamp, 'hourly', 'by_hand_hook', ['a']);
+
+        // What `wp cron event run` does before it calls the hook
+        wp_reschedule_event($timestamp, 'hourly', 'by_hand_hook', ['a']);
+        wp_unschedule_event($timestamp, 'by_hand_hook', ['a']);
+
+        self::assertSame([], $this->scheduler->unscheduleCalls);
+        self::assertCount(1, $times = $this->timesOf('by_hand_hook'));
+
+        wp_unschedule_event($times[0], 'by_hand_hook', ['a']);
+        self::assertSame([$this->scheduler->createScheduleRawCalls[0]['scheduleId']], $this->scheduler->unscheduleCalls);
+    }
+
+    #[Test]
+    public function sameSingleEventIsScheduledOnceWithinTenMinutes(): void
+    {
+        $this->interceptor->register();
+        $timestamp = time() + 3600;
+
+        self::assertTrue(wp_schedule_single_event($timestamp, 'dup_hook', ['a']));
+        self::assertFalse(wp_schedule_single_event($timestamp + 300, 'dup_hook', ['a']));
+        self::assertSame('duplicate_event', wp_schedule_single_event($timestamp, 'dup_hook', ['a'], true)->get_error_code());
+        self::assertTrue(wp_schedule_single_event($timestamp, 'dup_hook', ['b']));
+        self::assertTrue(wp_schedule_single_event($timestamp + 900, 'dup_hook', ['a']));
+        self::assertCount(3, $this->scheduler->createScheduleRawCalls);
+    }
+
+    #[Test]
+    public function pluginCanChangeOrDisallowAnEvent(): void
+    {
+        $this->interceptor->register();
+        $timestamp = time() + 3600;
+        $filter = static function (\stdClass $event): \stdClass|false {
+            $event->timestamp += 60;
+
+            return $event->hook === 'disallowed_hook' ? false : $event;
+        };
+        add_filter('schedule_event', $filter);
+
+        try {
+            self::assertTrue(wp_schedule_single_event($timestamp, 'changed_hook'));
+            self::assertFalse(wp_schedule_single_event($timestamp, 'disallowed_hook'));
+        } finally {
+            remove_filter('schedule_event', $filter);
+        }
+
+        self::assertSame([$timestamp + 60], $this->timesOf('changed_hook'));
+        self::assertSame([], $this->timesOf('disallowed_hook'));
+        self::assertCount(1, $this->scheduler->createScheduleRawCalls);
     }
 
     #[Test]
@@ -173,22 +239,23 @@ final class WpCronInterceptorTest extends TestCase
     }
 
     #[Test]
-    public function onPreRescheduleEventWritesToCronArrayWithoutScheduleKey(): void
+    public function rescheduledEventRunsAtTheNextTimeOfItsRhythm(): void
     {
-        $timestamp = time() + 3600;
-        $event = (object) [
-            'hook' => 'resched_hook',
-            'args' => ['x'],
-            'timestamp' => $timestamp,
-        ];
+        $timestamp = time() - 5400;
+        $event = (object) ['hook' => 'resched_hook', 'args' => ['x'], 'timestamp' => $timestamp, 'schedule' => 'hourly', 'interval' => 3600];
 
-        $result = $this->interceptor->onPreRescheduleEvent(null, $event);
+        self::assertTrue($this->interceptor->onPreRescheduleEvent(null, $event));
+        self::assertSame([$timestamp + 7200], $this->timesOf('resched_hook'));
+    }
 
-        self::assertTrue($result);
+    #[Test]
+    public function eventWithoutIntervalIsNotRescheduled(): void
+    {
+        $event = (object) ['hook' => 'resched_hook', 'args' => [], 'timestamp' => time(), 'schedule' => 'gone'];
 
-        $crons = _get_cron_array();
-        $key = md5(serialize(['x']));
-        self::assertTrue(isset($crons[$timestamp]['resched_hook'][$key]));
+        self::assertFalse($this->interceptor->onPreRescheduleEvent(null, $event));
+        self::assertSame('invalid_schedule', $this->interceptor->onPreRescheduleEvent(null, $event, true)->get_error_code());
+        self::assertSame([], $this->timesOf('resched_hook'));
     }
 
     #[Test]

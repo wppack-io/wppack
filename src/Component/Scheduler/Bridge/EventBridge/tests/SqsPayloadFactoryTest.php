@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Messenger\Serializer\JsonSerializer;
 use WPPack\Component\Messenger\Stamp\MultisiteStamp;
+use WPPack\Component\Scheduler\Bridge\EventBridge\ScheduleIdGenerator;
 use WPPack\Component\Scheduler\Bridge\EventBridge\SqsPayloadFactory;
 use WPPack\Component\Scheduler\Message\ActionSchedulerMessage;
 use WPPack\Component\Scheduler\Message\WpCronMessage;
@@ -34,7 +35,7 @@ final class SqsPayloadFactoryTest extends TestCase
     #[Test]
     public function createProducesValidJson(): void
     {
-        $message = new WpCronMessage(hook: 'my_hook', args: ['arg1']);
+        $message = new WpCronMessage(hook: 'my_hook', key: 'k');
         $payload = $this->factory->create($message);
 
         $decoded = json_decode($payload, true, 512, \JSON_THROW_ON_ERROR);
@@ -49,7 +50,7 @@ final class SqsPayloadFactoryTest extends TestCase
     {
         $message = new WpCronMessage(
             hook: 'my_cron_hook',
-            args: ['value1', 42],
+            key: 'k',
             schedule: 'hourly',
             timestamp: 1700000000,
         );
@@ -65,7 +66,7 @@ final class SqsPayloadFactoryTest extends TestCase
 
         self::assertInstanceOf(WpCronMessage::class, $decoded);
         self::assertSame('my_cron_hook', $decoded->hook);
-        self::assertSame(['value1', 42], $decoded->args);
+        self::assertSame('k', $decoded->key);
         self::assertSame('hourly', $decoded->schedule);
         self::assertSame(1700000000, $decoded->timestamp);
     }
@@ -73,7 +74,7 @@ final class SqsPayloadFactoryTest extends TestCase
     #[Test]
     public function createWithStampsIncludesStampsInHeaders(): void
     {
-        $message = new WpCronMessage(hook: 'hook');
+        $message = new WpCronMessage(hook: 'hook', key: 'k');
         $stamps = [new MultisiteStamp(blogId: 5)];
 
         $payload = $this->factory->create($message, $stamps);
@@ -87,7 +88,7 @@ final class SqsPayloadFactoryTest extends TestCase
     #[Test]
     public function createWithStampsRoundTripsViaJsonSerializer(): void
     {
-        $message = new WpCronMessage(hook: 'hook', args: [], schedule: 'daily', timestamp: 1700000000);
+        $message = new WpCronMessage(hook: 'hook', key: 'k', schedule: 'daily', timestamp: 1700000000);
         $stamps = [new MultisiteStamp(blogId: 3)];
 
         $payload = $this->factory->create($message, $stamps);
@@ -118,9 +119,12 @@ final class SqsPayloadFactoryTest extends TestCase
         $decoded = $envelope->getMessage();
         self::assertInstanceOf(WpCronMessage::class, $decoded);
         self::assertSame('my_hook', $decoded->hook);
-        self::assertSame(['a', 'b'], $decoded->args);
+        self::assertSame(md5(serialize(['a', 'b'])), $decoded->key);
         self::assertSame('daily', $decoded->schedule);
         self::assertSame(1700000000, $decoded->timestamp);
+        // EventBridge fills in the time of each run
+        self::assertSame('<aws.scheduler.scheduled-time>', $decoded->scheduledTime);
+        self::assertSame((new ScheduleIdGenerator())->forWpCronEvent('my_hook', ['a', 'b'], 'daily', 1700000000), $decoded->scheduleId);
     }
 
     #[Test]
@@ -149,7 +153,7 @@ final class SqsPayloadFactoryTest extends TestCase
             self::markTestSkipped('On a network the payload names its site.');
         }
 
-        $message = new WpCronMessage(hook: 'hook');
+        $message = new WpCronMessage(hook: 'hook', key: 'k');
         $payload = $this->factory->create($message, []);
 
         $decoded = json_decode($payload, true, 512, \JSON_THROW_ON_ERROR);

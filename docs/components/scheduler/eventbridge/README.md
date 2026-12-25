@@ -39,8 +39,8 @@ composer require wppack/eventbridge-scheduler wppack/sqs-messenger
 
 | Resource | Settings |
 |---|---|
-| An SQS queue (standard) | A visibility timeout of at least six times the timeout of the Lambda function, and a dead-letter queue that keeps failed messages. FIFO queues are not supported |
-| A Lambda function | Triggered by the queue, with `ReportBatchItemFailures` turned on |
+| An SQS queue (standard) | A visibility timeout of at least six times the timeout of the Lambda function, and a dead-letter queue that keeps failed messages. A FIFO queue is not needed ([why](operations.md#why-a-fifo-queue-is-not-needed)) |
+| A Lambda function | Triggered by the queue, with a **batch size of 1** and `ReportBatchItemFailures` turned on |
 | An IAM role | For EventBridge to send to SQS |
 | An IAM policy | For WordPress and Lambda to manage the schedules |
 
@@ -159,7 +159,7 @@ require __DIR__ . '/vendor/autoload.php';
 $scheduler = require __DIR__ . '/eventbridge.php';
 
 $handlers = new HandlerLocator([
-    WpCronMessage::class => [new WpCronMessageHandler()],                                      // WP-Cron
+    WpCronMessage::class => [new WpCronMessageHandler(scheduler: $scheduler)],                   // WP-Cron
     ActionSchedulerMessage::class => [new ActionSchedulerMessageHandler(scheduler: $scheduler)], // Action Scheduler
     CleanupMessage::class => [new CleanupHandler()],                                           // your own message
 ]);
@@ -170,6 +170,11 @@ return new SqsEventHandler(
     serializer: new JsonSerializer(),
 );
 ```
+
+WordPress is loaded as the site that registered the message, with the plugins and the theme of that site. It can only be loaded once in a process, which has two consequences:
+
+- **Set the batch size to 1.** The default is 10. If an invocation gets messages of several sites, those for another site than the first message count as failed and are delivered again.
+- **Handle each invocation in a new process.** Bref does so by default. Do not set `BREF_LOOP_MAX`.
 
 ## Schedule your own messages
 
@@ -189,5 +194,4 @@ Calling it with the same ID updates the schedule. EventBridge deletes a one-time
 
 - **Times are in UTC.** For 3:00 in Tokyo, the cron expression is `0 18 * * *`.
 - **Intervals are in minutes.** Less than a minute becomes one minute, and fractions are rounded up.
-- **The same work can run twice.** Make it idempotent ([details](operations.md#work-runs-twice)).
-- **On a multisite, activate the plugin that does the work for the network or on the main site.** Lambda switches to the site that registered the schedule, but it loads the plugins of the main site.
+- **Your own messages can run twice.** Make their work idempotent. For WP-Cron and Action Scheduler, duplicates are prevented ([details](operations.md#preventing-duplicate-runs)).

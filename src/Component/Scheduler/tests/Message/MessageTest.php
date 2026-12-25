@@ -978,12 +978,14 @@ final class MessageTest extends TestCase
     #[Test]
     public function wpCronMessageDefaultValues(): void
     {
-        $message = new WpCronMessage('my_hook');
+        $message = new WpCronMessage('my_hook', 'k');
 
         self::assertSame('my_hook', $message->hook);
-        self::assertSame([], $message->args);
+        self::assertSame('k', $message->key);
         self::assertFalse($message->schedule);
         self::assertSame(0, $message->timestamp);
+        self::assertSame('', $message->scheduledTime);
+        self::assertSame('', $message->scheduleId);
     }
 
     #[Test]
@@ -991,13 +993,13 @@ final class MessageTest extends TestCase
     {
         $message = new WpCronMessage(
             hook: 'cleanup_hook',
-            args: ['arg1', 'arg2'],
+            key: 'k',
             schedule: 'hourly',
             timestamp: 1700000000,
         );
 
         self::assertSame('cleanup_hook', $message->hook);
-        self::assertSame(['arg1', 'arg2'], $message->args);
+        self::assertSame('k', $message->key);
         self::assertSame('hourly', $message->schedule);
         self::assertSame(1700000000, $message->timestamp);
     }
@@ -1015,6 +1017,7 @@ final class MessageTest extends TestCase
     {
         $message = new WpCronMessage(
             hook: 'one_time_hook',
+            key: 'k',
             schedule: false,
         );
 

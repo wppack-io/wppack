@@ -33,7 +33,10 @@ This registers the events that already exist with EventBridge. Run it **once**, 
 $count = $interceptor->synchronize(); // the number of events registered
 ```
 
-On Lambda, register `WpCronMessageHandler` ([example](README.md#3-process-messages-on-lambda)).
+On Lambda, register `WpCronMessageHandler` ([example](README.md#3-process-messages-on-lambda)). It uses `scheduler` to delete the schedules of recurring events that were cancelled.
+
+> [!NOTE]
+> When you update from an earlier version, update both WordPress and Lambda, then call `synchronize()` once. The messages of schedules made by an earlier version have another format and cannot be processed.
 
 ## Behavior after switching
 
@@ -57,9 +60,11 @@ sequenceDiagram
     W->>E: Create the schedule
     Note over E,L: At the scheduled time (through SQS)
     E->>L: Message
+    L->>W: Take the event off the list (a recurring one moves to its next time)
     L->>L: Run the hook
-    L->>W: Update the next run
 ```
+
+As in `wp-cron.php`, the event is taken off the list before its hook runs. It runs once even if the message is delivered more than once ([how](operations.md#preventing-duplicate-runs)).
 
 The event is saved in `wp_options` first, so it is not lost if EventBridge fails. However, it does not run until you [register it again](operations.md#a-schedule-cannot-be-registered).
 

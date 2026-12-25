@@ -50,8 +50,8 @@ final class WpCronInterceptor
             \define('DISABLE_WP_CRON', true); // @codeCoverageIgnore
         }
 
-        add_filter('pre_schedule_event', [$this, 'onPreScheduleEvent'], 10, 2);
-        add_filter('pre_reschedule_event', [$this, 'onPreRescheduleEvent'], 10, 2);
+        add_filter('pre_schedule_event', [$this, 'onPreScheduleEvent'], 10, 3);
+        add_filter('pre_reschedule_event', [$this, 'onPreRescheduleEvent'], 10, 3);
         add_filter('pre_unschedule_event', [$this, 'onPreUnscheduleEvent'], 10, 4);
         add_filter('pre_clear_scheduled_hook', [$this, 'onPreClearScheduledHook'], 10, 3);
         add_filter('pre_unschedule_hook', [$this, 'onPreUnscheduleHook'], 10, 2);
@@ -129,79 +129,106 @@ final class WpCronInterceptor
      *
      * Creates an EventBridge schedule and writes to local cron array for admin visibility.
      *
-     * @param null|bool $pre  Short-circuit value from prior filters
-     * @param \stdClass $event WP-Cron event object {hook, args, timestamp, schedule, interval?}
+     * @param null|bool|\WP_Error $pre     Short-circuit value from prior filters
+     * @param \stdClass           $event   WP-Cron event object {hook, args, timestamp, schedule, interval?}
+     * @param bool                $wpError Whether to return a WP_Error on failure
      */
-    public function onPreScheduleEvent(null|bool $pre, \stdClass $event): bool
+    public function onPreScheduleEvent(null|bool|\WP_Error $pre, \stdClass $event, bool $wpError = false): bool|\WP_Error
     {
         if ($pre !== null) {
             return $pre;
         }
 
+        // WordPress leaves both to a filter that replaces it
+        if (($event->schedule ?? false) === false && $this->isScheduled($event)) {
+            return $wpError ? new \WP_Error('duplicate_event', __('A duplicate event already exists.')) : false;
+        }
+
+        $event = apply_filters('schedule_event', $event);
+        if (!$event instanceof \stdClass) {
+            return $wpError ? new \WP_Error('schedule_event_false', __('A plugin disallowed this event.')) : false;
+        }
+
         $hook = $event->hook;
         /** @var array<mixed> $args */
         $args = $event->args;
-        $timestamp = $event->timestamp;
+        $timestamp = (int) $event->timestamp;
         /** @var string|false $schedule */
         $schedule = $event->schedule ?? false;
-
-        $scheduleId = $this->idGenerator->forWpCronEvent($hook, $args, $schedule, $timestamp);
-
-        if ($schedule !== false && isset($event->interval)) {
-            $expression = $this->scheduleFactory->fromWpCronInterval((int) $event->interval);
-        } else {
-            $expression = $this->scheduleFactory->fromTimestamp($timestamp);
-        }
-
-        $payload = $this->payloadFactory->createForWpCronEvent($hook, $args, $schedule, $timestamp);
+        $interval = (int) ($event->interval ?? 0);
 
         // DB first — always persist
-        CronArrayHelper::addEntry($timestamp, $hook, $args, $schedule, (int) ($event->interval ?? 0));
+        if (!CronArrayHelper::addEntry($timestamp, $hook, $args, $schedule, $interval)) {
+            return $wpError ? new \WP_Error('could_not_set', __('The cron event list could not be saved.')) : false;
+        }
 
         // EventBridge — best-effort
         try {
+            $expression = $schedule !== false && $interval > 0
+                ? $this->scheduleFactory->fromWpCronInterval($interval)
+                : $this->scheduleFactory->fromTimestamp($timestamp);
+
             $this->scheduler->createScheduleRaw(
-                $scheduleId,
+                $this->idGenerator->forWpCronEvent($hook, $args, $schedule, $timestamp),
                 $expression['expression'],
-                $payload,
+                $this->payloadFactory->createForWpCronEvent($hook, $args, $schedule, $timestamp),
                 $expression['type'] === 'at',
-                $expression['type'] === 'rate' ? $this->scheduleFactory->startDate($timestamp, (int) $event->interval) : null,
+                $expression['type'] === 'rate' ? $this->scheduleFactory->startDate($timestamp, $interval) : null,
             );
         } catch (\Throwable $e) {
-            $this->logger?->error('Failed to create EventBridge schedule for WP-Cron event "{hook}": {error}', [
-                'hook' => $hook,
-                'error' => $e->getMessage(),
-                'exception' => $e,
-            ]);
+            $this->logFailure('Failed to create EventBridge schedule for WP-Cron event "{hook}": {error}', $hook, $e);
         }
 
         return true;
     }
 
     /**
+     * Whether the same single event is there within ten minutes: WordPress
+     * does not schedule it again then.
+     */
+    private function isScheduled(\stdClass $event): bool
+    {
+        $margin = 10 * MINUTE_IN_SECONDS;
+        $now = time();
+        $from = $event->timestamp < $now + $margin ? 0 : $event->timestamp - $margin;
+        $to = max((int) $event->timestamp, $now) + $margin;
+        $key = CronArrayHelper::key($event->args);
+
+        foreach (_get_cron_array() as $timestamp => $hooks) {
+            if ($timestamp >= $from && $timestamp <= $to && isset($hooks[$event->hook][$key])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Intercept wp_reschedule_event().
      *
      * For recurring events, EventBridge rate() handles repetition automatically.
-     * Only updates the local cron array with the new timestamp.
+     * Only updates the local cron array, with the next time as WordPress
+     * calculates it.
      *
-     * @param null|bool $pre  Short-circuit value
-     * @param \stdClass $event WP-Cron event object {hook, args, timestamp, schedule, interval}
+     * @param null|bool|\WP_Error $pre     Short-circuit value
+     * @param \stdClass           $event   WP-Cron event object {hook, args, timestamp, schedule, interval}
+     * @param bool                $wpError Whether to return a WP_Error on failure
      */
-    public function onPreRescheduleEvent(null|bool $pre, \stdClass $event): bool
+    public function onPreRescheduleEvent(null|bool|\WP_Error $pre, \stdClass $event, bool $wpError = false): bool|\WP_Error
     {
         if ($pre !== null) {
             return $pre;
         }
 
-        CronArrayHelper::addEntry(
-            $event->timestamp,
-            $event->hook,
-            $event->args,
-            $event->schedule ?? false,
-            (int) ($event->interval ?? 0),
-        );
+        $interval = (int) ($event->interval ?? 0);
+        if ($interval <= 0) {
+            return $wpError ? new \WP_Error('invalid_schedule', __('Event schedule does not exist.')) : false;
+        }
 
-        return true;
+        $now = time();
+        $timestamp = $event->timestamp >= $now ? $now + $interval : $now + $interval - ($now - $event->timestamp) % $interval;
+
+        return CronArrayHelper::addEntry($timestamp, $event->hook, $event->args, $event->schedule ?? false, $interval);
     }
 
     /**
@@ -209,35 +236,36 @@ final class WpCronInterceptor
      *
      * Deletes the EventBridge schedule and removes from local cron array.
      *
-     * @param null|bool   $pre       Short-circuit value
-     * @param int         $timestamp Event timestamp
-     * @param string      $hook      Hook name
-     * @param array<mixed> $args     Hook arguments
+     * @param null|bool|\WP_Error $pre       Short-circuit value
+     * @param int                 $timestamp Event timestamp
+     * @param string              $hook      Hook name
+     * @param array<mixed>        $args      Hook arguments
      */
-    public function onPreUnscheduleEvent(null|bool $pre, int $timestamp, string $hook, array $args): bool
+    public function onPreUnscheduleEvent(null|bool|\WP_Error $pre, int $timestamp, string $hook, array $args): bool|\WP_Error
     {
         if ($pre !== null) {
             return $pre;
         }
 
-        $schedule = CronArrayHelper::getScheduleName($timestamp, $hook, $args);
-        $scheduleId = $this->idGenerator->forWpCronEvent($hook, $args, $schedule, $timestamp);
+        $key = CronArrayHelper::key($args);
+        $schedule = false;
+        $remains = false;
 
         // DB first — always persist
-        CronArrayHelper::removeEntry($timestamp, $hook, $args);
+        $isSaved = CronArrayHelper::update(static function (array $crons) use ($timestamp, $hook, $key, &$schedule, &$remains): array {
+            $schedule = $crons[$timestamp][$hook][$key]['schedule'] ?? false;
+            $crons = CronArrayHelper::without($crons, $timestamp, $hook, $key);
+            // `wp cron event run` first adds the next run, then removes this one
+            $remains = $schedule !== false && CronArrayHelper::findRecurring($crons, $hook, $key) !== null;
 
-        // EventBridge — best-effort
-        try {
-            $this->scheduler->unschedule($scheduleId);
-        } catch (\Throwable $e) {
-            $this->logger?->error('Failed to delete EventBridge schedule for WP-Cron event "{hook}": {error}', [
-                'hook' => $hook,
-                'error' => $e->getMessage(),
-                'exception' => $e,
-            ]);
+            return $crons;
+        });
+
+        if (!$remains) {
+            $this->deleteSchedule($hook, $args, $schedule, $timestamp);
         }
 
-        return true;
+        return $isSaved;
     }
 
     /**
@@ -245,53 +273,15 @@ final class WpCronInterceptor
      *
      * Removes all schedules matching hook+args from EventBridge and local cron array.
      *
-     * @param null|int    $pre  Short-circuit value
-     * @param string      $hook Hook name
+     * @param null|int     $pre  Short-circuit value
+     * @param string       $hook Hook name
      * @param array<mixed> $args Hook arguments
      *
      * @return int Number of unscheduled events
      */
     public function onPreClearScheduledHook(null|int $pre, string $hook, array $args): int
     {
-        if ($pre !== null) {
-            return $pre;
-        }
-
-        $count = 0;
-        $crons = _get_cron_array();
-        $key = md5(serialize($args));
-
-        foreach ($crons as $timestamp => $cronHooks) {
-            if (!isset($cronHooks[$hook][$key])) {
-                continue;
-            }
-
-            $schedule = $cronHooks[$hook][$key]['schedule'] ?? false; // @phpstan-ignore nullCoalesce.offset (cron entries written by other code may lack the key)
-            $scheduleId = $this->idGenerator->forWpCronEvent($hook, $args, $schedule, (int) $timestamp);
-
-            try {
-                $this->scheduler->unschedule($scheduleId);
-            } catch (\Throwable $e) {
-                $this->logger?->error('Failed to delete EventBridge schedule for WP-Cron hook "{hook}": {error}', [
-                    'hook' => $hook,
-                    'error' => $e->getMessage(),
-                    'exception' => $e,
-                ]);
-            }
-
-            unset($crons[$timestamp][$hook][$key]);
-            if (empty($crons[$timestamp][$hook])) {
-                unset($crons[$timestamp][$hook]);
-            }
-            if (empty($crons[$timestamp])) {
-                unset($crons[$timestamp]);
-            }
-            $count++;
-        }
-
-        _set_cron_array($crons);
-
-        return $count;
+        return $pre ?? $this->clear($hook, CronArrayHelper::key($args));
     }
 
     /**
@@ -306,44 +296,53 @@ final class WpCronInterceptor
      */
     public function onPreUnscheduleHook(null|int $pre, string $hook): int
     {
-        if ($pre !== null) {
-            return $pre;
-        }
+        return $pre ?? $this->clear($hook, null);
+    }
 
-        $count = 0;
-        $crons = _get_cron_array();
+    /**
+     * @param string|null $key null for all events of the hook
+     */
+    private function clear(string $hook, ?string $key): int
+    {
+        /** @var list<array{array<mixed>, string|false, int}> $removed */
+        $removed = [];
 
-        foreach ($crons as $timestamp => $cronHooks) {
-            if (!isset($cronHooks[$hook])) {
-                continue;
-            }
-
-            foreach ($cronHooks[$hook] as $key => $event) {
-                $args = $event['args'] ?? []; // @phpstan-ignore nullCoalesce.offset (cron entries written by other code may lack the key)
-                $schedule = $event['schedule'] ?? false; // @phpstan-ignore nullCoalesce.offset (cron entries written by other code may lack the key)
-                $scheduleId = $this->idGenerator->forWpCronEvent($hook, $args, $schedule, (int) $timestamp);
-
-                try {
-                    $this->scheduler->unschedule($scheduleId);
-                } catch (\Throwable $e) {
-                    $this->logger?->error('Failed to delete EventBridge schedule for WP-Cron hook "{hook}": {error}', [
-                        'hook' => $hook,
-                        'error' => $e->getMessage(),
-                        'exception' => $e,
-                    ]);
+        CronArrayHelper::update(static function (array $crons) use ($hook, $key, &$removed): array {
+            $removed = [];
+            foreach ($crons as $timestamp => $hooks) {
+                foreach ($hooks[$hook] ?? [] as $eventKey => $event) {
+                    if ($key === null || $key === (string) $eventKey) {
+                        $removed[] = [$event['args'], $event['schedule'], (int) $timestamp];
+                        $crons = CronArrayHelper::without($crons, (int) $timestamp, $hook, (string) $eventKey);
+                    }
                 }
-                $count++;
             }
 
-            unset($crons[$timestamp][$hook]);
-            if (empty($crons[$timestamp])) {
-                unset($crons[$timestamp]);
-            }
+            return $crons;
+        });
+
+        foreach ($removed as [$args, $schedule, $timestamp]) {
+            $this->deleteSchedule($hook, $args, $schedule, $timestamp);
         }
 
-        _set_cron_array($crons);
+        return \count($removed);
+    }
 
-        return $count;
+    /**
+     * @param array<mixed> $args
+     */
+    private function deleteSchedule(string $hook, array $args, string|false $schedule, int $timestamp): void
+    {
+        try {
+            $this->scheduler->unschedule($this->idGenerator->forWpCronEvent($hook, $args, $schedule, $timestamp));
+        } catch (\Throwable $e) {
+            $this->logFailure('Failed to delete EventBridge schedule for WP-Cron event "{hook}": {error}', $hook, $e);
+        }
+    }
+
+    private function logFailure(string $message, string $hook, \Throwable $e): void
+    {
+        $this->logger?->error($message, ['hook' => $hook, 'error' => $e->getMessage(), 'exception' => $e]);
     }
 
     /**

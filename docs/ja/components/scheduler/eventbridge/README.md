@@ -39,8 +39,8 @@ composer require wppack/eventbridge-scheduler wppack/sqs-messenger
 
 | リソース | 設定 |
 |---|---|
-| SQS のキュー（標準キュー） | 可視性タイムアウトを Lambda 関数のタイムアウトの 6 倍以上に設定し、デッドレターキューを設定する。FIFO キューには対応していない |
-| Lambda 関数 | トリガーに上記のキューを設定し、`ReportBatchItemFailures` を有効にする |
+| SQS のキュー（標準キュー） | 可視性タイムアウトを Lambda 関数のタイムアウトの 6 倍以上に設定し、デッドレターキューを設定する。FIFO キューは不要（[理由](operations.md#fifo-キューが不要な理由)） |
+| Lambda 関数 | トリガーに上記のキューを設定し、**バッチサイズを 1** にして、`ReportBatchItemFailures` を有効にする |
 | IAM ロール | EventBridge から SQS への送信を許可する |
 | IAM ポリシー | WordPress と Lambda によるスケジュールの操作を許可する |
 
@@ -159,7 +159,7 @@ require __DIR__ . '/vendor/autoload.php';
 $scheduler = require __DIR__ . '/eventbridge.php';
 
 $handlers = new HandlerLocator([
-    WpCronMessage::class => [new WpCronMessageHandler()],                                      // WP-Cron
+    WpCronMessage::class => [new WpCronMessageHandler(scheduler: $scheduler)],                   // WP-Cron
     ActionSchedulerMessage::class => [new ActionSchedulerMessageHandler(scheduler: $scheduler)], // Action Scheduler
     CleanupMessage::class => [new CleanupHandler()],                                           // 独自のメッセージ
 ]);
@@ -170,6 +170,11 @@ return new SqsEventHandler(
     serializer: new JsonSerializer(),
 );
 ```
+
+WordPress は、メッセージを登録したサイトとして、そのサイトで有効なプラグインとテーマとともに読み込まれます。1 つのプロセスで WordPress を読み込めるのは 1 回だけなので、次の 2 つが必要です。
+
+- **バッチサイズは 1 にする。** 既定値は 10 です。1 回の起動に複数のサイトのメッセージが含まれると、最初のメッセージと異なるサイトの分は失敗として扱われ、再配信されます。
+- **起動ごとに新しいプロセスで処理する。** Bref では既定の動作です。`BREF_LOOP_MAX` は設定しないでください。
 
 ## 独自のメッセージを予定する
 
@@ -189,5 +194,4 @@ $scheduler->schedule('cleanup', RecurringMessage::cron('0 18 * * *', new Cleanup
 
 - **タイムゾーン**: 時刻は UTC として扱われます。日本時間の 3:00 は、cron 式では `0 18 * * *` と指定します。
 - **間隔**: 分単位です。1 分未満の間隔は 1 分になり、端数は切り上げられます。
-- **重複実行**: 同じ処理が複数回実行される場合があります。処理は冪等になるように実装してください（[詳細](operations.md#処理が重複して実行される)）。
-- **マルチサイト**: 予定を処理するプラグインは、ネットワーク全体またはメインサイトで有効にしてください。Lambda は登録元のサイトに切り替えて処理を実行しますが、読み込まれるのはメインサイトのプラグインです。
+- **重複実行**: WP-Cron と Action Scheduler の予定では防止されます。独自のメッセージは複数回実行される場合があるため、処理を冪等に実装してください（[詳細](operations.md#重複実行の防止)）。

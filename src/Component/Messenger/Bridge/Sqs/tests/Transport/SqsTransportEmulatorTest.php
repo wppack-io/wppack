@@ -43,7 +43,7 @@ final class SqsTransportEmulatorTest extends TestCase
     #[Test]
     public function sentMessageIsReceivedAndDecoded(): void
     {
-        $message = new WpCronMessage('my_hook', ['\u{65e5}\u{672c}\u{8a9e}', 2], 'hourly', 1_800_000_000);
+        $message = new WpCronMessage('my_hook', '\u{65e5}\u{672c}\u{8a9e}', 'hourly', 1_800_000_000);
 
         $envelope = $this->transport()->send(Envelope::wrap($message));
         self::assertNotNull($envelope->last(SentStamp::class));
@@ -59,7 +59,7 @@ final class SqsTransportEmulatorTest extends TestCase
     public function delayedMessageIsNotYetVisible(): void
     {
         $this->transport()->send(Envelope::wrap(
-            new WpCronMessage('later', [], false, 1_800_000_000),
+            new WpCronMessage('later', 'k', false, 1_800_000_000),
             [new DelayStamp(60_000)],
         ));
 
@@ -76,7 +76,7 @@ final class SqsTransportEmulatorTest extends TestCase
         $this->expectException(TransportException::class);
 
         (new SqsTransport($this->client, new JsonSerializer(), $this->queueUrl . '-none'))
-            ->send(Envelope::wrap(new WpCronMessage('x', [], false, 1_800_000_000)));
+            ->send(Envelope::wrap(new WpCronMessage('x', 'k', false, 1_800_000_000)));
     }
 
     private function transport(): SqsTransport

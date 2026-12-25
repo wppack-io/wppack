@@ -16,243 +16,218 @@ namespace WPPack\Component\Scheduler\Bridge\EventBridge\Tests\Handler;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
+use WPPack\Component\Messenger\Attribute\AsMessageHandler;
+use WPPack\Component\Scheduler\Bridge\EventBridge\CronArrayHelper;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Handler\WpCronMessageHandler;
 use WPPack\Component\Scheduler\Message\WpCronMessage;
+use WPPack\Component\Scheduler\Scheduler\SchedulerInterface;
 
 final class WpCronMessageHandlerTest extends TestCase
 {
+    private const HOOK = 'wppack_test_task';
+
     private WpCronMessageHandler $handler;
+
+    /** @var list<array<mixed>> the arguments of each run */
+    private array $runs = [];
 
     protected function setUp(): void
     {
+        _set_cron_array([]);
         $this->handler = new WpCronMessageHandler();
+        add_action(self::HOOK, function (mixed ...$args): void {
+            $this->runs[] = $args;
+        }, 10, 5);
     }
 
-    #[Test]
-    public function invokeCallsDoActionRefArray(): void
+    protected function tearDown(): void
     {
-        $called = false;
-        $receivedArgs = [];
-
-        $callback = static function () use (&$called, &$receivedArgs): void {
-            $called = true;
-            $receivedArgs = \func_get_args();
-        };
-
-        add_action('test_cron_handler_hook', $callback, 10, 2);
-
-        try {
-            $message = new WpCronMessage(
-                hook: 'test_cron_handler_hook',
-                args: ['value1', 'value2'],
-                schedule: false,
-                timestamp: time() + 3600,
-            );
-
-            ($this->handler)($message);
-
-            self::assertTrue($called, 'do_action_ref_array should have called the hook callback');
-            self::assertSame(['value1', 'value2'], $receivedArgs);
-        } finally {
-            remove_action('test_cron_handler_hook', $callback, 10);
-        }
+        remove_all_actions(self::HOOK);
+        _set_cron_array([]);
     }
 
-    #[Test]
-    public function invokeSingleEventRemovesFromCronArray(): void
+    /**
+     * @param array<mixed> $args
+     */
+    private static function single(int $timestamp, array $args = []): WpCronMessage
     {
-        $timestamp = time() + 3600;
-        $key = md5(serialize([]));
+        return new WpCronMessage(self::HOOK, CronArrayHelper::key($args), false, $timestamp);
+    }
 
-        $crons = _get_cron_array();
-        $crons[$timestamp]['single_handler_hook'][$key] = [
-            'schedule' => false,
-            'args' => [],
-        ];
-        _set_cron_array($crons);
-
-        $message = new WpCronMessage(
-            hook: 'single_handler_hook',
-            args: [],
-            schedule: false,
-            timestamp: $timestamp,
+    private static function hourly(int $first, ?int $planned = null): WpCronMessage
+    {
+        return new WpCronMessage(
+            self::HOOK,
+            CronArrayHelper::key([]),
+            'hourly',
+            $first,
+            $planned === null ? '' : gmdate('Y-m-d\TH:i:s\Z', $planned),
+            'the-schedule',
         );
-
-        ($this->handler)($message);
-
-        $crons = _get_cron_array();
-        self::assertFalse(isset($crons[$timestamp]['single_handler_hook'][$key]));
     }
 
-    #[Test]
-    public function invokeRecurringEventUpdatesNextRunTime(): void
+    /**
+     * @return list<int>
+     */
+    private static function times(): array
     {
-        $timestamp = time();
-        $key = md5(serialize([]));
-
-        $crons = _get_cron_array();
-        $crons[$timestamp]['recurring_handler_hook'][$key] = [
-            'schedule' => 'hourly',
-            'args' => [],
-            'interval' => 3600,
-        ];
-        _set_cron_array($crons);
-
-        $message = new WpCronMessage(
-            hook: 'recurring_handler_hook',
-            args: [],
-            schedule: 'hourly',
-            timestamp: $timestamp,
-        );
-
-        ($this->handler)($message);
-
-        $crons = _get_cron_array();
-
-        // Old entry should be removed
-        self::assertFalse(isset($crons[$timestamp]['recurring_handler_hook'][$key]));
-
-        // New entry should exist at a future timestamp
-        $found = false;
-        foreach ($crons as $ts => $hooks) {
-            if (isset($hooks['recurring_handler_hook'][$key])) {
-                self::assertGreaterThan($timestamp, $ts);
-                self::assertSame('hourly', $hooks['recurring_handler_hook'][$key]['schedule']);
-                self::assertSame(3600, $hooks['recurring_handler_hook'][$key]['interval']);
-                $found = true;
-                break;
-            }
-        }
-
-        self::assertTrue($found, 'Recurring event should have a new entry at a future timestamp');
+        return array_keys(array_filter(_get_cron_array(), static fn(array $hooks): bool => isset($hooks[self::HOOK])));
     }
 
     #[Test]
     public function handlerHasAsMessageHandlerAttribute(): void
     {
-        $ref = new \ReflectionClass(WpCronMessageHandler::class);
-        $attributes = $ref->getAttributes(\WPPack\Component\Messenger\Attribute\AsMessageHandler::class);
-
-        self::assertCount(1, $attributes);
+        self::assertCount(1, (new \ReflectionClass(WpCronMessageHandler::class))->getAttributes(AsMessageHandler::class));
     }
 
     #[Test]
-    public function invokeRecurringEventLogsWarningWhenScheduleNotFound(): void
+    public function singleEventRunsOnceWithItsArgumentsHoweverOftenItIsDelivered(): void
     {
-        $logger = $this->createMock(LoggerInterface::class);
-        $logger->expects(self::once())->method('warning')
-            ->with(
-                self::stringContains('not found for hook'),
-                self::callback(static function (array $context): bool {
-                    return $context['schedule'] === 'nonexistent_schedule'
-                        && $context['hook'] === 'unknown_schedule_hook';
-                }),
-            );
+        $at = time();
+        $post = new \WP_Post((object) ['ID' => 7]);
+        CronArrayHelper::addEntry($at, self::HOOK, [$post, 'b'], false, 0);
 
-        $handler = new WpCronMessageHandler($logger);
+        ($this->handler)(self::single($at, [$post, 'b']));
+        ($this->handler)(self::single($at, [$post, 'b']));
 
-        $timestamp = time();
-        $message = new WpCronMessage(
-            hook: 'unknown_schedule_hook',
-            args: [],
-            schedule: 'nonexistent_schedule',
-            timestamp: $timestamp,
-        );
-
-        ($handler)($message);
-
-        // Verify cron array was NOT modified (no new entry, no removal)
-        $crons = _get_cron_array();
-        $key = md5(serialize([]));
-        self::assertFalse(isset($crons[$timestamp]['unknown_schedule_hook'][$key]));
+        self::assertCount(1, $this->runs);
+        self::assertInstanceOf(\WP_Post::class, $this->runs[0][0]);
+        self::assertSame(7, $this->runs[0][0]->ID);
+        self::assertSame('b', $this->runs[0][1]);
+        self::assertSame([], self::times());
     }
 
     #[Test]
-    public function invokeRecurringEventSkipsUpdateWithoutLogger(): void
+    public function eventIsOffTheListWhileItRuns(): void
     {
-        // Handler without logger - should still work, just no warning logged
-        $handler = new WpCronMessageHandler();
+        $at = time();
+        CronArrayHelper::addEntry($at, self::HOOK, [], false, 0);
+        $during = null;
+        add_action(self::HOOK, static function () use (&$during): void {
+            $during = self::times();
+        });
 
-        $timestamp = time();
-        $message = new WpCronMessage(
-            hook: 'no_logger_unknown_schedule_hook',
-            args: [],
-            schedule: 'nonexistent_schedule_no_logger',
-            timestamp: $timestamp,
-        );
+        ($this->handler)(self::single($at));
 
-        // Should not throw
-        ($handler)($message);
-
-        self::assertTrue(true);
+        self::assertSame([], $during);
     }
 
     #[Test]
-    public function invokeRecurringEventHandlesPastNextTimestamp(): void
+    public function unscheduledEventDoesNotRun(): void
     {
-        // Use a timestamp far in the past so nextTimestamp < now
-        $pastTimestamp = time() - 86400; // 24 hours ago
-        $key = md5(serialize([]));
+        ($this->handler)(self::single(time()));
 
-        $crons = _get_cron_array();
-        $crons[$pastTimestamp]['past_recurring_hook'][$key] = [
-            'schedule' => 'hourly',
-            'args' => [],
-            'interval' => 3600,
-        ];
-        _set_cron_array($crons);
+        self::assertSame([], $this->runs);
+    }
 
-        $message = new WpCronMessage(
-            hook: 'past_recurring_hook',
-            args: [],
-            schedule: 'hourly',
-            timestamp: $pastTimestamp,
-        );
-
-        ($this->handler)($message);
-
-        $crons = _get_cron_array();
-
-        // Old entry should be removed
-        self::assertFalse(isset($crons[$pastTimestamp]['past_recurring_hook'][$key]));
-
-        // New entry should exist at a future timestamp (now + interval)
-        $now = time();
-        $found = false;
-        foreach ($crons as $ts => $hooks) {
-            if (isset($hooks['past_recurring_hook'][$key])) {
-                self::assertGreaterThanOrEqual($now, $ts);
-                $found = true;
-                break;
+    #[Test]
+    public function failedEventIsPutBackForTheRetry(): void
+    {
+        $at = time();
+        $failures = 1;
+        add_action(self::HOOK, static function () use (&$failures): void {
+            if ($failures-- > 0) {
+                throw new \RuntimeException('Not now');
             }
-        }
+        }, 5);
 
-        self::assertTrue($found, 'Overdue recurring event should be rescheduled to now + interval');
-    }
+        foreach ([[self::single($at), false], [self::hourly($at, $at), 'hourly']] as [$message, $schedule]) {
+            $failures = 1;
+            $this->runs = [];
+            CronArrayHelper::addEntry($at, self::HOOK, [], $schedule, 3600);
 
-    #[Test]
-    public function recurringEventHasOneEntryHoweverOftenItRuns(): void
-    {
-        // The payload in EventBridge is the same on every run
-        $message = new WpCronMessage(hook: 'repeated_hook', args: ['a'], schedule: 'hourly', timestamp: time() - 7200);
+            try {
+                ($this->handler)($message);
+                self::fail('The exception was swallowed.');
+            } catch (\RuntimeException $e) {
+                self::assertSame('Not now', $e->getMessage());
+            }
+            self::assertSame([$at], self::times());
 
-        for ($i = 0; $i < 3; $i++) {
             ($this->handler)($message);
-            // As if an hour had passed
-            $crons = _get_cron_array();
-            foreach ($crons as $timestamp => $hooks) {
-                if (isset($hooks['repeated_hook'])) {
-                    unset($crons[$timestamp]['repeated_hook']);
-                    $crons[$timestamp - 3600 - $i]['repeated_hook'] = $hooks['repeated_hook'];
-                }
-            }
-            ksort($crons);
-            _set_cron_array(array_filter($crons));
+            self::assertCount(1, $this->runs);
+            self::assertSame($schedule === false ? [] : [$at + 3600], self::times());
+        }
+    }
+
+    #[Test]
+    public function recurringEventGoesOnInItsRhythm(): void
+    {
+        // The payload has the first time on every run
+        $first = time() - 3 * 3600;
+        $planned = $first + 3 * 3600;
+        CronArrayHelper::addEntry($planned, self::HOOK, [], 'hourly', 3600);
+
+        ($this->handler)(self::hourly($first, $planned));
+
+        self::assertCount(1, $this->runs);
+        self::assertSame([$planned + 3600], self::times());
+    }
+
+    #[Test]
+    public function runOfARecurringEventIsMadeOnce(): void
+    {
+        $planned = time();
+        CronArrayHelper::addEntry($planned, self::HOOK, [], 'hourly', 3600);
+
+        ($this->handler)(self::hourly($planned, $planned));
+        ($this->handler)(self::hourly($planned, $planned));
+
+        self::assertCount(1, $this->runs);
+        self::assertSame([$planned + 3600], self::times());
+    }
+
+    #[Test]
+    public function overdueRecurringEventIsNextRunInTheFuture(): void
+    {
+        $planned = time() - 86400 - 60;
+        CronArrayHelper::addEntry($planned, self::HOOK, [], 'hourly', 3600);
+
+        ($this->handler)(self::hourly($planned));
+
+        self::assertCount(1, $this->runs);
+        self::assertSame([$planned + 25 * 3600], self::times());
+    }
+
+    #[Test]
+    public function changesTheHookMakesAreKept(): void
+    {
+        $at = time();
+        CronArrayHelper::addEntry($at, self::HOOK, [], 'hourly', 3600);
+        add_action(self::HOOK, static function () use ($at): void {
+            CronArrayHelper::removeEntry($at + 3600, self::HOOK, []);
+            CronArrayHelper::addEntry($at + 5000, self::HOOK, ['successor'], false, 0);
+
+            throw new \RuntimeException('After it has unscheduled itself');
+        });
+
+        try {
+            ($this->handler)(self::hourly($at, $at));
+        } catch (\RuntimeException) {
         }
 
-        ($this->handler)($message);
+        self::assertSame([$at + 5000], self::times());
+    }
 
-        self::assertCount(1, array_filter(_get_cron_array(), static fn(mixed $hooks): bool => \is_array($hooks) && isset($hooks['repeated_hook'])));
-        wp_unschedule_hook('repeated_hook');
+    #[Test]
+    public function scheduleOfARecurringEventThatIsGoneIsDeleted(): void
+    {
+        $scheduler = $this->createMock(SchedulerInterface::class);
+        $scheduler->expects(self::once())->method('unschedule')->with('the-schedule');
+
+        (new WpCronMessageHandler(scheduler: $scheduler))(self::hourly(time()));
+
+        self::assertSame([], $this->runs);
+    }
+
+    #[Test]
+    public function failureToDeleteAScheduleIsLogged(): void
+    {
+        $scheduler = $this->createStub(SchedulerInterface::class);
+        $scheduler->method('unschedule')->willThrowException(new \RuntimeException('Access denied'));
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('error');
+
+        (new WpCronMessageHandler($logger, $scheduler))(self::hourly(time()));
     }
 }

@@ -61,12 +61,13 @@ To name them differently, implement `ScheduleGroupResolverInterface` and pass it
         "type": "WPPack\\Component\\Scheduler\\Message\\WpCronMessage",
         "stamps": []
     },
-    "body": "{\"hook\":\"my_hook\",\"args\":[\"arg1\"],\"schedule\":\"hourly\",\"timestamp\":1700000000}"
+    "body": "{\"hook\":\"my_hook\",\"key\":\"26547885847c8f1611db48d84c0d9913\",\"schedule\":\"hourly\",\"timestamp\":1700000000,\"scheduledTime\":\"<aws.scheduler.scheduled-time>\",\"scheduleId\":\"wpcron_my_hook_…\"}"
 }
 ```
 
 - On a multisite, `stamps` holds the ID of the site (`MultisiteStamp`).
-- In a message of Action Scheduler, EventBridge fills in `scheduledTime` with the planned time of each run. When it is registered, the value is `<aws.scheduler.scheduled-time>`.
+- A message of WP-Cron does not hold the arguments. `key` is a hash of them, which finds the event that is stored in WordPress when it runs.
+- EventBridge fills in `scheduledTime` with the planned time of each run. When it is registered, the value is `<aws.scheduler.scheduled-time>`.
 
 ## Passing an expression directly
 
@@ -86,7 +87,7 @@ $scheduler->createScheduleRaw(
 |---|---|
 | `pre_schedule_event` | Saves the event in the database and registers it with EventBridge |
 | `pre_reschedule_event` | Updates only the database. EventBridge does the repeating |
-| `pre_unschedule_event`, `pre_clear_scheduled_hook`, `pre_unschedule_hook` | Delete from the database and EventBridge |
+| `pre_unschedule_event`, `pre_clear_scheduled_hook`, `pre_unschedule_hook` | Delete from the database and EventBridge. A recurring event run with `wp cron event run` stays in EventBridge |
 | `pre_get_ready_cron_jobs` | Returns an empty array, so that WordPress runs nothing |
 
 | `ActionSchedulerInterceptor` | What it does |

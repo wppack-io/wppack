@@ -259,4 +259,38 @@ final class CronArrayHelperTest extends TestCase
         self::assertSame('daily', $crons[1700000000]['my_hook'][$key]['schedule']);
         self::assertSame(86400, $crons[1700000000]['my_hook'][$key]['interval']);
     }
+
+    #[Test]
+    public function changeIsMadeAgainToWhatAnotherProcessHasStored(): void
+    {
+        CronArrayHelper::addEntry(1700000000, 'mine', [], false, 0);
+        $calls = 0;
+
+        $isSaved = CronArrayHelper::update(static function (array $crons) use (&$calls): array {
+            if (++$calls === 1) {
+                CronArrayHelper::addEntry(1700000001, 'theirs', [], false, 0);
+            }
+            $crons[1700000002]['added'][CronArrayHelper::key([])] = ['schedule' => false, 'args' => []];
+
+            return $crons;
+        });
+
+        self::assertTrue($isSaved);
+        self::assertSame(2, $calls);
+        self::assertSame([1700000000, 1700000001, 1700000002], array_keys(_get_cron_array()));
+    }
+
+    #[Test]
+    public function whatIsStoredCountsRatherThanTheCopyInMemory(): void
+    {
+        global $wpdb;
+
+        CronArrayHelper::addEntry(1700000000, 'cancelled', [], false, 0);
+        _get_cron_array();
+        $wpdb->update($wpdb->options, ['option_value' => serialize(['version' => 2])], ['option_name' => 'cron']);
+
+        CronArrayHelper::addEntry(1700000001, 'new', [], false, 0);
+
+        self::assertSame([1700000001], array_keys(_get_cron_array()));
+    }
 }

@@ -26,10 +26,10 @@ final class CronMessagesTest extends TestCase
     #[Test]
     public function wpCronMessageOneOffDefaults(): void
     {
-        $msg = new WpCronMessage(hook: 'my_event');
+        $msg = new WpCronMessage(hook: 'my_event', key: 'k');
 
         self::assertSame('my_event', $msg->hook);
-        self::assertSame([], $msg->args);
+        self::assertSame('k', $msg->key);
         self::assertFalse($msg->schedule);
         self::assertSame(0, $msg->timestamp);
     }
@@ -39,14 +39,14 @@ final class CronMessagesTest extends TestCase
     {
         $msg = new WpCronMessage(
             hook: 'daily_cleanup',
-            args: ['param' => 'value'],
+            key: 'k',
             schedule: 'daily',
             timestamp: 1_700_000_000,
         );
 
         self::assertSame('daily', $msg->schedule);
         self::assertSame(1_700_000_000, $msg->timestamp);
-        self::assertSame(['param' => 'value'], $msg->args);
+        self::assertSame('k', $msg->key);
     }
 
     #[Test]

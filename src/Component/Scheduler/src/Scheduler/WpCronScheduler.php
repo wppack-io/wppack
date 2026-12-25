@@ -79,29 +79,9 @@ final class WpCronScheduler implements SchedulerInterface
 
     public function unschedule(string $scheduleId): void
     {
-        // wp_clear_scheduled_hook('hook') with empty \$args only clears
-        // events whose args are also empty — it does an exact
-        // _compare_args() match, not a hook-scoped wipe. Our schedule()
-        // always stores a non-empty \$args (the encoded payload), so we
-        // iterate _get_cron_array() and unset every event for the hook
-        // regardless of args.
-        $crons = _get_cron_array();
-        $dirty = false;
-
-        foreach ($crons as $timestamp => $hooks) {
-            if (!isset($hooks[$scheduleId])) {
-                continue;
-            }
-            unset($crons[$timestamp][$scheduleId]);
-            if ($crons[$timestamp] === []) {
-                unset($crons[$timestamp]);
-            }
-            $dirty = true;
-        }
-
-        if ($dirty) {
-            _set_cron_array($crons);
-        }
+        // Whatever the args, which hold the payload. wp_clear_scheduled_hook()
+        // only finds events with the same ones.
+        wp_unschedule_hook($scheduleId);
     }
 
     public function has(string $scheduleId): bool

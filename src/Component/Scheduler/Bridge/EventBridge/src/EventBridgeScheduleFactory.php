@@ -58,6 +58,15 @@ final class EventBridgeScheduleFactory
     }
 
     /**
+     * The seconds between two runs of a rate() schedule, which counts in
+     * minutes.
+     */
+    public static function rateInSeconds(int $intervalSeconds): int
+    {
+        return max(1, (int) ceil($intervalSeconds / 60)) * 60;
+    }
+
+    /**
      * When a rate() schedule is to begin, for the runs to fall on the times
      * WordPress planned: the first run, or the next one if that has passed.
      */

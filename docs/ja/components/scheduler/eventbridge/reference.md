@@ -61,12 +61,13 @@
         "type": "WPPack\\Component\\Scheduler\\Message\\WpCronMessage",
         "stamps": []
     },
-    "body": "{\"hook\":\"my_hook\",\"args\":[\"arg1\"],\"schedule\":\"hourly\",\"timestamp\":1700000000}"
+    "body": "{\"hook\":\"my_hook\",\"key\":\"26547885847c8f1611db48d84c0d9913\",\"schedule\":\"hourly\",\"timestamp\":1700000000,\"scheduledTime\":\"<aws.scheduler.scheduled-time>\",\"scheduleId\":\"wpcron_my_hook_…\"}"
 }
 ```
 
 - マルチサイトでは、`stamps` にサイトの ID が含まれます（`MultisiteStamp`）。
-- Action Scheduler のメッセージの `scheduledTime` には、EventBridge が実行ごとの予定時刻を設定します。登録時の値は `<aws.scheduler.scheduled-time>` です。
+- WP-Cron のメッセージに引数は含まれません。`key` は引数のハッシュで、実行時に WordPress に保存されている予定を特定するために使用します。
+- `scheduledTime` には、EventBridge が実行ごとの予定時刻を設定します。登録時の値は `<aws.scheduler.scheduled-time>` です。
 
 ## 式を直接指定する
 
@@ -86,7 +87,7 @@ $scheduler->createScheduleRaw(
 |---|---|
 | `pre_schedule_event` | DB に保存し、EventBridge に登録する |
 | `pre_reschedule_event` | DB のみを更新する。繰り返しは EventBridge が行う |
-| `pre_unschedule_event`、`pre_clear_scheduled_hook`、`pre_unschedule_hook` | DB と EventBridge から削除する |
+| `pre_unschedule_event`、`pre_clear_scheduled_hook`、`pre_unschedule_hook` | DB と EventBridge から削除する。`wp cron event run` で実行した繰り返しの予定は、EventBridge に残す |
 | `pre_get_ready_cron_jobs` | 空の配列を返し、WordPress による実行を停止する |
 
 | `ActionSchedulerInterceptor` | 動作 |

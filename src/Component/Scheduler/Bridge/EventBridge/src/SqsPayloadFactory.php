@@ -98,9 +98,11 @@ final class SqsPayloadFactory
         return $this->create(
             new WpCronMessage(
                 hook: $hook,
-                args: $args,
+                key: CronArrayHelper::key($args),
                 schedule: $schedule,
                 timestamp: $timestamp,
+                scheduledTime: self::SCHEDULED_TIME,
+                scheduleId: (new ScheduleIdGenerator())->forWpCronEvent($hook, $args, $schedule, $timestamp),
             ),
             $stamps,
         );
