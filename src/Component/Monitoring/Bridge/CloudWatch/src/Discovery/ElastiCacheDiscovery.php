@@ -16,6 +16,7 @@ namespace WPPack\Component\Monitoring\Bridge\CloudWatch\Discovery;
 use WPPack\Component\Dsn\Dsn;
 use WPPack\Component\Dsn\Exception\InvalidDsnException;
 use WPPack\Component\Monitoring\Bridge\CloudWatch\AwsProviderSettings;
+use WPPack\Component\Monitoring\Bridge\CloudWatch\ServiceSetting;
 use WPPack\Component\Monitoring\MetricDefinition;
 use WPPack\Component\Monitoring\MonitoringProvider;
 use WPPack\Component\Monitoring\MonitoringProviderInterface;
@@ -105,7 +106,7 @@ final class ElastiCacheDiscovery implements MonitoringProviderInterface
      */
     private function parseElastiCacheEndpoint(): ?array
     {
-        $dsnString = \defined('CACHE_DSN') ? (string) \constant('CACHE_DSN') : ($_ENV['CACHE_DSN'] ?? '');
+        $dsnString = ServiceSetting::get('CACHE_DSN');
 
         if ($dsnString === '') {
             return null;

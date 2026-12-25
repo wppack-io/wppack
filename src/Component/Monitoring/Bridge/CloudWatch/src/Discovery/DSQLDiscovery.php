@@ -16,6 +16,7 @@ namespace WPPack\Component\Monitoring\Bridge\CloudWatch\Discovery;
 use WPPack\Component\Dsn\Dsn;
 use WPPack\Component\Dsn\Exception\InvalidDsnException;
 use WPPack\Component\Monitoring\Bridge\CloudWatch\AwsProviderSettings;
+use WPPack\Component\Monitoring\Bridge\CloudWatch\ServiceSetting;
 use WPPack\Component\Monitoring\MetricDefinition;
 use WPPack\Component\Monitoring\MonitoringProvider;
 use WPPack\Component\Monitoring\MonitoringProviderInterface;
@@ -59,9 +60,9 @@ class DSQLDiscovery implements MonitoringProviderInterface
     private function parseEndpoint(): ?array
     {
         // Check DATABASE_DSN first (dsql:// scheme)
-        if (\defined('DATABASE_DSN')) {
-            $dsnString = (string) \constant('DATABASE_DSN');
+        $dsnString = ServiceSetting::get('DATABASE_DSN');
 
+        if ($dsnString !== '') {
             try {
                 $dsn = Dsn::fromString($dsnString);
             } catch (InvalidDsnException) {

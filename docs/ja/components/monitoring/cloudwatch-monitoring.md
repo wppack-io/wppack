@@ -96,8 +96,8 @@ CloudFront のディメンション `Region` は常に `Global` で、メトリ�
 | クラス（`Discovery\`） | プロバイダ ID | 検出元 |
 |----------------------|--------------|--------|
 | `RdsDiscovery` | `rds` | 定数 `DB_HOST` が `.rds.amazonaws.com` のホスト。`.cluster-` を含めば Aurora |
-| `DSQLDiscovery` | `dsql` | 定数 `DATABASE_DSN`（`dsql://`）または `DB_HOST` が `{id}.dsql.{region}.on.aws` |
-| `ElastiCacheDiscovery` | `redis` | `CACHE_DSN`（定数または `$_ENV`）のホストが `.cache.amazonaws.com` を含む |
+| `DSQLDiscovery` | `dsql` | `DATABASE_DSN`（`dsql://`。定数または環境変数）または定数 `DB_HOST` が `{id}.dsql.{region}.on.aws` |
+| `ElastiCacheDiscovery` | `redis` | `CACHE_DSN`（定数または環境変数）のホストが `.cache.amazonaws.com` を含む |
 | `DynamoDbDiscovery` | `dynamodb` | `CACHE_DSN` が `dynamodb://{region}/{table}`（テーブル名の省略時は `cache`） |
 | `SesDiscovery` | `ses` | `MAILER_DSN`（定数または `$_ENV`）のスキームが `ses` または `ses+*` |
 | `S3Discovery` | `s3` | S3StoragePlugin の設定。なければ `S3_BUCKET` / `WPPACK_S3_BUCKET` と `S3_REGION` / `WPPACK_S3_REGION`（定数または `$_ENV`） |

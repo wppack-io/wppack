@@ -97,7 +97,7 @@ The classes of `wppack/cloudwatch-monitoring` (`WPPack\Component\Monitoring\Brid
 | `SesDiscovery` | `MAILER_DSN` | Detects SES from the `ses` / `ses+*` schemes |
 | `S3Discovery` | Storage settings | Detects the bucket name and region from the settings of S3StoragePlugin; without them, from `S3_BUCKET` / `WPPACK_S3_BUCKET` and `S3_REGION` / `WPPACK_S3_REGION` as constants or environment variables |
 
-`DB_HOST` and `DATABASE_DSN` are read from constants, and `CACHE_DSN` and `MAILER_DSN` from constants or `$_ENV`. A DSN saved on the settings page of the cache or mail plugin is not used for detection.
+`DB_HOST` is read from the constant, and `DATABASE_DSN`, `CACHE_DSN` and `MAILER_DSN` from constants or environment variables. A DSN saved on the settings page of the cache or mail plugin is not used for detection.
 
 The region is determined as follows. If you get no metrics, add a provider with the correct region from a template:
 

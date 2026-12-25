@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Component\Monitoring\Bridge\CloudWatch\Discovery;
 
 use WPPack\Component\Monitoring\Bridge\CloudWatch\AwsProviderSettings;
+use WPPack\Component\Monitoring\Bridge\CloudWatch\ServiceSetting;
 use WPPack\Component\Monitoring\MetricDefinition;
 use WPPack\Component\Monitoring\MonitoringProvider;
 use WPPack\Component\Monitoring\MonitoringProviderInterface;
@@ -123,27 +124,11 @@ final class S3Discovery implements MonitoringProviderInterface
 
     private function resolveLegacyBucket(): string
     {
-        if (\defined('S3_BUCKET') && \constant('S3_BUCKET') !== '') {
-            return (string) \constant('S3_BUCKET');
-        }
-
-        if (\defined('WPPACK_S3_BUCKET') && \constant('WPPACK_S3_BUCKET') !== '') {
-            return (string) \constant('WPPACK_S3_BUCKET');
-        }
-
-        return $_ENV['S3_BUCKET'] ?? $_ENV['WPPACK_S3_BUCKET'] ?? '';
+        return ServiceSetting::get('S3_BUCKET', 'WPPACK_S3_BUCKET');
     }
 
     private function resolveLegacyRegion(): string
     {
-        if (\defined('S3_REGION') && \constant('S3_REGION') !== '') {
-            return (string) \constant('S3_REGION');
-        }
-
-        if (\defined('WPPACK_S3_REGION') && \constant('WPPACK_S3_REGION') !== '') {
-            return (string) \constant('WPPACK_S3_REGION');
-        }
-
-        return $_ENV['S3_REGION'] ?? $_ENV['WPPACK_S3_REGION'] ?? $_ENV['AWS_DEFAULT_REGION'] ?? 'us-east-1';
+        return ServiceSetting::get('S3_REGION', 'WPPACK_S3_REGION', 'AWS_DEFAULT_REGION') ?: 'us-east-1';
     }
 }

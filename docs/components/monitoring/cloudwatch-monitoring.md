@@ -96,8 +96,8 @@ The `Region` dimension of CloudFront is always `Global`, and AWS keeps its metri
 | Class (`Discovery\`) | Provider ID | Source |
 |----------------------|--------------|--------|
 | `RdsDiscovery` | `rds` | The `DB_HOST` constant is a `.rds.amazonaws.com` host. Aurora if it contains `.cluster-` |
-| `DSQLDiscovery` | `dsql` | The `DATABASE_DSN` (`dsql://`) or `DB_HOST` constant is `{id}.dsql.{region}.on.aws` |
-| `ElastiCacheDiscovery` | `redis` | The host of `CACHE_DSN` (constant or `$_ENV`) contains `.cache.amazonaws.com` |
+| `DSQLDiscovery` | `dsql` | `DATABASE_DSN` (`dsql://`, constant or environment variable) or the `DB_HOST` constant is `{id}.dsql.{region}.on.aws` |
+| `ElastiCacheDiscovery` | `redis` | The host of `CACHE_DSN` (constant or environment variable) contains `.cache.amazonaws.com` |
 | `DynamoDbDiscovery` | `dynamodb` | `CACHE_DSN` is `dynamodb://{region}/{table}` (the table name defaults to `cache`) |
 | `SesDiscovery` | `ses` | The scheme of `MAILER_DSN` (constant or `$_ENV`) is `ses` or `ses+*` |
 | `S3Discovery` | `s3` | Configuration of S3StoragePlugin, otherwise `S3_BUCKET` / `WPPACK_S3_BUCKET` and `S3_REGION` / `WPPACK_S3_REGION` (constant or `$_ENV`) |

@@ -38,4 +38,28 @@ final class RdsDiscoveryTest extends TestCase
 
         self::assertInstanceOf(\WPPack\Component\Monitoring\MonitoringProviderInterface::class, $discovery);
     }
+
+    #[Test]
+    public function findsTheClusterOfDatabaseDsn(): void
+    {
+        if (\defined('DATABASE_DSN')) {
+            self::markTestSkipped('DATABASE_DSN already defined by bootstrap; cannot override in-process.');
+        }
+
+        $previous = $_ENV['DATABASE_DSN'] ?? null;
+        $_ENV['DATABASE_DSN'] = 'postgresql://u:p@site.cluster-abc123.ap-northeast-1.rds.amazonaws.com:5432/db';
+        try {
+            $providers = (new RdsDiscovery())->getProviders();
+        } finally {
+            if ($previous === null) {
+                unset($_ENV['DATABASE_DSN']);
+            } else {
+                $_ENV['DATABASE_DSN'] = $previous;
+            }
+        }
+
+        self::assertCount(1, $providers);
+        self::assertSame('ap-northeast-1', $providers[0]->settings->region);
+        self::assertSame(['DBClusterIdentifier' => 'site'], $providers[0]->metrics[0]->dimensions);
+    }
 }

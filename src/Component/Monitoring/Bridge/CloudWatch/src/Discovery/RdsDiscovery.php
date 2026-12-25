@@ -16,6 +16,7 @@ namespace WPPack\Component\Monitoring\Bridge\CloudWatch\Discovery;
 use WPPack\Component\Dsn\Dsn;
 use WPPack\Component\Dsn\Exception\InvalidDsnException;
 use WPPack\Component\Monitoring\Bridge\CloudWatch\AwsProviderSettings;
+use WPPack\Component\Monitoring\Bridge\CloudWatch\ServiceSetting;
 use WPPack\Component\Monitoring\MetricDefinition;
 use WPPack\Component\Monitoring\MonitoringProvider;
 use WPPack\Component\Monitoring\MonitoringProviderInterface;
@@ -68,11 +69,7 @@ final class RdsDiscovery implements MonitoringProviderInterface
      */
     private function parseEndpoint(): ?array
     {
-        if (!\defined('DB_HOST')) {
-            return null;
-        }
-
-        $host = (string) \constant('DB_HOST');
+        $host = $this->databaseDsn()?->getHost() ?? (\defined('DB_HOST') ? (string) \constant('DB_HOST') : '');
 
         // Strip port suffix (e.g., ":3306")
         if (str_contains($host, ':')) {
@@ -111,20 +108,16 @@ final class RdsDiscovery implements MonitoringProviderInterface
      */
     private function detectEngine(): string
     {
-        if (\defined('DATABASE_DSN')) {
-            try {
-                $dsn = Dsn::fromString((string) \constant('DATABASE_DSN'));
-                $scheme = $dsn->getScheme();
+        return \in_array($this->databaseDsn()?->getScheme(), ['pgsql', 'postgres', 'postgresql', 'pgsql+dataapi'], true) ? 'postgres' : 'mysql';
+    }
 
-                if ($scheme === 'pgsql' || $scheme === 'pgsql+dataapi') {
-                    return 'postgres';
-                }
-            } catch (InvalidDsnException) {
-                // fall through to mysql default
-            }
+    private function databaseDsn(): ?Dsn
+    {
+        try {
+            return Dsn::fromString(ServiceSetting::get('DATABASE_DSN'));
+        } catch (InvalidDsnException) {
+            return null;
         }
-
-        return 'mysql';
     }
 
     /**

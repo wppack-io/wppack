@@ -97,7 +97,7 @@ composer require wppack/monitoring-plugin wppack/cloudwatch-monitoring wppack/cl
 | `SesDiscovery` | `MAILER_DSN` | `ses` / `ses+*` スキームから SES を検出 |
 | `S3Discovery` | Storage 設定 | S3StoragePlugin の設定からバケット名・リージョンを検出。なければ定数・環境変数の `S3_BUCKET` / `WPPACK_S3_BUCKET` と `S3_REGION` / `WPPACK_S3_REGION` |
 
-`DB_HOST` と `DATABASE_DSN` は定数、`CACHE_DSN` と `MAILER_DSN` は定数または `$_ENV` から読みます。キャッシュとメールの設定画面で保存した DSN は検出に使いません。
+`DB_HOST` は定数、`DATABASE_DSN`、`CACHE_DSN`、`MAILER_DSN` は定数または環境変数から読みます。キャッシュとメールの設定画面で保存した DSN は検出に使いません。
 
 リージョンは次のように決まります。メトリクスが取れないときは、テンプレートから正しいリージョンのプロバイダを追加してください:
 

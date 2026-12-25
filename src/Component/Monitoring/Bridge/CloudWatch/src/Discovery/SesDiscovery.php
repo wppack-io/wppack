@@ -16,6 +16,7 @@ namespace WPPack\Component\Monitoring\Bridge\CloudWatch\Discovery;
 use WPPack\Component\Dsn\Dsn;
 use WPPack\Component\Dsn\Exception\InvalidDsnException;
 use WPPack\Component\Monitoring\Bridge\CloudWatch\AwsProviderSettings;
+use WPPack\Component\Monitoring\Bridge\CloudWatch\ServiceSetting;
 use WPPack\Component\Monitoring\MetricDefinition;
 use WPPack\Component\Monitoring\MonitoringProvider;
 use WPPack\Component\Monitoring\MonitoringProviderInterface;
@@ -109,11 +110,7 @@ final class SesDiscovery implements MonitoringProviderInterface
 
     private function resolveMailerDsn(): string
     {
-        if (\defined('MAILER_DSN')) {
-            return (string) \constant('MAILER_DSN');
-        }
-
-        return $_ENV['MAILER_DSN'] ?? '';
+        return ServiceSetting::get('MAILER_DSN');
     }
 
     /**
@@ -136,6 +133,6 @@ final class SesDiscovery implements MonitoringProviderInterface
             return $matches[1];
         }
 
-        return $_ENV['AWS_DEFAULT_REGION'] ?? 'us-east-1';
+        return ServiceSetting::get('AWS_DEFAULT_REGION') ?: 'us-east-1';
     }
 }
