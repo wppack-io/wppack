@@ -90,7 +90,8 @@ final class SqliteShowTranslator
         CASE WHEN p.pk = 1 AND m.sql LIKE '%%AUTOINCREMENT%%' THEN 'auto_increment'
         WHEN EXISTS (SELECT 1 FROM sqlite_master t WHERE t.type = 'trigger' AND t.name = '__' || m.name || '_' || p.name || '_on_update__') THEN 'on update CURRENT_TIMESTAMP'
         ELSE '' END AS "Extra",
-        'select,insert,update,references' AS "Privileges", '' AS "Comment", p.cid + 1 AS ordinal
+        'select,insert,update,references' AS "Privileges",
+        COALESCE((SELECT k.mysql_type FROM _mysql_data_types_cache k WHERE k."table" = '#comment' AND k.column_or_index = m.name || char(10) || p.name), '') AS "Comment", p.cid + 1 AS ordinal
         FROM sqlite_master m JOIN pragma_table_info(m.name) p
         LEFT JOIN _mysql_data_types_cache c ON c."table" = m.name AND c.column_or_index = p.name
         WHERE m.type = 'table' AND %2$s
@@ -118,17 +119,29 @@ final class SqliteShowTranslator
 
     private const TABLE_STATUS = <<<'SQL'
         SELECT m.name AS "Name", 'InnoDB' AS "Engine", 10 AS "Version", 'Dynamic' AS "Row_format", 0 AS "Rows", 0 AS "Avg_row_length",
-        0 AS "Data_length", 0 AS "Max_data_length", 0 AS "Index_length", 0 AS "Data_free", NULL AS "Auto_increment",
-        NULL AS "Create_time", NULL AS "Update_time", NULL AS "Check_time", 'utf8mb4_unicode_ci' AS "Collation",
-        NULL AS "Checksum", '' AS "Create_options", '' AS "Comment"
+        0 AS "Data_length", 0 AS "Max_data_length", 0 AS "Index_length", 0 AS "Data_free", _WPPACK_NEXT_ID(m.name, m.sql) AS "Auto_increment",
+        (SELECT k.mysql_type FROM _mysql_data_types_cache k WHERE k."table" = '#created' AND k.column_or_index = m.name || char(10)) AS "Create_time", NULL AS "Update_time", NULL AS "Check_time", 'utf8mb4_unicode_ci' AS "Collation",
+        NULL AS "Checksum", '' AS "Create_options",
+        COALESCE((SELECT k.mysql_type FROM _mysql_data_types_cache k WHERE k."table" = '#comment' AND k.column_or_index = m.name || char(10)), '') AS "Comment"
         FROM sqlite_master m WHERE m.type = 'table' AND %s
         SQL;
 
-    /** Foreign keys, named as MySQL names those it is not given a name for. */
+    private const CHECKS = <<<'SQL'
+        SELECT m.name AS table_name, f.value ->> '$.name' AS name, f.value ->> '$.clause' AS clause
+        FROM sqlite_master m JOIN json_each(_WPPACK_CONSTRAINTS(m.sql)) f WHERE m.type = 'table' AND f.value ->> '$.type' = 'CHECK' AND %s
+        SQL;
+
+    /** Those that a table may be said to have: ID, whether it is the default, sort length, padding. */
+    private const COLLATIONS = "(VALUES ('utf8mb4_0900_ai_ci', 255, 'Yes', 0, 'NO PAD'), ('utf8mb4_bin', 46, '', 1, 'PAD SPACE'), ('utf8mb4_general_ci', 45, '', 1, 'PAD SPACE'), "
+        . "('utf8mb4_unicode_520_ci', 246, '', 8, 'PAD SPACE'), ('utf8mb4_unicode_ci', 224, '', 8, 'PAD SPACE'))";
+
+    /** Foreign keys. */
     private const FOREIGN_KEYS = <<<'SQL'
-        SELECT m.name AS table_name, m.name || '_ibfk_' || (f.id + 1) AS name, f.seq + 1 AS position, f."from" AS column_name,
-        f."table" AS referenced_table, f."to" AS referenced_column, f.on_update, f.on_delete
-        FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND %s
+        SELECT m.name AS table_name, f.value ->> '$.name' AS name, c.key + 1 AS position, c.value AS column_name,
+        f.value ->> '$.table' AS referenced_table, json_extract(f.value, '$.referenced[' || c.key || ']') AS referenced_column,
+        f.value ->> '$.on_update' AS on_update, f.value ->> '$.on_delete' AS on_delete
+        FROM sqlite_master m JOIN json_each(_WPPACK_CONSTRAINTS(m.sql)) f JOIN json_each(f.value, '$.columns') c
+        WHERE m.type = 'table' AND f.value ->> '$.type' = 'FOREIGN KEY' AND %s
         SQL;
 
     /** Views of MySQL's information_schema, by the columns plugins ask for. */
@@ -183,6 +196,20 @@ final class SqliteShowTranslator
         'ENGINES' => [
             'ENGINE' => "'InnoDB'", 'SUPPORT' => "'DEFAULT'", 'COMMENT' => "''", 'TRANSACTIONS' => "'YES'", 'XA' => "'NO'", 'SAVEPOINTS' => "'YES'",
         ],
+        'SCHEMATA' => [
+            'CATALOG_NAME' => "'def'", 'SCHEMA_NAME' => 'column1', 'DEFAULT_CHARACTER_SET_NAME' => "'utf8mb4'", 'DEFAULT_COLLATION_NAME' => "'utf8mb4_unicode_ci'",
+            'SQL_PATH' => 'NULL', 'DEFAULT_ENCRYPTION' => "'NO'",
+        ],
+        'CHARACTER_SETS' => [
+            'CHARACTER_SET_NAME' => "'utf8mb4'", 'DEFAULT_COLLATE_NAME' => "'utf8mb4_unicode_ci'", 'DESCRIPTION' => "'UTF-8 Unicode'", 'MAXLEN' => '4',
+        ],
+        'COLLATIONS' => [
+            'COLLATION_NAME' => 'column1', 'CHARACTER_SET_NAME' => "'utf8mb4'", 'ID' => 'column2', 'IS_DEFAULT' => 'column3', 'IS_COMPILED' => "'Yes'",
+            'SORTLEN' => 'column4', 'PAD_ATTRIBUTE' => 'column5',
+        ],
+        'CHECK_CONSTRAINTS' => [
+            'CONSTRAINT_CATALOG' => "'def'", 'CONSTRAINT_SCHEMA' => "'main'", 'CONSTRAINT_NAME' => 'name', 'CHECK_CLAUSE' => 'clause',
+        ],
         'COLLATION_CHARACTER_SET_APPLICABILITY' => ['COLLATION_NAME' => 'column1', 'CHARACTER_SET_NAME' => "'utf8mb4'"],
         'PROCESSLIST' => [
             'ID' => 'CONNECTION_ID()', 'USER' => "'root'", 'HOST' => "'localhost'", 'DB' => "'main'", 'COMMAND' => "'Query'",
@@ -217,12 +244,13 @@ final class SqliteShowTranslator
             'COLUMNS' => '(' . \sprintf(self::COLUMNS, self::TYPE, self::OWN_TABLES) . ')',
             'STATISTICS' => '(' . \sprintf(self::INDEXES, self::OWN_TABLES) . ')',
             'KEY_COLUMN_USAGE' => '(' . $constraints . ')',
-            'TABLE_CONSTRAINTS' => '(SELECT DISTINCT table_name, name, type FROM (' . $constraints . '))',
+            'TABLE_CONSTRAINTS' => '(SELECT DISTINCT table_name, name, type FROM (' . $constraints . ') UNION ALL SELECT table_name, name, \'CHECK\' FROM (' . \sprintf(self::CHECKS, self::OWN_TABLES) . '))',
             'REFERENTIAL_CONSTRAINTS' => '(SELECT DISTINCT table_name, name, referenced_table, on_update, on_delete FROM (' . \sprintf(self::FOREIGN_KEYS, self::OWN_TABLES) . '))',
             'VIEWS' => "sqlite_master m WHERE m.type = 'view'",
-            'ENGINES' => '(SELECT 1)',
-            // The collations that tables are said to have.
-            'COLLATION_CHARACTER_SET_APPLICABILITY' => "(VALUES ('utf8mb4_unicode_ci'), ('utf8mb4_unicode_520_ci'), ('utf8mb4_general_ci'), ('utf8mb4_0900_ai_ci'), ('utf8mb4_bin'))",
+            'ENGINES', 'CHARACTER_SETS' => '(SELECT 1)',
+            'SCHEMATA' => "(VALUES ('information_schema'), ('main'))",
+            'COLLATIONS', 'COLLATION_CHARACTER_SET_APPLICABILITY' => self::COLLATIONS,
+            'CHECK_CONSTRAINTS' => '(' . \sprintf(self::CHECKS, self::OWN_TABLES) . ')',
             // This connection.
             'PROCESSLIST' => '(SELECT 1)',
             'USER_PRIVILEGES' => "(VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('CREATE'), ('DROP'), ('INDEX'), ('ALTER'), ('CREATE TEMPORARY TABLES'), ('LOCK TABLES'), ('CREATE VIEW'), ('SHOW VIEW'), ('TRIGGER'))",
@@ -314,13 +342,20 @@ final class SqliteShowTranslator
             return [$this->filter($sql, $query, ['Variable_name', 'Value'], $m[1] ?? '', 'Variable_name')];
         }
 
+        if (preg_match('/^SHOW\s+COLLATION(?:\s+((?:LIKE|WHERE)\b.+))?$/is', $sql, $m)) {
+            $names = ['Collation', 'Charset', 'Id', 'Default', 'Compiled', 'Sortlen', 'Pad_attribute'];
+            $query = 'SELECT column1 AS "Collation", \'utf8mb4\' AS "Charset", column2 AS "Id", column3 AS "Default", \'Yes\' AS "Compiled", column4 AS "Sortlen", column5 AS "Pad_attribute" FROM ' . self::COLLATIONS;
+
+            return [$this->filter($sql, $query, $names, $m[1] ?? '', 'Collation')];
+        }
+
+        if (preg_match('/^SHOW\s+(?:DATABASES|SCHEMAS)(?:\s+((?:LIKE|WHERE)\b.+))?$/is', $sql, $m)) {
+            return [$this->filter($sql, "SELECT column1 AS \"Database\" FROM (VALUES ('information_schema'), ('main'))", ['Database'], $m[1] ?? '', 'Database')];
+        }
+
         return match (true) {
             preg_match('/^SHOW\s+(?:CHARACTER\s+SET|CHARSET)\b/i', $sql) === 1
                 => ["SELECT 'utf8mb4' AS \"Charset\", 'UTF-8 Unicode' AS \"Description\", 'utf8mb4_unicode_ci' AS \"Default collation\", 4 AS \"Maxlen\""],
-            preg_match('/^SHOW\s+COLLATION\b/i', $sql) === 1
-                => ["SELECT 'utf8mb4_unicode_ci' AS \"Collation\", 'utf8mb4' AS \"Charset\" WHERE 0"],
-            preg_match('/^SHOW\s+(?:DATABASES|SCHEMAS)\b/i', $sql) === 1
-                => ["SELECT 'main' AS \"Database\""],
             preg_match('/^SHOW\s+GRANTS\b/i', $sql) === 1
                 => ["SELECT 'GRANT ALL PRIVILEGES ON *.* TO ''root''@''localhost''' AS \"Grants for root@localhost\""],
             preg_match('/^SHOW\s+CREATE\s+(?:PROCEDURE|FUNCTION)\b/i', $sql) === 1
@@ -440,18 +475,27 @@ final class SqliteShowTranslator
                 || CASE WHEN "Default" IS NULL THEN CASE WHEN "Null" = 'YES' THEN ' DEFAULT NULL' ELSE '' END
                 WHEN upper("Default") IN ('CURRENT_TIMESTAMP', 'CURRENT_TIMESTAMP()', 'NOW()') THEN ' DEFAULT CURRENT_TIMESTAMP'
                 ELSE ' DEFAULT ''' || replace("Default", '''', '''''') || '''' END
-                || CASE WHEN "Extra" = 'auto_increment' THEN ' AUTO_INCREMENT' WHEN "Extra" <> '' THEN ' ' || "Extra" ELSE '' END AS line
+                || CASE WHEN "Extra" = 'auto_increment' THEN ' AUTO_INCREMENT' WHEN "Extra" <> '' THEN ' ' || "Extra" ELSE '' END
+                || CASE WHEN "Comment" <> '' THEN ' COMMENT ''' || replace("Comment", '''', '''''') || '''' ELSE '' END AS line
                 FROM (%1$s)
                 UNION ALL
                 SELECT "Table", CASE WHEN "Key_name" = 'PRIMARY' THEN 2 ELSE 3 END, 0, "Key_name",
                 CASE WHEN "Key_name" = 'PRIMARY' THEN 'PRIMARY KEY' WHEN min("Non_unique") = 0 THEN 'UNIQUE KEY `' || "Key_name" || '`' ELSE 'KEY `' || "Key_name" || '`' END
                 || ' (' || group_concat('`' || "Column_name" || '`' || COALESCE('(' || "Sub_part" || ')', ''), ',') || ')'
                 FROM (SELECT * FROM (%2$s) ORDER BY "Seq_in_index") GROUP BY "Table", "Key_name"
+                UNION ALL
+                SELECT table_name, 4, 0, name, 'CONSTRAINT `' || name || '` FOREIGN KEY (' || group_concat('`' || column_name || '`', ', ') || ') REFERENCES `' || referenced_table || '` ('
+                || group_concat('`' || referenced_column || '`', ', ') || ')' || CASE WHEN on_delete <> 'NO ACTION' THEN ' ON DELETE ' || on_delete ELSE '' END || CASE WHEN on_update <> 'NO ACTION' THEN ' ON UPDATE ' || on_update ELSE '' END
+                FROM (%3$s) GROUP BY table_name, name
+                UNION ALL
+                SELECT table_name, 5, 0, name, 'CONSTRAINT `' || name || '` CHECK (' || clause || ')' FROM (%4$s)
                 ORDER BY part, position, name
                 ) GROUP BY "Table"
                 SQL,
             \sprintf(self::COLUMNS, self::TYPE, $where),
             \sprintf(self::INDEXES, $where),
+            \sprintf(self::FOREIGN_KEYS, $where),
+            \sprintf(self::CHECKS, $where),
         );
     }
 

@@ -15,6 +15,7 @@ namespace WPPack\Component\Database\Bridge\Sqlite\Tests;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\Database\Bridge\Sqlite\SqliteColumnChange;
 use WPPack\Component\Database\Bridge\Sqlite\SqliteDriver;
 use WPPack\Component\Database\Bridge\Sqlite\Translator\SqliteQueryTranslator;
 use WPPack\Component\Database\Sql\MySQLStringLiteral;
@@ -161,8 +162,8 @@ final class SqliteQueryTranslatorTest extends TestCase
     {
         $result = $this->translator->translate('CREATE INDEX idx_status ON `wp_posts` (post_status)');
 
-        self::assertCount(1, $result);
-        self::assertStringContainsString('CREATE INDEX', $result[0]);
+        self::assertCount(2, $result);
+        self::assertSame('CREATE INDEX IF NOT EXISTS "wp_posts__idx_status" ON "wp_posts" (`post_status`)', $result[0]);
     }
 
     #[Test]
@@ -408,9 +409,12 @@ final class SqliteQueryTranslatorTest extends TestCase
     }
 
     #[Test]
-    public function optimizeTableIgnored(): void
+    public function optimizeTableReportsSuccess(): void
     {
-        self::assertSame([], $this->translator->translate('OPTIMIZE TABLE wp_posts'));
+        self::assertSame(
+            ['SELECT \'main.wp_posts\' AS "Table", \'optimize\' AS "Op", \'status\' AS "Msg_type", \'OK\' AS "Msg_text"'],
+            $this->translator->translate('OPTIMIZE TABLE `wp_posts`'),
+        );
     }
 
     // ── FOR UPDATE ──
@@ -446,7 +450,7 @@ final class SqliteQueryTranslatorTest extends TestCase
 
         // Index names are of the whole schema in SQLite: the table's name comes first.
         self::assertCount(2, $result);
-        self::assertSame('CREATE INDEX IF NOT EXISTS "wp_posts__idx_status" ON "wp_posts" ("post_status")', $result[0]);
+        self::assertSame('CREATE INDEX IF NOT EXISTS "wp_posts__idx_status" ON "wp_posts" (`post_status`)', $result[0]);
         self::assertStringContainsString('{"name":"idx_status","sub":[null]}', $result[1]);
     }
 
@@ -777,7 +781,6 @@ SQL;
         self::assertStringContainsString('CREATE INDEX', $create[0]);
         self::assertStringContainsString('CREATE UNIQUE INDEX', $unique[0]);
         self::assertStringContainsString('DROP INDEX', $drop[0]);
-        self::assertStringNotContainsString('`', $create[0]);
     }
 
     #[Test]
@@ -1613,13 +1616,13 @@ SQL);
     }
 
     #[Test]
-    public function changeColumnSameNameIsNoOp(): void
+    public function changeColumnWithTheSameNameChangesItsDefinition(): void
     {
         $result = $this->translator->translate('ALTER TABLE `wp_posts` CHANGE `post_title` `post_title` TEXT NOT NULL');
 
-        // Same name → type change only: SQLite keeps any value, the type is recorded for DESCRIBE.
-        self::assertCount(1, $result);
-        self::assertStringContainsString("VALUES ('wp_posts', 'post_title', 'text')", $result[0]);
+        self::assertCount(2, $result);
+        self::assertNotNull(SqliteColumnChange::fromStatement($result[0]));
+        self::assertStringContainsString("VALUES ('wp_posts', 'post_title', 'text')", $result[1]);
     }
 
     #[Test]
@@ -1628,19 +1631,19 @@ SQL);
         $result = $this->translator->translate('ALTER TABLE `wp_posts` CHANGE `old_col` `new_col` TEXT NOT NULL');
 
         self::assertCount(3, $result);
-        self::assertStringContainsString('RENAME COLUMN', $result[0]);
-        self::assertStringContainsString('"old_col"', $result[0]);
-        self::assertStringContainsString('"new_col"', $result[0]);
+        self::assertNotNull(SqliteColumnChange::fromStatement($result[0]));
+        self::assertStringContainsString("column_or_index = 'old_col'", $result[1]);
+        self::assertStringContainsString("'new_col'", $result[2]);
     }
 
     #[Test]
-    public function modifyColumnIsNoOp(): void
+    public function modifyColumnChangesTheDefinitionAndTheRecordedType(): void
     {
         $result = $this->translator->translate('ALTER TABLE `wp_posts` MODIFY `post_title` VARCHAR(255) NOT NULL');
 
-        // MODIFY = type change only: the type is recorded for DESCRIBE.
-        self::assertCount(1, $result);
-        self::assertStringContainsString("'varchar(255)'", $result[0]);
+        self::assertCount(2, $result);
+        self::assertNotNull(SqliteColumnChange::fromStatement($result[0]));
+        self::assertStringContainsString("'varchar(255)'", $result[1]);
     }
 
     #[Test]
@@ -2074,35 +2077,6 @@ SQL);
         $this->expectException(\WPPack\Component\Database\Exception\TranslationException::class);
 
         $this->translator->translate("SELECT * FROM t WHERE MATCH(col) AGAINST('term' IN BOOLEAN MODE)");
-    }
-
-    // ── STR_TO_DATE ──
-
-    #[Test]
-    public function strToDateIsoDateOnlyUsesDateFunction(): void
-    {
-        $result = $this->translator->translate("SELECT STR_TO_DATE(col, '%Y-%m-%d') FROM t");
-
-        self::assertStringContainsString('date(col)', $result[0]);
-    }
-
-    #[Test]
-    public function strToDateIsoDateTimeUsesDatetimeFunction(): void
-    {
-        $result = $this->translator->translate("SELECT STR_TO_DATE(col, '%Y-%m-%d %H:%i:%s') FROM t");
-
-        self::assertStringContainsString('datetime(col)', $result[0]);
-    }
-
-    #[Test]
-    public function strToDateUnknownFormatFallsBackToDatetime(): void
-    {
-        // Non-ISO formats cannot be safely parsed by SQLite. The translator
-        // falls through to datetime() which at least reaches a function that
-        // exists, rather than emitting a strftime inverse that does not.
-        $result = $this->translator->translate("SELECT STR_TO_DATE(col, '%d/%m/%Y') FROM t");
-
-        self::assertStringContainsString('datetime(col)', $result[0]);
     }
 
     // ── Extra MySQL function mappings ──

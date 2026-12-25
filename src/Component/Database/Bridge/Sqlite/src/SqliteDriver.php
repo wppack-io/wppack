@@ -52,6 +52,11 @@ final class SqliteDriver extends AbstractDriver
     /** What LAST_INSERT_ID() returns: the first ID the last INSERT generated, or what LAST_INSERT_ID(expr) set. */
     private ?int $lastInsertIdValue = null;
 
+    /** @var array<string, mixed> those of SET @name */
+    private array $variables = [];
+
+    private readonly SeededRandom $random;
+
     /** The number CONNECTION_ID() gives this connection, which owns its named locks. */
     private int $connectionId = 0;
 
@@ -59,6 +64,7 @@ final class SqliteDriver extends AbstractDriver
         private readonly string $path,
     ) {
         $this->pdo = null;
+        $this->random = new SeededRandom();
     }
 
     public function getName(): string
@@ -172,6 +178,30 @@ final class SqliteDriver extends AbstractDriver
             return @preg_match('/' . str_replace('/', '\\/', $pattern) . '/iu', $value) ? 1 : 0;
         }, 2);
 
+        RegexpFunctions::register($pdo);
+        PointFunctions::register($pdo);
+
+        $pdo->createFunction('CRC32', static fn(mixed $value): ?int => $value === null ? null : crc32((string) $value), 1);
+
+        $pdo->createFunction('REVERSE', static fn(?string $value): ?string => $value === null ? null : implode('', array_reverse(mb_str_split($value))), 1);
+
+        $pdo->createFunction('_WPPACK_RAND', fn(mixed $seed, mixed $call): float => $this->random->next((int) $seed, (int) $call), 2);
+
+        $pdo->createFunction('_WPPACK_SET_VARIABLE', fn(string $name, mixed $value): mixed => $this->variables[$name] = $value, 2);
+        $pdo->createFunction('_WPPACK_VARIABLE', fn(string $name): mixed => $this->variables[$name] ?? null, 1);
+
+        // For SHOW and information_schema
+        $pdo->createFunction('_WPPACK_CONSTRAINTS', static fn(?string $create): string => json_encode($create !== null && str_contains($create, '(') ? SqliteTableDefinition::constraints($create) : [], \JSON_THROW_ON_ERROR | \JSON_INVALID_UTF8_SUBSTITUTE), 1);
+        $pdo->createFunction('_WPPACK_NEXT_ID', static function (string $table, ?string $create) use ($pdo): ?int {
+            if (stripos((string) $create, 'AUTOINCREMENT') === false) {
+                return null;
+            }
+            $sequence = $pdo->prepare('SELECT seq FROM sqlite_sequence WHERE name = ?');
+            $sequence->execute([$table]);
+
+            return (int) $sequence->fetchColumn() + 1;
+        }, 2);
+
         $pdo->createFunction('CONCAT', static function (...$args): string {
             return implode('', array_map(static fn($v) => (string) ($v ?? ''), $args));
         });
@@ -184,6 +214,41 @@ final class SqliteDriver extends AbstractDriver
 
             return implode((string) $separator, array_map('strval', array_filter($args, static fn(mixed $v): bool => $v !== null)));
         });
+
+        // What a column of numbers stores: '' is 0, '5 apples' is 5, and an
+        // integer is rounded. SQLite keeps the text.
+        $pdo->createFunction('_WPPACK_NUMBER', static function (mixed $value, mixed $isInteger): int|float|string|null {
+            if (!\is_string($value)) {
+                return $isInteger && \is_float($value) ? (int) round($value) : $value;
+            }
+
+            preg_match('/^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/i', $value, $m);
+            $number = trim($m[0] ?? '0');
+
+            return match (true) {
+                filter_var($number, \FILTER_VALIDATE_INT) !== false => (int) $number,
+                preg_match('/^([-+]?\d+)\.0*$/', $number, $m) === 1 && filter_var($m[1], \FILTER_VALIDATE_INT) !== false => $isInteger ? (int) $m[1] : (float) $number,
+                // An unsigned bigint above what an integer holds
+                preg_match('/^\+?\d+$/', $number) === 1 => $number,
+                default => $isInteger ? (int) round((float) $number) : (float) $number,
+            };
+        }, 2);
+
+        // TRIM(LEADING 'wc-' FROM a) removes the whole text, as often as it is there
+        $pdo->createFunction('_WPPACK_TRIM', static function (?string $removed, ?string $text, string $side): ?string {
+            if ($removed === null || $text === null || $removed === '') {
+                return $removed === null ? null : $text;
+            }
+            $length = \strlen($removed);
+            while ($side !== 'TRAILING' && str_starts_with($text, $removed)) {
+                $text = substr($text, $length);
+            }
+            while ($side !== 'LEADING' && str_ends_with($text, $removed)) {
+                $text = substr($text, 0, -$length);
+            }
+
+            return $text;
+        }, 3);
 
         $pdo->createFunction('CHAR_LENGTH', static function (?string $value): int {
             return $value === null ? 0 : mb_strlen($value);
@@ -570,6 +635,10 @@ final class SqliteDriver extends AbstractDriver
         }, 1);
 
         $pdo->createFunction('_WPPACK_DATETIME', static function (mixed $value, string $kind = 'datetime'): ?string {
+            if ($kind === 'time' && \is_string($value) && preg_match('/^\s*(-?)(\d{1,3}):([0-5]?\d)(?::([0-5]?\d))?/', $value, $m) === 1) {
+                return \sprintf('%s%02d:%02d:%02d', $m[1], $m[2], $m[3], $m[4] ?? 0);
+            }
+
             $parts = self::mysqlDateTime($value);
             if ($parts === null) {
                 return null;
@@ -580,6 +649,8 @@ final class SqliteDriver extends AbstractDriver
             return match ($kind) {
                 'date' => \sprintf('%04d-%02d-%02d', $y, $m, $d),
                 'time' => \sprintf('%02d:%02d:%02d', $h, $i, $s),
+                // What a date is compared with: a time is after the day alone
+                'day' => \sprintf($h + $i + $s > 0 ? '%04d-%02d-%02d %02d:%02d:%02d' : '%04d-%02d-%02d', $y, $m, $d, $h, $i, $s),
                 default => \sprintf('%04d-%02d-%02d %02d:%02d:%02d', $y, $m, $d, $h, $i, $s),
             };
         });
@@ -589,6 +660,7 @@ final class SqliteDriver extends AbstractDriver
         $pdo->createFunction('WEEK', static fn(mixed $date, mixed $mode = 0): ?int => self::week($date, (int) $mode, false));
         $pdo->createFunction('YEARWEEK', static fn(mixed $date, mixed $mode = 0): ?int => self::week($date, (int) $mode, true));
 
+        $pdo->createFunction('STR_TO_DATE', DateParser::parse(...), 2);
         $pdo->createFunction('DATE_FORMAT', static fn(mixed $date, ?string $format): ?string => $format === null ? null : self::dateFormat($date, $format), 2);
 
         // Note: ISNULL is not registered as UDF because SQLite uses ISNULL as a
@@ -962,6 +1034,12 @@ final class SqliteDriver extends AbstractDriver
             return new Result([]);
         }
 
+        if (($change = SqliteColumnChange::fromStatement($sql) ?? SqliteConstraintChange::fromStatement($sql)) !== null) {
+            $this->changeTable($change);
+
+            return new Result([]);
+        }
+
         try {
             $pdoStmt = $this->run($sql, $params);
 
@@ -988,6 +1066,17 @@ final class SqliteDriver extends AbstractDriver
 
         if (str_starts_with($sql, self::scriptMarker())) {
             return $this->runScript($sql, $params);
+        }
+
+        if (($change = SqliteColumnChange::fromStatement($sql) ?? SqliteConstraintChange::fromStatement($sql)) !== null) {
+            $this->changeTable($change);
+
+            return 0;
+        }
+
+        // MySQL ends no transaction without an error
+        if (preg_match('/^\s*(?:COMMIT|END|ROLLBACK)(?:\s+(?:WORK|TRANSACTION))?\s*;?\s*$/i', $sql) === 1 && !$this->inTransaction()) {
+            return 0;
         }
 
         try {
@@ -1073,6 +1162,17 @@ final class SqliteDriver extends AbstractDriver
         return $changed;
     }
 
+    private function changeTable(SqliteColumnChange|SqliteConstraintChange $change): void
+    {
+        $pdo = $this->pdo ?? throw new DriverException('The database is not open.');
+
+        try {
+            $change->apply($pdo, $pdo->inTransaction() || $this->inTransaction());
+        } catch (\PDOException $e) {
+            throw $this->failure($e);
+        }
+    }
+
     /**
      * The statements of a script, split at the semicolons outside literals,
      * identifiers and comments.
@@ -1105,6 +1205,7 @@ final class SqliteDriver extends AbstractDriver
     {
         $this->ensureConnected();
         $this->insertId = null;
+        $this->random->reset();
 
         $pdoStmt = $this->pdo->prepare(self::withRealPlaceholders($sql, $params));
         $this->bind($pdoStmt, $params);

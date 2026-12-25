@@ -121,7 +121,7 @@ final class SqliteWriteTranslator
         return [\sprintf(
             'UPDATE %s SET %s%s',
             $this->expressions->translateFragment($references),
-            $this->expressions->translateAssignments($assignments),
+            $this->expressions->translateAssignments($assignments, \count($tables) === 1 ? reset($tables) : null),
             $where !== null ? ' WHERE ' . $where : '',
         )];
     }

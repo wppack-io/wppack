@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Database\Bridge\Sqlite\Translator;
 
+use WPPack\Component\Database\Bridge\Sqlite\SqliteTableDefinition;
 use WPPack\Component\Database\Driver\DriverInterface;
 
 /**
@@ -102,6 +103,95 @@ final class SqliteTableInspector
         }
 
         return $this->columns[$table] = $columns;
+    }
+
+    /**
+     * @param string $query the translation of SHOW CREATE TABLE
+     */
+    public function createStatement(string $table, string $query): ?string
+    {
+        return $this->table($table) !== null && isset(($row = $this->rows($query)[0] ?? [])['Create Table']) ? (string) $row['Create Table'] : null;
+    }
+
+    /**
+     * The indexes that a column is part of.
+     *
+     * @return array<string, string|null> by name, the statement that makes the index without the column; null when none is left
+     */
+    public function indexesOf(string $table, string $column): array
+    {
+        $table = $this->table($table) ?? $table;
+        $columns = $unique = [];
+        foreach ($this->rows(
+            "SELECT il.name AS name, il.\"unique\" AS is_unique, ii.name AS column_name FROM pragma_index_list(?) il JOIN pragma_index_info(il.name) ii WHERE il.origin = 'c' ORDER BY il.name, ii.seqno",
+            [$table],
+        ) as $row) {
+            $columns[(string) $row['name']][] = (string) $row['column_name'];
+            $unique[(string) $row['name']] = (bool) (int) $row['is_unique'];
+        }
+
+        $quote = static fn(string $name): string => '"' . str_replace('"', '""', $name) . '"';
+        $indexes = [];
+        foreach ($columns as $index => $names) {
+            $left = array_filter($names, static fn(string $name): bool => strcasecmp($name, $column) !== 0);
+            if (\count($left) < \count($names)) {
+                $indexes[$index] = $left === [] ? null : \sprintf('CREATE %sINDEX %s ON %s (%s)', $unique[$index] ? 'UNIQUE ' : '', $quote($index), $quote($table), implode(', ', array_map($quote, $left)));
+            }
+        }
+
+        return $indexes;
+    }
+
+    /**
+     * @return list<list<string>> the columns of each unique key
+     */
+    public function uniqueKeys(string $table): array
+    {
+        $table = $this->table($table) ?? $table;
+        $keys = [];
+        foreach ($this->rows(
+            "SELECT 'PRIMARY' AS key, name FROM pragma_table_info(?) WHERE pk > 0
+            UNION ALL SELECT il.name, ii.name FROM pragma_index_list(?) il JOIN pragma_index_info(il.name) ii WHERE il.\"unique\" = 1 AND il.origin <> 'pk' AND il.partial = 0 AND ii.name IS NOT NULL",
+            [$table, $table],
+        ) as $row) {
+            $keys[(string) $row['key']][] = (string) $row['name'];
+        }
+
+        return array_values($keys);
+    }
+
+    /**
+     * The other tables with a foreign key to a table, while foreign keys are
+     * checked.
+     *
+     * @return list<string> in lower case
+     */
+    public function referencedBy(string $table): array
+    {
+        if ((int) ($this->rows('PRAGMA foreign_keys')[0]['foreign_keys'] ?? 0) === 0) {
+            return [];
+        }
+
+        return array_column($this->rows(
+            "SELECT DISTINCT lower(m.name) AS name FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) f "
+            . "WHERE m.type = 'table' AND f.\"table\" = ? COLLATE NOCASE AND m.name <> ? COLLATE NOCASE",
+            [$table, $table],
+        ), 'name');
+    }
+
+    public function hasTrigger(string $name): bool
+    {
+        return $this->rows("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = ?", [$name]) !== [];
+    }
+
+    /**
+     * Whether a foreign key or check has that name.
+     */
+    public function hasConstraint(string $table, string $name): bool
+    {
+        $create = (string) ($this->rows("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ? COLLATE NOCASE", [$table])[0]['sql'] ?? '');
+
+        return $create !== '' && preg_grep('/^' . preg_quote($name, '/') . '$/i', array_column(SqliteTableDefinition::constraints($create), 'name')) !== [];
     }
 
     /**
