@@ -866,6 +866,16 @@ trait MySQLDialectTestTrait
     }
 
     #[Test]
+    public function groupConcatOrdersBySeveralColumns(): void
+    {
+        $this->withTables(['g' => 'id int NOT NULL, a int, b int, v varchar(9), PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_g VALUES (1, 1, 2, 'x'), (2, 2, 1, 'y'), (3, 1, 1, 'z')");
+            self::assertSame('2y,1z,1x', $wpdb->get_var('SELECT GROUP_CONCAT(a, v ORDER BY a DESC, b) FROM wpt_d_g'), $wpdb->last_error);
+            self::assertSame('y|z|x', $wpdb->get_var("SELECT GROUP_CONCAT(v ORDER BY a DESC, b SEPARATOR '|') FROM wpt_d_g"), $wpdb->last_error);
+        });
+    }
+
+    #[Test]
     public function theTableOfWPActivityLogIsMadeWhenItIsMissing(): void
     {
         class_exists(Occurrences_Entity::class) || require __DIR__ . '/Fixtures/activity-log-entity.php';

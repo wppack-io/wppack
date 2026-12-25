@@ -2495,39 +2495,37 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
             array_shift($args[0]);
         }
 
-        // ORDER BY and SEPARATOR follow the last value.
-        $last = array_pop($args) ?? [];
-        $value = $order = $separator = [];
+        // ORDER BY and SEPARATOR follow the last value, and the columns of
+        // ORDER BY are separated by commas as the values are.
+        $values = $order = $separator = [];
         $part = 'value';
-        foreach ($last as $token) {
-            if ($token->type === TokenType::Keyword && \in_array($token->keyword, ['ORDER BY', 'SEPARATOR'], true)) {
-                $part = $token->keyword;
-
-                continue;
+        foreach ($args as $tokens) {
+            if ($part === 'value') {
+                $values[] = [];
+            } else {
+                $order[] = [];
             }
-            match ($part) {
-                'value' => $value[] = $token,
-                'ORDER BY' => $order[] = $token,
-                default => $separator[] = $token,
-            };
-        }
-        $args[] = $value;
 
-        // Of the order, the values of the columns given last.
-        $orderBy = [];
-        if ($order !== []) {
-            $items = [[]];
-            foreach ($order as $token) {
-                if ($token->token === ',') {
-                    $items[] = [];
-                } else {
-                    $items[array_key_last($items)][] = $token;
+            foreach ($tokens as $token) {
+                if ($token->type === TokenType::Keyword && \in_array($token->keyword, ['ORDER BY', 'SEPARATOR'], true)) {
+                    $part = $token->keyword;
+                    if ($part === 'ORDER BY') {
+                        $order[] = [];
+                    }
+
+                    continue;
                 }
+
+                match ($part) {
+                    'value' => $values[array_key_last($values)][] = $token,
+                    'ORDER BY' => $order[array_key_last($order)][] = $token,
+                    default => $separator[] = $token,
+                };
             }
-            $orderBy = array_map(fn(array $item): string => $this->transformArgExpression($this->trimTokens($item)), $items);
         }
 
-        $values = array_map(fn(array $tokens): string => $this->transformArgExpression($this->trimTokens($tokens)), $args);
+        $orderBy = $this->transformArgExpressions($order);
+        $values = $this->transformArgExpressions($values);
         $rw->add(\sprintf(
             '_WPPACK_GROUP_CONCAT(%s, %s, %d%s)',
             \count($values) > 1 ? '(' . implode(' || ', array_map(static fn(string $v): string => "($v)", $values)) . ')' : $values[0],
@@ -2537,6 +2535,16 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         ));
 
         return true;
+    }
+
+    /**
+     * @param list<list<Token>> $args
+     *
+     * @return list<string>
+     */
+    private function transformArgExpressions(array $args): array
+    {
+        return array_map(fn(array $tokens): string => $this->transformArgExpression($this->trimTokens($tokens)), $args);
     }
 
     /**
