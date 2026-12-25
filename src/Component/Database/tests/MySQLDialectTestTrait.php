@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Component\Database\Tests;
 
 use PHPUnit\Framework\Attributes\Test;
+use WSAL\Entities\Occurrences_Entity;
 
 /**
  * MySQL statements that have no direct counterpart in PostgreSQL, run on the
@@ -164,34 +165,20 @@ trait MySQLDialectTestTrait
         });
     }
 
-    /**
-     * Whether a statement that fails in a transaction aborts it, as on
-     * PostgreSQL, so that COMMIT saves nothing. MySQL undoes the statement
-     * only, and the transaction goes on.
-     */
-    protected function failedStatementAbortsTransaction(): bool
-    {
-        return true;
-    }
-
     #[Test]
-    public function aCommitAfterAFailedStatement(): void
+    public function aFailedStatementIsUndoneAlone(): void
     {
         $this->withTables(self::PAIR, function (\wpdb $wpdb): void {
             $this->execute($wpdb, 'START TRANSACTION');
             $this->execute($wpdb, 'INSERT INTO wpt_d_a (id) VALUES (1)');
             $suppressed = $wpdb->suppress_errors();
             self::assertFalse($wpdb->query('INSERT INTO wpt_d_a (id) VALUES (1)'));
-            $committed = $wpdb->query('COMMIT');
+            self::assertFalse($wpdb->query('SELECT * FROM wpt_d_none LIMIT 1'));
             $wpdb->suppress_errors($suppressed);
+            $this->execute($wpdb, 'INSERT INTO wpt_d_a (id) VALUES (2)');
+            $this->execute($wpdb, 'COMMIT');
 
-            if ($this->failedStatementAbortsTransaction()) {
-                self::assertFalse($committed);
-                self::assertSame('0', $wpdb->get_var('SELECT COUNT(*) FROM wpt_d_a'));
-            } else {
-                self::assertNotFalse($committed, $wpdb->last_error);
-                self::assertSame('1', $wpdb->get_var('SELECT COUNT(*) FROM wpt_d_a'));
-            }
+            self::assertSame(['1', '2'], $wpdb->get_col('SELECT id FROM wpt_d_a ORDER BY id'));
         });
     }
 
@@ -549,5 +536,449 @@ trait MySQLDialectTestTrait
             $wpdb->set_prefix(\is_string($prefix) ? $prefix : 'wpt_');
             $GLOBALS['wpdb'] = $previous;
         }
+    }
+
+    #[Test]
+    public function sizeOfATableIsRead(): void
+    {
+        $this->withTables(['t' => 'id int NOT NULL, PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $row = $wpdb->get_row("SHOW TABLE STATUS LIKE 'wpt\\_d\\_t'", ARRAY_A);
+            self::assertSame('', $wpdb->last_error);
+            self::assertTrue(is_numeric($row['Data_length'] ?? null) && is_numeric($row['Index_length'] ?? null));
+        });
+    }
+
+    #[Test]
+    public function textIsStoredAsANumberInColumnsOfNumbers(): void
+    {
+        $this->withTables(['t' => 'id int NOT NULL, n bigint DEFAULT NULL, p decimal(10,2) DEFAULT NULL, name varchar(20) DEFAULT NULL, PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            // SQLite has no scale for a decimal
+            $values = static function () use ($wpdb): array {
+                [$n, $p, $name] = $wpdb->get_row('SELECT n, p, name FROM wpt_d_t', ARRAY_N);
+
+                return [$n, (float) $p, $name];
+            };
+
+            self::assertSame(1, $wpdb->insert('wpt_d_t', ['id' => '1', 'n' => '', 'p' => '', 'name' => '']), $wpdb->last_error);
+            self::assertSame(['0', 0.0, ''], $values());
+
+            self::assertNotFalse($wpdb->replace('wpt_d_t', ['id' => '1', 'n' => '2.000000', 'p' => '1.50', 'name' => '2.000000']), $wpdb->last_error);
+            self::assertSame(['2', 1.5, '2.000000'], $values());
+
+            self::assertSame(1, $wpdb->update('wpt_d_t', ['n' => '-2.6', 'name' => ''], ['id' => '1.0']), $wpdb->last_error);
+            self::assertSame(['-3', 1.5, ''], $values());
+
+            $this->execute($wpdb, "INSERT INTO wpt_d_t SET `id` = '1', `n` = '4.0', `name` = '' ON DUPLICATE KEY UPDATE `n` = '', `name` = ''");
+            self::assertSame(['0', 1.5, ''], $values());
+
+            $this->execute($wpdb, "UPDATE wpt_d_t SET p = '', name = '', n = '7' WHERE id = 1");
+            self::assertSame(['7', 0.0, ''], $values());
+
+            self::assertSame(1, $wpdb->update('wpt_d_t', ['n' => null], ['id' => 1]), $wpdb->last_error);
+            self::assertSame([null, 0.0, ''], $values());
+        });
+    }
+
+    #[Test]
+    public function columnIsChangedToNotNullWithADefault(): void
+    {
+        $this->withTables(['t' => 'id int NOT NULL, a tinyint(1) NOT NULL, PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, 'ALTER TABLE wpt_d_t CHANGE COLUMN `a` a tinyint(1) DEFAULT 1 NOT NULL');
+            $this->execute($wpdb, 'INSERT INTO wpt_d_t (id) VALUES (1)');
+            // As The Events Calendar writes it
+            $this->execute($wpdb, 'ALTER TABLE `wpt_d_t`ADD UNIQUE( `a` )');
+            $this->execute($wpdb, "ALTER TABLE wpt_d_t ADD COLUMN b varchar(20) DEFAULT 'NOT NULL' NOT NULL COMMENT 'x'");
+            self::assertSame(['1', 'NOT NULL'], $wpdb->get_row('SELECT a, b FROM wpt_d_t', ARRAY_N));
+        });
+    }
+
+    /**
+     * As the analytics of WooCommerce read it.
+     */
+    #[Test]
+    public function aColumnOfAJoinedSubqueryNeedsNoGroup(): void
+    {
+        $this->withTables(self::PAIR, function (\wpdb $wpdb): void {
+            $this->fillPair($wpdb);
+            self::assertSame(
+                [['day' => 'x', 'total' => '10', 'coupons' => '1']],
+                $wpdb->get_results("SELECT CONCAT(a.name, '') AS day, SUM(a.n) AS total, COALESCE(used, 0) AS coupons FROM wpt_d_a a LEFT JOIN (SELECT id, COUNT(DISTINCT n) AS used FROM wpt_d_b GROUP BY id) lookup ON lookup.id = a.id WHERE a.id = 1 GROUP BY day", ARRAY_A),
+            );
+        });
+    }
+
+    /**
+     * As MailPoet writes them.
+     */
+    #[Test]
+    public function joinsThatNameAColumnByAnotherCase(): void
+    {
+        $tables = ['w' => 'ID bigint NOT NULL, state varchar(20) DEFAULT NULL, PRIMARY KEY (ID)', 'r' => 'num int NOT NULL, w_id bigint, state varchar(20) DEFAULT NULL, PRIMARY KEY (num)'];
+        $this->withTables($tables, function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_w (ID, state) VALUES (7, 'wc-done'), (8, 'wc-new')");
+            $this->execute($wpdb, "INSERT INTO wpt_d_r (num, w_id, state) VALUES (1, 7, 'unknown'), (2, 8, 'kept')");
+            $this->execute($wpdb, "UPDATE `wpt_d_r` AS rev, `wpt_d_w` AS wc SET rev.state = TRIM(LEADING 'wc-' FROM wc.state) WHERE wc.id = rev.w_id AND rev.state = 'unknown'");
+
+            self::assertSame(['done', 'kept'], $wpdb->get_col('SELECT state FROM wpt_d_r ORDER BY num'));
+            self::assertSame(['7'], $wpdb->get_col("SELECT STRAIGHT_JOIN w.id FROM wpt_d_w w LEFT JOIN wpt_d_r r ON w.id = r.w_id WHERE r.state = 'done'"));
+        });
+    }
+
+    /**
+     * An update that uses the tables of the SELECT, as MailPoet writes it.
+     */
+    #[Test]
+    public function upsertFromASelectUsesItsTables(): void
+    {
+        $tables = [
+            'u' => 'ID bigint NOT NULL, mail varchar(50) DEFAULT NULL, PRIMARY KEY (ID)',
+            's' => "id int NOT NULL AUTO_INCREMENT, user_id bigint DEFAULT NULL, mail varchar(50) NOT NULL, `source` varchar(20) NOT NULL, deleted_at datetime DEFAULT NULL, note varchar(9) NOT NULL, PRIMARY KEY (id), UNIQUE KEY mail (mail)",
+        ];
+        $this->withTables($tables, function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_u (ID, mail) VALUES (1, 'a'), (2, 'b'), (3, 'c')");
+            $this->execute($wpdb, "INSERT INTO wpt_d_s (user_id, mail, `source`, deleted_at, note) VALUES (NULL, 'b', 'gone', '2024-01-01 00:00:00', 'n'), (9, 'c', 'form', '2024-01-01 00:00:00', 'n')");
+            $this->execute($wpdb, "INSERT IGNORE INTO wpt_d_s (user_id, mail, `source`, deleted_at)
+                SELECT wu.id, wu.mail, 'user', null FROM wpt_d_u wu LEFT JOIN wpt_d_s existingRow ON wu.mail = existingRow.mail WHERE wu.mail != ''
+                ON DUPLICATE KEY UPDATE user_id = IF(existingRow.user_id IS NULL, wu.id, existingRow.user_id),
+                deleted_at = IF(existingRow.`source` = 'gone' AND existingRow.deleted_at IS NOT NULL, NULL, existingRow.deleted_at),
+                `source` = IF(existingRow.`source` = 'gone', VALUES(`source`), existingRow.`source`)");
+
+            self::assertSame(
+                [['1', 'a', 'user', null, ''], ['2', 'b', 'user', null, 'n'], ['9', 'c', 'form', '2024-01-01 00:00:00', 'n']],
+                $wpdb->get_results('SELECT user_id, mail, `source`, deleted_at, note FROM wpt_d_s ORDER BY mail', ARRAY_N),
+            );
+        });
+    }
+
+    /**
+     * Keys of binary columns, as Wordfence has them.
+     */
+    #[Test]
+    public function binaryColumnsAreKeys(): void
+    {
+        $zeros = str_repeat('\\0', 4);
+        $tables = ['b' => "ip binary(4) NOT NULL DEFAULT '$zeros', kind varchar(9) NOT NULL DEFAULT 'x', hits int NOT NULL DEFAULT 0, body blob, PRIMARY KEY (ip, kind), KEY ip (ip), KEY kind (kind, ip)"];
+        $this->withTables($tables, function (\wpdb $wpdb): void {
+            foreach ([1, 2] as $hits) {
+                $this->execute($wpdb, "INSERT INTO wpt_d_b (ip, kind, hits, body) VALUES (X'7F0000ff', 'x', 1, X'613a007b7d') ON DUPLICATE KEY UPDATE hits = hits + 1");
+                self::assertSame((string) $hits, $wpdb->get_var("SELECT hits FROM wpt_d_b WHERE ip = X'7F0000FF' AND kind = 'x'"));
+            }
+            $this->execute($wpdb, "INSERT IGNORE INTO wpt_d_b (ip, kind) VALUES (X'7F0000FF', 'x'), (X'01020304', 'y')");
+            $this->execute($wpdb, "INSERT INTO wpt_d_b (kind) VALUES ('z')");
+            $this->execute($wpdb, "REPLACE INTO wpt_d_b (ip, kind, hits) VALUES (X'01020304', 'y', 9)");
+
+            self::assertSame(
+                [['00000000', '0'], ['01020304', '9'], ['7F0000FF', '2']],
+                $wpdb->get_results('SELECT HEX(ip), hits FROM wpt_d_b ORDER BY ip', ARRAY_N),
+            );
+            self::assertSame(["\x7f\x00\x00\xff", "a:\0{}"], $wpdb->get_row("SELECT ip, body FROM wpt_d_b WHERE ip IN (X'7F0000FF')", ARRAY_N));
+            self::assertContains('PRIMARY', $wpdb->get_col('SHOW INDEX FROM wpt_d_b', 2));
+
+            // The bytes themselves, not UTF-8 and with a backslash
+            $bytes = "\xe3\xb0\\\0";
+            self::assertSame(1, $wpdb->insert('wpt_d_b', ['ip' => $bytes, 'kind' => 'raw', 'body' => 'C:\\temp\\101']), $wpdb->last_error);
+            self::assertSame([$bytes, 'C:\\temp\\101'], $wpdb->get_row($wpdb->prepare('SELECT ip, body FROM wpt_d_b WHERE ip = %s', $bytes), ARRAY_N), $wpdb->last_error);
+        });
+    }
+
+    /**
+     * The statistics and lists of GiveWP.
+     */
+    #[Test]
+    public function subqueriesHaveTheirOwnTables(): void
+    {
+        $tables = [
+            'donor' => 'id int NOT NULL, name varchar(20) DEFAULT NULL, PRIMARY KEY (id)',
+            'gift' => "`ID` int NOT NULL, donor varchar(20) NOT NULL DEFAULT '', note text, PRIMARY KEY (`ID`)",
+            'about' => 'about_id int NOT NULL, donor_id int NOT NULL, v varchar(20) DEFAULT NULL, PRIMARY KEY (about_id)',
+        ];
+        $this->withTables($tables, function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_donor VALUES (1, 'a'), (2, 'b')");
+            $this->execute($wpdb, "INSERT INTO wpt_d_gift VALUES (7, '1', 'x'), (8, '1', 'SELECT STRAIGHT_JOIN y')");
+            $this->execute($wpdb, "INSERT INTO wpt_d_about VALUES (1, 1, 'c')");
+
+            self::assertSame('2', $wpdb->get_var('SELECT (SELECT STRAIGHT_JOIN COUNT(DISTINCT g.ID) FROM wpt_d_gift AS g INNER JOIN wpt_d_donor d ON d.id = g.donor) AS n'), $wpdb->last_error);
+            self::assertSame(['7', '8'], $wpdb->get_col('SELECT g.ID FROM wpt_d_gift g INNER JOIN wpt_d_donor d ON g.donor = d.id ORDER BY g.ID'), $wpdb->last_error);
+            self::assertSame(
+                [['1', 'c']],
+                $wpdb->get_results("SELECT id, x.v FROM wpt_d_donor LEFT JOIN wpt_d_about x ON ID = x.donor_id WHERE EXISTS (SELECT 1 FROM wpt_d_gift g WHERE g.ID > 0 AND g.donor = wpt_d_donor.id) ORDER BY id", ARRAY_N),
+                $wpdb->last_error,
+            );
+        });
+    }
+
+    #[Test]
+    public function anEmptyTextInAListIsZero(): void
+    {
+        $this->withTables(self::PAIR, function (\wpdb $wpdb): void {
+            $this->execute($wpdb, 'INSERT INTO wpt_d_a (id) VALUES (1), (2)');
+            self::assertSame(['1', '2'], $wpdb->get_col("SELECT id FROM wpt_d_a WHERE id NOT IN ('') ORDER BY id"), $wpdb->last_error);
+            self::assertSame(['2'], $wpdb->get_col("SELECT a.id FROM wpt_d_a a WHERE a.id IN ('', '2')"), $wpdb->last_error);
+        });
+    }
+
+    #[Test]
+    public function theCaseOfAColumnOfWordPressIsIgnored(): void
+    {
+        $wpdb = $this->getTestWpdb();
+        self::assertNotNull($wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->posts} p LEFT JOIN {$wpdb->postmeta} m ON m.post_id = p.Id AND m.meta_key = 'x'"), $wpdb->last_error);
+    }
+
+    #[Test]
+    public function sqlWithinATextStays(): void
+    {
+        self::assertSame('SELECT STRAIGHT_JOIN y', $this->getTestWpdb()->get_var("SELECT CONCAT('SELECT STRAIGHT_JOIN ', 'y')"));
+    }
+
+    /**
+     * What WP Statistics, Easy Digital Downloads and MailPoet run.
+     */
+    #[Test]
+    public function groupsWithAnOffset(): void
+    {
+        $this->withTables(self::PAIR, function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_a (id, n, name) VALUES (1, 1, 'x'), (2, 1, 'x'), (3, 2, 'y')");
+            self::assertSame(
+                [['x', '1', '2'], ['y', '2', '1']],
+                $wpdb->get_results('SELECT a.name AS name, a.n, COUNT(a.id) AS `c` FROM wpt_d_a AS a GROUP BY a.n ORDER BY `c` DESC LIMIT 5 OFFSET 0', ARRAY_N),
+                $wpdb->last_error,
+            );
+            // Wordfence
+            self::assertSame(
+                ['1', '2'],
+                array_column($wpdb->get_results('SELECT *, COUNT(name) AS names, SUM(ids) AS total FROM (SELECT *, SUM(id) AS ids FROM wpt_d_a WHERE id > 0 GROUP BY name) t GROUP BY n ORDER BY n LIMIT 10'), 'n'),
+                $wpdb->last_error,
+            );
+            self::assertSame('n', $wpdb->get_var("SELECT 'n' FROM `wpt_d_a` ORDER BY 'id' ASC LIMIT 1"), $wpdb->last_error);
+        });
+    }
+
+    /**
+     * Advanced Custom Fields keeps a date as 20260105.
+     */
+    #[Test]
+    public function aDateWithoutSeparatorsIsADate(): void
+    {
+        $this->withTables(['d' => 'id int NOT NULL, v longtext, PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_d VALUES (1, '20260105'), (2, '2026-02-01'), (3, '20260301103000'), (4, 'none')");
+            foreach ([
+                "CAST(v AS DATE) >= '20260101'" => ['1', '2', '3'],
+                "CAST(v AS DATE) = '2026-01-05'" => ['1'],
+                "CAST(v AS DATE) < '2026-02-01'" => ['1'],
+                "CAST(v AS DATE) BETWEEN '20260101' AND '20260201'" => ['1', '2'],
+                "CAST(v AS DATE) NOT BETWEEN '20260101' AND '20260201'" => ['3'],
+                "CAST(v AS DATE) IN ('20260105', '20260201')" => ['1', '2'],
+                "CAST(v AS DATETIME) > '2026-03-01 10:00:00'" => ['3'],
+                "CAST(v AS DATETIME) <= '20260105'" => ['1'],
+            ] as $condition => $ids) {
+                self::assertSame($ids, $wpdb->get_col("SELECT id FROM wpt_d_d WHERE $condition ORDER BY id"), $condition . ' ' . $wpdb->last_error);
+            }
+        });
+    }
+
+    /**
+     * The markers of WP Go Maps.
+     */
+    #[Test]
+    public function pointsAreStoredAndRead(): void
+    {
+        $this->withTables(['p' => 'id int NOT NULL, at POINT, PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, $wpdb->prepare('INSERT INTO wpt_d_p (id, at) VALUES (1, ST_GeomFromText(%s))', 'POINT(35.5 -139.25)'));
+            $this->execute($wpdb, "INSERT INTO wpt_d_p (id, at) VALUES (2, ST_PointFromText(CONCAT('POINT(', 1.5, ' ', 2, ')')))");
+            self::assertSame(['35.5', '-139.25', 'POINT(35.5 -139.25)'], $wpdb->get_row('SELECT ST_X(at), ST_Y(at), ST_AsText(at) FROM wpt_d_p WHERE id = 1', ARRAY_N), $wpdb->last_error);
+            self::assertSame('2', $wpdb->get_var('SELECT id FROM wpt_d_p WHERE ST_X(at) < 10'), $wpdb->last_error);
+        });
+    }
+
+    /**
+     * What Smush and WooPayments run.
+     */
+    #[Test]
+    public function anArrayOfJsonGrowsAndAConditionIsANumber(): void
+    {
+        $this->withTables(['j' => 'id int NOT NULL, v longtext, PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_j VALUES (1, '[]')");
+            $this->execute($wpdb, "UPDATE wpt_d_j SET v = JSON_ARRAY_APPEND(v, '$', JSON_EXTRACT(CONCAT('[', '{\"a\": 1}', ']'), '$[0]'))");
+            self::assertSame([['a' => 1]], json_decode((string) $wpdb->get_var('SELECT v FROM wpt_d_j'), true), $wpdb->last_error);
+            self::assertSame('x', $wpdb->get_var("SELECT name FROM (SELECT 'x' AS name, EXISTS(SELECT id FROM wpt_d_j WHERE id = 1 LIMIT 1) AS has_one) AS s WHERE s.has_one = 1"), $wpdb->last_error);
+        });
+    }
+
+    /**
+     * Queries by the fields of Advanced Custom Fields.
+     */
+    #[Test]
+    public function fieldsAreOrderedComparedAndCounted(): void
+    {
+        $this->withTables(['f' => 'id int NOT NULL, v longtext, t longtext, PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_f VALUES (1, '20260105', '09:30:00'), (2, 'none', '23:59:59'), (3, '20251231', '12:00:00'), (4, NULL, NULL)");
+
+            // NULL is before any value
+            self::assertSame(['2', '4', '3', '1'], $wpdb->get_col('SELECT id FROM wpt_d_f ORDER BY CAST(v AS DATE) ASC, id'), $wpdb->last_error);
+            self::assertSame(['1', '3', '2', '4'], $wpdb->get_col('SELECT id FROM wpt_d_f ORDER BY CAST(v AS DATE) DESC, id'), $wpdb->last_error);
+            self::assertSame(['4', '1', '3', '2'], $wpdb->get_col('SELECT f.id FROM wpt_d_f f ORDER BY f.t'), $wpdb->last_error);
+
+            self::assertSame('4', $wpdb->get_var('SELECT COUNT(DISTINCT f.id) FROM wpt_d_f f LEFT JOIN wpt_d_f g ON g.id = f.id ORDER BY g.t DESC'), $wpdb->last_error);
+
+            // The rows of all pages
+            self::assertSame(['3'], $wpdb->get_col('SELECT SQL_CALC_FOUND_ROWS id FROM wpt_d_f ORDER BY id LIMIT 2, 1'));
+            self::assertSame('4', $wpdb->get_var('SELECT FOUND_ROWS()'));
+
+            self::assertSame(['1'], $wpdb->get_col("SELECT id FROM wpt_d_f WHERE CAST(t AS TIME) < '12:00'"), $wpdb->last_error);
+            self::assertSame(['1', '3'], $wpdb->get_col("SELECT id FROM wpt_d_f WHERE CAST(t AS TIME) BETWEEN '09:00:00' AND '12:00' ORDER BY id"), $wpdb->last_error);
+            self::assertSame(['2026', '1', '5'], $wpdb->get_row('SELECT YEAR(v), MONTH(v), DAY(v) FROM wpt_d_f WHERE id = 1', ARRAY_N), $wpdb->last_error);
+            self::assertSame(['1'], $wpdb->get_col("SELECT id FROM wpt_d_f WHERE id < 2 AND STR_TO_DATE(v, '%Y%m%d') >= '2026-01-01'"), $wpdb->last_error);
+            self::assertSame(['2024-03-05', '2024-03-05 14:07:00'], $wpdb->get_row("SELECT STR_TO_DATE('05.03.2024', '%d.%m.%Y'), STR_TO_DATE('Mar 5, 2024 02:07 PM', '%b %e, %Y %h:%i %p')", ARRAY_N), $wpdb->last_error);
+            self::assertSame([], $wpdb->get_results($wpdb->prepare('SELECT id FROM wpt_d_f WHERE CAST(v AS SIGNED) = %s AND id = %s', 'abc', 'x')));
+            self::assertSame('', $wpdb->last_error);
+        });
+    }
+
+    /**
+     * The numbers of users by role that Wordfence keeps.
+     */
+    #[Test]
+    public function aSelectCountsByDuplicateKeys(): void
+    {
+        $tables = ['c' => 'role varbinary(50) NOT NULL, off tinyint(1) NOT NULL, n bigint NOT NULL DEFAULT 0, PRIMARY KEY (role, off)', 'u' => 'id int NOT NULL, meta_value longtext, s int, PRIMARY KEY (id)'];
+        $this->withTables($tables, function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_u VALUES (1, 'a', NULL), (2, 'a', NULL), (3, 'b', 5)");
+            foreach ([1, 2] as $_) {
+                $this->execute($wpdb, 'INSERT INTO wpt_d_c SELECT u.meta_value AS role, u.s IS NULL AS off, 1 AS n FROM wpt_d_u u WHERE id > 0 ON DUPLICATE KEY UPDATE n = n + 1;');
+            }
+            self::assertSame([['a', '1', '4'], ['b', '0', '2']], $wpdb->get_results('SELECT * FROM wpt_d_c ORDER BY role', ARRAY_N), $wpdb->last_error);
+        });
+    }
+
+    /**
+     * What GiveWP joins for its subscriptions.
+     */
+    #[Test]
+    public function aConditionNamesTheTablesJoinedSoFar(): void
+    {
+        $this->withTables(['m' => 'm_id int NOT NULL, a_id int, v longtext, PRIMARY KEY (m_id)', ...self::PAIR], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_a (id, name) VALUES (1, 'id')");
+            $this->execute($wpdb, 'INSERT INTO wpt_d_b (id) VALUES (7)');
+            $this->execute($wpdb, "INSERT INTO wpt_d_m VALUES (1, 1, '7')");
+            self::assertSame(['1', '7'], $wpdb->get_row("SELECT wpt_d_a.id, s.id AS s FROM wpt_d_a LEFT JOIN wpt_d_m x ON ID = x.a_id AND wpt_d_a.name = 'id' LEFT JOIN wpt_d_b s ON x.v = s.id", ARRAY_N), $wpdb->last_error);
+        });
+    }
+
+    #[Test]
+    public function theTableOfWPActivityLogIsMadeWhenItIsMissing(): void
+    {
+        class_exists(Occurrences_Entity::class) || require __DIR__ . '/Fixtures/activity-log-entity.php';
+
+        $wpdb = $this->getTestWpdb();
+        $table = $wpdb->prefix . 'wsal_occurrences';
+        $calls = Occurrences_Entity::$calls;
+        $wpdb->query("DROP TABLE IF EXISTS $table");
+        try {
+            self::assertSame(1, $wpdb->insert($table, ['alert_id' => 1000]), $wpdb->last_error);
+            self::assertSame(1, $wpdb->insert_id);
+            self::assertSame('1000', $wpdb->get_var("SELECT alert_id FROM $table"));
+            self::assertSame($calls + 1, Occurrences_Entity::$calls);
+        } finally {
+            $wpdb->query("DROP TABLE IF EXISTS $table");
+        }
+    }
+
+    /**
+     * update_option('a', null)
+     */
+    #[Test]
+    public function nullInAColumnThatIsNotNullIsItsZero(): void
+    {
+        $this->withTables(['n' => 'id int NOT NULL, v longtext NOT NULL, n int NOT NULL DEFAULT 5, o int, PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_n VALUES (1, 'x', 1, 1)");
+            self::assertSame(1, $wpdb->update('wpt_d_n', ['v' => null, 'n' => null, 'o' => null], ['id' => 1]), $wpdb->last_error);
+            self::assertSame(['1', '', '0', null], $wpdb->get_row('SELECT * FROM wpt_d_n', ARRAY_N));
+        });
+    }
+
+    /**
+     * What Event Tickets, Smash Balloon and ProfilePress run.
+     */
+    #[Test]
+    public function patternsHintsAndJoinsWithoutAWordBefore(): void
+    {
+        $this->withTables(['m' => 'id int NOT NULL, a_id int, meta_value longtext, PRIMARY KEY (id)', ...self::PAIR], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_a (id, name) VALUES (1, 'a_1'), (2, 'ab1')");
+            $this->execute($wpdb, "INSERT INTO wpt_d_m VALUES (1, 1, '2')");
+            self::assertSame(['1'], $wpdb->get_col("SELECT SQL_NO_CACHE id FROM wpt_d_a WHERE name LIKE ('a\\_%')"), $wpdb->last_error);
+            self::assertSame(['1'], $wpdb->get_col("SELECT a.id FROM wpt_d_a a WHERE a.name LIKE CONCAT('%', 'A\\_', '%') AND a.id > 0"), $wpdb->last_error);
+            self::assertSame('2', $wpdb->get_var('SELECT x.id FROM wpt_d_a JOIN wpt_d_a x ON wpt_d_a.id != x.id JOIN wpt_d_m m ON wpt_d_a.id = m.a_id WHERE x.id = m.meta_value'), $wpdb->last_error);
+
+            $this->execute($wpdb, 'ALTER TABLE wpt_d_m CHANGE a_id b_id int');
+            $this->execute($wpdb, 'CREATE TABLE IF NOT EXISTS wpt_d_m (id int NOT NULL, a_id int, PRIMARY KEY (id), KEY a_id (a_id))');
+            self::assertSame(['PRIMARY'], $wpdb->get_col('SHOW INDEX FROM wpt_d_m', 2));
+        });
+    }
+
+    /**
+     * What GiveWP runs.
+     */
+    #[Test]
+    public function textAmongNumbersAndTimes(): void
+    {
+        $tables = ['m' => 'id int NOT NULL, k varchar(20), meta_value longtext, t datetime NULL, PRIMARY KEY (id)', ...self::PAIR];
+        $this->withTables($tables, function (\wpdb $wpdb): void {
+            self::assertSame(1, $wpdb->insert('wpt_d_m', ['id' => 1, 'k' => 'rate', 'meta_value' => '4', 't' => '']), $wpdb->last_error);
+            $this->execute($wpdb, 'INSERT INTO wpt_d_a (id) VALUES (4)');
+            self::assertSame(2.0, (float) $wpdb->get_var('SELECT SUM(IFNULL(m.meta_value, 0) * 2 / IFNULL(m.meta_value, 1)) FROM wpt_d_m m'), $wpdb->last_error);
+            self::assertSame('1', $wpdb->get_var("SELECT COUNT(*) FROM (SELECT meta_value AS former FROM wpt_d_m WHERE k = 'rate') AS x WHERE x.former IN (SELECT id FROM wpt_d_a)"), $wpdb->last_error);
+            self::assertSame('4', $wpdb->get_var("SELECT id FROM wpt_d_a WHERE id = ( SELECT meta_value FROM wpt_d_m WHERE k = 'rate' )"), $wpdb->last_error);
+            $this->execute($wpdb, 'START TRANSACTION');
+            self::assertSame([], $wpdb->get_results($wpdb->prepare('SELECT * FROM wpt_d_a WHERE id = %s AND id <> %s', 'new', '9 or so')), $wpdb->last_error);
+            self::assertSame('', $wpdb->last_error);
+            $this->execute($wpdb, 'COMMIT');
+            $this->execute($wpdb, 'COMMIT');
+        });
+    }
+
+    /**
+     * What Everest Forms and Forminator run.
+     */
+    #[Test]
+    public function anOrderNamesTheSelectedColumn(): void
+    {
+        $this->withTables(self::PAIR, function (\wpdb $wpdb): void {
+            $this->execute($wpdb, 'INSERT INTO wpt_d_a (id) VALUES (1), (2)');
+            $this->execute($wpdb, 'INSERT INTO wpt_d_b (id) VALUES (1), (2)');
+            self::assertSame(['2', '1'], $wpdb->get_col('SELECT DISTINCT wpt_d_a.id FROM wpt_d_a INNER JOIN wpt_d_b WHERE wpt_d_a.id = wpt_d_b.id ORDER BY id DESC'), $wpdb->last_error);
+            self::assertSame('1', $wpdb->get_var("SELECT EXISTS ( SELECT 1 FROM information_schema.tables WHERE table_name = 'wpt_d_a' )"), $wpdb->last_error);
+        });
+    }
+
+    #[Test]
+    public function aTableWithSignedNumbersAndAColumnNamedEnd(): void
+    {
+        $this->withTables(['e' => 'id int NOT NULL, rate decimal(3.2) DEFAULT 0.00, q int signed NOT NULL default 0, name varchar(255), end datetime DEFAULT NULL, PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, 'CREATE INDEX name_q ON wpt_d_e (name(100), q)');
+            $this->execute($wpdb, "INSERT INTO wpt_d_e (id, q, name) VALUES (1, -5, 'a')");
+            self::assertSame('-5', $wpdb->get_var("SELECT q FROM wpt_d_e WHERE q < 0 AND (end >= '2024-01-01' OR end IS NULL)"), $wpdb->last_error);
+            self::assertContains('name_q', $wpdb->get_col('SHOW INDEX FROM wpt_d_e', 2));
+        });
+    }
+
+    #[Test]
+    public function theStartOfATextIsAKey(): void
+    {
+        $tables = ['k' => "id int NOT NULL AUTO_INCREMENT, url text NOT NULL, `Code` varchar(300) NOT NULL DEFAULT '', n int, PRIMARY KEY (id), UNIQUE KEY u (url(50), `Code`(40))"];
+        $this->withTables($tables, function (\wpdb $wpdb): void {
+            foreach ([1, 2] as $n) {
+                $this->execute($wpdb, "INSERT INTO wpt_d_k (url, `Code`, n) VALUES ('/a', 'c', $n) ON DUPLICATE KEY UPDATE n = VALUES(n)");
+            }
+            self::assertSame(['2'], $wpdb->get_col('SELECT n FROM wpt_d_k'), $wpdb->last_error);
+        });
+    }
+
+    #[Test]
+    public function aRegularExpressionReplacesWithItsGroups(): void
+    {
+        self::assertSame(
+            ['05.03.2024', 'x x', 'a$1b'],
+            $this->getTestWpdb()->get_row("SELECT REGEXP_REPLACE('2024-03-05', '([0-9]+)-([0-9]+)-([0-9]+)', '$3.$2.$1'), REGEXP_REPLACE('Abc abc', 'ABC', 'x'), REGEXP_REPLACE('a/b', '/', '\\\\$1')", ARRAY_N),
+        );
     }
 }

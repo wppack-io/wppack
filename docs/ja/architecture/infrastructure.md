@@ -38,7 +38,7 @@ AWS SDK として AsyncAWS を採用。詳細は [serverless.md](serverless.md) 
 
 - Lambda・Cloud Functions・Azure Functions 等のサーバーレス環境を主な対象とする。現在、専用の対応があるのは AWS Lambda（SQS イベントハンドラー、Handler の環境検出）
 - ローカル / サーバーフル環境でも動作する（グレースフルフォールバック）
-- 使うサービスは DSN（`DATABASE_DSN`、`CACHE_DSN`、`STORAGE_DSN`、`MAILER_DSN`）で切り替える。`DATABASE_DSN` は定数だけ、ほかは定数でも環境変数でも設定できる
+- 使うサービスは DSN（`DATABASE_DSN`、`CACHE_DSN`、`STORAGE_DSN`、`MAILER_DSN`）で切り替える。いずれも定数でも環境変数でも設定できる
 
 ### 対応状況
 

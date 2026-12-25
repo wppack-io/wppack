@@ -38,7 +38,7 @@ WPPack uses AsyncAWS as its AWS SDK. See [serverless.md](serverless.md) for deta
 
 - Serverless environments such as Lambda, Cloud Functions, and Azure Functions are primary targets. Dedicated support currently exists for AWS Lambda (the SQS event handler, and environment detection in Handler)
 - It also works in local and server-based environments (graceful fallback)
-- The services in use are switched with DSNs (`DATABASE_DSN`, `CACHE_DSN`, `STORAGE_DSN`, `MAILER_DSN`). `DATABASE_DSN` must be a constant; the others can be a constant or an environment variable
+- The services in use are switched with DSNs (`DATABASE_DSN`, `CACHE_DSN`, `STORAGE_DSN`, `MAILER_DSN`). Each can be a constant or an environment variable
 
 ### Support Status
 

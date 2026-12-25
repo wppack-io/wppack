@@ -11,17 +11,13 @@
 
 declare(strict_types=1);
 
-// Kill switch
-if (defined('DATABASE_DRIVER_ENABLED') && !DATABASE_DRIVER_ENABLED) {
-    return;
-}
+// Each setting is a constant or an environment variable of the same name
+$wppackSetting = static fn(string $name): string => (string) (\defined($name) ? \constant($name) : ($_ENV[$name] ?? getenv($name)));
 
 // Build DSN: explicit DATABASE_DSN or auto-build from WordPress DB_* constants
-$wppackDatabaseDsn = '';
+$wppackDatabaseDsn = $wppackSetting('DATABASE_DSN');
 
-if (defined('DATABASE_DSN') && DATABASE_DSN !== '') {
-    $wppackDatabaseDsn = DATABASE_DSN;
-} elseif (defined('DB_HOST') && defined('DB_NAME')) {
+if ($wppackDatabaseDsn === '' && defined('DB_HOST') && defined('DB_NAME')) {
     // Auto-build MySQL DSN from standard WordPress constants
     $wppackDbUser = defined('DB_USER') ? DB_USER : 'root';
     $wppackDbPass = defined('DB_PASSWORD') ? DB_PASSWORD : '';
@@ -114,9 +110,11 @@ try {
 // Create optional reader driver
 $wppackReader = null;
 
-if (defined('DATABASE_READER_DSN') && DATABASE_READER_DSN !== '') {
+$wppackReaderDsn = $wppackSetting('DATABASE_READER_DSN');
+
+if ($wppackReaderDsn !== '') {
     try {
-        $wppackReader = \WPPack\Component\Database\Driver\Driver::fromDsn(DATABASE_READER_DSN);
+        $wppackReader = \WPPack\Component\Database\Driver\Driver::fromDsn($wppackReaderDsn);
     } catch (\Throwable $e) {
         trigger_error(
             'WPPack Database: Failed to create reader driver: ' . $e->getMessage(),
@@ -129,8 +127,23 @@ if (defined('DATABASE_READER_DSN') && DATABASE_READER_DSN !== '') {
 $wppackDsnParsed = \WPPack\Component\Dsn\Dsn::fromString($wppackDatabaseDsn);
 $wppackDbName = ltrim($wppackDsnParsed->getPath() ?? '', '/');
 
-if ($wppackDbName === '' || $wppackDbName === ':memory:') {
+if ($wppackWriter->getName() === 'sqlite') {
+    // The name that information_schema and DATABASE() give it
+    $wppackDbName = 'main';
+} elseif ($wppackDbName === '') {
     $wppackDbName = 'wordpress';
+}
+
+// WordPress core reads DB_NAME, to look for tables in information_schema, and
+// plugins read the others.
+$wppackConnection = [
+    'DB_NAME' => $wppackDbName,
+    'DB_HOST' => ($wppackDsnParsed->getHost() ?? '') . ($wppackDsnParsed->getPort() !== null ? ':' . $wppackDsnParsed->getPort() : ''),
+    'DB_USER' => $wppackDsnParsed->getUser() ?? '',
+    'DB_PASSWORD' => $wppackDsnParsed->getPassword() ?? '',
+];
+foreach ($wppackConnection as $wppackConstant => $wppackValue) {
+    \defined($wppackConstant) || \define($wppackConstant, $wppackValue);
 }
 
 // charset: DSN → DB_CHARSET → 'utf8mb4'
@@ -151,6 +164,9 @@ $wpdb = new \WPPack\Component\Database\WPPackWpdb(
     reader: $wppackReader,
     charset: $wppackCharset,
     collate: $wppackCollate,
+    dbhost: $wppackConnection['DB_HOST'],
+    dbuser: $wppackConnection['DB_USER'],
+    dbpassword: $wppackConnection['DB_PASSWORD'],
 );
 
-unset($wppackDatabaseDsn, $wppackWriter, $wppackReader, $wppackDsnParsed, $wppackDbName, $wppackCharset, $wppackCollate);
+unset($wppackConnection, $wppackSetting, $wppackDatabaseDsn, $wppackReaderDsn, $wppackWriter, $wppackReader, $wppackDsnParsed, $wppackDbName, $wppackCharset, $wppackCollate, $wppackConstant, $wppackValue);

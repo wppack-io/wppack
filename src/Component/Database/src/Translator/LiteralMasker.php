@@ -57,7 +57,8 @@ final class LiteralMasker
             $sql,
         );
 
-        return [(string) $masked, $masks];
+        // Beyond what a pattern can read, the query is left as it is
+        return $masked === null ? [$sql, []] : [$masked, $masks];
     }
 
     /**

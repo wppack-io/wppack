@@ -15,7 +15,10 @@ namespace WPPack\Component\Database;
 
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
+use WPPack\Component\Database\Compatibility\ActivityLogTables;
+use WPPack\Component\Database\Compatibility\MailPoetServerVersion;
 use WPPack\Component\Database\Driver\DriverInterface;
+use WPPack\Component\Database\Driver\MySQLTransactionInterface;
 use WPPack\Component\Database\Event\DatabaseQueryCompletedEvent;
 use WPPack\Component\Database\Event\DatabaseQueryFailedEvent;
 use WPPack\Component\Database\Exception\DriverException;
@@ -93,6 +96,10 @@ final class WPPackWpdb extends \wpdb
         string $charset = 'utf8mb4',
         string $collate = '',
         ?EventDispatcherInterface $eventDispatcher = null,
+        string $dbhost = '',
+        string $dbuser = '',
+        #[\SensitiveParameter]
+        string $dbpassword = '',
     ) {
         // Do NOT call parent::__construct() — it tries to connect to MySQL.
         $this->writer = $writer;
@@ -104,6 +111,10 @@ final class WPPackWpdb extends \wpdb
         $GLOBALS['wpdb'] = $this;
 
         $this->dbname = $dbname;
+        // For plugins that open a connection of their own
+        $this->dbhost = $dbhost;
+        $this->dbuser = $dbuser;
+        $this->dbpassword = $dbpassword;
         $this->charset = $charset;
         $this->collate = $collate;
         $this->ready = true;
@@ -278,8 +289,11 @@ final class WPPackWpdb extends \wpdb
         $params = [];
 
         foreach ($data as $column => $value) {
-            $setClauses[] = $this->quoteName($column) . ' = ?';
-            $params[] = $value;
+            // As wpdb writes it, so that a translator sees it
+            $setClauses[] = $this->quoteName($column) . ($value === null ? ' = NULL' : ' = ?');
+            if ($value !== null) {
+                $params[] = $value;
+            }
         }
 
         [$whereClauses, $params] = $this->buildWhereClauses($where, $params);
@@ -514,7 +528,11 @@ final class WPPackWpdb extends \wpdb
 
     public function db_server_info(): string
     {
-        return $this->writer->getPlatform()->getEngine();
+        $connection = $this->writer->getNativeConnection();
+
+        return $connection instanceof \mysqli
+            ? mysqli_get_server_info($connection)
+            : MailPoetServerVersion::get($this->db_version()) ?? $this->writer->getPlatform()->getEngine();
     }
 
     public function db_version(): string
@@ -583,15 +601,16 @@ final class WPPackWpdb extends \wpdb
             return true;
         }
 
-        $isSelect = $this->isSelectQuery($sql);
+        $isSelect = $this->isSelectQuery($sql) || preg_match('/^\s*(?:CHECK|ANALYZE|REPAIR|OPTIMIZE)\s+(?:LOCAL\s+|NO_WRITE_TO_BINLOG\s+)?TABLES?\s/i', $sql) === 1;
         $hasCalcFoundRows = $isSelect && stripos($sql, 'SQL_CALC_FOUND_ROWS') !== false;
 
-        foreach ($translated as $position => $translatedSql) {
-            // Auxiliary SQL (e.g., setval, CREATE INDEX) has no placeholders.
-            // Only pass params when the translated SQL contains ? placeholders.
-            $stmtParams = str_contains($translatedSql, '?') ? $params : [];
+        $translatedSql = $sql;
+        $run = function () use ($driver, $translated, $params, $isSelect, $hasCalcFoundRows, &$translatedSql): void {
+            foreach ($translated as $position => $translatedSql) {
+                // Auxiliary SQL (e.g., setval, CREATE INDEX) has no placeholders.
+                // Only pass params when the translated SQL contains ? placeholders.
+                $stmtParams = str_contains($translatedSql, '?') ? $params : [];
 
-            try {
                 if ($isSelect) {
                     $result = $driver->executeQuery($translatedSql, $stmtParams);
                     $rows = $result->fetchAllAssociative();
@@ -611,27 +630,35 @@ final class WPPackWpdb extends \wpdb
                     // What follows is auxiliary, such as moving a sequence.
                     $this->rows_affected = $position === 0 ? $affected : $this->rows_affected;
                 }
-            } catch (\Throwable $e) {
-                $this->logger?->error('Query failed', $this->buildLogContext($translatedSql, $params, [
-                    'error' => $e->getMessage(),
-                ]));
-
-                if ($this->eventDispatcher !== null) {
-                    $this->eventDispatcher->dispatch(new DatabaseQueryFailedEvent(
-                        sql: $translatedSql,
-                        paramsSummary: $this->paramsSummary($params),
-                        errorMessage: $e->getMessage(),
-                        driverName: ($driver === $this->reader) ? 'reader' : 'writer',
-                    ));
-                }
-
-                $this->last_error = $e->getMessage();
-                $this->errno = $e instanceof \WPPack\Component\Database\Exception\DriverException && $e->driverErrno !== null
-                    ? $e->driverErrno
-                    : 0;
-
-                return $this->failed($sql);
             }
+        };
+
+        try {
+            $driver instanceof MySQLTransactionInterface ? $driver->runAsMySQL($sql, $run) : $run();
+        } catch (\Throwable $e) {
+            if (!$this->writer->getNativeConnection() instanceof \mysqli && ActivityLogTables::create($e->getMessage())) {
+                return $this->executeWithDriver($sql, $params);
+            }
+
+            $this->logger?->error('Query failed', $this->buildLogContext($translatedSql, $params, [
+                'error' => $e->getMessage(),
+            ]));
+
+            if ($this->eventDispatcher !== null) {
+                $this->eventDispatcher->dispatch(new DatabaseQueryFailedEvent(
+                    sql: $translatedSql,
+                    paramsSummary: $this->paramsSummary($params),
+                    errorMessage: $e->getMessage(),
+                    driverName: ($driver === $this->reader) ? 'reader' : 'writer',
+                ));
+            }
+
+            $this->last_error = $e->getMessage();
+            $this->errno = $e instanceof \WPPack\Component\Database\Exception\DriverException && $e->driverErrno !== null
+                ? $e->driverErrno
+                : 0;
+
+            return $this->failed($sql);
         }
 
         // Only refresh insert_id for INSERT/REPLACE queries. Other queries
@@ -792,9 +819,15 @@ final class WPPackWpdb extends \wpdb
 
     private function shouldLogRawValues(): bool
     {
-        $flag = $_SERVER['WPPACK_DB_LOG_VALUES'] ?? $_ENV['WPPACK_DB_LOG_VALUES'] ?? getenv('WPPACK_DB_LOG_VALUES');
+        return \in_array(self::setting('WPPACK_DB_LOG_VALUES'), ['1', 'true', 1, true], true);
+    }
 
-        return $flag === '1' || $flag === 'true';
+    /**
+     * A constant, or an environment variable of the same name.
+     */
+    private static function setting(string $name): mixed
+    {
+        return \defined($name) ? \constant($name) : ($_SERVER[$name] ?? $_ENV[$name] ?? getenv($name));
     }
 
     /**
@@ -808,7 +841,7 @@ final class WPPackWpdb extends \wpdb
      */
     private function slowQueryThresholdMs(): ?float
     {
-        $raw = $_SERVER['WPPACK_DB_SLOW_QUERY_MS'] ?? $_ENV['WPPACK_DB_SLOW_QUERY_MS'] ?? getenv('WPPACK_DB_SLOW_QUERY_MS');
+        $raw = self::setting('WPPACK_DB_SLOW_QUERY_MS');
 
         if (!is_numeric($raw)) {
             return null;
@@ -828,7 +861,7 @@ final class WPPackWpdb extends \wpdb
      */
     private function queriesMaxEntries(): int
     {
-        $raw = $_SERVER['WPPACK_DB_QUERIES_MAX'] ?? $_ENV['WPPACK_DB_QUERIES_MAX'] ?? getenv('WPPACK_DB_QUERIES_MAX');
+        $raw = self::setting('WPPACK_DB_QUERIES_MAX');
 
         if (!is_numeric($raw)) {
             return 10000;
@@ -864,6 +897,8 @@ final class WPPackWpdb extends \wpdb
                     $value === null => 'NULL',
                     \is_bool($value) => $value ? '1' : '0',
                     \is_int($value), \is_float($value) => (string) $value,
+                    // Bytes that are no text cannot be quoted as one
+                    !mb_check_encoding((string) $value, 'UTF-8') => "X'" . bin2hex((string) $value) . "'",
                     default => $this->writer->quoteStringLiteral((string) $value),
                 };
             },
@@ -996,9 +1031,9 @@ final class WPPackWpdb extends \wpdb
         }
 
         // Now drop the outermost trailing LIMIT [OFFSET] clause, tolerating
-        // `LIMIT n`, `LIMIT n,m`, and `LIMIT n OFFSET m` forms.
+        // `LIMIT n`, `LIMIT n,m`, `LIMIT n OFFSET m` and `OFFSET m LIMIT n` forms.
         return (string) preg_replace(
-            '/\bLIMIT\s+[^()]+?\s*$/i',
+            '/\b(?:OFFSET\s+\S+\s+)?LIMIT\s+[^()]+?\s*$/i',
             '',
             $current,
         );
