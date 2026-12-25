@@ -253,6 +253,10 @@ component_management:
       name: Dsn
       paths:
         - src/Component/Dsn/src/**
+    - component_id: env
+      name: Env
+      paths:
+        - src/Component/Env/src/**
     - component_id: sqlite-database
       name: SqliteDatabase
       paths:

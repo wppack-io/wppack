@@ -82,6 +82,7 @@ Type-safe wrappers for the data stores WordPress uses: `$wpdb`, `wp_options`, th
 | [PostgreSQLDataApiDatabase](./database/engines/data-api.md) | `wppack/postgresql-data-api-database` | Aurora PostgreSQL Data API database driver for WPPack |
 | [AuroraDSQLDatabase](./database/engines/aurora-dsql.md) | `wppack/aurora-dsql-database` | Aurora DSQL database driver for WPPack |
 | [Dsn](./dsn.md) | `wppack/dsn` | Data Source Name (DSN) parser |
+| [Env](./env.md) | `wppack/env` | Reader for constants and environment variables |
 | [DatabaseExport](./database-export/) | `wppack/database-export` | Database export for WordPress |
 | [Query](./query/) | `wppack/query` | Query builder for WordPress |
 | [Option](./option/) | `wppack/option` | WordPress options wrapper |

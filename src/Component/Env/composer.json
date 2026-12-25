@@ -1,0 +1,19 @@
+{
+    "name": "wppack/env",
+    "description": "Reader for constants and environment variables",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.2"
+    },
+    "autoload": {
+        "psr-4": {
+            "WPPack\\Component\\Env\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "WPPack\\Component\\Env\\Tests\\": "tests/"
+        }
+    }
+}

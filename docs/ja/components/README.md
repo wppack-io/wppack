@@ -89,6 +89,7 @@ Transient API / Object Cache / アップロードファイルを抽象化する�
 | [PostgreSQLDataApiDatabase](./database/engines/data-api.md) | `wppack/postgresql-data-api-database` | Aurora PostgreSQL Data API ドライバ |
 | [AuroraDSQLDatabase](./database/engines/aurora-dsql.md) | `wppack/aurora-dsql-database` | Aurora DSQL データベースドライバ |
 | [Dsn](./dsn.md) | `wppack/dsn` | 共通 DSN パーサー |
+| [Env](./env.md) | `wppack/env` | 定数と環境変数の読み取り |
 | [DatabaseExport](./database-export/) | `wppack/database-export` | データベースエクスポート（SQL/JSON/CSV） |
 | [Query](./query/) | `wppack/query` | `WP_Query` ビルダー |
 | [Option](./option/) | `wppack/option` | `wp_options` の型安全ラッパー |

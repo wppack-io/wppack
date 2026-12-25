@@ -23,7 +23,7 @@ flowchart TB
     c5["<b>5. HTTP</b><br/>HttpFoundation, HttpClient, Routing, Rest, Ajax, Shortcode"]
     c4["<b>4. Identity & Security</b><br/>User, Role, Security (+SAML/OAuth/Passkey), Nonce, Scim, Site"]
     c3["<b>3. Content</b><br/>PostType, Taxonomy, Comment, Media, NavigationMenu, Block, Feed, OEmbed"]
-    c2["<b>2. Data</b><br/>Database (+bridges), Option, Transient, Cache (+bridges), Storage (+bridges), Query, DatabaseExport, Dsn"]
+    c2["<b>2. Data</b><br/>Database (+bridges), Option, Transient, Cache (+bridges), Storage (+bridges), Query, DatabaseExport, Dsn, Env"]
     subgraph c1["<b>1. Substrate</b>"]
         direction TB
         c1a["<b>1a Runtime</b><br/>Kernel, Handler, DI, Events, Hook, Plugin, Console, Filesystem"]
