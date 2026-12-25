@@ -101,17 +101,4 @@ final class ActionSchedulerInterceptorTest extends TestCase
 
         self::assertCount(0, $this->scheduler->unscheduleCalls);
     }
-
-    #[Test]
-    public function synchronizeReturnsZeroWhenActionSchedulerNotAvailable(): void
-    {
-        if (class_exists(\ActionScheduler::class)) {
-            self::markTestSkipped('This test requires Action Scheduler to NOT be available.');
-        }
-
-        $count = $this->interceptor->synchronize();
-
-        self::assertSame(0, $count);
-        self::assertCount(0, $this->scheduler->createScheduleRawCalls);
-    }
 }

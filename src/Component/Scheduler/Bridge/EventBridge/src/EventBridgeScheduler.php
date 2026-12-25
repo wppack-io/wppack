@@ -13,15 +13,20 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Scheduler\Bridge\EventBridge;
 
+use AsyncAws\Scheduler\Enum\ActionAfterCompletion;
+use AsyncAws\Scheduler\Enum\ScheduleState;
 use AsyncAws\Scheduler\Exception\ConflictException;
 use AsyncAws\Scheduler\Exception\ResourceNotFoundException;
 use AsyncAws\Scheduler\Input\CreateScheduleGroupInput;
 use AsyncAws\Scheduler\Input\CreateScheduleInput;
 use AsyncAws\Scheduler\Input\DeleteScheduleInput;
 use AsyncAws\Scheduler\Input\GetScheduleInput;
+use AsyncAws\Scheduler\Input\ListSchedulesInput;
 use AsyncAws\Scheduler\Input\UpdateScheduleInput;
+use AsyncAws\Scheduler\Result\GetScheduleOutput;
 use AsyncAws\Scheduler\SchedulerClient;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Exception\EventBridgeException;
+use WPPack\Component\Scheduler\Bridge\EventBridge\Synchronization\ScheduleDefinition;
 use WPPack\Component\Scheduler\Message\ScheduledMessage;
 use WPPack\Component\Scheduler\Scheduler\SchedulerInterface;
 use WPPack\Component\Scheduler\Trigger\IntervalTrigger;
@@ -29,8 +34,15 @@ use WPPack\Component\Scheduler\Trigger\JitterTrigger;
 
 final class EventBridgeScheduler implements SchedulerInterface
 {
+    /** Schedules to read at the same time */
+    private const CONCURRENCY = 50;
+
+    /**
+     * @param SchedulerClient|\Closure(): SchedulerClient $schedulerClient a closure is called for the first request to AWS,
+     *                                                                     which most requests of a site never make
+     */
     public function __construct(
-        private readonly SchedulerClient $schedulerClient,
+        private SchedulerClient|\Closure $schedulerClient,
         private readonly EventBridgeScheduleFactory $scheduleFactory,
         private readonly SqsPayloadFactory $payloadFactory,
         private readonly ScheduleGroupResolverInterface $groupResolver,
@@ -58,7 +70,7 @@ final class EventBridgeScheduler implements SchedulerInterface
     public function unschedule(string $scheduleId): void
     {
         try {
-            $this->schedulerClient->deleteSchedule(new DeleteScheduleInput([
+            $this->client()->deleteSchedule(new DeleteScheduleInput([
                 'Name' => $scheduleId,
                 'GroupName' => $this->groupResolver->resolve(),
                 // Optional by its documentation, but refused without one
@@ -77,7 +89,7 @@ final class EventBridgeScheduler implements SchedulerInterface
     public function has(string $scheduleId): bool
     {
         try {
-            $this->schedulerClient->getSchedule(new GetScheduleInput([
+            $this->client()->getSchedule(new GetScheduleInput([
                 'Name' => $scheduleId,
                 'GroupName' => $this->groupResolver->resolve(),
             ]));
@@ -140,15 +152,15 @@ final class EventBridgeScheduler implements SchedulerInterface
 
         try {
             try {
-                $this->schedulerClient->createSchedule(new CreateScheduleInput($input));
+                $this->client()->createSchedule(new CreateScheduleInput($input));
             } catch (ResourceNotFoundException) {
                 // The first schedule of a site: its group does not exist yet
                 $this->createGroup($input['GroupName']);
-                $this->schedulerClient->createSchedule(new CreateScheduleInput($input));
+                $this->client()->createSchedule(new CreateScheduleInput($input));
             }
         } catch (ConflictException) {
             try {
-                $this->schedulerClient->updateSchedule(new UpdateScheduleInput($input));
+                $this->client()->updateSchedule(new UpdateScheduleInput($input));
             } catch (\Throwable $e) {
                 throw new EventBridgeException(
                     sprintf('Failed to update schedule "%s": %s', $scheduleId, $e->getMessage()),
@@ -163,10 +175,98 @@ final class EventBridgeScheduler implements SchedulerInterface
         }
     }
 
+    /**
+     * The schedules of the current site that send to the queue. Another
+     * installation with a queue of its own can have schedules in the same group.
+     *
+     * @return array<string, bool> whether each is enabled, by ID
+     */
+    public function all(): array
+    {
+        $schedules = [];
+
+        try {
+            $result = $this->client()->listSchedules(new ListSchedulesInput([
+                'GroupName' => $this->groupResolver->resolve(),
+                'MaxResults' => 100,
+            ]));
+            foreach ($result->getSchedules() as $schedule) {
+                if ($schedule->getTarget()?->getArn() === $this->targetArn) {
+                    $schedules[(string) $schedule->getName()] = $schedule->getState() !== ScheduleState::DISABLED;
+                }
+            }
+        } catch (ResourceNotFoundException) {
+            // The group is created with the first schedule
+        } catch (\Throwable $e) {
+            throw new EventBridgeException(sprintf('Failed to list the schedules: %s', $e->getMessage()), previous: $e);
+        }
+
+        return $schedules;
+    }
+
+    /**
+     * @param list<string> $scheduleIds
+     *
+     * @return array<string, GetScheduleOutput> by ID, without those that do not exist
+     */
+    public function find(array $scheduleIds): array
+    {
+        $schedules = [];
+
+        foreach (array_chunk($scheduleIds, self::CONCURRENCY) as $chunk) {
+            $results = [];
+            // The client sends them together, and waits when a result is read
+            foreach ($chunk as $scheduleId) {
+                $results[$scheduleId] = $this->client()->getSchedule(new GetScheduleInput([
+                    'Name' => $scheduleId,
+                    'GroupName' => $this->groupResolver->resolve(),
+                ]));
+            }
+
+            foreach ($results as $scheduleId => $result) {
+                try {
+                    $result->resolve();
+                    $schedules[$scheduleId] = $result;
+                } catch (ResourceNotFoundException) {
+                    // It has run or was deleted in the meantime
+                } catch (\Throwable $e) {
+                    throw new EventBridgeException(sprintf('Failed to read schedule "%s": %s', $scheduleId, $e->getMessage()), previous: $e);
+                }
+            }
+        }
+
+        return $schedules;
+    }
+
+    /**
+     * Whether creating the schedule again would change nothing.
+     */
+    public function matches(GetScheduleOutput $schedule, ScheduleDefinition $definition): bool
+    {
+        $target = $schedule->getTarget();
+
+        return $schedule->getState() !== ScheduleState::DISABLED
+            && ($schedule->getScheduleExpressionTimezone() ?? 'UTC') === 'UTC'
+            && ($schedule->getActionAfterCompletion() === ActionAfterCompletion::DELETE) === $definition->autoDelete
+            && $target?->getArn() === $this->targetArn
+            && $target->getRoleArn() === $this->roleArn
+            && $target->getInput() === $definition->payload
+            && $definition->runsLike((string) $schedule->getScheduleExpression(), $schedule->getStartDate());
+    }
+
+    private function client(): SchedulerClient
+    {
+        if ($this->schedulerClient instanceof \Closure) {
+            $this->schedulerClient = ($this->schedulerClient)();
+        }
+
+        return $this->schedulerClient;
+    }
+
     private function createGroup(string $name): void
     {
         try {
-            $this->schedulerClient->createScheduleGroup(new CreateScheduleGroupInput(['Name' => $name]));
+            $this->client()->createScheduleGroup(new CreateScheduleGroupInput(['Name' => $name]));
         } catch (ConflictException) {
             // Another request created it in the meantime
         }

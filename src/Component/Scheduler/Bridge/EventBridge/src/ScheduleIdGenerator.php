@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Scheduler\Bridge\EventBridge;
 
+use WPPack\Component\Scheduler\Bridge\EventBridge\Synchronization\ScheduleSource;
+
 final class ScheduleIdGenerator
 {
     private const MAX_LENGTH = 64;
@@ -64,5 +66,17 @@ final class ScheduleIdGenerator
         }
 
         return $id;
+    }
+
+    /**
+     * What an ID was generated for, or null for one of another form.
+     */
+    public static function sourceOf(string $id): ?ScheduleSource
+    {
+        return match (true) {
+            preg_match('/^wpcron_(.*_[0-9a-f]{8}(_\d+)?|[0-9a-f]{32})$/', $id) === 1 => ScheduleSource::WpCron,
+            preg_match('/^as_([0-9a-f]{16}_\d+|[0-9a-f]{32})$/', $id) === 1 => ScheduleSource::ActionScheduler,
+            default => null,
+        };
     }
 }

@@ -25,6 +25,8 @@ final class WpCronCollectorTest extends TestCase
 
     protected function setUp(): void
     {
+        // Tests in processes of their own have changed the database
+        wp_cache_flush();
         $this->collector = new WpCronCollector();
         _set_cron_array([]);
     }

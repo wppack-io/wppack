@@ -15,6 +15,7 @@ flowchart LR
 
 | 目的 | ページ |
 |---|---|
+| コードを書かずに、プラグインで WP-Cron と Action Scheduler を置き換える | [EventBridgeSchedulerPlugin](../../../plugins/eventbridge-scheduler-plugin.md) |
 | 環境を構築する（必須） | このページ |
 | 既存の WP-Cron の予定を EventBridge で実行する | [WP-Cron の置き換え](wp-cron.md) |
 | WooCommerce などが使用する Action Scheduler を EventBridge で実行する | [Action Scheduler の置き換え](action-scheduler.md) |
@@ -49,7 +50,27 @@ composer require wppack/eventbridge-scheduler wppack/sqs-messenger
 <details>
 <summary>EventBridge から SQS への送信を許可する IAM ロール</summary>
 
-信頼ポリシーで `scheduler.amazonaws.com` に `sts:AssumeRole` を許可し、次の権限を付与します。
+信頼ポリシーは次のとおりです。`aws:SourceAccount` には自分のアカウント ID を指定します。これにより、ほかの AWS アカウントを経由したロールの使用を防ぎます。
+
+```json
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Principal": { "Service": "scheduler.amazonaws.com" },
+            "Action": "sts:AssumeRole",
+            "Condition": {
+                "StringEquals": {
+                    "aws:SourceAccount": "123456789012"
+                }
+            }
+        }
+    ]
+}
+```
+
+付与する権限は次のとおりです。
 
 ```json
 {
@@ -69,6 +90,8 @@ composer require wppack/eventbridge-scheduler wppack/sqs-messenger
 <details>
 <summary>WordPress と Lambda に付与する IAM ポリシー</summary>
 
+`wppack_*` を含む 2 つの ARN は、マルチサイトのメインサイト以外で使用します。`wppack_staging` など別の環境のグループにも一致するため、単体サイトでは削除してください。
+
 ```json
 {
     "Version": "2012-10-17",
@@ -85,6 +108,11 @@ composer require wppack/eventbridge-scheduler wppack/sqs-messenger
                 "arn:aws:scheduler:ap-northeast-1:123456789012:schedule/wppack/*",
                 "arn:aws:scheduler:ap-northeast-1:123456789012:schedule/wppack_*/*"
             ]
+        },
+        {
+            "Effect": "Allow",
+            "Action": "scheduler:ListSchedules",
+            "Resource": "*"
         },
         {
             "Effect": "Allow",

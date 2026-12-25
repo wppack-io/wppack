@@ -14,11 +14,11 @@ declare(strict_types=1);
 namespace WPPack\Component\Scheduler\Bridge\EventBridge\Interceptor;
 
 use Psr\Log\LoggerInterface;
-use WPPack\Component\Scheduler\Bridge\EventBridge\Collector\WpCronCollector;
 use WPPack\Component\Scheduler\Bridge\EventBridge\CronArrayHelper;
 use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
 use WPPack\Component\Scheduler\Bridge\EventBridge\ScheduleIdGenerator;
 use WPPack\Component\Scheduler\Bridge\EventBridge\SqsPayloadFactory;
+use WPPack\Component\Scheduler\Bridge\EventBridge\Synchronization\ScheduleDefinitionFactory;
 use WPPack\Component\Scheduler\Scheduler\SchedulerInterface;
 
 /**
@@ -34,14 +34,16 @@ use WPPack\Component\Scheduler\Scheduler\SchedulerInterface;
 final class WpCronInterceptor
 {
     private readonly ScheduleIdGenerator $idGenerator;
+    private readonly ScheduleDefinitionFactory $definitions;
 
     public function __construct(
         private readonly SchedulerInterface $scheduler,
-        private readonly EventBridgeScheduleFactory $scheduleFactory,
-        private readonly SqsPayloadFactory $payloadFactory,
+        EventBridgeScheduleFactory $scheduleFactory,
+        SqsPayloadFactory $payloadFactory,
         private readonly ?LoggerInterface $logger = null,
     ) {
         $this->idGenerator = new ScheduleIdGenerator();
+        $this->definitions = new ScheduleDefinitionFactory($scheduleFactory, $payloadFactory);
     }
 
     public function register(): void
@@ -66,62 +68,6 @@ final class WpCronInterceptor
         remove_filter('pre_clear_scheduled_hook', [$this, 'onPreClearScheduledHook'], 10);
         remove_filter('pre_unschedule_hook', [$this, 'onPreUnscheduleHook'], 10);
         remove_filter('pre_get_ready_cron_jobs', [$this, 'onPreGetReadyCronJobs'], 10);
-    }
-
-    /**
-     * Synchronize all existing WP-Cron events to EventBridge.
-     *
-     * Collects events from the local cron array via WpCronCollector and creates
-     * corresponding EventBridge schedules. Intended for initial migration
-     * (e.g., plugin activation or WP-CLI `wp wppack scheduler sync`).
-     *
-     * @return int Number of events synchronized
-     */
-    public function synchronize(): int
-    {
-        $collector = new WpCronCollector();
-        $count = 0;
-
-        foreach ($collector->collect() as $event) {
-            $scheduleId = $this->idGenerator->forWpCronEvent(
-                $event['hook'],
-                $event['args'],
-                $event['schedule'],
-                $event['timestamp'],
-            );
-
-            if ($event['schedule'] !== false && $event['interval'] > 0) {
-                $expression = $this->scheduleFactory->fromWpCronInterval($event['interval']);
-            } else {
-                $expression = $this->scheduleFactory->fromTimestamp($event['timestamp']);
-            }
-
-            $payload = $this->payloadFactory->createForWpCronEvent(
-                $event['hook'],
-                $event['args'],
-                $event['schedule'],
-                $event['timestamp'],
-            );
-
-            try {
-                $this->scheduler->createScheduleRaw(
-                    $scheduleId,
-                    $expression['expression'],
-                    $payload,
-                    $expression['type'] === 'at',
-                    $expression['type'] === 'rate' ? $this->scheduleFactory->startDate($event['timestamp'], $event['interval']) : null,
-                );
-                $count++;
-            } catch (\Throwable $e) {
-                $this->logger?->error('Failed to sync WP-Cron event "{hook}" to EventBridge: {error}', [
-                    'hook' => $event['hook'],
-                    'error' => $e->getMessage(),
-                    'exception' => $e,
-                ]);
-            }
-        }
-
-        return $count;
     }
 
     /**
@@ -164,17 +110,8 @@ final class WpCronInterceptor
 
         // EventBridge — best-effort
         try {
-            $expression = $schedule !== false && $interval > 0
-                ? $this->scheduleFactory->fromWpCronInterval($interval)
-                : $this->scheduleFactory->fromTimestamp($timestamp);
-
-            $this->scheduler->createScheduleRaw(
-                $this->idGenerator->forWpCronEvent($hook, $args, $schedule, $timestamp),
-                $expression['expression'],
-                $this->payloadFactory->createForWpCronEvent($hook, $args, $schedule, $timestamp),
-                $expression['type'] === 'at',
-                $expression['type'] === 'rate' ? $this->scheduleFactory->startDate($timestamp, $interval) : null,
-            );
+            $definition = $this->definitions->forWpCronEvent($hook, $args, $schedule, $timestamp, $interval);
+            $this->scheduler->createScheduleRaw($definition->id, $definition->expression, $definition->payload, $definition->autoDelete, $definition->startDate);
         } catch (\Throwable $e) {
             $this->logFailure('Failed to create EventBridge schedule for WP-Cron event "{hook}": {error}', $hook, $e);
         }

@@ -19,6 +19,7 @@ use WPPack\Component\Scheduler\Bridge\EventBridge\Collector\ActionSchedulerColle
 use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
 use WPPack\Component\Scheduler\Bridge\EventBridge\ScheduleIdGenerator;
 use WPPack\Component\Scheduler\Bridge\EventBridge\SqsPayloadFactory;
+use WPPack\Component\Scheduler\Bridge\EventBridge\Synchronization\ScheduleDefinitionFactory;
 use WPPack\Component\Scheduler\Scheduler\SchedulerInterface;
 
 /**
@@ -44,15 +45,19 @@ final class ActionSchedulerInterceptor
 
     private readonly ScheduleIdGenerator $idGenerator;
     private readonly ActionSchedulerRuns $runs;
+    private readonly ActionSchedulerCollector $collector;
+    private readonly ScheduleDefinitionFactory $definitions;
 
     public function __construct(
         private readonly SchedulerInterface $scheduler,
-        private readonly EventBridgeScheduleFactory $scheduleFactory,
-        private readonly SqsPayloadFactory $payloadFactory,
+        EventBridgeScheduleFactory $scheduleFactory,
+        SqsPayloadFactory $payloadFactory,
         private readonly ?LoggerInterface $logger = null,
     ) {
         $this->idGenerator = new ScheduleIdGenerator();
         $this->runs = new ActionSchedulerRuns();
+        $this->collector = new ActionSchedulerCollector();
+        $this->definitions = new ScheduleDefinitionFactory($scheduleFactory, $payloadFactory);
     }
 
     public function register(): void
@@ -75,66 +80,6 @@ final class ActionSchedulerInterceptor
         remove_action('action_scheduler_before_process_queue', [$this, 'onProcessQueue'], 10);
         remove_filter('action_scheduler_queue_runner_concurrent_batches', [$this, 'onConcurrentBatches'], 10);
         remove_filter('action_scheduler_failure_period', [$this, 'onFailurePeriod'], 10);
-    }
-
-    /**
-     * Synchronize all pending Action Scheduler actions to EventBridge.
-     *
-     * Collects actions from the AS data store via ActionSchedulerCollector and creates
-     * corresponding EventBridge schedules. Intended for initial migration
-     * (e.g., plugin activation or WP-CLI `wp wppack scheduler sync`).
-     *
-     * @return int Number of actions synchronized
-     */
-    public function synchronize(): int
-    {
-        $collector = new ActionSchedulerCollector();
-        $count = 0;
-
-        // @codeCoverageIgnoreStart
-        foreach ($collector->collect() as $action) {
-            // An action that EventBridge cannot express must not keep back the others
-            try {
-                $expression = match ($action['scheduleType']) {
-                    'cron' => $this->scheduleFactory->fromCronExpression($action['cronExpression'])['expression'],
-                    'interval' => $this->scheduleFactory->fromWpCronInterval($action['interval'])['expression'],
-                    'single' => $this->scheduleFactory->fromTimestamp(
-                        $action['scheduledDate']?->getTimestamp() ?? time(),
-                    )['expression'],
-                    default => $this->scheduleFactory->fromTimestamp(time())['expression'],
-                };
-
-                $this->scheduler->createScheduleRaw(
-                    $this->idGenerator->forActionScheduler($action['hook'], $action['args'], $action['actionId']),
-                    $expression,
-                    $this->payloadFactory->createForActionSchedulerAction(
-                        $action['hook'],
-                        $action['args'],
-                        $action['group'],
-                        $action['actionId'],
-                    ),
-                    \in_array($action['scheduleType'], ['single', 'async'], true),
-                    match ($action['scheduleType']) {
-                        'interval' => $action['scheduledDate'] !== null
-                            ? $this->scheduleFactory->startDate($action['scheduledDate']->getTimestamp(), $action['interval'])
-                            : null,
-                        'cron' => $this->cronStartDate($action['scheduledDate']?->getTimestamp()),
-                        default => null,
-                    },
-                );
-                $count++;
-            } catch (\Throwable $e) {
-                $this->logger?->error('Failed to sync Action Scheduler action #{actionId} "{hook}" to EventBridge: {error}', [
-                    'actionId' => $action['actionId'],
-                    'hook' => $action['hook'],
-                    'error' => $e->getMessage(),
-                    'exception' => $e,
-                ]);
-            }
-        }
-        // @codeCoverageIgnoreEnd
-
-        return $count;
     }
 
     /**
@@ -186,54 +131,28 @@ final class ActionSchedulerInterceptor
      */
     private function createSchedule(int $actionId): bool
     {
-        $action = \ActionScheduler::store()->fetch_action((string) $actionId);
-
-        if (!$action instanceof \ActionScheduler_Action) {
+        $action = $this->collector->find($actionId);
+        if ($action === null) {
             return false;
         }
-
-        $hook = $action->get_hook();
-        $args = $action->get_args();
-        $schedule = $action->get_schedule();
 
         // Action Scheduler has stored the action: an exception would tell its
         // caller that it has not
         try {
-            [$expression, $autoDelete] = $this->resolveExpression($schedule);
-            $firstRun = $schedule instanceof \ActionScheduler_Abstract_RecurringSchedule ? $schedule->get_date()?->getTimestamp() : null;
-
-            $this->scheduler->createScheduleRaw(
-                $this->idGenerator->forActionScheduler($hook, $args, $actionId),
-                $expression,
-                $this->payloadFactory->createForActionSchedulerAction($hook, $args, $action->get_group(), $actionId),
-                $autoDelete,
-                match (true) {
-                    $firstRun === null => null,
-                    $schedule instanceof \ActionScheduler_IntervalSchedule => $this->scheduleFactory->startDate($firstRun, (int) $schedule->get_recurrence()),
-                    default => $this->cronStartDate($firstRun),
-                },
-            );
+            $definition = $this->definitions->forAction($action);
+            $this->scheduler->createScheduleRaw($definition->id, $definition->expression, $definition->payload, $definition->autoDelete, $definition->startDate);
 
             return true;
         } catch (\Throwable $e) {
             $this->logger?->error('Failed to create EventBridge schedule for Action Scheduler action #{actionId} "{hook}": {error}', [
                 'actionId' => $actionId,
-                'hook' => $hook,
+                'hook' => $action['hook'],
                 'error' => $e->getMessage(),
                 'exception' => $e,
             ]);
 
             return false;
         }
-    }
-
-    /**
-     * Keeps cron() from running before the first time that was asked for. The
-     * schedule can begin after its start date, so that is the second before.
-     */
-    private function cronStartDate(?int $firstRun): ?\DateTimeImmutable
-    {
-        return $firstRun !== null && $firstRun > time() + 1 ? new \DateTimeImmutable('@' . ($firstRun - 1)) : null;
     }
 
     /**
@@ -321,41 +240,5 @@ final class ActionSchedulerInterceptor
             ]);
         }
         // @codeCoverageIgnoreEnd
-    }
-
-    /**
-     * Determine EventBridge expression and auto-delete flag from AS schedule type.
-     *
-     * @codeCoverageIgnore — requires Action Scheduler plugin class definitions
-     *
-     * @return array{0: string, 1: bool} [expression, autoDelete]
-     */
-    private function resolveExpression(\ActionScheduler_Schedule $schedule): array
-    {
-        if ($schedule instanceof \ActionScheduler_SimpleSchedule) {
-            $date = $schedule->get_date();
-            $timestamp = $date !== null ? $date->getTimestamp() : time();
-
-            return [
-                $this->scheduleFactory->fromTimestamp($timestamp)['expression'],
-                true,
-            ];
-        }
-
-        return match (true) {
-            $schedule instanceof \ActionScheduler_CronSchedule => [
-                $this->scheduleFactory->fromCronExpression($schedule->get_recurrence())['expression'],
-                false,
-            ],
-            $schedule instanceof \ActionScheduler_IntervalSchedule => [
-                $this->scheduleFactory->fromWpCronInterval((int) $schedule->get_recurrence())['expression'],
-                false,
-            ],
-            // NullSchedule = async action, fire immediately
-            default => [
-                $this->scheduleFactory->fromTimestamp(time())['expression'],
-                true,
-            ],
-        };
     }
 }

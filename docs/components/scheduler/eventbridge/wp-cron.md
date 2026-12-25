@@ -27,16 +27,28 @@ $interceptor = new WpCronInterceptor(
 $interceptor->register();
 ```
 
-This registers the events that already exist with EventBridge. Run it **once**, at the start.
+Register the events that already exist with `ScheduleSynchronizer`.
 
 ```php
-$count = $interceptor->synchronize(); // the number of events registered
+use WPPack\Component\Scheduler\Bridge\EventBridge\Synchronization\ScheduleSynchronizer;
+
+$synchronizer = new ScheduleSynchronizer(
+    scheduler: require '/path/to/eventbridge.php',
+    scheduleFactory: new EventBridgeScheduleFactory(),
+    payloadFactory: new SqsPayloadFactory(),
+    logger: $logger,
+    wpCron: true,           // true if you replaced WP-Cron
+    actionScheduler: false, // true if you replaced Action Scheduler
+);
+$result = $synchronizer->synchronize(); // $result->created, updated, deleted, unchanged, failed
 ```
+
+You can run it any number of times: it only changes what differs ([how](operations.md#synchronizing)).
 
 On Lambda, register `WpCronMessageHandler` ([example](README.md#3-process-messages-on-lambda)). It uses `scheduler` to delete the schedules of recurring events that were cancelled.
 
 > [!NOTE]
-> When you update from an earlier version, update both WordPress and Lambda, then call `synchronize()` once. The messages of schedules made by an earlier version have another format and cannot be processed.
+> When you update from an earlier version, update both WordPress and Lambda, then call `synchronize()`. The messages of schedules made by an earlier version have another format and cannot be processed.
 
 ## Behavior after switching
 

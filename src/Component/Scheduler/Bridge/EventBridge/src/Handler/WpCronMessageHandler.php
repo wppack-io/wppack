@@ -26,7 +26,8 @@ use WPPack\Component\Scheduler\Scheduler\SchedulerInterface;
  * As in wp-cron.php, an event is taken off the list, or moved to its next
  * time, before its hook runs. A message that SQS delivers again finds no event
  * then, nor does one for an event that was unscheduled meanwhile. When the hook
- * throws, the event is put back, for SQS to retry.
+ * throws, the event is put back, for SQS to retry. A one-time event is marked
+ * as failed then, for the synchronizer not to run it again without end.
  *
  * @phpstan-import-type Event from CronArrayHelper
  */
@@ -64,6 +65,8 @@ final class WpCronMessageHandler
                         return $crons;
                     }
                     $crons = CronArrayHelper::without($crons, $next, $message->hook, $message->key);
+                } else {
+                    $event['failed'] = time();
                 }
                 $crons[$previous][$message->hook][$message->key] ??= $event;
 

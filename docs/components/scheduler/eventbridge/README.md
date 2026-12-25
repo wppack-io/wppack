@@ -15,6 +15,7 @@ flowchart LR
 
 | Goal | Page |
 |---|---|
+| Replace WP-Cron and Action Scheduler with a plugin, without writing code | [EventBridgeSchedulerPlugin](../../../plugins/eventbridge-scheduler-plugin.md) |
 | Set up the environment (required) | This page |
 | Run `wp_schedule_event()` of existing plugins on EventBridge | [Replacing WP-Cron](wp-cron.md) |
 | Run Action Scheduler, as used by WooCommerce, on EventBridge | [Replacing Action Scheduler](action-scheduler.md) |
@@ -49,7 +50,27 @@ You do not need to create schedule groups. The group of each site (`wppack`, `wp
 <details>
 <summary>The IAM role for EventBridge to send to SQS</summary>
 
-Allow `scheduler.amazonaws.com` to call `sts:AssumeRole` in the trust policy, and add this permission.
+The trust policy. `aws:SourceAccount` is your account ID, so that the role cannot be used through another AWS account.
+
+```json
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Principal": { "Service": "scheduler.amazonaws.com" },
+            "Action": "sts:AssumeRole",
+            "Condition": {
+                "StringEquals": {
+                    "aws:SourceAccount": "123456789012"
+                }
+            }
+        }
+    ]
+}
+```
+
+The permission:
 
 ```json
 {
@@ -69,6 +90,8 @@ Allow `scheduler.amazonaws.com` to call `sts:AssumeRole` in the trust policy, an
 <details>
 <summary>The IAM policy for WordPress and Lambda</summary>
 
+The two ARNs with `wppack_*` are for the other sites of a multisite. On a single site, leave them out: they also match the groups of other environments, such as `wppack_staging`.
+
 ```json
 {
     "Version": "2012-10-17",
@@ -85,6 +108,11 @@ Allow `scheduler.amazonaws.com` to call `sts:AssumeRole` in the trust policy, an
                 "arn:aws:scheduler:ap-northeast-1:123456789012:schedule/wppack/*",
                 "arn:aws:scheduler:ap-northeast-1:123456789012:schedule/wppack_*/*"
             ]
+        },
+        {
+            "Effect": "Allow",
+            "Action": "scheduler:ListSchedules",
+            "Resource": "*"
         },
         {
             "Effect": "Allow",

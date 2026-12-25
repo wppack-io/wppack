@@ -27,16 +27,28 @@ $interceptor = new WpCronInterceptor(
 $interceptor->register();
 ```
 
-既存の予定は、`synchronize()` で EventBridge に登録します。切り替え時に **1 度だけ**実行してください。
+既存の予定は、`ScheduleSynchronizer` で EventBridge に登録します。
 
 ```php
-$count = $interceptor->synchronize(); // 登録した件数
+use WPPack\Component\Scheduler\Bridge\EventBridge\Synchronization\ScheduleSynchronizer;
+
+$synchronizer = new ScheduleSynchronizer(
+    scheduler: require '/path/to/eventbridge.php',
+    scheduleFactory: new EventBridgeScheduleFactory(),
+    payloadFactory: new SqsPayloadFactory(),
+    logger: $logger,
+    wpCron: true,           // WP-Cron を置き換えた場合は true
+    actionScheduler: false, // Action Scheduler を置き換えた場合は true
+);
+$result = $synchronizer->synchronize(); // $result->created, updated, deleted, unchanged, failed
 ```
+
+差分だけを反映するため、何度実行しても構いません（[仕組み](operations.md#同期)）。
 
 Lambda には `WpCronMessageHandler` を登録します（[例](README.md#3-lambda-でメッセージを処理する)）。`scheduler` は、取り消された繰り返しの予定のスケジュールを削除するために使用します。
 
 > [!NOTE]
-> 以前のバージョンから更新した場合は、WordPress と Lambda の両方を更新してから、`synchronize()` を 1 度実行してください。以前のバージョンで作成されたスケジュールのメッセージは、形式が異なるため処理できません。
+> 以前のバージョンから更新した場合は、WordPress と Lambda の両方を更新してから、`synchronize()` を実行してください。以前のバージョンで作成されたスケジュールのメッセージは、形式が異なるため処理できません。
 
 ## 切り替え後の動作
 

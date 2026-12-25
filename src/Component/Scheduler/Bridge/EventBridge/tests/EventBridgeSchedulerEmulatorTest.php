@@ -24,6 +24,8 @@ use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduler;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Exception\EventBridgeException;
 use WPPack\Component\Scheduler\Bridge\EventBridge\MultisiteScheduleGroupResolver;
 use WPPack\Component\Scheduler\Bridge\EventBridge\SqsPayloadFactory;
+use WPPack\Component\Scheduler\Bridge\EventBridge\Synchronization\ScheduleSynchronizer;
+use WPPack\Component\Scheduler\Bridge\EventBridge\Synchronization\SynchronizationResult;
 use WPPack\Component\Scheduler\Message\WpCronMessage;
 use WPPack\Tests\Support\AwsEmulatorTrait;
 
@@ -108,6 +110,27 @@ final class EventBridgeSchedulerEmulatorTest extends TestCase
             sleep(1);
         }
         self::assertFalse($scheduler->has('once'));
+    }
+
+    #[Test]
+    public function synchronizingAgainChangesNothing(): void
+    {
+        _set_cron_array([]);
+        wp_schedule_event(time() + 600, 'hourly', 'recurring', ['a']);
+        wp_schedule_event(time() - 5400, 'daily', 'overdue');
+        wp_schedule_single_event(time() + 7200, 'once');
+
+        try {
+            $synchronizer = new ScheduleSynchronizer($this->scheduler($this->group), new EventBridgeScheduleFactory(), new SqsPayloadFactory());
+
+            self::assertEquals(new SynchronizationResult(created: 3), $synchronizer->synchronize());
+            self::assertEquals(new SynchronizationResult(unchanged: 3), $synchronizer->synchronize());
+
+            wp_clear_scheduled_hook('once');
+            self::assertEquals(new SynchronizationResult(deleted: 1, unchanged: 2), $synchronizer->synchronize());
+        } finally {
+            _set_cron_array([]);
+        }
     }
 
     #[Test]

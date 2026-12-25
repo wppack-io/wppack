@@ -24,6 +24,9 @@ use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Handler\ActionSchedulerMessageHandler;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Interceptor\ActionSchedulerInterceptor;
 use WPPack\Component\Scheduler\Bridge\EventBridge\SqsPayloadFactory;
+use WPPack\Component\Scheduler\Bridge\EventBridge\Synchronization\ScheduleEntry;
+use WPPack\Component\Scheduler\Bridge\EventBridge\Synchronization\ScheduleStatus;
+use WPPack\Component\Scheduler\Bridge\EventBridge\Synchronization\ScheduleSynchronizer;
 use WPPack\Component\Scheduler\Exception\SchedulerException;
 use WPPack\Component\Scheduler\Message\ActionSchedulerMessage;
 use WPPack\Component\Scheduler\Message\ScheduledMessage;
@@ -129,6 +132,11 @@ final class ActionSchedulerTest extends TestCase
         }
     }
 
+    private function synchronizer(FakeEventBridge $eventBridge): ScheduleSynchronizer
+    {
+        return new ScheduleSynchronizer($eventBridge->scheduler(), new EventBridgeScheduleFactory(), new SqsPayloadFactory(), wpCron: false);
+    }
+
     #[Test]
     public function storedActionsGetSchedulesOfTheirType(): void
     {
@@ -149,10 +157,18 @@ final class ActionSchedulerTest extends TestCase
         self::assertStringStartsWith('at(', $async['expression']);
         self::assertTrue($async['autoDelete']);
 
-        // The migration of an existing site makes the same ones
-        $this->scheduler->schedules = [];
-        self::assertGreaterThanOrEqual(4, $this->interceptor->synchronize());
-        self::assertSame([], array_diff_key($created, $this->scheduler->schedules));
+        // The migration of an existing site makes the same ones, once
+        $eventBridge = new FakeEventBridge();
+        self::assertGreaterThanOrEqual(4, $this->synchronizer($eventBridge)->synchronize()->created);
+        self::assertSame([], array_diff_key($created, $eventBridge->schedules));
+        self::assertSame($recurring['payload'], $eventBridge->schedules[array_search($recurring, $created, true)]['Target']['Input']);
+
+        $eventBridge->changes = [];
+        $this->synchronizer($eventBridge)->synchronize();
+        self::assertSame([], $eventBridge->changes);
+
+        as_unschedule_action('as_job', ['b']);
+        self::assertSame(1, $this->synchronizer($eventBridge)->synchronize()->deleted);
     }
 
     #[Test]
@@ -341,9 +357,11 @@ final class ActionSchedulerTest extends TestCase
         self::assertSame(['error'], $this->logger->levels);
         as_schedule_single_action(time() + 60, 'as_job', ['other']);
 
-        $this->scheduler->schedules = [];
-        $this->interceptor->synchronize();
-        self::assertStringContainsString('other', implode(array_column($this->scheduler->schedules, 'payload')));
+        $eventBridge = new FakeEventBridge();
+        $entries = $this->synchronizer($eventBridge)->entries();
+        self::assertCount(1, array_filter($entries, static fn(ScheduleEntry $entry): bool => $entry->status === ScheduleStatus::Unsupported && $entry->error !== ''));
+        $this->synchronizer($eventBridge)->synchronize();
+        self::assertStringContainsString('other', implode(array_column(array_column($eventBridge->schedules, 'Target'), 'Input')));
     }
 
     #[Test]

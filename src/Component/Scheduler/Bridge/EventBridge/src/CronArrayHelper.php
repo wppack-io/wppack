@@ -20,7 +20,7 @@ namespace WPPack\Component\Scheduler\Bridge\EventBridge;
  * each has a copy of its own in memory. A change is made to what is stored, and
  * made again when something else was faster.
  *
- * @phpstan-type Event array{schedule: string|false, args: array<mixed>, interval?: int<0, max>}
+ * @phpstan-type Event array{schedule: string|false, args: array<mixed>, interval?: int<0, max>, failed?: int}
  * @phpstan-type Events array<int, array<string, array<string, Event>>>
  */
 final class CronArrayHelper
@@ -35,6 +35,30 @@ final class CronArrayHelper
     public static function key(array $args): string
     {
         return md5(serialize($args));
+    }
+
+    /**
+     * The events as they are in the database, not as this process has them in
+     * its cache.
+     *
+     * @return Events
+     */
+    public static function stored(): array
+    {
+        global $wpdb;
+
+        $stored = $wpdb->get_var("SELECT option_value FROM {$wpdb->options} WHERE option_name = 'cron'");
+        if ($stored === null && $wpdb->last_error !== '') {
+            throw new \RuntimeException('The events of WP-Cron could not be read: ' . $wpdb->last_error);
+        }
+
+        $crons = \is_string($stored) ? maybe_unserialize($stored) : null;
+        if (!\is_array($crons) || !isset($crons['version'])) {
+            return _get_cron_array();
+        }
+        unset($crons['version']);
+
+        return $crons;
     }
 
     /**

@@ -37,7 +37,7 @@ Failed to create EventBridge schedule for WP-Cron event "my_hook": ...
 予定は WordPress のデータベースに保存されています。原因を解消してから、再登録してください。
 
 ```php
-$interceptor->synchronize();
+$synchronizer->synchronize();
 ```
 
 | | 自動再登録 |
@@ -46,6 +46,26 @@ $interceptor->synchronize();
 | Action Scheduler | あり。予定時刻を 15 分過ぎても実行されていないアクションを、25 件ずつ再登録する |
 
 Action Scheduler の自動再登録は、WP-Cron の `action_scheduler_run_queue` イベント（1 分ごと）で実行されます。[WP-Cron も置き換えて](wp-cron.md)おり、このイベントの登録にも失敗している場合は、`synchronize()` を実行してください。
+
+## 同期
+
+`ScheduleSynchronizer` は、WordPress のデータベースにある予定と EventBridge のスケジュールを比較し、差分だけを反映します。その間に変更がなければ、2 回目の実行では何も変わりません。
+
+| 状態 | ステータス | `synchronize()` の動作 |
+|---|---|---|
+| スケジュールが正しい | `registered` | 何もしない |
+| 予定に対応するスケジュールがない | `missing` | 作成する |
+| 時刻、メッセージ、キュー、ロールが異なる。またはスケジュールが無効になっている | `outdated` | 更新する |
+| スケジュールに対応する予定がない | `leftover` | 削除する |
+| WP-Cron の 1 回だけの予定が、例外で終了した | `failed` | 何もしない。SQS の再試行、デッドレターキューからの再送、`wp cron event run` で再実行される |
+| EventBridge で表現できない式 | `unsupported` | 何もしない |
+
+- 繰り返しのスケジュールは、開始し直しません。次回の実行が WordPress の予定時刻と一致していれば、そのまま残します。
+- 独自のメッセージのスケジュールと、別のキューに送信するスケジュールは変更しません。
+- スケジュールまたは予定を読み取れない場合は、何も変更しません。
+- 予定時刻を過ぎた 1 回だけの予定は、メッセージが SQS で待機している間、スケジュールがありません。このときに同期するとメッセージがもう 1 件送信されますが、[実行されるのは 1 回](#重複実行の防止)です。
+
+`$synchronizer->entries(compare: true)` は、何も変更せずにこの状態を返します。
 
 ## 重複実行の防止
 

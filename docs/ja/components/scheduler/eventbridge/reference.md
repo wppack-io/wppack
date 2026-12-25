@@ -61,7 +61,7 @@
         "type": "WPPack\\Component\\Scheduler\\Message\\WpCronMessage",
         "stamps": []
     },
-    "body": "{\"hook\":\"my_hook\",\"key\":\"26547885847c8f1611db48d84c0d9913\",\"schedule\":\"hourly\",\"timestamp\":1700000000,\"scheduledTime\":\"<aws.scheduler.scheduled-time>\",\"scheduleId\":\"wpcron_my_hook_…\"}"
+    "body": "{\"hook\":\"my_hook\",\"key\":\"26547885847c8f1611db48d84c0d9913\",\"schedule\":\"hourly\",\"timestamp\":0,\"scheduledTime\":\"<aws.scheduler.scheduled-time>\",\"scheduleId\":\"wpcron_my_hook_…\"}"
 }
 ```
 
@@ -112,5 +112,6 @@ $scheduler->createScheduleRaw(
 | `ScheduleIdGenerator` | スケジュールの名前 |
 | `Interceptor\WpCronInterceptor` / `Interceptor\ActionSchedulerInterceptor` | WP-Cron と Action Scheduler の置き換え |
 | `Handler\WpCronMessageHandler` / `Handler\ActionSchedulerMessageHandler` | Lambda での実行 |
-| `Collector\WpCronCollector` / `Collector\ActionSchedulerCollector` | 登録済みの予定の取得（`synchronize()` が使用） |
+| `Synchronization\ScheduleSynchronizer` | 予定とスケジュールの同期 |
+| `Collector\WpCronCollector` / `Collector\ActionSchedulerCollector` | 登録済みの予定の取得（同期で使用） |
 | `Exception\EventBridgeException` | EventBridge の操作の失敗 |

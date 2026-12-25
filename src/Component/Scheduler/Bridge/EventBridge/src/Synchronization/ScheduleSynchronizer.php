@@ -1,0 +1,180 @@
+<?php
+
+/*
+ * This file is part of the WPPack package.
+ *
+ * (c) Tsuyoshi Tsurushima
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+declare(strict_types=1);
+
+namespace WPPack\Component\Scheduler\Bridge\EventBridge\Synchronization;
+
+use Psr\Log\LoggerInterface;
+use WPPack\Component\Scheduler\Bridge\EventBridge\Collector\ActionSchedulerCollector;
+use WPPack\Component\Scheduler\Bridge\EventBridge\Collector\WpCronCollector;
+use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
+use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduler;
+use WPPack\Component\Scheduler\Bridge\EventBridge\ScheduleIdGenerator;
+use WPPack\Component\Scheduler\Bridge\EventBridge\SqsPayloadFactory;
+use WPPack\Component\Scheduler\Exception\InvalidArgumentException;
+
+/**
+ * Makes the schedules in EventBridge those that the events of the current
+ * site need: creates what is missing, updates what differs and deletes what
+ * has no event any more. What is right is left alone, so it can run any number
+ * of times.
+ *
+ * Only schedules of the interceptors that send to the queue of the scheduler
+ * are looked at, not those of messages scheduled by your own code.
+ */
+final class ScheduleSynchronizer
+{
+    private readonly ScheduleDefinitionFactory $definitions;
+
+    /**
+     * @param bool $wpCron          whether EventBridge runs the events of WP-Cron. If not, their schedules are left over.
+     * @param bool $actionScheduler the same for the actions of Action Scheduler
+     */
+    public function __construct(
+        private readonly EventBridgeScheduler $scheduler,
+        EventBridgeScheduleFactory $scheduleFactory,
+        SqsPayloadFactory $payloadFactory,
+        private readonly ?LoggerInterface $logger = null,
+        private readonly bool $wpCron = true,
+        private readonly bool $actionScheduler = true,
+    ) {
+        $this->definitions = new ScheduleDefinitionFactory($scheduleFactory, $payloadFactory);
+    }
+
+    public function synchronize(): SynchronizationResult
+    {
+        $counts = ['created' => 0, 'updated' => 0, 'deleted' => 0, 'unchanged' => 0, 'failed' => 0];
+
+        foreach ($this->entries(compare: true) as $entry) {
+            $change = match ($entry->status) {
+                ScheduleStatus::Missing => 'created',
+                ScheduleStatus::Outdated => 'updated',
+                ScheduleStatus::Leftover => 'deleted',
+                default => 'unchanged',
+            };
+
+            try {
+                if ($change === 'deleted') {
+                    $this->scheduler->unschedule($entry->id);
+                } elseif ($change !== 'unchanged' && $entry->definition !== null) {
+                    $this->scheduler->createScheduleRaw(
+                        $entry->id,
+                        $entry->definition->expression,
+                        $entry->definition->payload,
+                        $entry->definition->autoDelete,
+                        $entry->definition->startDate,
+                    );
+                }
+                ++$counts[$change];
+            } catch (\Throwable $e) {
+                ++$counts['failed'];
+                $this->logger?->error('Failed to synchronize EventBridge schedule "{id}" of "{hook}": {error}', [
+                    'id' => $entry->id,
+                    'hook' => $entry->hook,
+                    'error' => $e->getMessage(),
+                    'exception' => $e,
+                ]);
+            }
+        }
+
+        return new SynchronizationResult(...$counts);
+    }
+
+    /**
+     * @param bool $compare whether to read each schedule, which takes a request for each. Without it,
+     *                      "outdated" is only told of a schedule that is disabled.
+     *
+     * @return list<ScheduleEntry>
+     */
+    public function entries(bool $compare = false): array
+    {
+        // Before the events: the schedule of an event added in between is then
+        // not taken for a leftover
+        $schedules = $this->scheduler->all();
+        $entries = [];
+
+        foreach (ScheduleSource::cases() as $source) {
+            $events = $this->eventsOf($source);
+            if ($events === null) {
+                continue;
+            }
+
+            $entries = [...$entries, ...$events['others']];
+            $known = array_fill_keys(array_map(static fn(ScheduleEntry $entry): string => $entry->id, $events['others']), true);
+
+            $definitions = $events['definitions'];
+            $current = $compare ? $this->scheduler->find(array_keys(array_intersect_key($definitions, $schedules))) : [];
+            foreach ($definitions as $id => $candidates) {
+                $id = (string) $id;
+                $status = match (true) {
+                    !isset($schedules[$id]) || ($compare && !isset($current[$id])) => ScheduleStatus::Missing,
+                    !$schedules[$id] => ScheduleStatus::Outdated,
+                    !$compare => ScheduleStatus::Registered,
+                    default => array_filter($candidates, fn(ScheduleDefinition $candidate): bool => $this->scheduler->matches($current[$id], $candidate)) !== []
+                        ? ScheduleStatus::Registered
+                        : ScheduleStatus::Outdated,
+                };
+                $entries[] = new ScheduleEntry($source, $status, $id, $candidates[0], $candidates[0]->hook);
+            }
+
+            foreach (array_keys(array_diff_key($schedules, $definitions, $known)) as $id) {
+                if (ScheduleIdGenerator::sourceOf((string) $id) === $source) {
+                    $entries[] = new ScheduleEntry($source, ScheduleStatus::Leftover, (string) $id);
+                }
+            }
+        }
+
+        return $entries;
+    }
+
+    /**
+     * Recurring events of a hook with the same arguments share a schedule, so
+     * an ID can have several definitions.
+     *
+     * @return array{definitions: array<string, non-empty-list<ScheduleDefinition>>, others: list<ScheduleEntry>}|null null when
+     *                                                                                                                 the events cannot be read
+     */
+    private function eventsOf(ScheduleSource $source): ?array
+    {
+        $definitions = $others = [];
+
+        if ($source === ScheduleSource::WpCron) {
+            foreach ($this->wpCron ? (new WpCronCollector())->collect() : [] as $event) {
+                $definition = $this->definitions->forWpCronEvent($event['hook'], $event['args'], $event['schedule'], $event['timestamp'], $event['interval']);
+                if ($event['failed']) {
+                    $others[] = new ScheduleEntry($source, ScheduleStatus::Failed, $definition->id, $definition, $event['hook']);
+                } else {
+                    $definitions[$definition->id][] = $definition;
+                }
+            }
+
+            return ['definitions' => $definitions, 'others' => $others];
+        }
+
+        if ($this->actionScheduler && !class_exists(\ActionScheduler::class)) {
+            // Its actions wait in the database for the plugin to be active again
+            return null;
+        }
+
+        foreach ($this->actionScheduler ? (new ActionSchedulerCollector())->collect() : [] as $action) {
+            try {
+                $definition = $this->definitions->forAction($action);
+                $definitions[$definition->id][] = $definition;
+            } catch (InvalidArgumentException $e) {
+                $id = (new ScheduleIdGenerator())->forActionScheduler($action['hook'], $action['args'], $action['actionId']);
+                $others[] = new ScheduleEntry($source, ScheduleStatus::Unsupported, $id, hook: $action['hook'], error: $e->getMessage());
+            }
+        }
+
+        return ['definitions' => $definitions, 'others' => $others];
+    }
+}

@@ -27,16 +27,12 @@ $interceptor = new ActionSchedulerInterceptor(
 $interceptor->register();
 ```
 
-既存のアクションは、`synchronize()` で EventBridge に登録します。Action Scheduler の初期化後（`action_scheduler_init` アクション以降）に、1 度だけ実行してください。
-
-```php
-$count = $interceptor->synchronize(); // 登録した件数
-```
+既存のアクションは、[`ScheduleSynchronizer`](wp-cron.md#切り替え手順) に `actionScheduler: true` を指定して EventBridge に登録します。Action Scheduler の初期化後（`action_scheduler_init` アクション以降）に実行してください。何度実行しても構いません。
 
 Lambda には `ActionSchedulerMessageHandler` を登録します（[例](README.md#3-lambda-でメッセージを処理する)）。`scheduler` は必ず指定してください。取り消しまたは削除されたアクションのスケジュールを削除するために使用します。
 
 > [!NOTE]
-> 以前のバージョンから更新した場合も、`synchronize()` を 1 度実行してください。以前のバージョンで作成されたスケジュールは予定時刻を送信しないため、繰り返しのアクションの重複実行を防止できません。
+> 以前のバージョンから更新した場合も、`synchronize()` を実行してください。以前のバージョンで作成されたスケジュールは予定時刻を送信しないため、繰り返しのアクションの重複実行を防止できません。
 
 ## 切り替え後の動作
 

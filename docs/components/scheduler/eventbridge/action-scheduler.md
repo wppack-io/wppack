@@ -27,16 +27,12 @@ $interceptor = new ActionSchedulerInterceptor(
 $interceptor->register();
 ```
 
-Register the actions that already exist once, on `action_scheduler_init` or later.
-
-```php
-$count = $interceptor->synchronize(); // the number of actions registered
-```
+Register the actions that already exist with [`ScheduleSynchronizer`](wp-cron.md#switching-over) and `actionScheduler: true`, on `action_scheduler_init` or later. You can run it any number of times.
 
 On Lambda, register `ActionSchedulerMessageHandler` ([example](README.md#3-process-messages-on-lambda)). Always pass it the `scheduler`: it removes the schedules of actions that were cancelled or deleted.
 
 > [!NOTE]
-> Call `synchronize()` once after updating from an earlier version too. Older schedules do not send their planned time, so duplicate runs of recurring actions cannot be prevented.
+> Call `synchronize()` after updating from an earlier version too. Older schedules do not send their planned time, so duplicate runs of recurring actions cannot be prevented.
 
 ## Behavior after switching
 

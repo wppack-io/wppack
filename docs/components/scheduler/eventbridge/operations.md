@@ -37,7 +37,7 @@ Failed to create EventBridge schedule for WP-Cron event "my_hook": ...
 The event itself is still in the WordPress database. Fix the cause, then register it again.
 
 ```php
-$interceptor->synchronize();
+$synchronizer->synchronize();
 ```
 
 | | Registered again automatically? |
@@ -46,6 +46,26 @@ $interceptor->synchronize();
 | Action Scheduler | Yes: actions that have not run 15 minutes after their time, 25 at a time |
 
 For Action Scheduler this happens on the WP-Cron event `action_scheduler_run_queue`, every minute. If you [replaced WP-Cron too](wp-cron.md) and that event is not registered either, call `synchronize()`.
+
+## Synchronizing
+
+`ScheduleSynchronizer` compares the events in the WordPress database with the schedules in EventBridge, and changes only what differs. If nothing has changed in between, a second run changes nothing.
+
+| State | Status | What `synchronize()` does |
+|---|---|---|
+| The schedule is right | `registered` | Nothing |
+| An event has no schedule | `missing` | Creates it |
+| The time, message, queue or role differs, or the schedule is disabled | `outdated` | Updates it |
+| A schedule has no event any more | `leftover` | Deletes it |
+| A one-time event of WP-Cron ended with an exception | `failed` | Nothing. It runs again when SQS retries, when you send it back from the dead-letter queue, or with `wp cron event run` |
+| EventBridge cannot express the times | `unsupported` | Nothing |
+
+- A recurring schedule is not started anew. As long as its next run is at the time in WordPress, it is left as it is.
+- Schedules of your own messages, and schedules that send to another queue, are not touched.
+- If the schedules or the events cannot be read, nothing is changed.
+- A one-time event that is due has no schedule while its message waits in SQS. Synchronizing then sends a second message, but the event still [runs once](#preventing-duplicate-runs).
+
+`$synchronizer->entries(compare: true)` returns these states without changing anything.
 
 ## Preventing duplicate runs
 

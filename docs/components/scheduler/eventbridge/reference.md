@@ -61,7 +61,7 @@ To name them differently, implement `ScheduleGroupResolverInterface` and pass it
         "type": "WPPack\\Component\\Scheduler\\Message\\WpCronMessage",
         "stamps": []
     },
-    "body": "{\"hook\":\"my_hook\",\"key\":\"26547885847c8f1611db48d84c0d9913\",\"schedule\":\"hourly\",\"timestamp\":1700000000,\"scheduledTime\":\"<aws.scheduler.scheduled-time>\",\"scheduleId\":\"wpcron_my_hook_…\"}"
+    "body": "{\"hook\":\"my_hook\",\"key\":\"26547885847c8f1611db48d84c0d9913\",\"schedule\":\"hourly\",\"timestamp\":0,\"scheduledTime\":\"<aws.scheduler.scheduled-time>\",\"scheduleId\":\"wpcron_my_hook_…\"}"
 }
 ```
 
@@ -112,5 +112,6 @@ $scheduler->createScheduleRaw(
 | `ScheduleIdGenerator` | Names the schedules |
 | `Interceptor\WpCronInterceptor` / `Interceptor\ActionSchedulerInterceptor` | Replace WP-Cron and Action Scheduler |
 | `Handler\WpCronMessageHandler` / `Handler\ActionSchedulerMessageHandler` | Run the work on Lambda |
-| `Collector\WpCronCollector` / `Collector\ActionSchedulerCollector` | Read the existing schedules, for `synchronize()` |
+| `Synchronization\ScheduleSynchronizer` | Makes the schedules match the events |
+| `Collector\WpCronCollector` / `Collector\ActionSchedulerCollector` | Read the existing events, for the synchronizer |
 | `Exception\EventBridgeException` | A failed EventBridge operation |

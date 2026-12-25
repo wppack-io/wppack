@@ -75,7 +75,8 @@ final class EventBridgeScheduleFactory
         $now = time();
 
         if ($firstRun <= $now && $intervalSeconds > 0) {
-            $firstRun += (intdiv($now - $firstRun, $intervalSeconds) + 1) * $intervalSeconds;
+            $rate = self::rateInSeconds($intervalSeconds);
+            $firstRun += (intdiv($now - $firstRun, $rate) + 1) * $rate;
         }
 
         return (new \DateTimeImmutable('@' . $firstRun));
