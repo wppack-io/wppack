@@ -23,10 +23,14 @@
 	white-space: nowrap;
 }
 
-/* Saving is possible from anywhere on the page, so its result has to be visible there. */
+/*
+ * Saving is possible from anywhere on the page, so its result has to be visible there.
+ * The offset counts from inside the padding of the page: more than 0 would move the
+ * notices onto the content below even before scrolling.
+ */
 .wppack-settings__notices {
 	position: sticky;
-	inset-block-start: var(--wpds-dimension-gap-lg, 16px);
+	inset-block-start: 0;
 	z-index: 1;
 }
 
