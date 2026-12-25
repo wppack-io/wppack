@@ -407,7 +407,7 @@ The `fatal-error-handler.php` drop-in registers the following early, before the 
 3. **ErrorLogInterceptor** — captures the output of `error_log()` when `wppack/logger` is available
 4. **FatalErrorHandler** — returned in place of `WP_Fatal_Error_Handler`
 
-The drop-in runs only when `WP_DEBUG` is `true`, and `define('WPPACK_DEBUG_ENABLED', false)` turns it off. At this stage only the IP (`127.0.0.1` / `::1`) is checked, not the role.
+The drop-in runs only when `WP_DEBUG` is `true`. At this stage only the IP (`127.0.0.1` / `::1`) is checked, not the role.
 
 After `DebugPlugin::boot()`, the full handlers from the DI container take over with `register()`. This way, exceptions thrown while plugins load or while the DI container compiles are caught too.
 

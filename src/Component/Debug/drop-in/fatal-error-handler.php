@@ -14,9 +14,6 @@
  *
  * Copy this file to wp-content/fatal-error-handler.php.
  *
- * Configuration (wp-config.php):
- *   define('WPPACK_DEBUG_ENABLED', false);  // optional, disable drop-in (kill switch)
- *
  * When active, this drop-in provides two layers of error handling:
  *
  * 1. ExceptionHandler — registered via set_exception_handler() at drop-in
@@ -31,9 +28,8 @@
  * handler.
  *
  * Activation logic:
- *   - WPPACK_DEBUG_ENABLED = false → disabled (kill switch, return null)
- *   - WP_DEBUG = false             → disabled (return null)
- *   - WP_DEBUG = true (default)    → enabled
+ *   - WP_DEBUG = false → disabled (return null)
+ *   - WP_DEBUG = true  → enabled
  *
  * @package wppack/debug
  */
@@ -46,11 +42,6 @@ use WPPack\Component\Debug\ErrorHandler\ErrorRenderer;
 use WPPack\Component\Debug\ErrorHandler\ExceptionHandler;
 use WPPack\Component\Debug\ErrorHandler\FatalErrorHandler;
 use WPPack\Component\Logger\ErrorLogInterceptor;
-
-// Kill switch: define('WPPACK_DEBUG_ENABLED', false) to disable
-if (\defined('WPPACK_DEBUG_ENABLED') && !WPPACK_DEBUG_ENABLED) {
-    return null;
-}
 
 // Require WP_DEBUG to be enabled
 if (!\defined('WP_DEBUG') || !WP_DEBUG) {

@@ -84,22 +84,7 @@ define('WP_ENVIRONMENT_TYPE', 'local'); // または 'development' / 'staging'
 
 プラグイン無効化時には、WPPack が設置したドロップインのみ削除します（シンボリックリンクはリンク先、コピーはシグネチャで判定）。
 
-### `WPPACK_DEBUG_ENABLED` キルスイッチ
-
-サーバーレス環境等でドロップインファイルを削除できない場合は、`WPPACK_DEBUG_ENABLED` 定数で無効化できます:
-
-```php
-// wp-config.php
-define('WPPACK_DEBUG_ENABLED', false);
-```
-
-| 状態 | 動作 |
-|------|------|
-| 未定義 + `WP_DEBUG=true` | 有効（カスタムハンドラ。環境タイプが `production` なら表示しない） |
-| 未定義 + `WP_DEBUG=false` | 無効（WordPress デフォルト） |
-| `= false` | 強制無効（ファイル削除不要のキルスイッチ。止まるのはドロップインだけで、プラグインは動く） |
-| `= true` + `WP_DEBUG=true` | 有効 |
-| `= true` + `WP_DEBUG=false` | 無効（`WP_DEBUG` が優先） |
+ドロップインは、`WP_DEBUG` が `true` のときだけ動作します。
 
 ### セーフティガード
 

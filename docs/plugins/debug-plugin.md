@@ -84,22 +84,7 @@ At this stage the logged-in user cannot be determined yet, so the role is not ch
 
 When the plugin is deactivated, only the drop-in installed by WPPack is removed (a symbolic link is identified by its target, a copy by its signature).
 
-### `WPPACK_DEBUG_ENABLED` kill switch
-
-Where the drop-in file cannot be deleted, such as in a serverless environment, you can disable it with the `WPPACK_DEBUG_ENABLED` constant:
-
-```php
-// wp-config.php
-define('WPPACK_DEBUG_ENABLED', false);
-```
-
-| State | Behavior |
-|------|------|
-| Undefined + `WP_DEBUG=true` | Enabled (custom handlers; nothing is shown when the environment type is `production`) |
-| Undefined + `WP_DEBUG=false` | Disabled (WordPress default) |
-| `= false` | Forced off (a kill switch that needs no file deletion; it stops only the drop-in, and the plugin keeps working) |
-| `= true` + `WP_DEBUG=true` | Enabled |
-| `= true` + `WP_DEBUG=false` | Disabled (`WP_DEBUG` takes precedence) |
+The drop-in runs only when `WP_DEBUG` is `true`.
 
 ### Safety guards
 

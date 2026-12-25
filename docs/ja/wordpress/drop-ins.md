@@ -215,15 +215,6 @@ define('WPPACK_CACHE_ENABLED', false);
 
 `WPPACK_CACHE_ENABLED` が `false` の場合、ドロップインは外部キャッシュへの接続を行わず、インメモリフォールバック（`ObjectCache(null)`）で動作します。
 
-`wppack/debug` の `fatal-error-handler.php` も同様のキルスイッチを提供しています:
-
-```php
-// wp-config.php — デバッグ用致命的エラーハンドラを無効化
-define('WPPACK_DEBUG_ENABLED', false);
-```
-
-`WPPACK_DEBUG_ENABLED` が `false` の場合、ドロップインは `null` を返し、WordPress デフォルト（`WP_Fatal_Error_Handler`）にフォールバックします。
-
 ## 管理画面での確認
 
 WordPress 管理画面からドロップインの状態を確認できます:

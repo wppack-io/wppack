@@ -52,22 +52,7 @@ On activation, the plugin installs `fatal-error-handler.php` in `wp-content/` (a
 
 On deactivation, the drop-in is removed (only if it was installed by WPPack).
 
-### `WPPACK_DEBUG_ENABLED` Kill Switch
-
-In serverless or read-only environments where the drop-in file cannot be deleted, use the `WPPACK_DEBUG_ENABLED` constant to disable it:
-
-```php
-// wp-config.php
-define('WPPACK_DEBUG_ENABLED', false);
-```
-
-| State | Behavior |
-|-------|----------|
-| Not defined + `WP_DEBUG=true` | Enabled (custom handler) |
-| Not defined + `WP_DEBUG=false` | Disabled (WordPress default) |
-| `= false` | Force disabled (kill switch; stops the drop-in only) |
-| `= true` + `WP_DEBUG=true` | Enabled |
-| `= true` + `WP_DEBUG=false` | Disabled (`WP_DEBUG` takes precedence) |
+The drop-in runs only when `WP_DEBUG` is `true`.
 
 ### Safety Guards
 

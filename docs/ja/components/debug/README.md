@@ -407,7 +407,7 @@ WordPress の `WP_Fatal_Error_Handler` の代わりに使われる、`handle()` 
 3. **ErrorLogInterceptor** — `wppack/logger` があるとき、`error_log()` の出力をキャプチャする
 4. **FatalErrorHandler** — `WP_Fatal_Error_Handler` の代わりとして return
 
-ドロップインは `WP_DEBUG` が `true` のときだけ動き、`define('WPPACK_DEBUG_ENABLED', false)` で止められます。この段階では IP（`127.0.0.1` / `::1`）だけを確認し、ロールは確認しません。
+ドロップインは `WP_DEBUG` が `true` のときだけ動きます。この段階では IP（`127.0.0.1` / `::1`）だけを確認し、ロールは確認しません。
 
 `DebugPlugin::boot()` 実行後、DI コンテナから取得した完全版のハンドラーが `register()` で上書きします。これにより、プラグインロード中や DI コンテナコンパイル中の例外もキャッチできます。
 
