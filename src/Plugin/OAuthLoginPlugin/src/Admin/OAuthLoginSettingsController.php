@@ -134,17 +134,14 @@ final class OAuthLoginSettingsController extends AbstractRestController
 
         $result = [];
         foreach ($fields as $key => $meta) {
-            $source = 'default';
-            if (\defined($meta['const'])) {
-                $source = 'constant';
-            } elseif (isset($saved[$key])) {
-                $source = 'option';
-            }
+            $source = OAuthLoginConfiguration::environmentSource($meta['const']);
+            $isReadonly = $source !== null;
+            $source ??= isset($saved[$key]) ? 'option' : 'default';
 
             $result[$key] = [
                 'value' => $meta['value'],
                 'source' => $source,
-                'readonly' => $source === 'constant',
+                'readonly' => $isReadonly,
             ];
         }
 
@@ -156,17 +153,16 @@ final class OAuthLoginSettingsController extends AbstractRestController
      */
     private function buildProvidersDisplay(): array
     {
-        $constProviders = \defined('OAUTH_PROVIDERS') && \is_array(\constant('OAUTH_PROVIDERS'))
-            ? array_keys(\constant('OAUTH_PROVIDERS'))
-            : [];
+        $environmentProviders = array_keys(OAuthLoginConfiguration::environmentProviders() ?? []);
+        $environmentSource = OAuthLoginConfiguration::environmentSource('OAUTH_PROVIDERS') ?? 'option';
 
         $result = [];
         foreach ($this->configuration->providers as $name => $provider) {
-            $isConst = \in_array($name, $constProviders, true);
+            $isOfEnvironment = \in_array($name, $environmentProviders, true);
 
             $result[$name] = [
-                'source' => $isConst ? 'constant' : 'option',
-                'readonly' => $isConst,
+                'source' => $isOfEnvironment ? $environmentSource : 'option',
+                'readonly' => $isOfEnvironment,
                 'icon' => ProviderIcons::svg($provider->type) ?? ProviderIcons::svg($name),
                 'fields' => $this->buildProviderFields($provider),
             ];
@@ -220,7 +216,7 @@ final class OAuthLoginSettingsController extends AbstractRestController
                 'buttonDisplay' => 'OAUTH_BUTTON_DISPLAY',
             ];
             foreach ($globalFields as $key => $constName) {
-                if (\defined($constName) || !\array_key_exists($key, $globalInput)) {
+                if (OAuthLoginConfiguration::environmentSource($constName) !== null || !\array_key_exists($key, $globalInput)) {
                     continue;
                 }
 
@@ -236,9 +232,7 @@ final class OAuthLoginSettingsController extends AbstractRestController
 
         // Providers
         if (isset($input['providers']) && \is_array($input['providers'])) {
-            $constProviderNames = \defined('OAUTH_PROVIDERS') && \is_array(\constant('OAUTH_PROVIDERS'))
-                ? array_keys(\constant('OAUTH_PROVIDERS'))
-                : [];
+            $environmentProviders = array_keys(OAuthLoginConfiguration::environmentProviders() ?? []);
 
             /** @var array<string, array<string, mixed>> $savedProviders */
             $savedProviders = $saved['providers'] ?? [];
@@ -248,7 +242,7 @@ final class OAuthLoginSettingsController extends AbstractRestController
                     continue;
                 }
 
-                if (\in_array($name, $constProviderNames, true)) {
+                if (\in_array($name, $environmentProviders, true)) {
                     continue;
                 }
 
@@ -297,15 +291,13 @@ final class OAuthLoginSettingsController extends AbstractRestController
 
         // Delete providers (only wp_options-sourced ones)
         if (isset($input['deletedProviders']) && \is_array($input['deletedProviders'])) {
-            $constProviderNames ??= \defined('OAUTH_PROVIDERS') && \is_array(\constant('OAUTH_PROVIDERS'))
-                ? array_keys(\constant('OAUTH_PROVIDERS'))
-                : [];
+            $environmentProviders ??= array_keys(OAuthLoginConfiguration::environmentProviders() ?? []);
 
             /** @var array<string, array<string, mixed>> $providers */
             $providers = $saved['providers'] ?? [];
 
             foreach ($input['deletedProviders'] as $name) {
-                if (\is_string($name) && !\in_array($name, $constProviderNames, true)) {
+                if (\is_string($name) && !\in_array($name, $environmentProviders, true)) {
                     unset($providers[$name]);
                 }
             }

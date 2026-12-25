@@ -50,7 +50,7 @@ final readonly class OAuthLoginConfiguration
     public const MASKED_VALUE = '********';
 
     /**
-     * Create from constants with wp_options fallback.
+     * Create from constants, then environment variables, then wp_options.
      */
     public static function fromEnvironmentOrOptions(): self
     {
@@ -60,31 +60,17 @@ final readonly class OAuthLoginConfiguration
         $raw = get_site_option(self::OPTION_NAME, []);
         $savedConfig = \is_array($raw) ? $raw : [];
 
-        // Providers: constant takes priority, then wp_options
-        $constProviders = \defined('OAUTH_PROVIDERS') && \is_array(\constant('OAUTH_PROVIDERS'))
-            ? \constant('OAUTH_PROVIDERS')
-            : [];
+        // Providers: those of the environment take priority, then wp_options
+        $constProviders = self::environmentProviders() ?? [];
         /** @var array<string, array<string, mixed>> $savedProviders */
         $savedProviders = $savedConfig['providers'] ?? [];
 
-        $globalAutoProvision = \defined('OAUTH_AUTO_PROVISION')
-            ? (bool) \constant('OAUTH_AUTO_PROVISION')
-            : (bool) ($savedConfig['autoProvision'] ?? false);
-        $ssoOnly = \defined('OAUTH_SSO_ONLY')
-            ? (bool) \constant('OAUTH_SSO_ONLY')
-            : (bool) ($savedConfig['ssoOnly'] ?? false);
-        $authorizePath = \defined('OAUTH_AUTHORIZE_PATH')
-            ? (string) \constant('OAUTH_AUTHORIZE_PATH')
-            : (string) ($savedConfig['authorizePath'] ?? '/oauth/{provider}/authorize');
-        $callbackPath = \defined('OAUTH_CALLBACK_PATH')
-            ? (string) \constant('OAUTH_CALLBACK_PATH')
-            : (string) ($savedConfig['callbackPath'] ?? '/oauth/{provider}/callback');
-        $verifyPath = \defined('OAUTH_VERIFY_PATH')
-            ? (string) \constant('OAUTH_VERIFY_PATH')
-            : (string) ($savedConfig['verifyPath'] ?? '/oauth/{provider}/verify');
-        $buttonDisplay = \defined('OAUTH_BUTTON_DISPLAY')
-            ? (string) \constant('OAUTH_BUTTON_DISPLAY')
-            : (string) ($savedConfig['buttonDisplay'] ?? 'icon-text');
+        $globalAutoProvision = self::bool('OAUTH_AUTO_PROVISION') ?? (bool) ($savedConfig['autoProvision'] ?? false);
+        $ssoOnly = self::bool('OAUTH_SSO_ONLY') ?? (bool) ($savedConfig['ssoOnly'] ?? false);
+        $authorizePath = self::string('OAUTH_AUTHORIZE_PATH') ?? (string) ($savedConfig['authorizePath'] ?? '/oauth/{provider}/authorize');
+        $callbackPath = self::string('OAUTH_CALLBACK_PATH') ?? (string) ($savedConfig['callbackPath'] ?? '/oauth/{provider}/callback');
+        $verifyPath = self::string('OAUTH_VERIFY_PATH') ?? (string) ($savedConfig['verifyPath'] ?? '/oauth/{provider}/verify');
+        $buttonDisplay = self::string('OAUTH_BUTTON_DISPLAY') ?? (string) ($savedConfig['buttonDisplay'] ?? 'icon-text');
 
         // Merge: constant providers override saved ones by name
         $mergedProviders = $savedProviders;
@@ -132,16 +118,14 @@ final readonly class OAuthLoginConfiguration
 
     public static function fromEnvironment(): self
     {
-        if (!\defined('OAUTH_PROVIDERS') || !\is_array(\constant('OAUTH_PROVIDERS'))) {
+        $providerConfigs = self::environmentProviders();
+        if ($providerConfigs === null) {
             throw new \RuntimeException('OAUTH_PROVIDERS is not configured.');
         }
 
-        $globalAutoProvision = \defined('OAUTH_AUTO_PROVISION') && \constant('OAUTH_AUTO_PROVISION');
+        $globalAutoProvision = self::bool('OAUTH_AUTO_PROVISION') ?? false;
 
         $providers = [];
-
-        /** @var array<string, array<string, mixed>> $providerConfigs */
-        $providerConfigs = \constant('OAUTH_PROVIDERS');
 
         foreach ($providerConfigs as $name => $p) {
             if (!preg_match('/^[a-z0-9\-]+$/', $name)) {
@@ -169,10 +153,10 @@ final readonly class OAuthLoginConfiguration
             );
         }
 
-        $ssoOnly = \defined('OAUTH_SSO_ONLY') && \constant('OAUTH_SSO_ONLY');
-        $authorizePath = \defined('OAUTH_AUTHORIZE_PATH') ? (string) \constant('OAUTH_AUTHORIZE_PATH') : '/oauth/{provider}/authorize';
-        $callbackPath = \defined('OAUTH_CALLBACK_PATH') ? (string) \constant('OAUTH_CALLBACK_PATH') : '/oauth/{provider}/callback';
-        $verifyPath = \defined('OAUTH_VERIFY_PATH') ? (string) \constant('OAUTH_VERIFY_PATH') : '/oauth/{provider}/verify';
+        $ssoOnly = self::bool('OAUTH_SSO_ONLY') ?? false;
+        $authorizePath = self::string('OAUTH_AUTHORIZE_PATH') ?? '/oauth/{provider}/authorize';
+        $callbackPath = self::string('OAUTH_CALLBACK_PATH') ?? '/oauth/{provider}/callback';
+        $verifyPath = self::string('OAUTH_VERIFY_PATH') ?? '/oauth/{provider}/verify';
 
         return new self(
             providers: $providers,
@@ -182,6 +166,64 @@ final readonly class OAuthLoginConfiguration
             callbackPath: $callbackPath,
             verifyPath: $verifyPath,
         );
+    }
+
+    /**
+     * Where a setting of the environment comes from: 'constant', 'env', or
+     * null when it is neither.
+     */
+    public static function environmentSource(string $name): ?string
+    {
+        return match (true) {
+            \defined($name) => 'constant',
+            self::env($name) !== null => 'env',
+            default => null,
+        };
+    }
+
+    /**
+     * The providers of OAUTH_PROVIDERS: an array as a constant, JSON as an
+     * environment variable.
+     *
+     * @return array<string, array<string, mixed>>|null
+     */
+    public static function environmentProviders(): ?array
+    {
+        if (self::environmentSource('OAUTH_PROVIDERS') === null) {
+            return null;
+        }
+
+        $providers = \defined('OAUTH_PROVIDERS') ? \constant('OAUTH_PROVIDERS') : json_decode(self::env('OAUTH_PROVIDERS') ?? '', true);
+        if (!\is_array($providers)) {
+            trigger_error('OAUTH_PROVIDERS has to be an array, or a JSON object as an environment variable. It is ignored.', \E_USER_WARNING);
+
+            return null;
+        }
+
+        return $providers;
+    }
+
+    private static function string(string $name): ?string
+    {
+        return \defined($name) ? (string) \constant($name) : self::env($name);
+    }
+
+    private static function bool(string $name): ?bool
+    {
+        if (\defined($name)) {
+            return (bool) \constant($name);
+        }
+
+        $value = self::env($name);
+
+        return $value !== null ? \in_array(strtolower($value), ['1', 'true', 'yes', 'on'], true) : null;
+    }
+
+    private static function env(string $name): ?string
+    {
+        $value = $_ENV[$name] ?? getenv($name);
+
+        return \is_string($value) && $value !== '' ? $value : null;
     }
 
     /**

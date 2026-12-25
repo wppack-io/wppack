@@ -10,7 +10,7 @@ OAuthLoginPlugin makes the OAuth/OIDC authentication of `wppack/oauth-security` 
 
 - **Multiple providers**: Use 18 IdPs, including Google, Microsoft Entra ID, GitHub, LINE and Yahoo! JAPAN, and generic OpenID Connect (`oidc`) at the same time
 - **SSO integration**: Adds OAuth login buttons to wp-login.php, or replaces it entirely
-- **Configuration**: Through `define()` in `wp-config.php` or the admin (environment variables are not read)
+- **Configuration**: Through `define()` in `wp-config.php`, environment variables or the admin
 - **JIT provisioning**: Creates WordPress users automatically from the ID token / UserInfo
 - **Account linking**: Links existing users to an OAuth account at login or on the profile screen
 - **PKCE support**: Authorization Code Flow with PKCE (except GitHub and Facebook)
@@ -115,7 +115,7 @@ WPPack\Plugin\OAuthLoginPlugin\
 
 ### OAUTH_PROVIDERS
 
-Define the `OAUTH_PROVIDERS` constant as an array in `wp-config.php`. The keys are the provider names (used in the URL paths) and the values are the provider settings. They can be combined with providers added in the admin; for the same name, the constant takes precedence. A provider that lacks a required item is not used.
+Define the `OAUTH_PROVIDERS` constant as an array in `wp-config.php`, or set the environment variable of the same name to the same content as JSON. The keys are the provider names (used in the URL paths) and the values are the provider settings. They can be combined with providers added in the admin; for the same name, `OAUTH_PROVIDERS` takes precedence. A provider that lacks a required item is not used.
 
 Provider names may contain only lowercase letters, digits and hyphens (`/^[a-z0-9\-]+$/`).
 
@@ -230,7 +230,7 @@ The available types are `amazon`, `apple`, `auth0`, `cognito`, `d-account`, `dis
 
 ### Global settings
 
-| Constant | Default | Description |
+| Constant or environment variable | Default | Description |
 |------|-----------|------|
 | `OAUTH_SSO_ONLY` | `false` | If `true`, replaces wp-login.php with the OAuth login. With one provider it redirects directly to the IdP; with several it shows only the provider buttons. Password logins are refused (see [Linking existing users](#linking-existing-users)) |
 | `OAUTH_AUTO_PROVISION` | `false` | JIT user provisioning (can be overridden by each provider's `auto_provision`) |
@@ -403,7 +403,7 @@ The plugin can also be configured in the admin (Settings → OAuth Login; on a m
 - **Button display**: Icon + Text / Icon Left + Text / Icon Only / Text Only
 - **Button preview**: A live preview of the selected style
 
-Providers defined by a constant (`OAUTH_PROVIDERS`) cannot be edited in the admin (they are shown as read-only). Providers defined in the option (the network option on a multisite) can be edited there.
+Providers defined by `OAUTH_PROVIDERS` cannot be edited in the admin (they are shown as read-only). Providers defined in the option (the network option on a multisite) can be edited there.
 
 ## Security considerations
 

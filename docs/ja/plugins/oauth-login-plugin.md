@@ -10,7 +10,7 @@ OAuthLoginPlugin は `wppack/oauth-security` の OAuth/OIDC 認証機能を Word
 
 - **マルチプロバイダー対応**: Google、Microsoft Entra ID、GitHub、LINE、Yahoo! JAPAN など 18 種類の IdP と、汎用の OpenID Connect（`oidc`）を同時に利用可能
 - **SSO 統合**: wp-login.php に OAuth ログインボタンを追加、または完全置き換え
-- **設定**: `wp-config.php` の `define()` または管理画面で設定（環境変数は読みません）
+- **設定**: `wp-config.php` の `define()`、環境変数、または管理画面で設定
 - **JIT プロビジョニング**: ID トークン / UserInfo から WordPress ユーザーを自動作成
 - **アカウントの紐付け**: 既存ユーザーを、ログイン時またはプロフィール画面で OAuth アカウントに紐付け
 - **PKCE 対応**: Authorization Code Flow with PKCE（GitHub と Facebook を除く）
@@ -115,7 +115,7 @@ WPPack\Plugin\OAuthLoginPlugin\
 
 ### OAUTH_PROVIDERS
 
-`wp-config.php` で `OAUTH_PROVIDERS` 定数に配列を定義します。キーがプロバイダー名（URL パスに使用）、値がプロバイダー設定です。管理画面で追加したプロバイダーと併用でき、同じ名前のものは定数が優先されます。必須の項目が欠けているプロバイダーは使われません。
+`wp-config.php` で `OAUTH_PROVIDERS` 定数に配列を定義するか、同名の環境変数に同じ内容を JSON で設定します。キーがプロバイダー名（URL パスに使用）、値がプロバイダー設定です。管理画面で追加したプロバイダーと併用でき、同じ名前のものは `OAUTH_PROVIDERS` が優先されます。必須の項目が欠けているプロバイダーは使われません。
 
 プロバイダー名は小文字英数字とハイフンのみ使用可能です（`/^[a-z0-9\-]+$/`）。
 
@@ -230,7 +230,7 @@ define('OAUTH_PROVIDERS', [
 
 ### グローバル設定
 
-| 定数 | デフォルト | 説明 |
+| 定数または環境変数 | デフォルト | 説明 |
 |------|-----------|------|
 | `OAUTH_SSO_ONLY` | `false` | `true` の場合、wp-login.php を OAuth ログインに置き換え。単一プロバイダーの場合は直接 IdP にリダイレクト、複数プロバイダーの場合はプロバイダーのボタンだけを表示。パスワードでのログインは断る（[既存ユーザーとの紐付け](#既存ユーザーとの紐付け)を参照） |
 | `OAUTH_AUTO_PROVISION` | `false` | JIT ユーザープロビジョニング（プロバイダー別の `auto_provision` でオーバーライド可能） |
@@ -403,7 +403,7 @@ define('OAUTH_PROVIDERS', [
 - **ボタン表示モード**: アイコン+テキスト / アイコン左寄せ+テキスト / アイコンのみ / テキストのみ
 - **ボタンプレビュー**: 選択したスタイルのリアルタイムプレビュー
 
-定数（`OAUTH_PROVIDERS` 等）で定義されたプロバイダーは管理画面から編集できません（読み取り専用として表示されます）。オプション（マルチサイトではネットワークオプション）で定義されたプロバイダーは GUI から編集可能です。
+`OAUTH_PROVIDERS` で定義されたプロバイダーは管理画面から編集できません（読み取り専用として表示されます）。オプション（マルチサイトではネットワークオプション）で定義されたプロバイダーは GUI から編集可能です。
 
 ## セキュリティ考慮事項
 

@@ -513,4 +513,33 @@ final class OAuthLoginConfigurationTest extends TestCase
 
         self::assertSame('example.com', $provider->domain);
     }
+
+    #[Test]
+    public function environmentVariablesAreReadWhenThereIsNoConstant(): void
+    {
+        // Each test has a process of its own
+        putenv('OAUTH_PROVIDERS={"google":{"type":"google","client_id":"env-id","client_secret":"s","scopes":["openid"]}}');
+        putenv('OAUTH_AUTO_PROVISION=true');
+        putenv('OAUTH_SSO_ONLY=false');
+        putenv('OAUTH_CALLBACK_PATH=/env/{provider}/callback');
+        update_site_option(OAuthLoginConfiguration::OPTION_NAME, ['ssoOnly' => true, 'callbackPath' => '/saved/{provider}', 'verifyPath' => '/saved/{provider}/verify']);
+
+        try {
+            $config = OAuthLoginConfiguration::fromEnvironmentOrOptions();
+        } finally {
+            delete_site_option(OAuthLoginConfiguration::OPTION_NAME);
+        }
+
+        self::assertSame('env-id', $config->providers['google']->clientId);
+        self::assertSame(['openid'], $config->providers['google']->scopes);
+        self::assertTrue($config->autoProvision);
+        self::assertFalse($config->ssoOnly);
+        self::assertSame('/env/{provider}/callback', $config->callbackPath);
+        self::assertSame('/saved/{provider}/verify', $config->verifyPath);
+        self::assertSame('env', OAuthLoginConfiguration::environmentSource('OAUTH_CALLBACK_PATH'));
+        self::assertNull(OAuthLoginConfiguration::environmentSource('OAUTH_VERIFY_PATH'));
+
+        \define('OAUTH_SSO_ONLY', true);
+        self::assertTrue(OAuthLoginConfiguration::fromEnvironment()->ssoOnly);
+    }
 }
