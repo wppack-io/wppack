@@ -16,8 +16,10 @@ namespace WPPack\Plugin\EventBridgeSchedulerPlugin\Tests\Admin;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Tests\FakeEventBridge;
+use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\Admin\ScheduledEventsController;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\Configuration\SchedulerConfiguration;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\SchedulerFactory;
@@ -38,7 +40,7 @@ final class ScheduledEventsControllerTest extends TestCase
             $this->eventBridge->scheduler(),
             new SchedulerConfiguration(FakeEventBridge::QUEUE, FakeEventBridge::ROLE),
             new NullLogger(),
-        ));
+        ), new NullLogger(), $this->context(false));
     }
 
     protected function tearDown(): void
@@ -84,5 +86,28 @@ final class ScheduledEventsControllerTest extends TestCase
             self::assertSame(502, $response->statusCode);
             self::assertStringContainsString('Failed to list the schedules', json_decode($response->content, true)['message']);
         }
+    }
+
+    #[Test]
+    public function administratorOfOneSiteDoesNotSeeTheDetailsOfAnError(): void
+    {
+        wp_set_current_user(0);
+        $this->eventBridge->refuse = 'schedules';
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('error');
+        $synchronizer = SchedulerFactory::createSynchronizer($this->eventBridge->scheduler(), new SchedulerConfiguration(FakeEventBridge::QUEUE, FakeEventBridge::ROLE), new NullLogger());
+
+        $response = (new ScheduledEventsController($synchronizer, $logger, $this->context(true)))->getEvents();
+
+        self::assertSame(502, $response->statusCode);
+        self::assertSame('EventBridge could not be reached. Ask your network administrator.', json_decode($response->content, true)['message']);
+    }
+
+    private function context(bool $isMultisite): BlogContextInterface
+    {
+        $context = $this->createMock(BlogContextInterface::class);
+        $context->method('isMultisite')->willReturn($isMultisite);
+
+        return $context;
     }
 }

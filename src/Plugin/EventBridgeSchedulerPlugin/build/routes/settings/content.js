@@ -34803,6 +34803,49 @@ function useSettings({ path, textDomain, parse = identity, serialize = identity,
 	};
 }
 
+// ../../Component/Admin/packages/settings/src/request-button.jsx
+/**
+* A button of the page header that sends a request and reports the result
+* as the notice of the page.
+*
+* @param {Object}   props
+* @param {Object}   props.settings  The return value of useSettings().
+* @param {Object}   props.request   Options of apiFetch().
+* @param {Function} props.onSuccess Receives the response and returns the notice to show, if any.
+* @param {string}   props.failure   Title of the notice when the request fails.
+* @param {boolean}  props.disabled
+* @param {string}   props.children  Label.
+*/
+function RequestButton({ settings, request, onSuccess, failure, disabled, children }) {
+	const [isBusy, setIsBusy] = (0, import_element.useState)(false);
+	const { setNotice } = settings;
+	const send = async () => {
+		setIsBusy(true);
+		setNotice(null);
+		try {
+			setNotice(await onSuccess(await (0, import_api_fetch.default)(request)) ?? null);
+		} catch (error) {
+			setNotice({
+				intent: "error",
+				title: failure,
+				description: describe(error)
+			});
+		} finally {
+			setIsBusy(false);
+		}
+	};
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Button$6, {
+		variant: "outline",
+		tone: "neutral",
+		size: "compact",
+		onClick: send,
+		loading: isBusy,
+		loadingAnnouncement: children,
+		disabled,
+		children
+	});
+}
+
 // ../../Component/Admin/packages/settings/src/section.js
 /**
 * A titled card of a settings form.
@@ -35439,7 +35482,20 @@ function App() {
 		textDomain: TEXT_DOMAIN,
 		parse
 	});
-	const { response } = settings;
+	const { response, setResponse, setNotice } = settings;
+	const copyOf = response?.copyOf;
+	const site = response?.site;
+	(0, import_element.useEffect)(() => {
+		if (copyOf) setNotice({
+			intent: "warning",
+			title: (0, import_i18n.__)("EventBridge is not used at this address.", "wppack-scheduler"),
+			description: (0, import_i18n.sprintf)((0, import_i18n.__)("The settings are those of %1$s, but this site is %2$s. WordPress runs the events itself. If this is a copy, give it a queue and a schedule group of its own first, or it changes the schedules of the original.", "wppack-scheduler"), copyOf, site)
+		});
+	}, [
+		copyOf,
+		site,
+		setNotice
+	]);
 	const fields = (0, import_element.useMemo)(getFields, []);
 	const form = (0, import_element.useMemo)(getForm, []);
 	const locked = (0, import_element.useMemo)(() => response ? lockedFields(response.settings) : {}, [response]);
@@ -35448,7 +35504,24 @@ function App() {
 		settings,
 		fields,
 		form,
-		locked
+		locked,
+		actions: copyOf && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RequestButton, {
+			settings,
+			request: {
+				path: "/wppack/v1/scheduler/settings/site",
+				method: "POST"
+			},
+			onSuccess: (next) => {
+				setResponse(next);
+				return {
+					intent: "success",
+					title: (0, import_i18n.__)("EventBridge is used on this site.", "wppack-scheduler")
+				};
+			},
+			failure: (0, import_i18n.__)("Failed to save settings.", "wppack-scheduler"),
+			disabled: settings.isDirty,
+			children: (0, import_i18n.__)("Use on This Site", "wppack-scheduler")
+		})
 	});
 }
 

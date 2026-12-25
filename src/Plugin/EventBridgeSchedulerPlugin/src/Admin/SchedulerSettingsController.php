@@ -21,6 +21,7 @@ use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
 use WPPack\Component\Site\BlogContext;
 use WPPack\Component\Site\BlogContextInterface;
+use WPPack\Plugin\EventBridgeSchedulerPlugin\Configuration\Installation;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\Configuration\SchedulerConfiguration;
 
 #[RestRoute(namespace: 'wppack/v1/scheduler')]
@@ -44,7 +45,22 @@ final class SchedulerSettingsController extends AbstractRestController
     #[RestRoute(route: '/settings', methods: HttpMethod::GET)]
     public function getSettings(): JsonResponse
     {
-        return $this->json(['settings' => SchedulerConfiguration::settings()]);
+        return $this->json([
+            'settings' => SchedulerConfiguration::settings(),
+            'copyOf' => Installation::isCopy() ? Installation::recorded() : null,
+            'site' => Installation::current(),
+        ]);
+    }
+
+    /**
+     * The site has moved to another address, or a copy has settings of its own.
+     */
+    #[RestRoute(route: '/settings/site', methods: HttpMethod::POST)]
+    public function useOnThisSite(): JsonResponse
+    {
+        Installation::record(replace: true);
+
+        return $this->getSettings();
     }
 
     #[RestRoute(route: '/settings', methods: HttpMethod::POST)]

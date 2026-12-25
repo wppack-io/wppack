@@ -17,6 +17,7 @@ use Composer\InstalledVersions;
 use WPPack\Component\Env\Env;
 use WPPack\Component\Messenger\Bridge\Sqs\Handler\SqsEventHandler;
 use WPPack\Component\Messenger\Serializer\JsonSerializer;
+use WPPack\Plugin\EventBridgeSchedulerPlugin\Configuration\Installation;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\SchedulerFactory;
 
 /**
@@ -26,6 +27,7 @@ final class Consumer
 {
     public static function create(): SqsEventHandler
     {
+        Installation::consume();
         $messageBus = new KernelMessageBus();
 
         return new SqsEventHandler(

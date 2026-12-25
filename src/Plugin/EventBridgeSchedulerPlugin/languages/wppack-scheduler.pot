@@ -8,7 +8,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-12-25T13:55:41.805Z\n"
+"POT-Creation-Date: 2026-12-25T16:26:07.121Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -26,64 +26,89 @@ msgstr ""
 msgid "WPPack"
 msgstr ""
 
-#: src/Admin/SchedulerSettingsController.php:59
+#: src/Admin/SchedulerSettingsController.php:75
 msgid "This is not the ARN of an SQS queue."
 msgstr ""
 
-#: src/Admin/SchedulerSettingsController.php:60
+#: src/Admin/SchedulerSettingsController.php:76
 msgid "This is not the ARN of an IAM role."
 msgstr ""
 
-#: src/Admin/SchedulerSettingsController.php:61
+#: src/Admin/SchedulerSettingsController.php:77
 msgid "The schedule group may have up to 50 letters, digits, and the characters _ . -"
 msgstr ""
 
-#: routes/settings/App.jsx:18
-msgid "SQS Queue ARN"
+#: src/Admin/ScheduledEventsController.php:70
+msgid "EventBridge could not be reached. Ask your network administrator."
 msgstr ""
 
 #: routes/settings/App.jsx:19
+msgid "SQS Queue ARN"
+msgstr ""
+
+#: routes/settings/App.jsx:20
 msgid "The standard queue that triggers the Lambda function. EventBridge is used in its region."
 msgstr ""
 
-#: routes/settings/App.jsx:27
+#: routes/settings/App.jsx:28
 msgid "IAM Role ARN"
 msgstr ""
 
-#: routes/settings/App.jsx:28
+#: routes/settings/App.jsx:29
 msgid "The role with which EventBridge sends messages to the queue."
 msgstr ""
 
-#: routes/settings/App.jsx:36
+#: routes/settings/App.jsx:37
 msgid "Schedule Group"
 msgstr ""
 
-#: routes/settings/App.jsx:37
+#: routes/settings/App.jsx:38
 msgid "On a multisite, the ID of the site is added to it."
 msgstr ""
 
-#: routes/settings/App.jsx:45 routes/events/App.jsx:83
+#: routes/settings/App.jsx:46 routes/events/App.jsx:83
 msgid "WP-Cron"
 msgstr ""
 
-#: routes/settings/App.jsx:51 routes/events/App.jsx:86
+#: routes/settings/App.jsx:52 routes/events/App.jsx:86
 msgid "Action Scheduler"
 msgstr ""
 
-#: routes/settings/App.jsx:59
+#: routes/settings/App.jsx:60
 msgid "Amazon EventBridge"
 msgstr ""
 
-#: routes/settings/App.jsx:66
+#: routes/settings/App.jsx:67
 msgid "Run with EventBridge"
 msgstr ""
 
-#: routes/settings/App.jsx:69
+#: routes/settings/App.jsx:70
 msgid "WordPress stops running the events that are turned on here. Deploy the Lambda function first."
 msgstr ""
 
-#: routes/settings/App.jsx:95
+#: routes/settings/App.jsx:93
+msgid "EventBridge is not used at this address."
+msgstr ""
+
+# 1: Address in the settings. 2: Address of this site.
+#: routes/settings/App.jsx:99
+msgid "The settings are those of %1$s, but this site is %2$s. WordPress runs the events itself. If this is a copy, give it a queue and a schedule group of its own first, or it changes the schedules of the original."
+msgstr ""
+
+#: routes/settings/App.jsx:119
 msgid "Scheduler Settings"
+msgstr ""
+
+#: routes/settings/App.jsx:136
+msgid "EventBridge is used on this site."
+msgstr ""
+
+#: routes/settings/App.jsx:142
+msgid "Failed to save settings."
+msgstr ""
+
+#: routes/settings/App.jsx:148
+msgid "Use on This Site"
 msgstr ""
 
 #: routes/events/App.jsx:28
@@ -179,9 +204,6 @@ msgid "Failed to load settings."
 msgstr ""
 
 msgid "Settings saved."
-msgstr ""
-
-msgid "Failed to save settings."
 msgstr ""
 
 msgid "Close"

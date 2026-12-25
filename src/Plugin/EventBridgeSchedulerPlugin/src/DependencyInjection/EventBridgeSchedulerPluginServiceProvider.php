@@ -39,6 +39,7 @@ use WPPack\Plugin\EventBridgeSchedulerPlugin\Admin\SchedulerSettingsPage;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\Command\ListCommand;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\Command\SynchronizeCommand;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\Configuration\SchedulerConfiguration;
+use WPPack\Plugin\EventBridgeSchedulerPlugin\ScheduleRemoval;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\SchedulerFactory;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\SynchronizationTask;
 
@@ -105,11 +106,20 @@ final class EventBridgeSchedulerPluginServiceProvider implements ServiceProvider
                 ->addArgument(new Reference(EventBridgeScheduler::class));
         }
 
+        $builder->register(ScheduleRemoval::class)
+            ->addArgument(new Reference(EventBridgeScheduler::class))
+            ->addArgument(new Reference(SchedulerConfiguration::class))
+            ->addArgument(new Reference(LoggerInterface::class));
+
         $builder->register(ScheduledEventsPage::class);
 
-        foreach ([SynchronizationTask::class, ScheduledEventsController::class, ListCommand::class, SynchronizeCommand::class] as $service) {
+        foreach ([SynchronizationTask::class, ListCommand::class, SynchronizeCommand::class] as $service) {
             $builder->register($service)
                 ->addArgument(new Reference(ScheduleSynchronizer::class));
         }
+
+        $builder->register(ScheduledEventsController::class)
+            ->addArgument(new Reference(ScheduleSynchronizer::class))
+            ->addArgument(new Reference(LoggerInterface::class));
     }
 }

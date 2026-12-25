@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\EventBridgeSchedulerPlugin\Admin;
 
+use Psr\Log\LoggerInterface;
 use WPPack\Component\HttpFoundation\JsonResponse;
 use WPPack\Component\Rest\AbstractRestController;
 use WPPack\Component\Rest\Attribute\RestRoute;
@@ -20,6 +21,8 @@ use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Synchronization\ScheduleEntry;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Synchronization\ScheduleSynchronizer;
+use WPPack\Component\Site\BlogContext;
+use WPPack\Component\Site\BlogContextInterface;
 
 /**
  * The events of the current site.
@@ -30,6 +33,8 @@ final class ScheduledEventsController extends AbstractRestController
 {
     public function __construct(
         private readonly ScheduleSynchronizer $synchronizer,
+        private readonly LoggerInterface $logger,
+        private readonly BlogContextInterface $blogContext = new BlogContext(),
     ) {}
 
     #[RestRoute(route: '/events', methods: HttpMethod::GET)]
@@ -38,7 +43,7 @@ final class ScheduledEventsController extends AbstractRestController
         try {
             return $this->json(['events' => $this->events()]);
         } catch (\RuntimeException $e) {
-            return $this->json(['message' => $e->getMessage()], 502);
+            return $this->failure($e);
         }
     }
 
@@ -48,8 +53,21 @@ final class ScheduledEventsController extends AbstractRestController
         try {
             return $this->json(['result' => $this->synchronizer->synchronize(), 'events' => $this->events()]);
         } catch (\RuntimeException $e) {
-            return $this->json(['message' => $e->getMessage()], 502);
+            return $this->failure($e);
         }
+    }
+
+    /**
+     * The error names the account, the role and the queue: on a multisite only
+     * a network administrator may see those, as in the settings.
+     */
+    private function failure(\RuntimeException $e): JsonResponse
+    {
+        $this->logger->error('The scheduled events could not be read or synchronized: {error}', ['error' => $e->getMessage()]);
+
+        $isVisible = !$this->blogContext->isMultisite() || current_user_can('manage_network_options');
+
+        return $this->json(['message' => $isVisible ? $e->getMessage() : __('EventBridge could not be reached. Ask your network administrator.', 'wppack-scheduler')], 502);
     }
 
     /**

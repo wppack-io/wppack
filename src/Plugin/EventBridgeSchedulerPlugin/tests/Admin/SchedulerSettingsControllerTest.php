@@ -18,6 +18,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\Admin\SchedulerSettingsController;
+use WPPack\Plugin\EventBridgeSchedulerPlugin\Configuration\Installation;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\Configuration\SchedulerConfiguration;
 
 #[CoversClass(SchedulerSettingsController::class)]
@@ -30,6 +31,7 @@ final class SchedulerSettingsControllerTest extends TestCase
 
     protected function tearDown(): void
     {
+        delete_site_option(Installation::OPTION_NAME);
         delete_site_option(SchedulerConfiguration::OPTION_NAME);
     }
 
@@ -54,6 +56,19 @@ final class SchedulerSettingsControllerTest extends TestCase
             self::assertSame(400, $response->statusCode);
             self::assertNotSame('', json_decode($response->content, true)['message']);
         }
+    }
+
+    #[Test]
+    public function copyIsToldAndCanBeGivenTheSettings(): void
+    {
+        update_site_option(Installation::OPTION_NAME, 'original.example');
+        $controller = new SchedulerSettingsController();
+
+        $data = json_decode($controller->getSettings()->content, true);
+        self::assertSame(['original.example', Installation::current()], [$data['copyOf'], $data['site']]);
+
+        self::assertNull(json_decode($controller->useOnThisSite()->content, true)['copyOf']);
+        self::assertSame(Installation::current(), Installation::recorded());
     }
 
     #[Test]

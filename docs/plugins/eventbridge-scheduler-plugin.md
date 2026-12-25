@@ -47,6 +47,10 @@ functions:
                   functionResponseType: ReportBatchItemFailures
 ```
 
+- Deploy the same code as the site, with WordPress and its plugins, and give the function access to the same database.
+- The execution role needs the IAM policy of step 1.
+- If you set `SCHEDULER_*` as environment variables, set them for the function too.
+- Messages are only processed once the plugin is active and configured (step 3).
 - WordPress is loaded from where Composer installed it. Without Composer, set the environment variable `WORDPRESS_PATH` to the directory of `wp-load.php`.
 - An invocation can load one site. Set `batchSize` to 1, and do not set `BREF_LOOP_MAX`.
 
@@ -70,13 +74,15 @@ define('SCHEDULER_ROLE_ARN', 'arn:aws:iam::123456789012:role/EventBridgeSchedule
 |---|---|---|
 | `SCHEDULER_QUEUE_ARN` | (required) | The ARN of the SQS queue. EventBridge is used in the same Region |
 | `SCHEDULER_ROLE_ARN` | (required) | The ARN of the IAM role with which EventBridge sends to the queue |
-| `SCHEDULER_GROUP` | `wppack` | The name of the schedule group. For sites other than the main site, `_{site ID}` is added |
+| `SCHEDULER_GROUP` | `wppack` | The name of the schedule group: up to 50 letters, digits, and `_` `.` `-`. For sites other than the main site, `_{site ID}` is added. If you change it, change the ARNs in the IAM policy too |
 | `SCHEDULER_WP_CRON` | `true` | Run WP-Cron with EventBridge |
 | `SCHEDULER_ACTION_SCHEDULER` | `true` | Run Action Scheduler with EventBridge |
 
-Constants and environment variables take precedence over the saved settings. While the ARN of the queue or the role is missing or malformed, the plugin leaves the events alone and WordPress runs them as before.
+Constants and environment variables take precedence over the saved settings. While the ARN of the queue or the role is missing, or one of them or the group is malformed, the plugin leaves the events alone and WordPress runs them as before.
 
-When you change the group or the Region, the previous schedules stay. Before the change, turn off WP-Cron and Action Scheduler and [synchronize](#synchronizing), which deletes them.
+Installations in the same AWS account and Region, such as production and staging, each need a queue **and a schedule group** of their own.
+
+Before you change the queue or the group, turn off WP-Cron and Action Scheduler and [synchronize](#synchronizing), which deletes the previous schedules. Otherwise they stay, and a schedule that sends to another queue is not overwritten.
 
 Events that already exist are registered by the first automatic synchronization, about a minute after the first request that follows the configuration.
 
@@ -88,9 +94,9 @@ Events that already exist are registered by the first automatic synchronization,
 |---|---|---|
 | Registered | `registered` | EventBridge runs the event |
 | Not registered | `missing` | The event does not run. Synchronize. For a one-time event whose time has passed, its message can also be waiting to run |
-| Disabled in EventBridge | `outdated` | Synchronize. In `list`, a wrong time or destination has this value too |
-| Failed | `failed` | A one-time event ended with an exception. Fix the cause, then send the message back from the dead-letter queue, or run `wp cron event run` |
-| Not supported | `unsupported` | EventBridge has no such cron expression. Change it in the code that schedules the event |
+| Disabled in EventBridge | `outdated` | Synchronize. In `list`, a wrong time, message or role has this value too |
+| Failed | `failed` | A one-time event of WP-Cron ended with an exception. It is listed for 14 days. Failed actions are listed by Action Scheduler itself. Fix the cause, then send the message back from the dead-letter queue, or run `wp cron event run` |
+| Not supported | `unsupported` | EventBridge has no such cron expression, or the arguments of the event are not an array or cannot be stored as JSON. Change the code that schedules the event |
 | No event | `leftover` | A schedule without an event. Synchronizing deletes it |
 
 WP-CLI lists them too. On a multisite, choose the site with `--url`.
@@ -112,7 +118,7 @@ wp wppack scheduler sync
 
 If a change could not be made, the command ends with exit code 1 and the cause is in the error log.
 
-The hourly synchronization is the WP-Cron event `wppack_scheduler_synchronize`. If that event itself could not be registered, fix the cause and synchronize by hand.
+The hourly synchronization is the WP-Cron event `wppack_scheduler_synchronize`. If it is more than 15 minutes late, the next request registers it again.
 
 ## Schedule your own messages
 
@@ -127,7 +133,22 @@ $scheduler = Kernel::getInstance()->getContainer()->get(SchedulerInterface::clas
 $scheduler->schedule('cleanup', RecurringMessage::cron('0 18 * * *', new CleanupMessage()));
 ```
 
+Call this on `init` or later, for example from a WP-CLI command, and not on every request: each call is a request to AWS.
+
 Give the handler [`#[AsMessageHandler]`](../components/messenger/README.md) and register it in the container of your plugin or theme. `vendor/bin/consumer` uses the handlers of all active plugins and the theme.
+
+## Copies and moved sites
+
+The plugin keeps the address of the site with its settings. If the address differs, as on a staging site made from a copy of the database, it does not use EventBridge, and WordPress runs the events itself. So a copy does not change the schedules of the original.
+
+**Settings > Scheduler** then shows a notice.
+
+| Case | What to do |
+|---|---|
+| The site has moved to another address | Choose **Use on This Site** |
+| A copy is to use EventBridge too | Save a queue and a schedule group of its own, then choose **Use on This Site** |
+
+Until then, the schedules of a site that has moved go on, and Lambda runs them. A copy at the same address as the original cannot be told apart.
 
 ## Switching back
 
@@ -136,6 +157,8 @@ Give the handler [`#[AsMessageHandler]`](../components/messenger/README.md) and 
 | Only one of the two | Turn off WP-Cron or Action Scheduler in the settings | Deleted by the next synchronization |
 | Everything | Deactivate the plugin | Deleted at once |
 | Everything, if the plugin is active for the network | Turn off both in the settings, and deactivate the plugin once every site has synchronized | Deleted by the next synchronization of each site, not by the deactivation |
+
+When a site of a network is archived, marked as spam or deleted, its schedules are deleted if the plugin is active for the network. Once the site is restored, they are registered again.
 
 In each case the events stay in WordPress, which runs them again. The schedules of your own messages stay; delete them if you no longer need them.
 

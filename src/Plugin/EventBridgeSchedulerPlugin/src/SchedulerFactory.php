@@ -13,8 +13,12 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\EventBridgeSchedulerPlugin;
 
+use AsyncAws\Core\HttpClient\AwsRetryStrategy;
 use AsyncAws\Scheduler\SchedulerClient;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\HttpClient\HttpClient;
+use Symfony\Component\HttpClient\RetryableHttpClient;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
 use WPPack\Component\Logger\Handler\ErrorLogHandler;
 use WPPack\Component\Logger\LoggerFactory;
 use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
@@ -29,12 +33,27 @@ final class SchedulerFactory
     public static function createScheduler(SchedulerConfiguration $config): EventBridgeScheduler
     {
         return new EventBridgeScheduler(
-            schedulerClient: static fn(): SchedulerClient => new SchedulerClient(['region' => $config->region()]),
+            schedulerClient: static fn(): SchedulerClient => new SchedulerClient(['region' => $config->region()], null, self::createHttpClient()),
             scheduleFactory: new EventBridgeScheduleFactory(),
             payloadFactory: new SqsPayloadFactory(),
             groupResolver: new MultisiteScheduleGroupResolver(prefix: $config->group),
             targetArn: $config->queueArn,
             roleArn: $config->roleArn,
+        );
+    }
+
+    /**
+     * Events are scheduled while a page is loaded. When EventBridge does not
+     * answer, that must not take minutes, as it would by default.
+     */
+    private static function createHttpClient(): HttpClientInterface
+    {
+        $isBackground = \PHP_SAPI === 'cli' || wp_doing_cron();
+
+        return new RetryableHttpClient(
+            HttpClient::create(['timeout' => 5, 'max_duration' => 15]),
+            new AwsRetryStrategy(),
+            $isBackground ? 3 : 1,
         );
     }
 

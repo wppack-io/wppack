@@ -16,22 +16,27 @@ namespace WPPack\Plugin\EventBridgeSchedulerPlugin\Tests;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use WPPack\Component\Kernel\Kernel;
 use WPPack\Component\Messenger\MessageBusInterface;
 use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduler;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Tests\FakeEventBridge;
 use WPPack\Component\Scheduler\Message\WpCronMessage;
 use WPPack\Component\Scheduler\Scheduler\SchedulerInterface;
+use WPPack\Plugin\EventBridgeSchedulerPlugin\Configuration\Installation;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\Configuration\SchedulerConfiguration;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\DependencyInjection\EventBridgeSchedulerPluginServiceProvider;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\EventBridgeSchedulerPlugin;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\Lambda\KernelMessageBus;
+use WPPack\Plugin\EventBridgeSchedulerPlugin\ScheduleRemoval;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\SchedulerFactory;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\SynchronizationTask;
 
 #[CoversClass(EventBridgeSchedulerPlugin::class)]
 #[CoversClass(EventBridgeSchedulerPluginServiceProvider::class)]
 #[CoversClass(KernelMessageBus::class)]
+#[CoversClass(Installation::class)]
+#[CoversClass(ScheduleRemoval::class)]
 #[CoversClass(SchedulerFactory::class)]
 #[CoversClass(SynchronizationTask::class)]
 final class EventBridgeSchedulerPluginTest extends TestCase
@@ -54,6 +59,7 @@ final class EventBridgeSchedulerPluginTest extends TestCase
     {
         $GLOBALS['wp_filter'] = $this->filters;
         delete_site_option(SchedulerConfiguration::OPTION_NAME);
+        delete_site_option(Installation::OPTION_NAME);
         _set_cron_array([]);
         Kernel::resetInstance();
     }
@@ -140,36 +146,125 @@ final class EventBridgeSchedulerPluginTest extends TestCase
     }
 
     #[Test]
-    public function deactivationDeletesTheSchedulesAndKeepsTheEvents(): void
+    public function overdueSynchronizationIsScheduledAgain(): void
     {
-        $config = new SchedulerConfiguration(FakeEventBridge::QUEUE, FakeEventBridge::ROLE);
-        $eventBridge = new FakeEventBridge();
-        wp_schedule_event(time() + 600, 'hourly', 'my_hook');
-        wp_schedule_event(time() + 600, 'hourly', SynchronizationTask::HOOK);
-        SchedulerFactory::createSynchronizer($eventBridge->scheduler(), $config, SchedulerFactory::createLogger())->synchronize();
-        $eventBridge->scheduler()->createScheduleRaw('my-own-job', 'rate(1 hour)', '{}');
+        // Its schedule is gone, and with it what would bring the others back
+        wp_schedule_event(time() - 1200, 'hourly', SynchronizationTask::HOOK);
+        $this->configure();
+        $this->boot($this->plugin());
 
-        $this->plugin()->withdraw($eventBridge->scheduler(), $config);
-
-        self::assertSame(['my-own-job'], array_keys($eventBridge->schedules));
-        self::assertNotFalse(wp_next_scheduled('my_hook'));
-        self::assertFalse(wp_next_scheduled(SynchronizationTask::HOOK));
+        self::assertEqualsWithDelta(time() + 60, wp_next_scheduled(SynchronizationTask::HOOK), 2);
+        self::assertCount(1, array_filter(_get_cron_array(), static fn(array $hooks): bool => isset($hooks[SynchronizationTask::HOOK])));
     }
 
     #[Test]
-    public function pluginCanBeDeactivatedWithoutAccessToEventBridge(): void
+    public function copyOfTheSiteDoesNotTouchTheSchedules(): void
+    {
+        $this->configure();
+        update_site_option(Installation::OPTION_NAME, 'original.example');
+
+        $plugin = $this->plugin();
+        $plugin->intercept();
+        foreach (self::HOOKS as $hook) {
+            self::assertFalse(has_filter($hook));
+        }
+        self::assertFalse($this->boot($plugin)->has(EventBridgeScheduler::class));
+        self::assertSame('original.example', Installation::recorded());
+
+        Installation::record(replace: true);
+        $this->plugin()->intercept();
+        self::assertTrue(has_filter('pre_schedule_event'));
+    }
+
+    #[Test]
+    public function siteIsRecordedWhenItIsFirstUsed(): void
+    {
+        $this->configure();
+        $this->plugin()->intercept();
+
+        self::assertSame(Installation::current(), Installation::recorded());
+        self::assertStringNotContainsString('://', Installation::current());
+        self::assertFalse(Installation::isCopy());
+    }
+
+    #[Test]
+    public function removalDeletesTheSchedulesAndKeepsTheEvents(): void
+    {
+        $eventBridge = new FakeEventBridge();
+        wp_schedule_event(time() + 600, 'hourly', 'my_hook');
+        $this->synchronize($eventBridge);
+        $eventBridge->scheduler()->createScheduleRaw('my-own-job', 'rate(1 hour)', '{}');
+
+        $this->removal($eventBridge)->removeFromCurrentSite();
+
+        self::assertSame(['my-own-job'], array_keys($eventBridge->schedules));
+        self::assertNotFalse(wp_next_scheduled('my_hook'));
+    }
+
+    #[Test]
+    public function removalDoesNotNeedAccessToEventBridge(): void
     {
         $eventBridge = new FakeEventBridge();
         $eventBridge->refuse = 'schedules';
-        $log = ini_set('error_log', '/dev/null');
 
-        try {
-            $this->plugin()->withdraw($eventBridge->scheduler(), new SchedulerConfiguration(FakeEventBridge::QUEUE, FakeEventBridge::ROLE));
-        } finally {
-            ini_set('error_log', (string) $log);
-        }
+        $this->removal($eventBridge)->removeFromCurrentSite();
 
         self::assertSame([], $eventBridge->changes);
+    }
+
+    #[Test]
+    public function schedulesOfASiteThatIsClosedAreDeleted(): void
+    {
+        if (!is_multisite()) {
+            self::markTestSkipped('Only a multisite has more sites.');
+        }
+
+        $eventBridge = new FakeEventBridge();
+        $this->removal($eventBridge)->register();
+
+        foreach (['archive_blog', 'make_spam_blog', 'make_delete_blog'] as $action) {
+            wp_schedule_event(time() + 600, 'hourly', 'my_hook');
+            $this->synchronize($eventBridge);
+            self::assertCount(1, $eventBridge->schedules);
+
+            do_action($action, get_current_blog_id());
+            self::assertSame([], $eventBridge->schedules);
+        }
+    }
+
+    #[Test]
+    public function eventsOfASiteWithoutThePluginAreLeftToWordPress(): void
+    {
+        if (!is_multisite()) {
+            self::markTestSkipped('Only a multisite has more sites.');
+        }
+
+        $this->configure();
+        $this->plugin()->intercept();
+        self::assertTrue(has_filter('pre_schedule_event'));
+
+        // The plugin is active on neither, as far as the option tells
+        do_action('switch_blog', 9999, get_current_blog_id(), 'switch');
+        self::assertFalse(has_filter('pre_schedule_event'));
+        self::assertFalse(has_filter('action_scheduler_stored_action'));
+
+        do_action('switch_blog', get_current_blog_id(), 9999, 'restore');
+        self::assertTrue(has_filter('pre_schedule_event'));
+        self::assertTrue(has_filter('action_scheduler_stored_action'));
+    }
+
+    private function synchronize(FakeEventBridge $eventBridge): void
+    {
+        SchedulerFactory::createSynchronizer(
+            $eventBridge->scheduler(),
+            new SchedulerConfiguration(FakeEventBridge::QUEUE, FakeEventBridge::ROLE),
+            new NullLogger(),
+        )->synchronize();
+    }
+
+    private function removal(FakeEventBridge $eventBridge): ScheduleRemoval
+    {
+        return new ScheduleRemoval($eventBridge->scheduler(), new SchedulerConfiguration(FakeEventBridge::QUEUE, FakeEventBridge::ROLE), new NullLogger());
     }
 
     private function plugin(): EventBridgeSchedulerPlugin

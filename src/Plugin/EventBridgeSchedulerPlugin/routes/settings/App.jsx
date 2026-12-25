@@ -1,6 +1,7 @@
-import { useMemo } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import { useEffect, useMemo } from '@wordpress/element';
+import { __, sprintf } from '@wordpress/i18n';
 import {
+	RequestButton,
 	SettingsPage,
 	fieldValues,
 	lockedFields,
@@ -81,7 +82,30 @@ export default function App() {
 		textDomain: TEXT_DOMAIN,
 		parse,
 	} );
-	const { response } = settings;
+	const { response, setResponse, setNotice } = settings;
+	const copyOf = response?.copyOf;
+	const site = response?.site;
+
+	useEffect( () => {
+		if ( copyOf ) {
+			setNotice( {
+				intent: 'warning',
+				title: __(
+					'EventBridge is not used at this address.',
+					'wppack-scheduler'
+				),
+				description: sprintf(
+					/* translators: 1: Address in the settings. 2: Address of this site. */
+					__(
+						'The settings are those of %1$s, but this site is %2$s. WordPress runs the events itself. If this is a copy, give it a queue and a schedule group of its own first, or it changes the schedules of the original.',
+						'wppack-scheduler'
+					),
+					copyOf,
+					site
+				),
+			} );
+		}
+	}, [ copyOf, site, setNotice ] );
 
 	const fields = useMemo( getFields, [] );
 	const form = useMemo( getForm, [] );
@@ -97,6 +121,34 @@ export default function App() {
 			fields={ fields }
 			form={ form }
 			locked={ locked }
+			actions={
+				copyOf && (
+					<RequestButton
+						settings={ settings }
+						request={ {
+							path: '/wppack/v1/scheduler/settings/site',
+							method: 'POST',
+						} }
+						onSuccess={ ( next ) => {
+							setResponse( next );
+							return {
+								intent: 'success',
+								title: __(
+									'EventBridge is used on this site.',
+									'wppack-scheduler'
+								),
+							};
+						} }
+						failure={ __(
+							'Failed to save settings.',
+							'wppack-scheduler'
+						) }
+						disabled={ settings.isDirty }
+					>
+						{ __( 'Use on This Site', 'wppack-scheduler' ) }
+					</RequestButton>
+				)
+			}
 		/>
 	);
 }

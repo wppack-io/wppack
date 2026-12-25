@@ -23,7 +23,6 @@ use WPPack\Component\Kernel\Attribute\TextDomain;
 use WPPack\Component\Messenger\DependencyInjection\RegisterMessageHandlersPass;
 use WPPack\Component\Rest\RestRegistry;
 use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
-use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduler;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Interceptor\ActionSchedulerInterceptor;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Interceptor\WpCronInterceptor;
 use WPPack\Component\Scheduler\Bridge\EventBridge\SqsPayloadFactory;
@@ -31,6 +30,7 @@ use WPPack\Plugin\EventBridgeSchedulerPlugin\Admin\ScheduledEventsController;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\Admin\ScheduledEventsPage;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\Admin\SchedulerSettingsController;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\Admin\SchedulerSettingsPage;
+use WPPack\Plugin\EventBridgeSchedulerPlugin\Configuration\Installation;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\Configuration\SchedulerConfiguration;
 use WPPack\Plugin\EventBridgeSchedulerPlugin\DependencyInjection\EventBridgeSchedulerPluginServiceProvider;
 
@@ -43,7 +43,9 @@ final class EventBridgeSchedulerPlugin extends AbstractPlugin
     public function __construct(string $pluginFile)
     {
         parent::__construct($pluginFile);
-        $this->config = SchedulerConfiguration::load();
+        $config = SchedulerConfiguration::load();
+        // On a copy of the site, WordPress runs the events of the copy itself
+        $this->config = $config !== null && !Installation::isCopy() ? $config : null;
         $this->serviceProvider = new EventBridgeSchedulerPluginServiceProvider();
     }
 
@@ -52,9 +54,11 @@ final class EventBridgeSchedulerPlugin extends AbstractPlugin
      */
     public function intercept(): void
     {
-        if ($this->config === null || !($this->config->wpCron || $this->config->actionScheduler)) {
+        if ($this->config === null) {
             return;
         }
+
+        Installation::record();
 
         $arguments = [
             SchedulerFactory::createScheduler($this->config),
@@ -63,12 +67,35 @@ final class EventBridgeSchedulerPlugin extends AbstractPlugin
             SchedulerFactory::createLogger(),
         ];
 
-        if ($this->config->wpCron) {
-            (new WpCronInterceptor(...$arguments))->register();
+        $interceptors = array_filter([
+            $this->config->wpCron ? new WpCronInterceptor(...$arguments) : null,
+            $this->config->actionScheduler ? new ActionSchedulerInterceptor(...$arguments) : null,
+        ]);
+        foreach ($interceptors as $interceptor) {
+            $interceptor->register();
         }
-        if ($this->config->actionScheduler) {
-            (new ActionSchedulerInterceptor(...$arguments))->register();
+
+        if (is_multisite() && !$this->isNetworkActivated()) {
+            $this->followSite(array_values($interceptors));
         }
+    }
+
+    /**
+     * After switch_to_blog() to a site without the plugin, WordPress runs what
+     * is scheduled there: nothing would handle the messages.
+     *
+     * @param list<WpCronInterceptor|ActionSchedulerInterceptor> $interceptors
+     */
+    private function followSite(array $interceptors): void
+    {
+        $isActive = [get_current_blog_id() => true];
+
+        add_action('switch_blog', function (int $site) use ($interceptors, &$isActive): void {
+            $isActive[$site] ??= \in_array($this->getBasename(), (array) get_option('active_plugins', []), true);
+            foreach ($interceptors as $interceptor) {
+                $isActive[$site] ? $interceptor->register() : $interceptor->unregister();
+            }
+        });
     }
 
     public function register(ContainerBuilder $builder): void
@@ -116,40 +143,28 @@ final class EventBridgeSchedulerPlugin extends AbstractPlugin
         /** @var SynchronizationTask $task */
         $task = $container->get(SynchronizationTask::class);
         $task->register();
+        if (is_multisite()) {
+            /** @var ScheduleRemoval $removal */
+            $removal = $container->get(ScheduleRemoval::class);
+            $removal->register();
+        }
 
         // Creating it adds the commands to WP-CLI
         $container->get(CommandRegistry::class);
     }
 
     /**
-     * WordPress runs the events itself again: the schedules would go on
-     * sending messages that nothing handles.
+     * WordPress runs the events itself again.
      *
-     * Those of a network are left alone. WordPress only marks the plugin as
-     * inactive after this, so it could not be deactivated if all the sites
-     * took longer than a request may.
+     * The schedules of a network are left alone. WordPress only marks the
+     * plugin as inactive after this, so it could not be deactivated if all the
+     * sites took longer than a request may.
      */
     public function onDeactivate(): void
     {
         if ($this->config !== null && !$this->isNetworkActivated()) {
-            $this->withdraw(SchedulerFactory::createScheduler($this->config), $this->config);
-        }
-    }
-
-    /**
-     * @internal
-     */
-    public function withdraw(EventBridgeScheduler $scheduler, SchedulerConfiguration $config): void
-    {
-        $logger = SchedulerFactory::createLogger();
-        $nothing = new SchedulerConfiguration($config->queueArn, $config->roleArn, $config->group, wpCron: false, actionScheduler: false);
-
-        try {
             wp_clear_scheduled_hook(SynchronizationTask::HOOK);
-            SchedulerFactory::createSynchronizer($scheduler, $nothing, $logger)->synchronize();
-        } catch (\Throwable $e) {
-            // The plugin can be deactivated without access to AWS
-            $logger->error('Failed to delete the EventBridge schedules: {error}', ['error' => $e->getMessage()]);
+            (new ScheduleRemoval(SchedulerFactory::createScheduler($this->config), $this->config, SchedulerFactory::createLogger()))->removeFromCurrentSite();
         }
     }
 }

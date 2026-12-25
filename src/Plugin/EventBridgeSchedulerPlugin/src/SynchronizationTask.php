@@ -24,6 +24,9 @@ final class SynchronizationTask
 {
     public const HOOK = 'wppack_scheduler_synchronize';
 
+    /** Seconds after its time at which the event is taken to have no schedule */
+    private const OVERDUE = 900;
+
     public function __construct(
         private readonly ScheduleSynchronizer $synchronizer,
     ) {}
@@ -32,7 +35,10 @@ final class SynchronizationTask
     {
         add_action(self::HOOK, $this->run(...));
 
-        if (!wp_installing() && !wp_next_scheduled(self::HOOK)) {
+        $next = wp_next_scheduled(self::HOOK);
+        if (!wp_installing() && ($next === false || $next < time() - self::OVERDUE)) {
+            // Its schedule may be gone: nothing else would bring it back
+            wp_clear_scheduled_hook(self::HOOK);
             // A time that has passed would be put off by an hour
             wp_schedule_event(time() + MINUTE_IN_SECONDS, 'hourly', self::HOOK);
         }

@@ -14,9 +14,11 @@ composer require wppack/eventbridge-scheduler-plugin
 
 - PHP 8.2+
 - WordPress 7.2 or higher
-- An SQS queue, a Lambda function that it triggers, and an IAM role for EventBridge
+- An SQS queue, a Lambda function that it triggers, an IAM role for EventBridge, and an IAM policy for WordPress and Lambda to manage the schedules
 
 ## Usage
+
+Once the plugin is configured, WordPress no longer runs the events itself: deploy the Lambda function first.
 
 1. Deploy a Lambda function with the handler `vendor/bin/consumer`
 2. Set the queue and the role, here or at **Settings > Scheduler**:
