@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Component\Database\Tests;
 
 use PHPUnit\Framework\Attributes\Test;
+use WPPack\Component\Database\Compatibility\ActivityLog;
 use WSAL\Entities\Occurrences_Entity;
 
 /**
@@ -873,12 +874,14 @@ trait MySQLDialectTestTrait
         $table = $wpdb->prefix . 'wsal_occurrences';
         $calls = Occurrences_Entity::$calls;
         $wpdb->query("DROP TABLE IF EXISTS $table");
+        ActivityLog::register();
         try {
             self::assertSame(1, $wpdb->insert($table, ['alert_id' => 1000]), $wpdb->last_error);
             self::assertSame(1, $wpdb->insert_id);
             self::assertSame('1000', $wpdb->get_var("SELECT alert_id FROM $table"));
             self::assertSame($calls + 1, Occurrences_Entity::$calls);
         } finally {
+            remove_all_filters('wppack_db_retry_query');
             $wpdb->query("DROP TABLE IF EXISTS $table");
         }
     }

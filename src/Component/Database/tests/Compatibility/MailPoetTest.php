@@ -17,14 +17,14 @@ use MailPoet\Doctrine\WPDB\Connection;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use WPPack\Component\Database\Compatibility\MailPoetServerVersion;
+use WPPack\Component\Database\Compatibility\MailPoet;
 use WPPack\Component\Database\Driver\DriverInterface;
 use WPPack\Component\Database\Platform\PlatformInterface;
 use WPPack\Component\Database\Translator\NullQueryTranslator;
 use WPPack\Component\Database\WPPackWpdb;
 
-#[CoversClass(MailPoetServerVersion::class)]
-final class MailPoetServerVersionTest extends TestCase
+#[CoversClass(MailPoet::class)]
+final class MailPoetTest extends TestCase
 {
     #[Test]
     public function onlyMailPoetIsGivenAVersion(): void
@@ -41,7 +41,15 @@ final class MailPoetServerVersionTest extends TestCase
         $wpdb = new WPPackWpdb(writer: $driver, translator: new NullQueryTranslator(), dbname: 'site');
         $GLOBALS['wpdb'] = $global;
 
-        self::assertSame('8.0.0', Connection::getServerVersion($wpdb));
-        self::assertSame('dsql', $wpdb->db_server_info());
+        MailPoet::register();
+
+        try {
+            self::assertSame('8.0.0', Connection::getServerVersion($wpdb));
+            self::assertSame('dsql', $wpdb->db_server_info());
+        } finally {
+            remove_all_filters('wppack_db_server_info');
+        }
+
+        self::assertSame('dsql', Connection::getServerVersion($wpdb));
     }
 }

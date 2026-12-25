@@ -54,6 +54,16 @@ final class DropInTest extends TestCase
         self::assertSame(['mine', 'root'], $this->runDropIn('[DB_HOST, DB_USER]', ['DB_HOST' => 'mine'], ['DATABASE_DSN' => $dsn]));
     }
 
+    #[Test]
+    public function mysqlNeedsNothingForSinglePlugins(): void
+    {
+        $registered = "[has_action('muplugins_loaded'), has_action('activate_plugin')]";
+        $sqlite = 'sqlite:///' . ltrim(sys_get_temp_dir(), '/') . '/wppack-drop-in-a.db';
+
+        self::assertSame([false, false], $this->runDropIn($registered, [], ['DATABASE_DSN' => 'mysql://root:password@' . DB_HOST . '/wppack_test']));
+        self::assertSame([true, true], $this->runDropIn($registered, [], ['DATABASE_DSN' => $sqlite]));
+    }
+
     /**
      * @param array<string, scalar> $constants
      * @param array<string, string> $env
@@ -65,8 +75,9 @@ final class DropInTest extends TestCase
             $code .= \sprintf('define(%s, %s);', var_export($name, true), var_export($value, true));
         }
         $code .= \sprintf(
-            'require %s; require %s; require %s; require %s; echo json_encode(%s);',
+            'require %s; require %s; require %s; require %s; require %s; echo json_encode(%s);',
             var_export(\dirname(__DIR__, 4) . '/vendor/autoload.php', true),
+            var_export(ABSPATH . 'wp-includes/plugin.php', true),
             var_export(ABSPATH . 'wp-includes/class-wp-error.php', true),
             var_export(ABSPATH . 'wp-includes/class-wpdb.php', true),
             var_export(\dirname(__DIR__) . '/drop-in/db.php', true),

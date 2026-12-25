@@ -169,4 +169,8 @@ $wpdb = new \WPPack\Component\Database\WPPackWpdb(
     dbpassword: $wppackConnection['DB_PASSWORD'],
 );
 
+if (!$wppackWriter->getNativeConnection() instanceof \mysqli) {
+    \WPPack\Component\Database\Compatibility\PluginCompatibility::register();
+}
+
 unset($wppackConnection, $wppackSetting, $wppackDatabaseDsn, $wppackReaderDsn, $wppackWriter, $wppackReader, $wppackDsnParsed, $wppackDbName, $wppackCharset, $wppackCollate, $wppackConstant, $wppackValue);

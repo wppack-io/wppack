@@ -20,7 +20,7 @@ namespace WPPack\Component\Database\Compatibility;
  *
  * @internal
  */
-final class ActivityLogTables
+final class ActivityLog
 {
     /** What makes each table; the classes are only there while the plugin is active. */
     private const ENTITIES = [
@@ -28,15 +28,20 @@ final class ActivityLogTables
         'wsal_metadata' => 'WSAL\Entities\Metadata_Entity',
     ];
 
+    public static function register(): void
+    {
+        add_filter('wppack_db_retry_query', self::createTable(...), 10, 2);
+    }
+
     /**
      * @param string $error the message of the statement that failed
      *
      * @return bool whether the table that it lacked is there now
      */
-    public static function create(string $error): bool
+    private static function createTable(bool $retry, string $error): bool
     {
         if (preg_match('/(?:no such table: |relation ")\w*(' . implode('|', array_keys(self::ENTITIES)) . ')\b/', $error, $m) !== 1) {
-            return false;
+            return $retry;
         }
 
         $create = [self::ENTITIES[$m[1]], 'create_table'];

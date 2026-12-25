@@ -15,8 +15,6 @@ namespace WPPack\Component\Database;
 
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
-use WPPack\Component\Database\Compatibility\ActivityLogTables;
-use WPPack\Component\Database\Compatibility\MailPoetServerVersion;
 use WPPack\Component\Database\Driver\DriverInterface;
 use WPPack\Component\Database\Driver\MySQLTransactionInterface;
 use WPPack\Component\Database\Event\DatabaseQueryCompletedEvent;
@@ -533,7 +531,7 @@ final class WPPackWpdb extends \wpdb
 
         return $connection instanceof \mysqli
             ? mysqli_get_server_info($connection)
-            : MailPoetServerVersion::get($this->db_version()) ?? $this->writer->getPlatform()->getEngine();
+            : (string) apply_filters('wppack_db_server_info', $this->writer->getPlatform()->getEngine(), $this);
     }
 
     public function db_version(): string
@@ -637,7 +635,8 @@ final class WPPackWpdb extends \wpdb
         try {
             $driver instanceof MySQLTransactionInterface ? $driver->runAsMySQL($sql, $run) : $run();
         } catch (\Throwable $e) {
-            if (!$this->writer->getNativeConnection() instanceof \mysqli && ActivityLogTables::create($e->getMessage())) {
+            // True when what made the statement fail is gone
+            if (apply_filters('wppack_db_retry_query', false, $e->getMessage()) === true) {
                 return $this->executeWithDriver($sql, $params);
             }
 
