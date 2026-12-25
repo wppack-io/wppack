@@ -15,6 +15,7 @@ namespace WPPack\Plugin\S3StoragePlugin\Configuration;
 
 use WPPack\Component\Dsn\Dsn;
 use WPPack\Component\Dsn\Exception\InvalidDsnException;
+use WPPack\Component\Env\Env;
 use WPPack\Component\Media\Storage\StorageConfiguration;
 
 final readonly class S3StorageConfiguration
@@ -77,9 +78,9 @@ final readonly class S3StorageConfiguration
     public static function fromEnvironmentOrOptions(): self
     {
         // 1. STORAGE_DSN constant or environment variable
-        $dsn = self::getEnv('STORAGE_DSN');
+        $dsn = Env::string('STORAGE_DSN');
         if ($dsn !== null) {
-            $uploadsPath = self::getEnv('WPPACK_STORAGE_UPLOADS_PATH') ?? 'wp-content/uploads';
+            $uploadsPath = Env::string('WPPACK_STORAGE_UPLOADS_PATH') ?? 'wp-content/uploads';
             $parts = self::parseDsn($dsn);
 
             return new self(
@@ -127,7 +128,7 @@ final readonly class S3StorageConfiguration
      */
     public static function hasConfiguration(): bool
     {
-        if (self::getEnv('STORAGE_DSN') !== null) {
+        if (Env::string('STORAGE_DSN') !== null) {
             return true;
         }
 
@@ -169,29 +170,5 @@ final readonly class S3StorageConfiguration
             bucket: $this->bucket,
             cdnUrl: $this->cdnUrl,
         );
-    }
-
-    /**
-     * Read a value from constant or environment variable.
-     *
-     * Constants take precedence over environment variables.
-     */
-    private static function getEnv(string $name): ?string
-    {
-        if (\defined($name)) {
-            $value = \constant($name);
-
-            return \is_string($value) && $value !== '' ? $value : null;
-        }
-
-        $value = $_ENV[$name] ?? false;
-
-        if ($value !== false && $value !== '') {
-            return (string) $value;
-        }
-
-        $value = getenv($name);
-
-        return ($value !== false && $value !== '') ? $value : null;
     }
 }

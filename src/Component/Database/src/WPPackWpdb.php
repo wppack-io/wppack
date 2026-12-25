@@ -26,6 +26,7 @@ use WPPack\Component\Database\Sql\LiteralBinder;
 use WPPack\Component\Database\Sql\MySQLStringLiteral;
 use WPPack\Component\Database\Sql\PlaceholderScanner;
 use WPPack\Component\Database\Translator\QueryTranslatorInterface;
+use WPPack\Component\Env\Env;
 
 /**
  * WordPress wpdb replacement with true prepared statements and reader/writer support.
@@ -819,15 +820,7 @@ final class WPPackWpdb extends \wpdb
 
     private function shouldLogRawValues(): bool
     {
-        return \in_array(self::setting('WPPACK_DB_LOG_VALUES'), ['1', 'true', 1, true], true);
-    }
-
-    /**
-     * A constant, or an environment variable of the same name.
-     */
-    private static function setting(string $name): mixed
-    {
-        return \defined($name) ? \constant($name) : ($_SERVER[$name] ?? $_ENV[$name] ?? getenv($name));
+        return Env::bool('WPPACK_DB_LOG_VALUES') ?? false;
     }
 
     /**
@@ -841,33 +834,21 @@ final class WPPackWpdb extends \wpdb
      */
     private function slowQueryThresholdMs(): ?float
     {
-        $raw = self::setting('WPPACK_DB_SLOW_QUERY_MS');
-
-        if (!is_numeric($raw)) {
-            return null;
-        }
-
-        $threshold = (float) $raw;
+        $threshold = (float) Env::string('WPPACK_DB_SLOW_QUERY_MS');
 
         return $threshold > 0 ? $threshold : null;
     }
 
     /**
      * Cap on the number of SAVEQUERIES entries we retain in
-     * $this->queries. Configurable via `WPPACK_DB_QUERIES_MAX`; 0 /
-     * non-numeric / unset leaves the array unbounded (matching
-     * standard wpdb). Default of 10_000 is large enough for typical
-     * debugging needs without letting a long-running worker blow up.
+     * $this->queries. Configurable via `WPPACK_DB_QUERIES_MAX`; 0 leaves
+     * the array unbounded (matching standard wpdb). Default of 10_000 is
+     * large enough for typical debugging needs without letting a
+     * long-running worker blow up.
      */
     private function queriesMaxEntries(): int
     {
-        $raw = self::setting('WPPACK_DB_QUERIES_MAX');
-
-        if (!is_numeric($raw)) {
-            return 10000;
-        }
-
-        return max(0, (int) $raw);
+        return max(0, Env::int('WPPACK_DB_QUERIES_MAX') ?? 10000);
     }
 
     /**

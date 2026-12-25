@@ -13,8 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Monitoring\Bridge\CloudWatch\Discovery;
 
+use WPPack\Component\Env\Env;
 use WPPack\Component\Monitoring\Bridge\CloudWatch\AwsProviderSettings;
-use WPPack\Component\Monitoring\Bridge\CloudWatch\ServiceSetting;
 use WPPack\Component\Monitoring\MetricDefinition;
 use WPPack\Component\Monitoring\MonitoringProvider;
 use WPPack\Component\Monitoring\MonitoringProviderInterface;
@@ -124,11 +124,11 @@ final class S3Discovery implements MonitoringProviderInterface
 
     private function resolveLegacyBucket(): string
     {
-        return ServiceSetting::get('S3_BUCKET', 'WPPACK_S3_BUCKET');
+        return Env::string('S3_BUCKET') ?? Env::string('WPPACK_S3_BUCKET') ?? '';
     }
 
     private function resolveLegacyRegion(): string
     {
-        return ServiceSetting::get('S3_REGION', 'WPPACK_S3_REGION', 'AWS_DEFAULT_REGION') ?: 'us-east-1';
+        return Env::string('S3_REGION') ?? Env::string('WPPACK_S3_REGION') ?? Env::string('AWS_DEFAULT_REGION') ?? 'us-east-1';
     }
 }

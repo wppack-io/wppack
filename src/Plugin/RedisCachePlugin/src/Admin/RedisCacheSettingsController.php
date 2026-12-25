@@ -21,6 +21,7 @@ use WPPack\Component\Cache\Bridge\Memcached\MemcachedAdapterFactory;
 use WPPack\Component\Cache\Bridge\Redis\Adapter\RedisAdapterFactory;
 use WPPack\Component\Dsn\Dsn;
 use WPPack\Component\Dsn\Exception\InvalidDsnException;
+use WPPack\Component\Env\Env;
 use WPPack\Component\HttpFoundation\JsonResponse;
 use WPPack\Component\Rest\AbstractRestController;
 use WPPack\Component\Rest\Attribute\Permission;
@@ -117,10 +118,7 @@ final class RedisCacheSettingsController extends AbstractRestController
         $source = 'default';
         $dsn = '';
 
-        if (\defined('CACHE_DSN')) {
-            $source = 'constant';
-            $dsn = RedisCacheConfiguration::MASKED_VALUE;
-        } elseif (isset($_ENV['CACHE_DSN']) || getenv('CACHE_DSN') !== false) {
+        if (Env::source('CACHE_DSN') !== null) {
             $source = 'constant';
             $dsn = RedisCacheConfiguration::MASKED_VALUE;
         } elseif (isset($saved['dsn']) && \is_string($saved['dsn']) && $saved['dsn'] !== '') {
@@ -150,10 +148,7 @@ final class RedisCacheSettingsController extends AbstractRestController
         ];
 
         // Detect AWS region from environment
-        $awsRegion = \defined('AWS_DEFAULT_REGION') ? (string) \constant('AWS_DEFAULT_REGION') : '';
-        if ($awsRegion === '') {
-            $awsRegion = getenv('AWS_DEFAULT_REGION') ?: (getenv('AWS_REGION') ?: '');
-        }
+        $awsRegion = Env::string('AWS_DEFAULT_REGION') ?? Env::string('AWS_REGION') ?? '';
 
         // Global options (constant → environment variable → saved → default)
         $globalOptions = $this->buildGlobalOptions($saved);
@@ -162,7 +157,7 @@ final class RedisCacheSettingsController extends AbstractRestController
         $parsedFields = [];
         $parsedProvider = '';
         if ($source === 'constant') {
-            $rawDsn = \defined('CACHE_DSN') ? (string) \constant('CACHE_DSN') : (getenv('CACHE_DSN') ?: '');
+            $rawDsn = Env::string('CACHE_DSN') ?? '';
             if ($rawDsn !== '') {
                 $parsed = $this->parseDsnToFields($rawDsn, $definitions);
                 $parsedProvider = $parsed['provider'];
@@ -215,11 +210,8 @@ final class RedisCacheSettingsController extends AbstractRestController
         $readonlyFields = [];
 
         foreach (self::GLOBAL_OPTION_CONSTANTS as $key => $constant) {
-            if (\defined($constant)) {
-                $result[$key] = \constant($constant);
-                $readonlyFields[$key] = true;
-            } elseif (($env = self::env($constant)) !== null) {
-                $result[$key] = $env;
+            if (Env::source($constant) !== null) {
+                $result[$key] = \is_bool($defaults[$key]) ? Env::bool($constant) : Env::string($constant);
                 $readonlyFields[$key] = true;
             } elseif (isset($saved[$key])) {
                 $result[$key] = $saved[$key];
@@ -320,7 +312,7 @@ final class RedisCacheSettingsController extends AbstractRestController
     private function persistOptions(array $input): void
     {
         // The drop-in reads no saved setting while the DSN is given elsewhere
-        if (\defined('CACHE_DSN') || isset($_ENV['CACHE_DSN']) || getenv('CACHE_DSN') !== false) {
+        if (Env::source('CACHE_DSN') !== null) {
             return;
         }
 
@@ -364,7 +356,7 @@ final class RedisCacheSettingsController extends AbstractRestController
         // Persist global options (skip constant-sourced values)
         $globalOptions = isset($input['globalOptions']) && \is_array($input['globalOptions']) ? $input['globalOptions'] : [];
         foreach (self::GLOBAL_OPTION_CONSTANTS as $key => $constant) {
-            if (\defined($constant) || self::env($constant) !== null) {
+            if (Env::source($constant) !== null) {
                 continue;
             }
             if (\array_key_exists($key, $globalOptions)) {
@@ -373,13 +365,6 @@ final class RedisCacheSettingsController extends AbstractRestController
         }
 
         update_network_option(get_main_network_id(), RedisCacheConfiguration::OPTION_NAME, $saved);
-    }
-
-    private static function env(string $name): ?string
-    {
-        $value = $_ENV[$name] ?? getenv($name);
-
-        return \is_string($value) && $value !== '' ? $value : null;
     }
 
     private function findDefinition(string $scheme): ?AdapterDefinition

@@ -88,7 +88,7 @@ final class RedisCacheConfigurationTest extends TestCase
     public function fromEnvironmentThrowsWhenDsnMissing(): void
     {
         $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Required environment variable "CACHE_DSN" is not set.');
+        $this->expectExceptionMessage('CACHE_DSN is not configured.');
 
         RedisCacheConfiguration::fromEnvironment();
     }

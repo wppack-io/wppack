@@ -15,6 +15,7 @@ namespace WPPack\Plugin\AmazonMailerPlugin\Admin;
 
 use WPPack\Component\Dsn\Dsn;
 use WPPack\Component\Dsn\Exception\InvalidDsnException;
+use WPPack\Component\Env\Env;
 use WPPack\Component\HttpFoundation\JsonResponse;
 use WPPack\Component\Mailer\Bridge\Amazon\Transport\SesTransportFactory;
 use WPPack\Component\Mailer\Bridge\Azure\Transport\AzureTransportFactory;
@@ -119,10 +120,7 @@ final class AmazonMailerSettingsController extends AbstractRestController
         $source = 'default';
         $dsn = '';
 
-        if (\defined('MAILER_DSN')) {
-            $source = 'constant';
-            $dsn = AmazonMailerConfiguration::MASKED_VALUE;
-        } elseif (isset($_ENV['MAILER_DSN']) || getenv('MAILER_DSN') !== false) {
+        if (Env::source('MAILER_DSN') !== null) {
             $source = 'constant';
             $dsn = AmazonMailerConfiguration::MASKED_VALUE;
         } elseif (isset($saved['dsn']) && \is_string($saved['dsn']) && $saved['dsn'] !== '') {
@@ -156,10 +154,7 @@ final class AmazonMailerSettingsController extends AbstractRestController
         $suppression = json_decode(\is_string($suppressionRaw) ? $suppressionRaw : '[]', true);
 
         // Detect AWS region from environment
-        $awsRegion = \defined('AWS_DEFAULT_REGION') ? (string) \constant('AWS_DEFAULT_REGION') : '';
-        if ($awsRegion === '') {
-            $awsRegion = getenv('AWS_DEFAULT_REGION') ?: (getenv('AWS_REGION') ?: '');
-        }
+        $awsRegion = Env::string('AWS_DEFAULT_REGION') ?? Env::string('AWS_REGION') ?? '';
 
         $provider = $saved['provider'] ?? '';
 
@@ -262,7 +257,7 @@ final class AmazonMailerSettingsController extends AbstractRestController
      */
     private function persistOptions(array $input): void
     {
-        if (\defined('MAILER_DSN')) {
+        if (Env::source('MAILER_DSN') !== null) {
             return;
         }
 

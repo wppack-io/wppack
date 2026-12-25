@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Cache;
 
+use WPPack\Component\Env\Env;
+
 /**
  * The settings of the object cache drop-in.
  *
@@ -45,7 +47,7 @@ final readonly class DropInSettings
      */
     public static function resolve(\Closure $saved): self
     {
-        $dsn = self::string('CACHE_DSN');
+        $dsn = Env::string('CACHE_DSN');
         $stored = [];
 
         if ($dsn === null) {
@@ -57,17 +59,17 @@ final readonly class DropInSettings
             }
         }
 
-        $maxTtl = self::string('WPPACK_CACHE_MAX_TTL') ?? self::storedString($stored, 'maxTtl');
+        $maxTtl = Env::string('WPPACK_CACHE_MAX_TTL') ?? self::storedString($stored, 'maxTtl');
 
         return new self(
             dsn: $dsn,
-            prefix: self::string('WPPACK_CACHE_PREFIX') ?? self::storedString($stored, 'prefix') ?? 'wp:',
+            prefix: Env::string('WPPACK_CACHE_PREFIX') ?? self::storedString($stored, 'prefix') ?? 'wp:',
             maxTtl: $maxTtl !== null && is_numeric($maxTtl) ? (int) $maxTtl : null,
-            hashAlloptions: self::bool('WPPACK_CACHE_HASH_ALLOPTIONS') ?? self::storedBool($stored, 'hashAlloptions') ?? false,
-            asyncFlush: self::bool('WPPACK_CACHE_ASYNC_FLUSH') ?? self::storedBool($stored, 'asyncFlush') ?? false,
-            compression: self::string('WPPACK_CACHE_COMPRESSION') ?? self::storedString($stored, 'compression') ?? 'none',
-            serializer: self::string('WPPACK_CACHE_REDIS_SERIALIZER') ?? self::storedString($stored, 'serializer') ?? 'none',
-            clientLibrary: self::string('WPPACK_CACHE_REDIS_CLIENT') ?? self::storedString($stored, 'clientLibrary') ?? '',
+            hashAlloptions: Env::bool('WPPACK_CACHE_HASH_ALLOPTIONS') ?? self::storedBool($stored, 'hashAlloptions') ?? false,
+            asyncFlush: Env::bool('WPPACK_CACHE_ASYNC_FLUSH') ?? self::storedBool($stored, 'asyncFlush') ?? false,
+            compression: Env::string('WPPACK_CACHE_COMPRESSION') ?? self::storedString($stored, 'compression') ?? 'none',
+            serializer: Env::string('WPPACK_CACHE_REDIS_SERIALIZER') ?? self::storedString($stored, 'serializer') ?? 'none',
+            clientLibrary: Env::string('WPPACK_CACHE_REDIS_CLIENT') ?? self::storedString($stored, 'clientLibrary') ?? '',
         );
     }
 
@@ -76,23 +78,15 @@ final readonly class DropInSettings
      */
     public static function isEnabled(): bool
     {
-        return self::bool('WPPACK_CACHE_ENABLED') ?? true;
+        return Env::bool('WPPACK_CACHE_ENABLED') ?? true;
     }
 
     /**
-     * WPPACK_CACHE_OPTIONS: an array as a constant, JSON as an environment
-     * variable.
-     *
      * @return array<string, mixed>
      */
     public static function options(): array
     {
-        $options = \defined('WPPACK_CACHE_OPTIONS') ? \constant('WPPACK_CACHE_OPTIONS') : json_decode(self::env('WPPACK_CACHE_OPTIONS') ?? '[]', true);
-        if (!\is_array($options)) {
-            trigger_error('WPPACK_CACHE_OPTIONS has to be an array, or a JSON object as an environment variable. It is ignored.', \E_USER_WARNING);
-        }
-
-        return \is_array($options) ? $options : [];
+        return Env::json('WPPACK_CACHE_OPTIONS') ?? [];
     }
 
     /**
@@ -136,35 +130,6 @@ final readonly class DropInSettings
 
         /** @var array<string, mixed> $saved */
         return $saved;
-    }
-
-    private static function string(string $name): ?string
-    {
-        if (\defined($name)) {
-            $value = \constant($name);
-
-            return is_scalar($value) && (string) $value !== '' ? (string) $value : null;
-        }
-
-        return self::env($name);
-    }
-
-    private static function bool(string $name): ?bool
-    {
-        if (\defined($name)) {
-            return (bool) \constant($name);
-        }
-
-        $value = self::env($name);
-
-        return $value !== null ? \in_array(strtolower($value), ['1', 'true', 'yes', 'on'], true) : null;
-    }
-
-    private static function env(string $name): ?string
-    {
-        $value = $_ENV[$name] ?? getenv($name);
-
-        return \is_string($value) && $value !== '' ? $value : null;
     }
 
     /**

@@ -42,7 +42,7 @@ src/Plugin/OAuthLoginPlugin/
 │   │   ├── OAuthLoginSettingsPage.php            ← Settings page
 │   │   └── OAuthLoginSettingsController.php      ← Settings REST API
 │   ├── Configuration/
-│   │   ├── OAuthLoginConfiguration.php           ← Settings VO (constants / options)
+│   │   ├── OAuthLoginConfiguration.php           ← Settings VO (constants / environment variables / options)
 │   │   └── ProviderConfiguration.php             ← Per-provider settings VO
 │   └── DependencyInjection/
 │       └── OAuthLoginPluginServiceProvider.php   ← Service registration
@@ -239,7 +239,7 @@ The available types are `amazon`, `apple`, `auth0`, `cognito`, `d-account`, `dis
 | `OAUTH_VERIFY_PATH` | `/oauth/{provider}/verify` | Path of the verification endpoint |
 | `OAUTH_BUTTON_DISPLAY` | `icon-text` | How the login buttons are displayed (`icon-text`, `icon-left`, `icon-only`, `text-only`) |
 
-The precedence is **constant > option (network option on a multisite) > default**.
+The precedence is **constant > environment variable > option (network option on a multisite) > default**.
 
 ## Multisite support
 

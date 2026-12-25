@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\AmazonMailerPlugin\Configuration;
 
+use WPPack\Component\Env\Env;
+
 final readonly class AmazonMailerConfiguration
 {
     public const OPTION_NAME = 'wppack_mailer';
@@ -25,11 +27,7 @@ final readonly class AmazonMailerConfiguration
 
     public static function fromEnvironment(): self
     {
-        if (\defined('MAILER_DSN')) {
-            return new self(dsn: (string) \constant('MAILER_DSN'));
-        }
-
-        $dsn = self::getEnv('MAILER_DSN');
+        $dsn = Env::string('MAILER_DSN');
 
         if ($dsn === null) {
             throw new \RuntimeException('MAILER_DSN is not configured. Define it as a PHP constant in wp-config.php or as an environment variable.');
@@ -40,11 +38,7 @@ final readonly class AmazonMailerConfiguration
 
     public static function fromEnvironmentOrOptions(): self
     {
-        if (\defined('MAILER_DSN')) {
-            return new self(dsn: (string) \constant('MAILER_DSN'));
-        }
-
-        $dsn = self::getEnv('MAILER_DSN');
+        $dsn = Env::string('MAILER_DSN');
         if ($dsn !== null) {
             return new self(dsn: $dsn);
         }
@@ -60,11 +54,7 @@ final readonly class AmazonMailerConfiguration
 
     public static function hasConfiguration(): bool
     {
-        if (\defined('MAILER_DSN') && \constant('MAILER_DSN') !== '') {
-            return true;
-        }
-
-        if (self::getEnv('MAILER_DSN') !== null) {
+        if (Env::string('MAILER_DSN') !== null) {
             return true;
         }
 
@@ -89,18 +79,5 @@ final readonly class AmazonMailerConfiguration
 
         /** @var array<string, mixed> $raw */
         return $raw;
-    }
-
-    private static function getEnv(string $name): ?string
-    {
-        $value = $_ENV[$name] ?? false;
-
-        if ($value !== false && $value !== '') {
-            return $value;
-        }
-
-        $value = getenv($name);
-
-        return ($value !== false && $value !== '') ? $value : null;
     }
 }

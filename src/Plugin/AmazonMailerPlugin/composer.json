@@ -9,6 +9,7 @@
     "wppack/amazon-mailer": "^1.0",
     "wppack/dependency-injection": "^1.0",
     "wppack/dsn": "^1.0",
+    "wppack/env": "^1.0",
     "wppack/hook": "^1.0",
     "wppack/http-foundation": "^1.0",
     "wppack/kernel": "^1.0",

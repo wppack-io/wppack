@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\OAuthLoginPlugin\Admin;
 
+use WPPack\Component\Env\Env;
 use WPPack\Component\HttpFoundation\JsonResponse;
 use WPPack\Component\Option\OptionManager;
 use WPPack\Component\Option\SiteOptionManager;
@@ -134,7 +135,7 @@ final class OAuthLoginSettingsController extends AbstractRestController
 
         $result = [];
         foreach ($fields as $key => $meta) {
-            $source = OAuthLoginConfiguration::environmentSource($meta['const']);
+            $source = Env::source($meta['const']);
             $isReadonly = $source !== null;
             $source ??= isset($saved[$key]) ? 'option' : 'default';
 
@@ -153,8 +154,8 @@ final class OAuthLoginSettingsController extends AbstractRestController
      */
     private function buildProvidersDisplay(): array
     {
-        $environmentProviders = array_keys(OAuthLoginConfiguration::environmentProviders() ?? []);
-        $environmentSource = OAuthLoginConfiguration::environmentSource('OAUTH_PROVIDERS') ?? 'option';
+        $environmentProviders = array_keys(Env::json('OAUTH_PROVIDERS') ?? []);
+        $environmentSource = Env::source('OAUTH_PROVIDERS') ?? 'option';
 
         $result = [];
         foreach ($this->configuration->providers as $name => $provider) {
@@ -216,7 +217,7 @@ final class OAuthLoginSettingsController extends AbstractRestController
                 'buttonDisplay' => 'OAUTH_BUTTON_DISPLAY',
             ];
             foreach ($globalFields as $key => $constName) {
-                if (OAuthLoginConfiguration::environmentSource($constName) !== null || !\array_key_exists($key, $globalInput)) {
+                if (Env::source($constName) !== null || !\array_key_exists($key, $globalInput)) {
                     continue;
                 }
 
@@ -232,7 +233,7 @@ final class OAuthLoginSettingsController extends AbstractRestController
 
         // Providers
         if (isset($input['providers']) && \is_array($input['providers'])) {
-            $environmentProviders = array_keys(OAuthLoginConfiguration::environmentProviders() ?? []);
+            $environmentProviders = array_keys(Env::json('OAUTH_PROVIDERS') ?? []);
 
             /** @var array<string, array<string, mixed>> $savedProviders */
             $savedProviders = $saved['providers'] ?? [];
@@ -291,7 +292,7 @@ final class OAuthLoginSettingsController extends AbstractRestController
 
         // Delete providers (only wp_options-sourced ones)
         if (isset($input['deletedProviders']) && \is_array($input['deletedProviders'])) {
-            $environmentProviders ??= array_keys(OAuthLoginConfiguration::environmentProviders() ?? []);
+            $environmentProviders ??= array_keys(Env::json('OAUTH_PROVIDERS') ?? []);
 
             /** @var array<string, array<string, mixed>> $providers */
             $providers = $saved['providers'] ?? [];

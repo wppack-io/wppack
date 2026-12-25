@@ -15,6 +15,7 @@ namespace WPPack\Plugin\S3StoragePlugin\Admin;
 
 use WPPack\Component\Dsn\Dsn;
 use WPPack\Component\Dsn\Exception\InvalidDsnException;
+use WPPack\Component\Env\Env;
 use WPPack\Component\HttpFoundation\JsonResponse;
 use WPPack\Component\Rest\AbstractRestController;
 use WPPack\Component\Rest\Attribute\Permission;
@@ -93,7 +94,7 @@ final class S3StorageSettingsController extends AbstractRestController
         $source = $storages === [] ? 'default' : 'option';
         $constantUploadsPath = null;
 
-        $constantDsn = $this->getConstantDsn();
+        $constantDsn = Env::string('STORAGE_DSN');
         if ($constantDsn !== null) {
             $source = 'constant';
             $constantUri = $this->buildUri($constantDsn);
@@ -103,7 +104,7 @@ final class S3StorageSettingsController extends AbstractRestController
                 $primary = $constantUri;
             }
 
-            $constantUploadsPath = $this->getConstantUploadsPath();
+            $constantUploadsPath = Env::string('WPPACK_STORAGE_UPLOADS_PATH');
         }
 
         $items = [];
@@ -249,38 +250,6 @@ final class S3StorageSettingsController extends AbstractRestController
     }
 
     /**
-     * Get DSN from STORAGE_DSN constant or environment variable.
-     */
-    private function getConstantDsn(): ?string
-    {
-        if (\defined('STORAGE_DSN')) {
-            $value = \constant('STORAGE_DSN');
-
-            if (\is_string($value) && $value !== '') {
-                return $value;
-            }
-        }
-
-        return $this->getEnvValue('STORAGE_DSN');
-    }
-
-    /**
-     * Get uploads path from WPPACK_STORAGE_UPLOADS_PATH constant or environment variable.
-     */
-    private function getConstantUploadsPath(): ?string
-    {
-        if (\defined('WPPACK_STORAGE_UPLOADS_PATH')) {
-            $value = \constant('WPPACK_STORAGE_UPLOADS_PATH');
-
-            if (\is_string($value) && $value !== '') {
-                return $value;
-            }
-        }
-
-        return $this->getEnvValue('WPPACK_STORAGE_UPLOADS_PATH');
-    }
-
-    /**
      * @param array<string, mixed> $input
      *
      * @throws \InvalidArgumentException if a storage is incomplete
@@ -321,7 +290,7 @@ final class S3StorageSettingsController extends AbstractRestController
 
         $saved['storages'] = $storages;
         $saved['primary'] = $primary !== '' ? $primary : (string) array_key_first($storages);
-        $uploadsPath = $this->getConstantUploadsPath();
+        $uploadsPath = Env::string('WPPACK_STORAGE_UPLOADS_PATH');
         if ($uploadsPath === null) {
             $uploadsPath = \is_string($input['uploadsPath'] ?? null) ? $input['uploadsPath'] : 'wp-content/uploads';
             $saved['uploadsPath'] = $uploadsPath;
@@ -425,18 +394,5 @@ final class S3StorageSettingsController extends AbstractRestController
         }
 
         return $definition->buildDsn($values);
-    }
-
-    private function getEnvValue(string $name): ?string
-    {
-        $value = $_ENV[$name] ?? false;
-
-        if ($value !== false && $value !== '') {
-            return (string) $value;
-        }
-
-        $value = getenv($name);
-
-        return ($value !== false && $value !== '') ? $value : null;
     }
 }

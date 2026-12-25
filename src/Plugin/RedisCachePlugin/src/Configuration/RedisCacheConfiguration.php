@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Plugin\RedisCachePlugin\Configuration;
 
 use WPPack\Component\Cache\DropInSettings;
+use WPPack\Component\Env\Env;
 
 final readonly class RedisCacheConfiguration
 {
@@ -34,13 +35,13 @@ final readonly class RedisCacheConfiguration
     public static function fromEnvironment(): self
     {
         return new self(
-            dsn: self::requireEnv('CACHE_DSN'),
-            prefix: self::getEnv('WPPACK_CACHE_PREFIX') ?? 'wp:',
-            maxTtl: ($v = self::getEnv('WPPACK_CACHE_MAX_TTL')) !== null ? (int) $v : null,
-            hashAlloptions: self::getBool('WPPACK_CACHE_HASH_ALLOPTIONS'),
-            asyncFlush: self::getBool('WPPACK_CACHE_ASYNC_FLUSH'),
-            compression: self::getEnv('WPPACK_CACHE_COMPRESSION') ?? 'none',
-            serializer: self::getEnv('WPPACK_CACHE_REDIS_SERIALIZER') ?? 'none',
+            dsn: Env::string('CACHE_DSN') ?? throw new \RuntimeException('CACHE_DSN is not configured.'),
+            prefix: Env::string('WPPACK_CACHE_PREFIX') ?? 'wp:',
+            maxTtl: Env::int('WPPACK_CACHE_MAX_TTL'),
+            hashAlloptions: Env::bool('WPPACK_CACHE_HASH_ALLOPTIONS') ?? false,
+            asyncFlush: Env::bool('WPPACK_CACHE_ASYNC_FLUSH') ?? false,
+            compression: Env::string('WPPACK_CACHE_COMPRESSION') ?? 'none',
+            serializer: Env::string('WPPACK_CACHE_REDIS_SERIALIZER') ?? 'none',
         );
     }
 
@@ -88,50 +89,5 @@ final readonly class RedisCacheConfiguration
 
         /** @var array<string, mixed> $raw */
         return $raw;
-    }
-
-    private static function requireEnv(string $name): string
-    {
-        $value = self::getEnv($name);
-
-        if ($value === null) {
-            throw new \RuntimeException(sprintf('Required environment variable "%s" is not set.', $name));
-        }
-
-        return $value;
-    }
-
-    private static function getEnv(string $name): ?string
-    {
-        if (defined($name)) {
-            $value = constant($name);
-
-            return \is_string($value) && $value !== '' ? $value : null;
-        }
-
-        $value = $_ENV[$name] ?? false;
-
-        if ($value !== false && $value !== '') {
-            return $value;
-        }
-
-        $value = getenv($name);
-
-        return ($value !== false && $value !== '') ? $value : null;
-    }
-
-    private static function getBool(string $name): bool
-    {
-        if (defined($name)) {
-            return (bool) constant($name);
-        }
-
-        $value = $_ENV[$name] ?? false;
-
-        if ($value === false) {
-            $value = getenv($name);
-        }
-
-        return $value !== false && \in_array(strtolower((string) $value), ['1', 'true', 'yes', 'on'], true);
     }
 }

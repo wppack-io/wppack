@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\ScimPlugin\Admin;
 
+use WPPack\Component\Env\Env;
 use WPPack\Component\HttpFoundation\JsonResponse;
 use WPPack\Component\Option\OptionManager;
 use WPPack\Component\Option\SiteOptionManager;
@@ -85,19 +86,8 @@ final class ScimSettingsController extends AbstractRestController
 
         $settings = [];
         foreach ($fields as $key => $meta) {
-            $source = 'default';
-            $value = $meta['default'];
-
-            if (\defined($meta['const'])) {
-                $source = 'constant';
-                $value = \constant($meta['const']);
-            } elseif (getenv($meta['const']) !== false) {
-                $source = 'constant';
-                $value = getenv($meta['const']);
-            } elseif (\array_key_exists($key, $saved)) {
-                $source = 'option';
-                $value = $saved[$key];
-            }
+            $environmentSource = Env::source($meta['const']);
+            $value = Env::string($meta['const']) ?? $saved[$key] ?? $meta['default'];
 
             // Mask sensitive fields
             if (isset($meta['sensitive']) && $value !== '' && $value !== false) {
@@ -116,8 +106,8 @@ final class ScimSettingsController extends AbstractRestController
 
             $settings[$key] = [
                 'value' => $value,
-                'source' => $source,
-                'readonly' => $source === 'constant',
+                'source' => $environmentSource ?? (\array_key_exists($key, $saved) ? 'option' : 'default'),
+                'readonly' => $environmentSource !== null,
             ];
         }
 
@@ -148,7 +138,7 @@ final class ScimSettingsController extends AbstractRestController
         ];
 
         foreach ($fieldMap as $key => $constName) {
-            if (\defined($constName) || !\array_key_exists($key, $input)) {
+            if (Env::source($constName) !== null || !\array_key_exists($key, $input)) {
                 continue;
             }
 

@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Plugin\ScimPlugin\Configuration;
 
+use WPPack\Component\Env\Env;
+
 final readonly class ScimConfiguration
 {
     public const OPTION_NAME = 'wppack_scim';
@@ -31,26 +33,18 @@ final readonly class ScimConfiguration
 
     public static function fromEnvironment(): self
     {
-        $token = \defined('SCIM_BEARER_TOKEN')
-            ? \constant('SCIM_BEARER_TOKEN')
-            : getenv('SCIM_BEARER_TOKEN');
-
-        if ($token === false || $token === '') {
-            throw new \RuntimeException('SCIM_BEARER_TOKEN is not configured.');
-        }
-
         return new self(
-            bearerToken: $token,
-            autoProvision: self::envBool('SCIM_AUTO_PROVISION', true),
-            defaultRole: self::envString('SCIM_DEFAULT_ROLE', 'subscriber'),
-            allowGroupManagement: self::envBool('SCIM_ALLOW_GROUP_MANAGEMENT', true),
-            allowUserDeletion: self::envBool('SCIM_ALLOW_USER_DELETION', false),
-            maxResults: self::envInt('SCIM_MAX_RESULTS', 100),
+            bearerToken: Env::string('SCIM_BEARER_TOKEN') ?? throw new \RuntimeException('SCIM_BEARER_TOKEN is not configured.'),
+            autoProvision: Env::bool('SCIM_AUTO_PROVISION') ?? true,
+            defaultRole: Env::string('SCIM_DEFAULT_ROLE') ?? 'subscriber',
+            allowGroupManagement: Env::bool('SCIM_ALLOW_GROUP_MANAGEMENT') ?? true,
+            allowUserDeletion: Env::bool('SCIM_ALLOW_USER_DELETION') ?? false,
+            maxResults: self::resolveInt('SCIM_MAX_RESULTS', null, 100),
         );
     }
 
     /**
-     * Load from constants → wp_options → defaults.
+     * Load from constants → environment variables → wp_options → defaults.
      */
     public static function fromEnvironmentOrOptions(): self
     {
@@ -80,12 +74,7 @@ final readonly class ScimConfiguration
      */
     public static function hasToken(): bool
     {
-        if (\defined('SCIM_BEARER_TOKEN') && \constant('SCIM_BEARER_TOKEN') !== '') {
-            return true;
-        }
-
-        $env = getenv('SCIM_BEARER_TOKEN');
-        if ($env !== false && $env !== '') {
+        if (Env::string('SCIM_BEARER_TOKEN') !== null) {
             return true;
         }
 
@@ -98,82 +87,18 @@ final readonly class ScimConfiguration
         return isset($saved['bearerToken']) && $saved['bearerToken'] !== '';
     }
 
-    private static function resolveString(string $constName, mixed $optionValue, string $default): string
+    private static function resolveString(string $name, mixed $saved, string $default): string
     {
-        if (\defined($constName)) {
-            return (string) \constant($constName);
-        }
-
-        $env = getenv($constName);
-        if ($env !== false && $env !== '') {
-            return $env;
-        }
-
-        if (\is_string($optionValue) && $optionValue !== '') {
-            return $optionValue;
-        }
-
-        return $default;
+        return Env::string($name) ?? (\is_string($saved) && $saved !== '' ? $saved : $default);
     }
 
-    private static function resolveBool(string $constName, mixed $optionValue, bool $default): bool
+    private static function resolveBool(string $name, mixed $saved, bool $default): bool
     {
-        if (\defined($constName)) {
-            return filter_var(\constant($constName), \FILTER_VALIDATE_BOOLEAN);
-        }
-
-        $env = getenv($constName);
-        if ($env !== false) {
-            return filter_var($env, \FILTER_VALIDATE_BOOLEAN);
-        }
-
-        if ($optionValue !== null) {
-            return filter_var($optionValue, \FILTER_VALIDATE_BOOLEAN);
-        }
-
-        return $default;
+        return Env::bool($name) ?? filter_var($saved ?? $default, \FILTER_VALIDATE_BOOLEAN);
     }
 
-    private static function resolveInt(string $constName, mixed $optionValue, int $default): int
+    private static function resolveInt(string $name, mixed $saved, int $default): int
     {
-        if (\defined($constName)) {
-            return max(1, min(1000, (int) \constant($constName)));
-        }
-
-        $env = getenv($constName);
-        if ($env !== false) {
-            return max(1, min(1000, (int) $env));
-        }
-
-        if ($optionValue !== null) {
-            return max(1, min(1000, (int) $optionValue));
-        }
-
-        return $default;
-    }
-
-    private static function envString(string $name, string $default): string
-    {
-        if (\defined($name)) {
-            return (string) \constant($name);
-        }
-
-        $value = getenv($name);
-
-        return $value !== false ? $value : $default;
-    }
-
-    private static function envInt(string $name, int $default): int
-    {
-        $value = self::envString($name, (string) $default);
-
-        return max(1, min(1000, (int) $value));
-    }
-
-    private static function envBool(string $name, bool $default): bool
-    {
-        $value = self::envString($name, $default ? 'true' : 'false');
-
-        return filter_var($value, \FILTER_VALIDATE_BOOLEAN);
+        return max(1, min(1000, Env::int($name) ?? (int) ($saved ?? $default)));
     }
 }

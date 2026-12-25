@@ -8,7 +8,8 @@
     "psr/event-dispatcher": "^1.0",
     "psr/log": "^3.0",
     "wordpress/core-implementation": "^7.2",
-    "wppack/dsn": "^1.0"
+    "wppack/dsn": "^1.0",
+    "wppack/env": "^1.0"
   },
   "suggest": {
     "wppack/sqlite-database": "SQLite driver (sqlite:// DSN, great for local dev / CI)",

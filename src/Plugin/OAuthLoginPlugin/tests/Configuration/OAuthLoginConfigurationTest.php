@@ -536,8 +536,6 @@ final class OAuthLoginConfigurationTest extends TestCase
         self::assertFalse($config->ssoOnly);
         self::assertSame('/env/{provider}/callback', $config->callbackPath);
         self::assertSame('/saved/{provider}/verify', $config->verifyPath);
-        self::assertSame('env', OAuthLoginConfiguration::environmentSource('OAUTH_CALLBACK_PATH'));
-        self::assertNull(OAuthLoginConfiguration::environmentSource('OAUTH_VERIFY_PATH'));
 
         \define('OAUTH_SSO_ONLY', true);
         self::assertTrue(OAuthLoginConfiguration::fromEnvironment()->ssoOnly);

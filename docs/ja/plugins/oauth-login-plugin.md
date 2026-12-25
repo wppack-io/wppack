@@ -42,7 +42,7 @@ src/Plugin/OAuthLoginPlugin/
 │   │   ├── OAuthLoginSettingsPage.php            ← 設定ページ
 │   │   └── OAuthLoginSettingsController.php      ← 設定 REST API
 │   ├── Configuration/
-│   │   ├── OAuthLoginConfiguration.php           ← 設定 VO（定数 / オプション）
+│   │   ├── OAuthLoginConfiguration.php           ← 設定 VO（定数 / 環境変数 / オプション）
 │   │   └── ProviderConfiguration.php             ← プロバイダー別設定 VO
 │   └── DependencyInjection/
 │       └── OAuthLoginPluginServiceProvider.php   ← サービス登録
@@ -239,7 +239,7 @@ define('OAUTH_PROVIDERS', [
 | `OAUTH_VERIFY_PATH` | `/oauth/{provider}/verify` | 検証エンドポイントパス |
 | `OAUTH_BUTTON_DISPLAY` | `icon-text` | ログインボタン表示モード（`icon-text`, `icon-left`, `icon-only`, `text-only`） |
 
-優先順位は **定数 > オプション（マルチサイトではネットワークオプション） > デフォルト** です。
+優先順位は **定数 > 環境変数 > オプション（マルチサイトではネットワークオプション） > デフォルト** です。
 
 ## マルチサイト対応
 

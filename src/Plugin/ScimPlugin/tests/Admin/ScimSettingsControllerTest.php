@@ -193,9 +193,9 @@ final class ScimSettingsControllerTest extends TestCase
         $data = json_decode($response->content, true);
 
         // SCIM_BEARER_TOKEN constant may be defined from earlier tests
-        // but SCIM_AUTO_PROVISION via env should show as constant source
+        // but SCIM_AUTO_PROVISION via env should show as env source
         if (!\defined('SCIM_AUTO_PROVISION')) {
-            self::assertSame('constant', $data['settings']['autoProvision']['source']);
+            self::assertSame('env', $data['settings']['autoProvision']['source']);
             self::assertFalse($data['settings']['autoProvision']['value']);
         }
 

@@ -15,8 +15,8 @@ namespace WPPack\Component\Monitoring\Bridge\CloudWatch\Discovery;
 
 use WPPack\Component\Dsn\Dsn;
 use WPPack\Component\Dsn\Exception\InvalidDsnException;
+use WPPack\Component\Env\Env;
 use WPPack\Component\Monitoring\Bridge\CloudWatch\AwsProviderSettings;
-use WPPack\Component\Monitoring\Bridge\CloudWatch\ServiceSetting;
 use WPPack\Component\Monitoring\MetricDefinition;
 use WPPack\Component\Monitoring\MonitoringProvider;
 use WPPack\Component\Monitoring\MonitoringProviderInterface;
@@ -25,7 +25,7 @@ final class DynamoDbDiscovery implements MonitoringProviderInterface
 {
     public function getProviders(): array
     {
-        $dsnString = ServiceSetting::get('CACHE_DSN');
+        $dsnString = Env::string('CACHE_DSN') ?? '';
 
         if ($dsnString === '') {
             return [];
