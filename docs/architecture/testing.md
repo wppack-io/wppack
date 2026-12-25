@@ -136,7 +136,7 @@ $GLOBALS['wp_theme_directories'] = [
 | aws-emulator | `docker/aws-emulator` | 9297 | S3, SQS, SES, EventBridge Scheduler, CloudWatch, RDS Data API |
 | dsql | `docker/dsqlproxy` | 5434 | Aurora DSQL driver |
 
-Where Apple container is not available, use `docker compose up -d --wait`. `docker-compose.yml` has no aws-emulator or dsql, so their tests are skipped. The same applies to CI.
+Where Apple container is not available, use `docker compose up -d --wait`. `docker-compose.yml` has no aws-emulator or dsql, so their tests are skipped.
 
 #### AWS Tests
 
@@ -358,7 +358,7 @@ tests, or manual checks cover them instead.
 
 | Area | Typical uncovered ratio | Reason and alternative |
 |------|-------------------|--------------|
-| **Live calls of AWS bridges** (`S3StorageAdapter`, `CloudWatchMetricProvider`, `MySQLDataApiDriver` / `PostgreSQLDataApiDriver`, `SesApiTransport`) | 60-80% | Unit tests use mocks to cover building the call parameters, classifying errors, and the retry loop. Whether a request is accepted is checked locally with `*EmulatorTest`; CI has no AWS Emulator, so they are skipped there. Signing and region resolution are left to the AWS SDK's own tests |
+| **Live calls of AWS bridges** (`S3StorageAdapter`, `CloudWatchMetricProvider`, `MySQLDataApiDriver` / `PostgreSQLDataApiDriver`, `SesApiTransport`) | 60-80% | Unit tests use mocks to cover building the call parameters, classifying errors, and the retry loop. Whether a request is accepted is checked with `*EmulatorTest`, which run in the one CI job that starts AWS Emulator. Signing and region resolution are left to the AWS SDK's own tests |
 | **WebAuthn crypto flow** (`Security/Bridge/Passkey/src/Ceremony/*`) | 50-70% | `web-auth/webauthn-lib` is responsible for WebAuthn ECDSA / RSA verification. WPPack tests only its own business logic, such as user resolution, session management, and RP ID mapping |
 | **Adapters that depend on PHP extensions** (`ApcuAdapter`, `RelayAdapter`) | 30-50% | Skipped if `ext-apcu` (which also needs `apc.enable_cli=1`) or `ext-relay` is not installed on the host. CI installs both and runs them |
 | **Multisite-only branches** (`Site`, `Security/Bridge/SAML/src/Multisite`) | About 60% in a single-site run | Run by the multisite job in CI (PHP 8.2 × wpdb, `WP_MULTISITE=1`). The other jobs are single-site |
@@ -417,7 +417,7 @@ In addition, `.github/workflows/verify-lockfile.yml` verifies that `actions.lock
 
 ### Details of the Tests Job
 
-**Matrix (17 jobs):** 16 jobs for WordPress 7.2 with PHP 8.2 / 8.3 / 8.4 / 8.5 × DB (wpdb / sqlite / mysql / postgresql), plus 1 multisite job (PHP 8.2 × wpdb, `WP_MULTISITE=1`). While `prerelease` in `ci.yml` is set to the next WordPress version, 1 more job (PHP 8.2 × wpdb) checks it. A manual run (`workflow_dispatch`) covers every combination of PHP × DB × WordPress. Jobs for databases other than wpdb do not fail the whole CI run when they fail (`continue-on-error`).
+**Matrix (17 jobs):** 16 jobs for WordPress 7.2 with PHP 8.2 / 8.3 / 8.4 / 8.5 × DB (wpdb / sqlite / mysql / postgresql), plus 1 multisite job (PHP 8.2 × wpdb, `WP_MULTISITE=1`). The tests that need AWS Emulator and dsqlproxy run in the single-site PHP 8.2 × wpdb job only. While `prerelease` in `ci.yml` is set to the next WordPress version, 1 more job (PHP 8.2 × wpdb) checks it. A manual run (`workflow_dispatch`) covers every combination of PHP × DB × WordPress. Jobs for databases other than wpdb do not fail the whole CI run when they fail (`continue-on-error`).
 
 **Service containers:**
 

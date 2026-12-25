@@ -136,7 +136,7 @@ $GLOBALS['wp_theme_directories'] = [
 | aws-emulator | `docker/aws-emulator` | 9297 | S3、SQS、SES、EventBridge Scheduler、CloudWatch、RDS Data API |
 | dsql | `docker/dsqlproxy` | 5434 | Aurora DSQL ドライバ |
 
-Apple container が無い環境では `docker compose up -d --wait` を使います。`docker-compose.yml` には aws-emulator と dsql が無いため、そのテストは skip されます。CI も同じです。
+Apple container が無い環境では `docker compose up -d --wait` を使います。`docker-compose.yml` には aws-emulator と dsql が無いため、そのテストは skip されます。
 
 #### AWS のテスト
 
@@ -358,7 +358,7 @@ integration / smoke / 手動検証でカバーします。
 
 | 領域 | 典型的な未カバー比率 | 理由と代替手段 |
 |------|-------------------|--------------|
-| **AWS Bridge のライブコール** (`S3StorageAdapter`, `CloudWatchMetricProvider`, `MySQLDataApiDriver` / `PostgreSQLDataApiDriver`, `SesApiTransport`) | 60-80% | unit では「呼び出しパラメータの構築」「エラー分類」「retry loop」を mock でカバー。リクエストが受け付けられるかどうかはローカルの `*EmulatorTest` で確認する。CI には AWS Emulator が無いので skip される。署名とリージョン解決は AWS SDK 側のテストに任せる |
+| **AWS Bridge のライブコール** (`S3StorageAdapter`, `CloudWatchMetricProvider`, `MySQLDataApiDriver` / `PostgreSQLDataApiDriver`, `SesApiTransport`) | 60-80% | unit では「呼び出しパラメータの構築」「エラー分類」「retry loop」を mock でカバー。リクエストが受け付けられるかどうかは `*EmulatorTest` で確認する。CI では AWS Emulator を起動する 1 ジョブで実行する。署名とリージョン解決は AWS SDK 側のテストに任せる |
 | **WebAuthn crypto flow** (`Security/Bridge/Passkey/src/Ceremony/*`) | 50-70% | WebAuthn の ECDSA / RSA 検証は `web-auth/webauthn-lib` 側で担保。WPPack 側はユーザ解決・セッション管理・RP ID マッピング等の business logic のみテスト |
 | **PHP 拡張依存アダプタ** (`ApcuAdapter`, `RelayAdapter`) | 30-50% | `ext-apcu`（`apc.enable_cli=1` も必要）, `ext-relay` がホストに入っていないと skip。CI では両方を入れて実行する |
 | **マルチサイト専用分岐** (`Site`, `Security/Bridge/SAML/src/Multisite`) | single-site の実行では 60% 程度 | CI のマルチサイトのジョブ（PHP 8.2 × wpdb、`WP_MULTISITE=1`）で実行する。ほかのジョブは single-site |
@@ -417,7 +417,7 @@ GitHub Actions のワークフロー（`.github/workflows/ci.yml`）が、`1.x` 
 
 ### Tests ジョブの詳細
 
-**マトリクス（17 ジョブ）:** WordPress 7.2 で PHP 8.2 / 8.3 / 8.4 / 8.5 × DB（wpdb / sqlite / mysql / postgresql）の 16 ジョブと、マルチサイトの 1 ジョブ（PHP 8.2 × wpdb、`WP_MULTISITE=1`）。`ci.yml` の `prerelease` に次の WordPress を設定している間は、その確認用に PHP 8.2 × wpdb の 1 ジョブが加わります。手動実行（`workflow_dispatch`）では PHP × DB × WordPress の全組み合わせを実行します。wpdb 以外の DB のジョブは、失敗しても CI 全体は失敗になりません（`continue-on-error`）。
+**マトリクス（17 ジョブ）:** WordPress 7.2 で PHP 8.2 / 8.3 / 8.4 / 8.5 × DB（wpdb / sqlite / mysql / postgresql）の 16 ジョブと、マルチサイトの 1 ジョブ（PHP 8.2 × wpdb、`WP_MULTISITE=1`）。AWS Emulator と dsqlproxy が必要なテストは、PHP 8.2 × wpdb のジョブだけで実行します。`ci.yml` の `prerelease` に次の WordPress を設定している間は、その確認用に PHP 8.2 × wpdb の 1 ジョブが加わります。手動実行（`workflow_dispatch`）では PHP × DB × WordPress の全組み合わせを実行します。wpdb 以外の DB のジョブは、失敗しても CI 全体は失敗になりません（`continue-on-error`）。
 
 **サービスコンテナ:**
 

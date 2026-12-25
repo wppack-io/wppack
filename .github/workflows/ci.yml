@@ -104,11 +104,15 @@ jobs:
           # there, and switch_to_blog() and the user deletes behave otherwise.
           include=$(echo "$include" | jq -c --arg s "$stable" \
             '. + [{"php":"8.2","db-engine":"wpdb","wp":$s,"prerelease":false,"multisite":true}]')
+          # One row also runs the tests that need Aurora DSQL and AWS, which
+          # are skipped elsewhere: their images are built in the job.
+          include=$(echo "$include" | jq -c --arg s "$stable" \
+            'map(.aws = (.php == "8.2" and ."db-engine" == "wpdb" and .wp == $s and (.multisite | not)))')
           echo "include=$include" >> "$GITHUB_OUTPUT"
 
   tests:
     needs: matrix
-    name: Tests (PHP ${{ matrix.php }}, WP ${{ matrix.wp }}, DB ${{ matrix.db-engine }}${{ matrix.multisite && ', multisite' || '' }})
+    name: Tests (PHP ${{ matrix.php }}, WP ${{ matrix.wp }}, DB ${{ matrix.db-engine }}${{ matrix.multisite && ', multisite' || '' }}${{ matrix.aws && ', AWS' || '' }})
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.db-engine != 'wpdb' }}
     permissions:
@@ -225,6 +229,35 @@ jobs:
             fi
             sleep 1
           done
+
+      # As in bin/test-services, which runs them for the tests on a computer.
+      - name: Start AWS Emulator and dsqlproxy
+        if: ${{ matrix.aws }}
+        env:
+          POSTGRES: ${{ job.services.postgres.id }}
+        run: |
+          docker build --quiet -t aws-emulator docker/aws-emulator
+          docker build --quiet -t dsqlproxy docker/dsqlproxy
+
+          # Its certificate names 127.0.0.1
+          docker run -d --name aws-emulator -p 127.0.0.1:9297:9297 aws-emulator --auth off
+          curl -fsk --retry 60 --retry-delay 1 --retry-all-errors -o /dev/null https://127.0.0.1:9297/__admin/health
+          docker exec aws-emulator cat /home/emulator/.aws/emulator/9297/ca.pem > "$RUNNER_TEMP/aws-ca.pem"
+
+          docker exec "$POSTGRES" psql -q -U wppack -d postgres \
+            -c "CREATE DATABASE wppack_dsql TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C'"
+          docker run -d --name dsqlproxy -p 127.0.0.1:5434:5432 --add-host host.docker.internal:host-gateway dsqlproxy \
+            -backend 'postgres://wppack:wppack@host.docker.internal:5432/wppack_dsql?sslmode=disable'
+          for _ in $(seq 60); do
+            PGPASSWORD=wppack psql -h 127.0.0.1 -p 5434 -U wppack -d wppack_dsql -c 'SELECT 1' >/dev/null 2>&1 && break
+            sleep 1
+          done
+
+          {
+            echo "WPPACK_TEST_AWS_ENDPOINT=https://127.0.0.1:9297"
+            echo "WPPACK_TEST_AWS_CA=$RUNNER_TEMP/aws-ca.pem"
+            echo "WPPACK_TEST_DSQL_DSN=pgsql://wppack:wppack@127.0.0.1:5434/wppack_dsql"
+          } >> "$GITHUB_ENV"
 
       # Resolve DATABASE_DSN from the matrix db-engine dimension. The db.php
       # drop-in is active in tests/ (via WP_CONTENT_DIR symlink) and routes
