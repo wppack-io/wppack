@@ -62,6 +62,18 @@ final class SqliteWpdbIntegrationTest extends TestCase
      * binary or of a _bin collation.
      */
     #[Test]
+    public function startingATransactionCommitsTheOneBefore(): void
+    {
+        $this->withTables(['x' => 'id int NOT NULL'], function (\wpdb $wpdb): void {
+            foreach (['START TRANSACTION', 'INSERT INTO wpt_d_x VALUES (1)', 'START TRANSACTION', 'INSERT INTO wpt_d_x VALUES (2)', 'ROLLBACK'] as $sql) {
+                $this->execute($wpdb, $sql);
+            }
+
+            self::assertSame(['1'], $wpdb->get_col('SELECT id FROM wpt_d_x'));
+        });
+    }
+
+    #[Test]
     public function textIsComparedWithoutItsCase(): void
     {
         $this->withTables(['ci' => 'id int NOT NULL AUTO_INCREMENT, name varchar(20) NOT NULL, code varchar(20) COLLATE utf8mb4_bin, PRIMARY KEY (id), UNIQUE KEY name (name)'], function (\wpdb $wpdb): void {

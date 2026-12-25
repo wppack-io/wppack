@@ -243,6 +243,7 @@ final class PostgreSQLFunctionTranslator
             $name === 'SUBTIME' && $count === 2 => \sprintf('(%s - %s::interval)', $this->temporal($args[0]), $this->operand($args[1])),
             $name === 'DATEDIFF' && $count === 2 => \sprintf('(%s::date - %s::date)', $this->operand($args[0]), $this->operand($args[1])),
             $name === 'TIMESTAMPDIFF' && $count === 3 => $this->timestampDiff($args),
+            $name === 'TIMEDIFF' && $count === 2 => $this->timeDiff($args[0], $args[1]),
             $name === 'TIMESTAMPADD' && $count === 3 => \sprintf('(%s + %s)', $this->interval($args[1], self::keyword($args[0][0] ?? null)), $this->timestamp($args[2])),
             $name === 'DATE_FORMAT' && $count === 2 => $this->dateFormat($this->temporal($args[0]), $args[1], $name),
             $name === 'TIME_FORMAT' && $count === 2 => $this->dateFormat($this->temporal($args[0]), $args[1], $name),
@@ -406,6 +407,25 @@ final class PostgreSQLFunctionTranslator
     private function timestamp(array $tokens): string
     {
         return $this->operand($tokens) . '::timestamp';
+    }
+
+    /**
+     * The hours of a difference go beyond a day.
+     *
+     * @param list<Token> $to
+     * @param list<Token> $from
+     */
+    private function timeDiff(array $to, array $from): string
+    {
+        $isTime = static fn(array $tokens): bool => \count($tokens) === 1 && preg_match('/^[\'"]\d{1,3}:\d{2}(?::\d{2})?[\'"]$/', $tokens[0]->token) === 1;
+        $type = $isTime($this->trimTokens($to)) ? 'interval' : 'timestamp';
+        [$to, $from] = [$this->operand($to) . '::' . $type, $this->operand($from) . '::' . $type];
+
+        return \sprintf(
+            "(CASE WHEN %1\$s < %2\$s THEN '-' ELSE '' END || TO_CHAR(ABS(EXTRACT(EPOCH FROM %1\$s - %2\$s)) * INTERVAL '1 second', 'HH24:MI:SS'))",
+            $to,
+            $from,
+        );
     }
 
     /**

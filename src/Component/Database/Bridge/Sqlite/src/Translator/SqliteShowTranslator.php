@@ -441,6 +441,7 @@ final class SqliteShowTranslator
                 $column !== null && !\in_array($previous, ['IS', 'NOT', 'IS NOT'], true) => '"' . $column . '"',
                 $token->type === TokenType::Number, $token->type === TokenType::Operator, $text === '?',
                 \in_array($token->keyword, ['AND', 'OR', 'NOT', 'IN', 'IS', 'NULL', 'NOT NULL', 'IS NOT', 'BETWEEN', 'LIKE', 'ESCAPE'], true) => $token->token,
+                \in_array(strtoupper($text), ['REGEXP', 'RLIKE'], true) => 'REGEXP',
                 default => throw new UnsupportedFeatureException($sql, 'sqlite', [\sprintf('"%s" is not a column of the result of this SHOW statement.', $text)]),
             };
 

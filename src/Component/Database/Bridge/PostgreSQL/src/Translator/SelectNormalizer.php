@@ -251,7 +251,7 @@ final class SelectNormalizer
         $owner = trim(rtrim(substr($star, 0, -1), ". \t\r\n"), '`');
         if ($owner !== '') {
             $tables = array_intersect_key($tables, [$owner => true]);
-        } elseif (str_contains($from, '(')) {
+        } elseif (preg_match('/\(\s*(?:SELECT|WITH)\b/i', $from) === 1) {
             $selected = $this->selectedNames($from);
 
             return $selected === null || array_diff(array_map(strtolower(...), $selected), $groups) === []

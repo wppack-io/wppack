@@ -885,6 +885,60 @@ trait MySQLDialectTestTrait
     }
 
     #[Test]
+    public function tablesAreListedByAPattern(): void
+    {
+        $this->withTables(['l' => 'id int', 'lo' => 'id int'], function (\wpdb $wpdb): void {
+            $column = 'Tables_in_' . $wpdb->dbname;
+            $show = fn(string $where): array => $wpdb->get_col("SHOW FULL TABLES WHERE `Table_type` = 'BASE TABLE' AND ($where)");
+            self::assertSame(['wpt_d_l', 'wpt_d_lo'], $show("`$column` REGEXP '^wpt_d_l'"), $wpdb->last_error);
+            self::assertSame(['wpt_d_l'], $show("`$column` REGEXP '^wpt_d_l' AND `$column` NOT REGEXP 'o$'"), $wpdb->last_error);
+        });
+    }
+
+    /**
+     * My Calendar lists the dates of its events this way.
+     */
+    #[Test]
+    public function allColumnsOfJoinedTablesAreGroupedByAKey(): void
+    {
+        $this->withTables(['o' => 'oid int NOT NULL, event int NOT NULL, begin datetime, PRIMARY KEY (oid)', 'e' => 'eid int NOT NULL, title varchar(9), PRIMARY KEY (eid)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_o VALUES (1, 7, '2026-01-02 10:00:00'), (2, 7, '2026-01-01 10:00:00')");
+            $this->execute($wpdb, "INSERT INTO wpt_d_e VALUES (7, 'x')");
+            self::assertSame([['2', '7', '2026-01-01 10:00:00', '7', 'x', '2026'], ['1', '7', '2026-01-02 10:00:00', '7', 'x', '2026']], $wpdb->get_results(
+                "SELECT *, YEAR(begin) AS y FROM wpt_d_o AS o JOIN wpt_d_e AS e ON (eid = event) WHERE DATE(begin) BETWEEN '2026-01-01' AND '2026-01-03' GROUP BY o.oid ORDER BY begin, title",
+                ARRAY_N,
+            ), $wpdb->last_error);
+        });
+    }
+
+    /**
+     * Booking Package copies a calendar this way.
+     */
+    #[Test]
+    public function rowsAreCopiedUnderNewIds(): void
+    {
+        $this->withTables(['r' => 'id int NOT NULL AUTO_INCREMENT, name varchar(9), PRIMARY KEY (id)', 'c' => 'name varchar(9)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_r (name) VALUES ('a')");
+            $this->execute($wpdb, "INSERT INTO wpt_d_c VALUES ('b')");
+            $this->execute($wpdb, 'INSERT INTO wpt_d_r SELECT 0, wpt_d_c.* FROM wpt_d_c');
+            $this->execute($wpdb, 'INSERT INTO wpt_d_r (id, name) SELECT NULL, name FROM wpt_d_c');
+            self::assertSame(['a', 'b', 'b'], $wpdb->get_col('SELECT name FROM wpt_d_r ORDER BY id'));
+            self::assertSame('0', $wpdb->get_var('SELECT COUNT(*) FROM wpt_d_r WHERE id < 1'));
+        });
+    }
+
+    #[Test]
+    public function timesAreReadAndSubtracted(): void
+    {
+        $wpdb = $this->getTestWpdb();
+        self::assertSame(['26:30:05', '-00:30:00', '01:15:00', null], $wpdb->get_row(
+            "SELECT TIMEDIFF('2026-01-02 12:30:05', '2026-01-01 10:00:00'), TIMEDIFF('2026-01-01 10:00:00', '2026-01-01 10:30:00'), TIMEDIFF('10:15:00', '09:00:00'), TIMEDIFF('2026-01-01 10:00:00', NULL)",
+            ARRAY_N,
+        ), $wpdb->last_error);
+        self::assertSame(['1', '1'], $wpdb->get_row('SELECT UTC_TIMESTAMP = UTC_TIMESTAMP(), SYSDATE() > NOW() - INTERVAL 1 HOUR', ARRAY_N), $wpdb->last_error);
+    }
+
+    #[Test]
     public function groupConcatOrdersBySeveralColumns(): void
     {
         $this->withTables(['g' => 'id int NOT NULL, a int, b int, v varchar(9), PRIMARY KEY (id)'], function (\wpdb $wpdb): void {

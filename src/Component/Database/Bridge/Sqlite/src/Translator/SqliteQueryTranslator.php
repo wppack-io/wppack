@@ -146,6 +146,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         'CURDATE' => "date('now')",
         'CURTIME' => "time('now')",
         'UNIX_TIMESTAMP' => "strftime('%s','now')",
+        'SYSDATE' => "datetime('now')",
         'UTC_TIMESTAMP' => "datetime('now')",
         'UTC_DATE' => "date('now')",
         'UTC_TIME' => "time('now')",
@@ -166,6 +167,9 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
      * @var array<string, string>
      */
     private const KEYWORD_MAP = [
+        'UTC_TIMESTAMP' => "datetime('now')",
+        'UTC_DATE' => "date('now')",
+        'UTC_TIME' => "time('now')",
         'CURRENT_TIMESTAMP' => "datetime('now')",
         'LOCALTIME' => "datetime('now')",
         'LOCALTIMESTAMP' => "datetime('now')",
@@ -178,6 +182,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
      */
     private const RENAME_MAP = [
         'SUBSTRING' => 'SUBSTR',
+        'TIMEDIFF' => '_WPPACK_TIMEDIFF',
         'CHAR_LENGTH' => 'LENGTH',
         'CHARACTER_LENGTH' => 'LENGTH',
         'MID' => 'SUBSTR',
@@ -1013,6 +1018,16 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
                     continue;
                 } elseif (\in_array($phase, ['head', 'named'], true) && $depth === 0 && $keyword === 'SELECT') {
                     $phase = 'select';
+                    $item = 0;
+                } elseif ($phase === 'select' && $depth === 0 && $token->token === ',' && $selectClauses === []) {
+                    ++$item;
+                } elseif ($phase === 'select' && $depth === 0 && $item === $position && $selectClauses === []
+                    && \in_array($token->token, ['0', "'0'"], true) && \in_array($before[1], ['SELECT', ','], true) && $this->nextMeaningful($rw)?->token === ',') {
+                    // As in VALUES
+                    $rw->skip();
+                    $rw->add('NULL');
+
+                    continue;
                 } elseif ($phase === 'select' && $depth === 0 && $keyword === 'FROM' && !$added) {
                     $rw->add($extraValues . ' ');
                     $added = true;

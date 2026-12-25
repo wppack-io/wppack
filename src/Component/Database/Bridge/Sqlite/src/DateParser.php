@@ -77,4 +77,20 @@ final class DateParser
             default => $date,
         };
     }
+
+    /**
+     * TIMEDIFF(a, b), of two times or two dates with a time.
+     */
+    public static function difference(?string $to, ?string $from): ?string
+    {
+        $times = array_map(static fn(?string $time): int|false => $time === null ? false : strtotime($time . ' UTC'), [$to, $from]);
+        // MySQL takes only two values of the same kind
+        if (\in_array(false, $times, true) || str_contains((string) $to, '-') !== str_contains((string) $from, '-')) {
+            return null;
+        }
+
+        $seconds = abs($times[0] - $times[1]);
+
+        return \sprintf('%s%02d:%02d:%02d', $times[0] < $times[1] ? '-' : '', intdiv($seconds, 3600), intdiv($seconds, 60) % 60, $seconds % 60);
+    }
 }

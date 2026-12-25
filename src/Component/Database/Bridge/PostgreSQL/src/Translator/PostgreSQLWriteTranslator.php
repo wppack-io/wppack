@@ -436,7 +436,7 @@ final class PostgreSQLWriteTranslator
             if ($upsert !== null) {
                 return [$upsert];
             }
-            [$query, $isExtended] = $this->selectedAs($body, $names, $known, $implicit);
+            [$query, $isExtended] = $this->selectedAs($this->selectedIds($body, $names, $table, $autoIncrement), $names, $known, $implicit);
             $implicit = $isExtended ? $implicit : [];
             $select = $this->expressions->translate($query);
             $body = \count($select) === 1 ? $select[0] : $this->expressions->translateFragment($body);
@@ -730,6 +730,29 @@ final class PostgreSQLWriteTranslator
         }
 
         return [implode(', ', $result), $isExplicit];
+    }
+
+    /**
+     * `INSERT INTO t SELECT 0, ...`, whose 0 or NULL is the next ID as in VALUES.
+     *
+     * @param list<string> $names
+     */
+    private function selectedIds(string $select, array $names, string $table, ?string $column): string
+    {
+        $position = $column !== null ? array_search($column, $names, true) : false;
+        $clauses = StatementSplitter::clauses($select, ['FROM', 'UNION', 'UNION ALL', 'UNION DISTINCT']);
+        if ($position === false || isset($clauses['UNION']) || !preg_match('/^(SELECT\s+)(?!DISTINCT\b)(.+)$/is', $clauses[''], $m)) {
+            return $select;
+        }
+
+        $items = StatementSplitter::list($m[2]);
+        if (!preg_match('/^(?:NULL|\'?0\'?)$/i', $items[$position] ?? '')) {
+            return $select;
+        }
+
+        $items[$position] = \sprintf('nextval(%s)', $this->sequenceOf($table, (string) $column));
+
+        return $m[1] . implode(', ', $items) . (isset($clauses['FROM']) ? ' FROM ' . $clauses['FROM'] : '');
     }
 
     /**

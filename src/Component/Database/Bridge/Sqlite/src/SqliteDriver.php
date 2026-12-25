@@ -661,6 +661,7 @@ final class SqliteDriver extends AbstractDriver
         $pdo->createFunction('YEARWEEK', static fn(mixed $date, mixed $mode = 0): ?int => self::week($date, (int) $mode, true));
 
         $pdo->createFunction('STR_TO_DATE', DateParser::parse(...), 2);
+        $pdo->createFunction('_WPPACK_TIMEDIFF', DateParser::difference(...), 2);
         $pdo->createFunction('DATE_FORMAT', static fn(mixed $date, ?string $format): ?string => $format === null ? null : self::dateFormat($date, $format), 2);
 
         // Note: ISNULL is not registered as UDF because SQLite uses ISNULL as a
@@ -1077,6 +1078,11 @@ final class SqliteDriver extends AbstractDriver
         // MySQL ends no transaction without an error
         if (preg_match('/^\s*(?:COMMIT|END|ROLLBACK)(?:\s+(?:WORK|TRANSACTION))?\s*;?\s*$/i', $sql) === 1 && !$this->inTransaction()) {
             return 0;
+        }
+
+        // ... and starting one commits the one before it
+        if (preg_match('/^\s*(?:BEGIN|START\s+TRANSACTION)\b/i', $sql) === 1 && $this->inTransaction()) {
+            $this->doExecuteStatement('COMMIT');
         }
 
         try {

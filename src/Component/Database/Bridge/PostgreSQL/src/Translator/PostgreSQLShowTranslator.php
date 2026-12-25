@@ -395,6 +395,14 @@ final class PostgreSQLShowTranslator
             $text = $token->type === TokenType::Symbol && $token->token !== '?' ? $this->unquote($token->token) : $token->token;
             $column = $columns[strtolower($text)] ?? null;
 
+            if (\in_array(strtoupper($text), ['REGEXP', 'RLIKE'], true)) {
+                $isNegated = $previous === 'NOT';
+                $where = ($isNegated ? (string) preg_replace('/NOT\s*$/i', '', $where) . '!' : $where) . '~*';
+                $previous = '';
+
+                continue;
+            }
+
             $where .= match (true) {
                 $token->type === TokenType::String => $this->literal((string) $token->value),
                 // NULL is a column of these results as well as a keyword.
