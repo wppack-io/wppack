@@ -23,6 +23,9 @@ final class PluginCompatibilityTest extends TestCase
 {
     private const HOOKS = ['muplugins_loaded', 'activate_plugin', 'query', 'wppack_db_server_info', 'wppack_db_retry_query'];
 
+    /** A statement that is rewritten for Matomo. */
+    private const MATOMO_QUERY = 'SELECT IF((@secondunderscore := a) < 0, 1, @secondunderscore)';
+
     /** @var array<string, \WP_Hook> */
     private array $hooks;
 
@@ -46,7 +49,8 @@ final class PluginCompatibilityTest extends TestCase
         add_filter('pre_option_active_plugins', static fn(): array => ['hello.php', 'akismet/akismet.php']);
         do_action('muplugins_loaded');
 
-        self::assertFalse(has_filter('query'));
+        // wpdb has a filter of its own on this hook
+        self::assertSame(self::MATOMO_QUERY, apply_filters('query', self::MATOMO_QUERY));
         self::assertFalse(has_filter('wppack_db_server_info'));
         self::assertFalse(has_filter('wppack_db_retry_query'));
     }
@@ -57,7 +61,7 @@ final class PluginCompatibilityTest extends TestCase
         add_filter('pre_option_active_plugins', static fn(): array => ['matomo/matomo.php']);
         do_action('muplugins_loaded');
 
-        self::assertTrue(has_filter('query'));
+        self::assertNotSame(self::MATOMO_QUERY, apply_filters('query', self::MATOMO_QUERY));
         self::assertFalse(has_filter('wppack_db_server_info'));
         self::assertFalse(has_filter('wppack_db_retry_query'));
     }
