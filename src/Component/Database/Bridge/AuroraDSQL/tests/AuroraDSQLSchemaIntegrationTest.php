@@ -198,6 +198,30 @@ final class AuroraDSQLSchemaIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function primaryKeyIsAddedToATableWithoutOne(): void
+    {
+        $this->execute('CREATE TABLE dsqlt_a (id bigint NOT NULL, k varchar(9) NOT NULL, n int)');
+        $this->execute('ALTER TABLE dsqlt_a ADD PRIMARY KEY (id, k)');
+
+        self::assertSame(['PRI', 'PRI', ''], array_column($this->query('SHOW COLUMNS FROM dsqlt_a'), 'Key'));
+        self::assertSame(['PRIMARY', 'PRIMARY'], array_column($this->query('SHOW INDEX FROM dsqlt_a'), 'Key_name'));
+
+        $this->execute("INSERT INTO dsqlt_a VALUES (1, 'a', 1)");
+        $this->execute("INSERT INTO dsqlt_a VALUES (1, 'a', 2) ON DUPLICATE KEY UPDATE n = VALUES(n)");
+        self::assertSame([['n' => '2']], $this->query('SELECT n FROM dsqlt_a'));
+
+        try {
+            $this->execute('ALTER TABLE dsqlt_a ADD PRIMARY KEY (n)');
+            self::fail('A second primary key should have been refused.');
+        } catch (UnsupportedFeatureException $e) {
+            self::assertStringContainsString('cannot change the primary key', $e->getMessage());
+        }
+
+        $this->execute('ALTER TABLE dsqlt_a DROP PRIMARY KEY');
+        self::assertSame([], $this->query('SHOW INDEX FROM dsqlt_a'));
+    }
+
+    #[Test]
     public function addedColumnIsFilledInBatches(): void
     {
         $this->execute('CREATE TABLE dsqlt_a (id bigint, k varchar(9), PRIMARY KEY (id, k))');

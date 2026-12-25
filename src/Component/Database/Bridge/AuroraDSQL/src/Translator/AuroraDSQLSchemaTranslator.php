@@ -239,19 +239,24 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
         ]];
     }
 
+    /**
+     * DSQL takes a primary key only in CREATE TABLE. A unique index stands in
+     * for it in a table without one.
+     */
     protected function addPrimaryKey(string $sql, string $table, Key $key): array
     {
-        $types = $this->textColumns($table);
-        if ($this->isKeyByIndex($key, $types)) {
-            return [[], [$this->indexStatement($table, 'PRIMARY', implode(', ', array_map(fn(array $column): string => $this->keyColumn($column, $types), $key->columns)), true)]];
+        if ($this->inspector->primaryKey($table) !== []) {
+            throw $this->unsupported($sql, 'Aurora DSQL cannot change the primary key of an existing table.');
         }
 
-        throw $this->unsupported($sql, 'Aurora DSQL cannot add a primary key to an existing table.');
+        $types = $this->textColumns($table);
+
+        return [[], [$this->indexStatement($table, 'PRIMARY', implode(', ', array_map(fn(array $column): string => $this->keyColumn($column, $types), $key->columns)), true)]];
     }
 
     protected function dropPrimaryKey(string $sql, string $table): array
     {
-        // One of binary columns is an index
+        // One of binary columns, and one that was added, is an index
         $index = $this->indexName($table, 'PRIMARY');
         if (isset($this->inspector->uniqueKeys($table)[$index])) {
             return [[], ['DROP INDEX IF EXISTS ' . $this->quote($index)]];

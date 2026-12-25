@@ -16,7 +16,7 @@ Statements that change the schema are translated to the syntax of DSQL. For all 
 | `ADD CONSTRAINT … FOREIGN KEY` | `… NOT VALID`, followed by `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` |
 | `ADD COLUMN c … NOT NULL DEFAULT d` | Adds the column and its default value, and fills the existing rows ([details](#adding-a-column)) |
 | `DROP COLUMN`, `RENAME`, `ALTER COLUMN … SET / DROP DEFAULT` | Unchanged |
-| `MODIFY` / `CHANGE COLUMN` | Applies the column name, the default value, the removal of `NOT NULL`, and adding or removing `AUTO_INCREMENT`. Type changes are rejected |
+| `MODIFY` / `CHANGE COLUMN` | Applies the column name, the default value, the removal of `NOT NULL`, and adding or removing `AUTO_INCREMENT`. A new type [moves the values to a new column](#changing-the-type-of-a-column) |
 | `CHECK` in `CREATE TABLE` | Kept, with its expression translated. `NOT ENFORCED` checks are not created |
 | `ADD … CHECK` | `… NOT VALID`, followed by `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` |
 | Generated columns in `CREATE TABLE` | `GENERATED ALWAYS AS (…) STORED` (`VIRTUAL` also becomes `STORED`) |
@@ -33,7 +33,8 @@ Statements that change the schema are translated to the syntax of DSQL. For all 
 - Statements written in the syntax of DSQL, such as `CREATE INDEX ASYNC`, `CREATE SEQUENCE` and `DO $$ ... $$`, run without translation.
 - Indexes are named `<table name>_<key name>`. `SHOW INDEX` returns the original key name.
 - `DESC` in an index is removed.
-- `BINARY`, `VARBINARY` and `BLOB` become `bytea`, and `JSON` becomes `jsonb`. DSQL allows neither in a primary key or an index.
+- `BINARY`, `VARBINARY` and `BLOB` become `bytea`, and `JSON` becomes `jsonb`. DSQL allows neither in a primary key or an index. A primary or unique key with a binary column becomes a unique index of `encode(c, 'hex')`. Other keys are created without the binary column.
+- `ADD PRIMARY KEY` on a table without a primary key becomes a unique index. `SHOW INDEX` returns it as `PRIMARY`.
 
 ## Adding a column
 
@@ -78,18 +79,24 @@ These throw an `UnsupportedFeatureException`.
 | `CREATE TEMPORARY TABLE …` | There are no temporary tables. Reading it as a permanent table would change its intent |
 | `CREATE TRIGGER …` with a MySQL body | The body cannot be translated. One written for PostgreSQL (`EXECUTE FUNCTION`) runs unchanged |
 | `CREATE FUNCTION` / `CREATE PROCEDURE` with a MySQL body | The body cannot be translated. One written for PostgreSQL (`LANGUAGE sql` / `plpgsql`) runs unchanged |
-| `GET_LOCK()` / `RELEASE_LOCK()` and so on | There are no advisory locks |
+| `GET_LOCK()` and so on with a name that is an expression | The name has to be a string (or the `SHA1()` of one) |
 | `CREATE TABLE … AS SELECT` | Not supported. Create the table, then use `INSERT … SELECT` |
-| Changing the type of a column | Not supported (migrate with the steps below) |
-| Adding a primary key, an `AUTO_INCREMENT` column, or a generated column to an existing table | Not supported |
+| Changing the type of a primary key or `AUTO_INCREMENT` column | Not supported |
+| Adding an `AUTO_INCREMENT` column or a generated column to an existing table | Not supported |
+| Changing the primary key of a table that has one | Not supported |
 | Primary keys and indexes with more than 8 columns | A limit of DSQL. If it is part of a `CREATE TABLE`, the table is not created either |
 | `CREATE TABLE` with a definition that cannot be parsed | The table is not created with a part missing |
 
 ## Changing the type of a column
 
-DSQL cannot change the type of an existing column. Move the values to a new column with these steps.
+DSQL cannot change the type of an existing column. `MODIFY` and `CHANGE COLUMN` move the values to a new column with these steps.
 
-1. Add the new column with `ALTER TABLE t ADD COLUMN c_new ...`.
-2. Run `UPDATE t SET c_new = c` in batches of 3,000 rows or fewer.
-3. Remove the old column with `ALTER TABLE t DROP COLUMN c`.
-4. Rename the new one with `ALTER TABLE t RENAME COLUMN c_new TO c`.
+1. Add a column of the new type.
+2. Copy the values in batches of 3,000 rows or fewer.
+3. Remove the old column, and rename the new one.
+4. Create the indexes of the column again.
+
+- **Position**: the column becomes the last of the table.
+- **`NOT NULL`**: the constraint is not added, as for [an added column](#the-not-null-constraint).
+- **Writes during the process**: a value written to the column just before the old one is removed can be lost.
+- **Constraints**: with a foreign key or `CHECK` constraint on the column, an exception is thrown and the table stays unchanged.

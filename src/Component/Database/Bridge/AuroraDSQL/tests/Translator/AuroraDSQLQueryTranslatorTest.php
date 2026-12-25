@@ -515,7 +515,7 @@ final class AuroraDSQLQueryTranslatorTest extends TestCase
     public static function unsupportedStatements(): iterable
     {
         yield 'MODIFY without COLUMN' => ['ALTER TABLE t MODIFY a varchar(30)'];
-        yield 'one bad clause among others' => ['ALTER TABLE t ADD a int, ADD PRIMARY KEY (a)'];
+        yield 'one bad clause among others' => ['ALTER TABLE t ADD a int, ADD d int AS (a * 2)'];
         yield 'AUTO_INCREMENT on an added column' => ['ALTER TABLE t ADD id int NOT NULL AUTO_INCREMENT'];
         yield 'CREATE TABLE AS SELECT' => ['CREATE TABLE a AS SELECT * FROM b'];
         yield 'CREATE TABLE with columns AS SELECT' => ['CREATE TABLE a (id int) AS SELECT * FROM b'];

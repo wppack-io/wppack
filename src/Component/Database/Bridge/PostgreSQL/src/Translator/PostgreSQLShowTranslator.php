@@ -56,8 +56,10 @@ final class PostgreSQLShowTranslator
         WHEN 'time without time zone' THEN 'time' || COALESCE(NULLIF(b.length, '(0)'), '') ELSE b.base END AS "Type",
         CASE WHEN b.base IN ('character varying', 'character', 'text') THEN 'utf8mb4_unicode_ci' END AS "Collation",
         CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END AS "Null",
-        COALESCE((SELECT CASE WHEN bool_or(i.indisprimary) THEN 'PRI' WHEN bool_or(i.indisunique AND i.indnkeyatts = 1) THEN 'UNI' ELSE 'MUL' END
-        FROM pg_index i WHERE i.indrelid = t.oid AND (i.indkey[0] = a.attnum OR (i.indisprimary
+        COALESCE((SELECT CASE WHEN bool_or(p.is_primary) THEN 'PRI' WHEN bool_or(i.indisunique AND i.indnkeyatts = 1) THEN 'UNI' ELSE 'MUL' END
+        FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+        CROSS JOIN LATERAL (SELECT i.indisprimary OR c.relname::text = t.relname::text || '_PRIMARY' AS is_primary) AS p
+        WHERE i.indrelid = t.oid AND (i.indkey[0] = a.attnum OR (p.is_primary
         AND a.attnum IN (SELECT i.indkey[k.n - 1] FROM generate_series(1, i.indnkeyatts::int) AS k(n))))
         HAVING count(*) > 0), '') AS "Key",
         CASE WHEN a.attidentity <> '' OR b.expression LIKE 'nextval(%' OR a.attgenerated <> '' THEN NULL

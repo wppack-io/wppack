@@ -16,7 +16,7 @@
 | `ADD CONSTRAINT … FOREIGN KEY` | `… NOT VALID` の後に `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` |
 | `ADD COLUMN c … NOT NULL DEFAULT d` | カラムとデフォルト値を追加し、既存の行に値を設定する（[詳細](#カラムを追加する)） |
 | `DROP COLUMN`、`RENAME`、`ALTER COLUMN … SET / DROP DEFAULT` | そのまま |
-| `MODIFY` / `CHANGE COLUMN` | カラム名、デフォルト値、`NOT NULL` の解除、`AUTO_INCREMENT` の付け外しを適用。型の変更は拒否 |
+| `MODIFY` / `CHANGE COLUMN` | カラム名、デフォルト値、`NOT NULL` の解除、`AUTO_INCREMENT` の付け外しを適用。型の変更では、[値を新しいカラムに移す](#カラムの型を変更する) |
 | `CREATE TABLE` の `CHECK` | 式を変換して残す。`NOT ENFORCED` のものは作成しない |
 | `ADD … CHECK` | `… NOT VALID` の後に `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` |
 | `CREATE TABLE` の生成カラム | `GENERATED ALWAYS AS (…) STORED`（`VIRTUAL` も `STORED` になる） |
@@ -33,7 +33,8 @@
 - `CREATE INDEX ASYNC`、`CREATE SEQUENCE`、`DO $$ ... $$` など、DSQL の構文で記述した文は、変換せずに実行されます。
 - インデックス名は `<テーブル名>_<キー名>` になります。`SHOW INDEX` では、元のキー名が返されます。
 - インデックスの `DESC` は除去されます。
-- `BINARY`、`VARBINARY`、`BLOB` は `bytea`、`JSON` は `jsonb` になります。DSQL では、いずれも主キーとインデックスに使用できません。
+- `BINARY`、`VARBINARY`、`BLOB` は `bytea`、`JSON` は `jsonb` になります。DSQL では、いずれも主キーとインデックスに使用できません。バイナリのカラムを含む主キーとユニークキーは、`encode(c, 'hex')` のユニークインデックスになります。それ以外のキーは、バイナリのカラムを除いて作成します。
+- 主キーのないテーブルへの `ADD PRIMARY KEY` は、ユニークインデックスになります。`SHOW INDEX` では `PRIMARY` として返されます。
 
 ## カラムを追加する
 
@@ -78,18 +79,24 @@ ALTER TABLE t ADD CONSTRAINT t_c_not_null CHECK (c IS NOT NULL)
 | `CREATE TEMPORARY TABLE …` | 一時テーブルがない。永続テーブルに読み替えると意図と変わる |
 | MySQL の本体を持つ `CREATE TRIGGER …` | 本体は変換できない。PostgreSQL 用に書いたもの（`EXECUTE FUNCTION`）はそのまま実行する |
 | MySQL の本体を持つ `CREATE FUNCTION` / `CREATE PROCEDURE` | 本体は変換できない。PostgreSQL 用に書いたもの（`LANGUAGE sql` / `plpgsql`）はそのまま実行する |
-| `GET_LOCK()` / `RELEASE_LOCK()` など | アドバイザリロックがない |
+| 名前に式を指定した `GET_LOCK()` など | 名前には文字列（またはその `SHA1()`）だけを指定できる |
 | `CREATE TABLE … AS SELECT` | 未対応。作成してから `INSERT … SELECT` する |
-| カラムの型の変更 | 未対応（下記の手順で移行する） |
-| 既存テーブルへの主キー・`AUTO_INCREMENT` カラム・生成カラムの追加 | 未対応 |
+| 主キー・`AUTO_INCREMENT` カラムの型の変更 | 未対応 |
+| 既存テーブルへの `AUTO_INCREMENT` カラム・生成カラムの追加 | 未対応 |
+| 主キーがあるテーブルの主キーの変更 | 未対応 |
 | 8 列を超える主キー・インデックス | DSQL の上限。`CREATE TABLE` に含まれるときは、テーブルも作成しない |
 | 解析できない定義を含む `CREATE TABLE` | 一部を落としたまま作成しない |
 
 ## カラムの型を変更する
 
-DSQL では、既存のカラムの型を変更できません。次の手順で、新しいカラムに移行します。
+DSQL では、既存のカラムの型を変更できません。`MODIFY` と `CHANGE COLUMN` は、次の手順で値を新しいカラムに移します。
 
-1. `ALTER TABLE t ADD COLUMN c_new ...` で新しいカラムを追加する。
-2. `UPDATE t SET c_new = c` を、3,000 行以下に分割して実行する。
-3. `ALTER TABLE t DROP COLUMN c` で元のカラムを削除する。
-4. `ALTER TABLE t RENAME COLUMN c_new TO c` で名前を変更する。
+1. 新しい型のカラムを追加する。
+2. 値を 3,000 行以下に分割してコピーする。
+3. 元のカラムを削除し、新しいカラムの名前を変更する。
+4. カラムのインデックスを作成し直す。
+
+- **位置**: カラムはテーブルの最後に移ります。
+- **`NOT NULL`**: [追加したカラム](#not-null-制約)と同じく、制約は付加されません。
+- **処理中の書き込み**: 元のカラムを削除する直前に書き込まれた値は、失われる可能性があります。
+- **制約**: カラムに外部キーまたは `CHECK` 制約がある場合は、例外がスローされ、テーブルは変更されません。
