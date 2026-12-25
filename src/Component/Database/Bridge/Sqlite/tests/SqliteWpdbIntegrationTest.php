@@ -364,6 +364,22 @@ final class SqliteWpdbIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function integersOfMoreThan32BitsStayWhole(): void
+    {
+        $this->withTables(['b' => 'id int NOT NULL AUTO_INCREMENT, n bigint NOT NULL, PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            self::assertSame(1, $wpdb->insert('wpt_d_b', ['n' => '1700000000123']), $wpdb->last_error);
+            self::assertSame(1, $wpdb->query("INSERT INTO wpt_d_b (n) VALUES ('5000000000')"), $wpdb->last_error);
+            self::assertSame(1, $wpdb->update('wpt_d_b', ['n' => '-5000000001'], ['id' => 2]), $wpdb->last_error);
+            self::assertSame(['1700000000123', '-5000000001'], $wpdb->get_col('SELECT n FROM wpt_d_b ORDER BY id'));
+            self::assertSame('1', $wpdb->get_var('SELECT COUNT(*) FROM wpt_d_b WHERE n > 1700000000000'));
+            self::assertSame(['4278255873', '7808711814', '1', '0'], $wpdb->get_row(
+                "SELECT INET_ATON('255.1.1.1'), SUM(CRC32('a')), CRC32('a') > 5, CRC32('a') > 5000000000 FROM wpt_d_b",
+                ARRAY_N,
+            ), $wpdb->last_error);
+        });
+    }
+
+    #[Test]
     public function aTableIsMadeOfASelect(): void
     {
         $wpdb = $this->getTestWpdb();

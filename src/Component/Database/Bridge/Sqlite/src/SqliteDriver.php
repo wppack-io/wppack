@@ -162,6 +162,20 @@ final class SqliteDriver extends AbstractDriver
     }
 
     /**
+     * Before PHP 8.4, PDO cuts an integer that a function returns to 32 bits.
+     * One that is larger is returned as text, which a column of integers takes
+     * as a number; the translator casts CRC32() and INET_ATON().
+     */
+    private static function createNumberFunction(\Pdo\Sqlite $pdo, string $name, \Closure $function, int $arguments = -1): void
+    {
+        $pdo->createFunction($name, \PHP_VERSION_ID >= 80400 ? $function : static function (mixed ...$args) use ($function): mixed {
+            $value = $function(...$args);
+
+            return \is_int($value) && ($value > 2147483647 || $value < -2147483648) ? (string) $value : $value;
+        }, $arguments);
+    }
+
+    /**
      * Register MySQL-compatible user-defined functions for SQLite.
      *
      * Uses Pdo\Sqlite::createFunction() — native on PHP 8.4+, polyfilled by
@@ -181,18 +195,18 @@ final class SqliteDriver extends AbstractDriver
         RegexpFunctions::register($pdo);
         PointFunctions::register($pdo);
 
-        $pdo->createFunction('CRC32', static fn(mixed $value): ?int => $value === null ? null : crc32((string) $value), 1);
+        self::createNumberFunction($pdo, 'CRC32', static fn(mixed $value): ?int => $value === null ? null : crc32((string) $value), 1);
 
         $pdo->createFunction('REVERSE', static fn(?string $value): ?string => $value === null ? null : implode('', array_reverse(mb_str_split($value))), 1);
 
         $pdo->createFunction('_WPPACK_RAND', fn(mixed $seed, mixed $call): float => $this->random->next((int) $seed, (int) $call), 2);
 
-        $pdo->createFunction('_WPPACK_SET_VARIABLE', fn(string $name, mixed $value): mixed => $this->variables[$name] = $value, 2);
-        $pdo->createFunction('_WPPACK_VARIABLE', fn(string $name): mixed => $this->variables[$name] ?? null, 1);
+        self::createNumberFunction($pdo, '_WPPACK_SET_VARIABLE', fn(string $name, mixed $value): mixed => $this->variables[$name] = $value, 2);
+        self::createNumberFunction($pdo, '_WPPACK_VARIABLE', fn(string $name): mixed => $this->variables[$name] ?? null, 1);
 
         // For SHOW and information_schema
         $pdo->createFunction('_WPPACK_CONSTRAINTS', static fn(?string $create): string => json_encode($create !== null && str_contains($create, '(') ? SqliteTableDefinition::constraints($create) : [], \JSON_THROW_ON_ERROR | \JSON_INVALID_UTF8_SUBSTITUTE), 1);
-        $pdo->createFunction('_WPPACK_NEXT_ID', static function (string $table, ?string $create) use ($pdo): ?int {
+        self::createNumberFunction($pdo, '_WPPACK_NEXT_ID', static function (string $table, ?string $create) use ($pdo): ?int {
             if (stripos((string) $create, 'AUTOINCREMENT') === false) {
                 return null;
             }
@@ -217,7 +231,7 @@ final class SqliteDriver extends AbstractDriver
 
         // What a column of numbers stores: '' is 0, '5 apples' is 5, and an
         // integer is rounded. SQLite keeps the text.
-        $pdo->createFunction('_WPPACK_NUMBER', static function (mixed $value, mixed $isInteger): int|float|string|null {
+        self::createNumberFunction($pdo, '_WPPACK_NUMBER', static function (mixed $value, mixed $isInteger): int|float|string|null {
             if (!\is_string($value)) {
                 return $isInteger && \is_float($value) ? (int) round($value) : $value;
             }
@@ -312,7 +326,7 @@ final class SqliteDriver extends AbstractDriver
             return $str === null ? null : base64_encode($str);
         }, 1);
 
-        $pdo->createFunction('INET_ATON', static function (?string $ip): ?int {
+        self::createNumberFunction($pdo, 'INET_ATON', static function (?string $ip): ?int {
             if ($ip === null) {
                 return null;
             }
@@ -393,7 +407,7 @@ final class SqliteDriver extends AbstractDriver
 
         // LAST_INSERT_ID(expr) returns expr, and LAST_INSERT_ID() returns it
         // until the next INSERT that generates an ID.
-        $pdo->createFunction('LAST_INSERT_ID', function (mixed ...$args) use ($pdo): mixed {
+        self::createNumberFunction($pdo, 'LAST_INSERT_ID', function (mixed ...$args) use ($pdo): mixed {
             if ($args !== []) {
                 $this->lastInsertIdValue = $args[0] === null ? null : (int) $args[0];
 
@@ -420,7 +434,7 @@ final class SqliteDriver extends AbstractDriver
             }
         }, 3);
 
-        $pdo->createFunction('TIMESTAMPDIFF', static function (?string $unit, ?string $from, ?string $to): ?int {
+        self::createNumberFunction($pdo, 'TIMESTAMPDIFF', static function (?string $unit, ?string $from, ?string $to): ?int {
             if ($unit === null || $from === null || $to === null) {
                 return null;
             }
@@ -605,7 +619,7 @@ final class SqliteDriver extends AbstractDriver
             return $n === null ? null : $values[(int) $n - 1] ?? null;
         });
 
-        $pdo->createFunction('TRUNCATE', static function (mixed $number, mixed $decimals): int|float|null {
+        self::createNumberFunction($pdo, 'TRUNCATE', static function (mixed $number, mixed $decimals): int|float|null {
             if ($number === null || $decimals === null) {
                 return null;
             }

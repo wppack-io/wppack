@@ -1992,6 +1992,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
             'CONVERT' => $this->transformConvert($rw),
             'FIELD' => $this->transformField($rw),
             'GROUP_CONCAT' => $this->transformGroupConcat($rw),
+            'CRC32', 'INET_ATON' => $this->transformLargeInteger($rw, $kw),
             'LENGTH', 'OCTET_LENGTH' => $this->transformLength($rw),
             'SPACE' => $this->transformSpace($rw),
             'TIME_TO_SEC' => $this->transformTimeToSec($rw),
@@ -2494,6 +2495,21 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         }
 
         $rw->add('CASE ' . implode(' ', $parts) . ' ELSE 0 END');
+
+        return true;
+    }
+
+    /**
+     * CRC32(a) → CAST(CRC32(a) AS INTEGER): PHP before 8.4 gives a large one as text
+     */
+    private function transformLargeInteger(QueryRewriter $rw, string $function): bool
+    {
+        $args = $this->extractFunctionArgs($rw);
+        if ($args === null || \count($args) !== 1) {
+            return false;
+        }
+
+        $rw->add(\sprintf('CAST(%s(%s) AS INTEGER)', $function, $this->transformArgExpression($args[0])));
 
         return true;
     }
