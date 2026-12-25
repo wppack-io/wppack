@@ -75,33 +75,22 @@ final class ScimSettingsController extends AbstractRestController
         $raw = $this->siteOptions->get(ScimConfiguration::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
+        $configuration = ScimConfiguration::current();
         $fields = [
-            'bearerToken' => ['const' => 'SCIM_BEARER_TOKEN', 'default' => '', 'sensitive' => true],
-            'autoProvision' => ['const' => 'SCIM_AUTO_PROVISION', 'default' => true],
-            'defaultRole' => ['const' => 'SCIM_DEFAULT_ROLE', 'default' => 'subscriber'],
-            'allowGroupManagement' => ['const' => 'SCIM_ALLOW_GROUP_MANAGEMENT', 'default' => true],
-            'allowUserDeletion' => ['const' => 'SCIM_ALLOW_USER_DELETION', 'default' => false],
-            'maxResults' => ['const' => 'SCIM_MAX_RESULTS', 'default' => 100],
+            'bearerToken' => 'SCIM_BEARER_TOKEN',
+            'autoProvision' => 'SCIM_AUTO_PROVISION',
+            'defaultRole' => 'SCIM_DEFAULT_ROLE',
+            'allowGroupManagement' => 'SCIM_ALLOW_GROUP_MANAGEMENT',
+            'allowUserDeletion' => 'SCIM_ALLOW_USER_DELETION',
+            'maxResults' => 'SCIM_MAX_RESULTS',
         ];
 
         $settings = [];
-        foreach ($fields as $key => $meta) {
-            $environmentSource = Env::source($meta['const']);
-            $value = Env::string($meta['const']) ?? $saved[$key] ?? $meta['default'];
-
-            // Mask sensitive fields
-            if (isset($meta['sensitive']) && $value !== '' && $value !== false) {
+        foreach ($fields as $key => $constant) {
+            $environmentSource = Env::source($constant);
+            $value = $configuration->{$key};
+            if ($key === 'bearerToken' && $value !== '') {
                 $value = ScimConfiguration::MASKED_VALUE;
-            }
-
-            // Cast booleans
-            if (\is_bool($meta['default'])) {
-                $value = filter_var($value, \FILTER_VALIDATE_BOOLEAN);
-            }
-
-            // Cast integers
-            if (\is_int($meta['default'])) {
-                $value = (int) $value;
             }
 
             $settings[$key] = [

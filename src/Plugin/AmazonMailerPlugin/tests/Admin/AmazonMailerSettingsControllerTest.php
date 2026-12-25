@@ -112,7 +112,7 @@ final class AmazonMailerSettingsControllerTest extends TestCase
         /** @var array<string, mixed> $data */
         $data = json_decode($response->content, true);
 
-        self::assertSame('constant', $data['source']);
+        self::assertSame(\defined('MAILER_DSN') ? 'constant' : 'env', $data['source']);
         self::assertTrue($data['readonly']);
         self::assertSame(AmazonMailerConfiguration::MASKED_VALUE, $data['dsn']);
 

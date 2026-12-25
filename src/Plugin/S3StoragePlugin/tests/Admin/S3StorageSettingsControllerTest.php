@@ -199,7 +199,7 @@ final class S3StorageSettingsControllerTest extends TestCase
     }
 
     #[Test]
-    public function getSettingsReturnsConstantSourceWithEnvDsn(): void
+    public function getSettingsReturnsEnvSourceWithEnvDsn(): void
     {
         putenv('STORAGE_DSN=s3://AKIA:secret@env-bucket?region=ap-northeast-1');
 
@@ -208,7 +208,7 @@ final class S3StorageSettingsControllerTest extends TestCase
         /** @var array<string, mixed> $data */
         $data = json_decode($response->content, true);
 
-        self::assertSame('constant', $data['source']);
+        self::assertSame('env', $data['source']);
         self::assertSame('s3://env-bucket', $data['storages'][0]['uri']);
         self::assertTrue($data['storages'][0]['readonly']);
     }
@@ -580,5 +580,41 @@ final class S3StorageSettingsControllerTest extends TestCase
         $blogContext->method('isMultisite')->willReturn($multisite);
 
         return new S3StorageSettingsController($blogContext);
+    }
+
+    #[Test]
+    public function getSettingsShowsWhatIsInForceWithTheDsnOfTheEnvironment(): void
+    {
+        $saved = [
+            'storages' => ['s3://saved-bucket' => ['dsn' => 's3://saved-bucket', 'cdnUrl' => null]],
+            'primary' => 's3://saved-bucket',
+            'uploadsPath' => 'saved/path',
+        ];
+        update_site_option(S3StorageConfiguration::OPTION_NAME, $saved);
+        putenv('STORAGE_DSN=s3://env-bucket');
+
+        $data = $this->controller->getSettings()->data;
+        self::assertIsArray($data);
+        self::assertSame(['s3://saved-bucket' => false, 's3://env-bucket' => true], array_column($data['storages'], 'isPrimary', 'uri'));
+        self::assertSame(S3StorageConfiguration::fromEnvironmentOrOptions()->uploadsPath, $data['uploadsPath']);
+        self::assertTrue($data['uploadsPathReadonly']);
+
+        // Saved again as shown, the settings for when the variable is gone stay
+        self::assertSame(200, $this->save(['storages' => $data['storages'], 'uploadsPath' => $data['uploadsPath']])->statusCode);
+        $kept = S3StorageConfiguration::saved();
+        self::assertSame('s3://saved-bucket', $kept['primary']);
+        self::assertSame('saved/path', $kept['uploadsPath']);
+    }
+
+    #[Test]
+    public function uploadsPathOfTheEnvironmentNeedsItsDsn(): void
+    {
+        putenv('WPPACK_STORAGE_UPLOADS_PATH=custom/path');
+
+        $data = $this->save(['uploadsPath' => 'saved/path'])->data;
+
+        self::assertIsArray($data);
+        self::assertSame('saved/path', $data['uploadsPath']);
+        self::assertFalse($data['uploadsPathReadonly']);
     }
 }

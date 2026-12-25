@@ -41,7 +41,7 @@ $options = Env::json('WPPACK_CACHE_OPTIONS') ?? [];
 
 | メソッド | 戻り値 | 動作 |
 |---|---|---|
-| `Env::string($name)` | `?string` | 文字列で返す |
+| `Env::string($name)` | `?string` | 文字列で返す。`false` の定数は、設定がないものとして扱う |
 | `Env::int($name)` | `?int` | 数値でない値は `null` になる |
 | `Env::bool($name)` | `?bool` | `1`、`true`、`yes`、`on` は `true`、それ以外の文字列は `false` になる。大文字と小文字は区別しない |
 | `Env::json($name)` | `?array` | 定数では配列または JSON、環境変数では JSON で指定する。配列にならない値は警告を出して `null` になる |

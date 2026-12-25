@@ -48,19 +48,27 @@ final readonly class ScimConfiguration
      */
     public static function fromEnvironmentOrOptions(): self
     {
+        $configuration = self::current();
+        if ($configuration->bearerToken === '') {
+            throw new \RuntimeException('SCIM_BEARER_TOKEN is not configured.');
+        }
+
+        return $configuration;
+    }
+
+    /**
+     * The settings in force, with an empty token when none is configured.
+     */
+    public static function current(): self
+    {
         // A network option: on a network the settings are the network's, which
         // a site's administrator may not change. A single site keeps them in
         // its options.
         $raw = get_site_option(self::OPTION_NAME, []);
         $saved = \is_array($raw) ? $raw : [];
 
-        $token = self::resolveString('SCIM_BEARER_TOKEN', $saved['bearerToken'] ?? '', '');
-        if ($token === '') {
-            throw new \RuntimeException('SCIM_BEARER_TOKEN is not configured.');
-        }
-
         return new self(
-            bearerToken: $token,
+            bearerToken: self::resolveString('SCIM_BEARER_TOKEN', $saved['bearerToken'] ?? '', ''),
             autoProvision: self::resolveBool('SCIM_AUTO_PROVISION', $saved['autoProvision'] ?? null, true),
             defaultRole: self::resolveString('SCIM_DEFAULT_ROLE', $saved['defaultRole'] ?? null, 'subscriber'),
             allowGroupManagement: self::resolveBool('SCIM_ALLOW_GROUP_MANAGEMENT', $saved['allowGroupManagement'] ?? null, true),

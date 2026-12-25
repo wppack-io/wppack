@@ -41,7 +41,7 @@ An empty string counts as not set.
 
 | Method | Returns | Behavior |
 |---|---|---|
-| `Env::string($name)` | `?string` | The value as a string |
+| `Env::string($name)` | `?string` | The value as a string. A constant that is `false` counts as not set |
 | `Env::int($name)` | `?int` | `null` for a value that is not a number |
 | `Env::bool($name)` | `?bool` | `true` for `1`, `true`, `yes` and `on` in any case, `false` for any other string |
 | `Env::json($name)` | `?array` | An array or JSON as a constant, JSON as an environment variable. A value that is not an array gives a warning and `null` |

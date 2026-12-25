@@ -92,19 +92,16 @@ final class S3StorageSettingsController extends AbstractRestController
         $primary = $saved['primary'] ?? '';
         $uploadsPath = $saved['uploadsPath'] ?? 'wp-content/uploads';
         $source = $storages === [] ? 'default' : 'option';
-        $constantUploadsPath = null;
 
         $constantDsn = Env::string('STORAGE_DSN');
         if ($constantDsn !== null) {
-            $source = 'constant';
+            // Nothing of the saved settings is in force then
+            $source = (string) Env::source('STORAGE_DSN');
             $constantUri = $this->buildUri($constantDsn);
             $storages[$constantUri] = ['dsn' => $constantDsn, 'cdnUrl' => null, 'readonly' => true];
 
-            if ($primary === '') {
-                $primary = $constantUri;
-            }
-
-            $constantUploadsPath = Env::string('WPPACK_STORAGE_UPLOADS_PATH');
+            $primary = $constantUri;
+            $uploadsPath = Env::string('WPPACK_STORAGE_UPLOADS_PATH') ?? 'wp-content/uploads';
         }
 
         $items = [];
@@ -114,8 +111,8 @@ final class S3StorageSettingsController extends AbstractRestController
 
         return [
             'storages' => $items,
-            'uploadsPath' => $constantUploadsPath ?? $uploadsPath,
-            'uploadsPathReadonly' => $constantUploadsPath !== null,
+            'uploadsPath' => $uploadsPath,
+            'uploadsPathReadonly' => $constantDsn !== null,
             'source' => $source,
             'malwareScan' => MalwareScanConfiguration::fromEnvironmentOrOptions()->toArray(),
             'malwareScanReadonlyFields' => MalwareScanConfiguration::readonlyFields(),
@@ -271,7 +268,6 @@ final class S3StorageSettingsController extends AbstractRestController
 
             // The storage of STORAGE_DSN is not saved.
             if (!empty($storage['readonly'])) {
-                $primary = $isPrimary ? $uri : $primary;
                 continue;
             }
 
@@ -288,10 +284,16 @@ final class S3StorageSettingsController extends AbstractRestController
             $primary = $isPrimary ? $storageUri : $primary;
         }
 
+        $savedPrimary = \is_string($saved['primary'] ?? null) ? $saved['primary'] : '';
         $saved['storages'] = $storages;
-        $saved['primary'] = $primary !== '' ? $primary : (string) array_key_first($storages);
-        $uploadsPath = Env::string('WPPACK_STORAGE_UPLOADS_PATH');
-        if ($uploadsPath === null) {
+        $saved['primary'] = match (true) {
+            $primary !== '' => $primary,
+            isset($storages[$savedPrimary]) => $savedPrimary,
+            default => (string) array_key_first($storages),
+        };
+        if (Env::string('STORAGE_DSN') !== null) {
+            $uploadsPath = Env::string('WPPACK_STORAGE_UPLOADS_PATH') ?? 'wp-content/uploads';
+        } else {
             $uploadsPath = \is_string($input['uploadsPath'] ?? null) ? $input['uploadsPath'] : 'wp-content/uploads';
             $saved['uploadsPath'] = $uploadsPath;
         }

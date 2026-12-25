@@ -53438,7 +53438,7 @@ const getTypeFields = () => [
 * @param {Object} response.icons       Logos keyed by type.
 * @param {Object} response.styles      Button styles keyed by type.
 */
-function createProvidersControl({ siteUrl, definitions, icons, styles }) {
+function createProvidersControl({ siteUrl, definitions, icons, styles, global: { autoProvision } }) {
 	const styleLabels = getStyleLabels();
 	const types = definitionElements(Object.fromEntries(Object.entries(definitions).map(([type, { dropdownLabel }]) => [type, {
 		scheme: type,
@@ -53628,7 +53628,7 @@ function createProvidersControl({ siteUrl, definitions, icons, styles }) {
 			client_secret: "",
 			label: "",
 			scopes: "",
-			auto_provision: false,
+			auto_provision: autoProvision.value,
 			link_existing_users: "verified_email"
 		}),
 		useItemForm: useProviderForm,

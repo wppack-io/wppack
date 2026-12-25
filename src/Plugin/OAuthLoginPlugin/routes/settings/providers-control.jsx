@@ -76,6 +76,7 @@ export function createProvidersControl( {
 	definitions,
 	icons,
 	styles,
+	global: { autoProvision },
 } ) {
 	const styleLabels = getStyleLabels();
 	const types = definitionElements(
@@ -341,7 +342,7 @@ export function createProvidersControl( {
 			client_secret: '',
 			label: '',
 			scopes: '',
-			auto_provision: false,
+			auto_provision: autoProvision.value,
 			link_existing_users: 'verified_email',
 		} ),
 		useItemForm: useProviderForm,

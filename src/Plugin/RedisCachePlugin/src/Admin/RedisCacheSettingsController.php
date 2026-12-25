@@ -118,8 +118,10 @@ final class RedisCacheSettingsController extends AbstractRestController
         $source = 'default';
         $dsn = '';
 
-        if (Env::source('CACHE_DSN') !== null) {
-            $source = 'constant';
+        $fixedDsn = Env::string('CACHE_DSN');
+        $isFixed = $fixedDsn !== null;
+        if ($isFixed) {
+            $source = (string) Env::source('CACHE_DSN');
             $dsn = RedisCacheConfiguration::MASKED_VALUE;
         } elseif (isset($saved['dsn']) && \is_string($saved['dsn']) && $saved['dsn'] !== '') {
             $source = 'option';
@@ -151,29 +153,26 @@ final class RedisCacheSettingsController extends AbstractRestController
         $awsRegion = Env::string('AWS_DEFAULT_REGION') ?? Env::string('AWS_REGION') ?? '';
 
         // Global options (constant → environment variable → saved → default)
-        $globalOptions = $this->buildGlobalOptions($saved);
+        $globalOptions = $this->buildGlobalOptions($saved, $isFixed);
 
         // Parse DSN into fields for readonly display when set via constant/env
         $parsedFields = [];
         $parsedProvider = '';
-        if ($source === 'constant') {
-            $rawDsn = Env::string('CACHE_DSN') ?? '';
-            if ($rawDsn !== '') {
-                $parsed = $this->parseDsnToFields($rawDsn, $definitions);
-                $parsedProvider = $parsed['provider'];
-                $parsedFields = $parsed['fields'];
-            }
+        if ($isFixed) {
+            $parsed = $this->parseDsnToFields($fixedDsn, $definitions);
+            $parsedProvider = $parsed['provider'];
+            $parsedFields = $parsed['fields'];
         }
 
-        $provider = $source === 'constant' ? $parsedProvider : ($saved['provider'] ?? '');
-        $fields = $source === 'constant' ? $parsedFields : ($saved['fields'] ?? []);
+        $provider = $isFixed ? $parsedProvider : ($saved['provider'] ?? '');
+        $fields = $isFixed ? $parsedFields : ($saved['fields'] ?? []);
 
         return [
             'dsn' => $dsn,
             'provider' => $provider,
             'fields' => $this->maskFields($fields, $definitions[$provider]['fields'] ?? []),
             'source' => $source,
-            'readonly' => $source === 'constant',
+            'readonly' => $isFixed,
             'definitions' => $definitions,
             'awsRegion' => $awsRegion,
             'globalOptions' => $globalOptions,
@@ -192,9 +191,11 @@ final class RedisCacheSettingsController extends AbstractRestController
 
     /**
      * @param array<string, mixed> $saved
+     * @param bool                 $isFixed whether the DSN is set elsewhere, and no saved setting is read
+     *
      * @return array<string, mixed>
      */
-    private function buildGlobalOptions(array $saved): array
+    private function buildGlobalOptions(array $saved, bool $isFixed): array
     {
         $defaults = [
             'prefix' => 'wp:',
@@ -213,10 +214,11 @@ final class RedisCacheSettingsController extends AbstractRestController
             if (Env::source($constant) !== null) {
                 $result[$key] = \is_bool($defaults[$key]) ? Env::bool($constant) : Env::string($constant);
                 $readonlyFields[$key] = true;
-            } elseif (isset($saved[$key])) {
-                $result[$key] = $saved[$key];
             } else {
-                $result[$key] = $defaults[$key];
+                $result[$key] = $isFixed ? $defaults[$key] : $saved[$key] ?? $defaults[$key];
+                if ($isFixed) {
+                    $readonlyFields[$key] = true;
+                }
             }
         }
 
@@ -312,7 +314,7 @@ final class RedisCacheSettingsController extends AbstractRestController
     private function persistOptions(array $input): void
     {
         // The drop-in reads no saved setting while the DSN is given elsewhere
-        if (Env::source('CACHE_DSN') !== null) {
+        if (Env::string('CACHE_DSN') !== null) {
             return;
         }
 

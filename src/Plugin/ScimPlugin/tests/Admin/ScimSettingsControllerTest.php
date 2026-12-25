@@ -262,4 +262,19 @@ final class ScimSettingsControllerTest extends TestCase
 
         return new ScimSettingsController(new RoleProvider(), blogContext: $blogContext);
     }
+
+    #[Test]
+    public function getSettingsReturnsTheLimitInForce(): void
+    {
+        putenv('SCIM_MAX_RESULTS=5000');
+
+        try {
+            $data = $this->controller->getSettings()->data;
+        } finally {
+            putenv('SCIM_MAX_RESULTS');
+        }
+
+        self::assertIsArray($data);
+        self::assertSame(1000, $data['settings']['maxResults']['value']);
+    }
 }

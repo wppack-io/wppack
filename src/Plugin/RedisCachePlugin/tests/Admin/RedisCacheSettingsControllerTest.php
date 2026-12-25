@@ -759,4 +759,27 @@ final class RedisCacheSettingsControllerTest extends TestCase
 
         return new RedisCacheSettingsController($blogContext);
     }
+
+    #[Test]
+    public function getSettingsShowsNoSavedOptionWithTheDsnOfTheEnvironment(): void
+    {
+        if (\defined('CACHE_DSN')) {
+            self::markTestSkipped('CACHE_DSN is already defined.');
+        }
+
+        update_site_option(RedisCacheConfiguration::OPTION_NAME, ['dsn' => 'redis://saved', 'prefix' => 'saved:']);
+        $previous = getenv('CACHE_DSN');
+        putenv('CACHE_DSN=redis://127.0.0.1');
+
+        try {
+            $data = $this->controller->getSettings()->data;
+        } finally {
+            putenv($previous === false ? 'CACHE_DSN' : 'CACHE_DSN=' . $previous);
+        }
+
+        self::assertIsArray($data);
+        self::assertSame('env', $data['source']);
+        self::assertSame('wp:', $data['globalOptions']['prefix']);
+        self::assertTrue($data['globalOptions']['readonlyFields']['prefix']);
+    }
 }

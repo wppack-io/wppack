@@ -26,11 +26,13 @@ final class Env
     public const VARIABLE = 'env';
 
     /**
-     * A constant that is false gives an empty string: it is set.
+     * A constant that is false is not set, as one from getenv() of a missing
+     * variable is.
      */
     public static function string(string $name): ?string
     {
-        $value = self::read($name);
+        $value = self::constant($name);
+        $value = $value === null || $value === false ? self::variable($name) : $value;
 
         return \is_scalar($value) ? (string) $value : null;
     }

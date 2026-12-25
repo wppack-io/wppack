@@ -123,7 +123,7 @@ final class EnvTest extends TestCase
         self::assertSame(300, Env::int(self::constant(300)));
         self::assertSame('300', Env::string(self::constant(300)));
         self::assertSame(Env::CONSTANT, Env::source(self::constant(false)));
-        self::assertSame('', Env::string(self::constant(false)));
+        self::assertNull(Env::string(self::constant(false)));
         self::assertNull(Env::string(self::constant(['a'])));
     }
 
@@ -179,5 +179,20 @@ final class EnvTest extends TestCase
         \define($name, $value);
 
         return $name;
+    }
+
+    #[Test]
+    public function textFromAConstantThatIsFalseIsReadFromTheVariable(): void
+    {
+        // define('CACHE_DSN', getenv('CACHE_DSN'))
+        $name = self::constant(false);
+        $_ENV[$name] = 'variable';
+
+        try {
+            self::assertSame('variable', Env::string($name));
+            self::assertFalse(Env::bool($name));
+        } finally {
+            unset($_ENV[$name]);
+        }
     }
 }

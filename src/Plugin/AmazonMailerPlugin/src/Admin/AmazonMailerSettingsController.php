@@ -120,8 +120,9 @@ final class AmazonMailerSettingsController extends AbstractRestController
         $source = 'default';
         $dsn = '';
 
-        if (Env::source('MAILER_DSN') !== null) {
-            $source = 'constant';
+        $isFixed = Env::string('MAILER_DSN') !== null;
+        if ($isFixed) {
+            $source = (string) Env::source('MAILER_DSN');
             $dsn = AmazonMailerConfiguration::MASKED_VALUE;
         } elseif (isset($saved['dsn']) && \is_string($saved['dsn']) && $saved['dsn'] !== '') {
             $source = 'option';
@@ -163,7 +164,7 @@ final class AmazonMailerSettingsController extends AbstractRestController
             'provider' => $provider,
             'fields' => $this->maskFields($saved['fields'] ?? [], $definitions[$provider]['fields'] ?? []),
             'source' => $source,
-            'readonly' => $source === 'constant',
+            'readonly' => $isFixed,
             'definitions' => $definitions,
             'suppression' => \is_array($suppression) ? $suppression : [],
             'awsRegion' => $awsRegion,
@@ -257,7 +258,7 @@ final class AmazonMailerSettingsController extends AbstractRestController
      */
     private function persistOptions(array $input): void
     {
-        if (Env::source('MAILER_DSN') !== null) {
+        if (Env::string('MAILER_DSN') !== null) {
             return;
         }
 

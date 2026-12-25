@@ -104,7 +104,7 @@ final readonly class SamlLoginConfiguration
             wantAssertionsSigned: self::resolveBool('SAML_WANT_ASSERTIONS_SIGNED', $options, true),
             autoProvision: self::resolveBool('SAML_AUTO_PROVISION', $options, false),
             linkExistingUsers: self::parseLinking(
-                Env::string('SAML_LINK_EXISTING_USERS') ?? $options['linkExistingUsers'] ?? null,
+                Env::source('SAML_LINK_EXISTING_USERS') !== null ? Env::string('SAML_LINK_EXISTING_USERS') : $options['linkExistingUsers'] ?? null,
             ),
             emailAttribute: self::resolveString('SAML_EMAIL_ATTRIBUTE', $options, 'email'),
             firstNameAttribute: self::resolveString('SAML_FIRST_NAME_ATTRIBUTE', $options, 'firstName'),
