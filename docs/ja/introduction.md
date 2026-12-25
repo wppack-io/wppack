@@ -16,7 +16,7 @@ WPPack は、Symfony の考え方を取り入れたコンポーネントライ�
 
 ### サイトの運用者向け
 
-- **商用レベルのインフラ系プラグインを MIT ライセンスで。** Redis Object Cache、S3 メディアストレージ、Amazon SES メーラー、CloudWatch モニタリングに加え、SAML 2.0・OAuth 2.0 / OIDC・WebAuthn / パスキーのログインプラグインと、ディレクトリ同期のための SCIM 2.0 プロビジョニングがあります。どれも本番での利用を想定して作り、コアのコンポーネントと同じ CI でテストしています。必要なものだけ導入できます。
+- **商用レベルのインフラ系プラグインを MIT ライセンスで。** Redis Object Cache、S3 メディアストレージ、Amazon SES メーラー、EventBridge スケジューラー、CloudWatch モニタリングに加え、SAML 2.0・OAuth 2.0 / OIDC・WebAuthn / パスキーのログインプラグインと、ディレクトリ同期のための SCIM 2.0 プロビジョニングがあります。どれも本番での利用を想定して作り、コアのコンポーネントと同じ CI でテストしています。必要なものだけ導入できます。
 - **クラウド対応、マルチクラウド。** AWS / GCP / Azure などに対応する25個のブリッジが、ストレージ（S3 / GCS / Azure Blob）、メール（SES / SendGrid / Azure Communication）、キャッシュ（Redis / Valkey / DynamoDB / Memcached / APCu と ElastiCache IAM）、キュー（SQS）、スケジューラー（EventBridge）、モニタリング（CloudWatch / Cloudflare）をカバーします。標準でステートレスで、切断時の再接続、OCC の再試行、代替動作（SQS → 同期実行、EventBridge → WP-Cron）を備えるので、Lambda / Cloud Functions / Fargate でも動きます。
 - **データベースエンジンを環境ごとに選べる。** MySQL の方言で書いた SQL が、AST ベースのクエリ変換によって MySQL、SQLite、PostgreSQL、Aurora DSQL でそのまま動きます。ローカルや CI では速い SQLite、本番では PostgreSQL や Aurora DSQL、という使い分けにコードの変更は要りません。どのエンジンでもネイティブのプリペアドステートメントを使い、書き込み直後の読み取りは書き込み側へ送り、`server has gone away` では自動で再接続します。
 - **観測の仕組みを内蔵。** Monolog ブリッジ付きの PSR-3 ロガー、APM と連携できる WordPress フック上の PSR-14 イベントディスパッチャー、パラメータを伏せて記録するクエリ単位のスロークエリログがあります。

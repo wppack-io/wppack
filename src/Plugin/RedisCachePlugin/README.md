@@ -40,6 +40,7 @@ define('CACHE_MAX_TTL', 86400);             // Max TTL in seconds
 define('CACHE_HASH_ALLOPTIONS', true);      // Use Redis HASH for alloptions
 define('CACHE_ASYNC_FLUSH', true);           // Use UNLINK instead of DEL
 define('CACHE_COMPRESSION', 'zstd');         // 'none', 'zstd', 'lz4', 'lzf'
+define('CACHE_REDIS_SERIALIZER', 'igbinary');       // 'none', 'php', 'igbinary', 'msgpack'
 define('CACHE_REDIS_CLIENT', 'Predis\Client'); // Client library (default: auto-detected)
 define('CACHE_OPTIONS', ['timeout' => 5]);   // Connection options (JSON as an environment variable)
 define('CACHE_ENABLED', false);              // Disable drop-in (kill switch)

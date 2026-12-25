@@ -7,7 +7,7 @@ English | [日本語](../ja/architecture/serverless.md)
 WPPack uses AWS serverless services to provide asynchronous processing, scheduling, email delivery, and media management for WordPress. PHP runs on Lambda with Bref.
 
 > [!NOTE]
-> WPPack provides the building blocks: sending to the queue, processing SQS events, messages and handlers, and registering schedules in EventBridge. The entry point of the Lambda function, the SQS / SNS / EventBridge setup, and the wiring of these parts are up to your application.
+> WPPack provides the building blocks: sending to the queue, processing SQS events, messages and handlers, and registering schedules in EventBridge. The entry point of the Lambda function, the SQS / SNS / EventBridge setup, and the wiring of these parts are up to your application. For WP-Cron and Action Scheduler, the [EventBridgeSchedulerPlugin](../plugins/eventbridge-scheduler-plugin.md) provides the entry point and the wiring.
 
 ## Why AsyncAWS
 
@@ -214,7 +214,7 @@ Production uses AWS services, while the development environment works locally.
 | Production | Development | How to switch |
 |---|---|---|
 | SQS → Lambda | Synchronous execution (handlers are called directly) | Omit `TransportStamp`, or use `SyncTransport` |
-| EventBridge Scheduler | WP-Cron or Action Scheduler | Do not register the interceptors |
+| EventBridge Scheduler | WP-Cron or Action Scheduler | Leave EventBridgeSchedulerPlugin unconfigured (`SCHEDULER_QUEUE_ARN`), or do not register the interceptors |
 | S3 | Local filesystem (WordPress default) | Leave S3StoragePlugin unconfigured (`STORAGE_DSN`) |
 | SES | WordPress default `wp_mail()` | Leave AmazonMailerPlugin unconfigured (`MAILER_DSN`) |
 

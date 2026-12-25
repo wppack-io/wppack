@@ -7,7 +7,7 @@
 WPPack は AWS のサーバレスサービスを活用して、WordPress の非同期処理・スケジューリング・メール送信・メディア管理を実現します。Lambda 上での PHP の実行には Bref を使います。
 
 > [!NOTE]
-> WPPack が提供するのは、キューへの送信、SQS イベントの処理、メッセージとハンドラー、EventBridge へのスケジュール登録といった部品です。Lambda 関数のエントリポイント、SQS・SNS・EventBridge の設定、これらの部品の組み立ては、利用するアプリケーション側で用意します。
+> WPPack が提供するのは、キューへの送信、SQS イベントの処理、メッセージとハンドラー、EventBridge へのスケジュール登録といった部品です。Lambda 関数のエントリポイント、SQS・SNS・EventBridge の設定、これらの部品の組み立ては、利用するアプリケーション側で用意します。WP-Cron と Action Scheduler については、[EventBridgeSchedulerPlugin](../plugins/eventbridge-scheduler-plugin.md) がエントリポイントと組み立てを提供します。
 
 ## AsyncAWS 採用理由
 
@@ -214,7 +214,7 @@ $messageBus->dispatch(new CleanupMessage(), [new TransportStamp('sqs')]);
 | 本番 | 開発環境 | 切り替え方 |
 |---|---|---|
 | SQS → Lambda | 同期実行（直接ハンドラーを呼び出し） | `TransportStamp` を付けない、または `SyncTransport` を使う |
-| EventBridge Scheduler | WP-Cron または Action Scheduler | インターセプターを登録しない |
+| EventBridge Scheduler | WP-Cron または Action Scheduler | EventBridgeSchedulerPlugin を設定しない（`SCHEDULER_QUEUE_ARN`）、またはインターセプターを登録しない |
 | S3 | ローカルファイルシステム（WordPress デフォルト） | S3StoragePlugin を設定しない（`STORAGE_DSN`） |
 | SES | WordPress デフォルトの `wp_mail()` | AmazonMailerPlugin を設定しない（`MAILER_DSN`） |
 

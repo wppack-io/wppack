@@ -57,7 +57,7 @@ and theme ecosystem.
 - **Commercial-grade infrastructure plugins, MIT licensed.** Every first-party
   plugin is engineered for production workloads and tested in the same
   CI matrix as the core components: Redis Object Cache, S3 Media Storage,
-  Amazon SES Mailer, CloudWatch Monitoring — plus SSO
+  Amazon SES Mailer, EventBridge Scheduler, CloudWatch Monitoring — plus SSO
   login plugins for SAML 2.0, OAuth 2.0 / OIDC, and WebAuthn / Passkey, and
   SCIM 2.0 provisioning for directory sync. Deploy only the ones you need.
 - **Cloud-ready and multi-cloud.** 25 first-party bridges across AWS / GCP /

@@ -84,7 +84,7 @@ Set `position` to control the order within a submenu. Pages with a `position` th
 
 | position | Category | Examples |
 |----------|---------|-----|
-| 100 | Infrastructure (Cache, Storage, Mail, and so on) | RedisCachePlugin, S3StoragePlugin, AmazonMailerPlugin |
+| 100 | Infrastructure (Cache, Storage, Mail, and so on) | RedisCachePlugin, S3StoragePlugin, AmazonMailerPlugin, EventBridgeSchedulerPlugin |
 | 200 | Authentication (SSO, OAuth, and so on) | SamlLoginPlugin, OAuthLoginPlugin, PasskeyLoginPlugin |
 | 300 | Provisioning | ScimPlugin, RoleProvisioningPlugin |
 

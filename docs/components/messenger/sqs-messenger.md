@@ -100,6 +100,7 @@ return new SqsEventHandler(
 | `wordpressPath` | `string` | — | Path to the WordPress root directory |
 | `messageBus` | `MessageBusInterface` | — | Message bus |
 | `serializer` | `SerializerInterface` | — | Message serializer |
+| `handlerLocator` | `HandlerLocatorInterface` | — | Only messages that it has a handler for are decoded |
 | `logger` | `?LoggerInterface` | `null` | PSR-3 logger |
 | `jsonEncoder` | `JsonEncoder` | `new JsonEncoder()` | Decodes the JSON of the message body (`wppack/serializer`) |
 
@@ -107,9 +108,10 @@ return new SqsEventHandler(
 
 1. **Bootstrap WordPress** by loading `wp-load.php` as the site in the `MultisiteStamp` of the first record
 2. Process the `Records` of the SQS event in order
-3. Decode the JSON `body` of each record and restore the Envelope with `SerializerInterface::decode()`
-4. A message for another site than the one loaded fails, to be delivered again
-5. Dispatch with `MessageBusInterface::dispatch()`, adding `ReceivedStamp('sqs')`
+3. A message for another site than the one loaded fails, to be delivered again
+4. A message whose class has no handler fails, before an object of the class is made
+5. Decode the JSON `body` and restore the Envelope with `SerializerInterface::decode()`
+6. Dispatch with `MessageBusInterface::dispatch()`, adding `ReceivedStamp('sqs')`
 
 ### batchItemFailures
 

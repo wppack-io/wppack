@@ -100,6 +100,7 @@ return new SqsEventHandler(
 | `wordpressPath` | `string` | — | WordPress ルートディレクトリパス |
 | `messageBus` | `MessageBusInterface` | — | メッセージバス |
 | `serializer` | `SerializerInterface` | — | メッセージシリアライザー |
+| `handlerLocator` | `HandlerLocatorInterface` | — | ハンドラーのあるメッセージだけをデコードする |
 | `logger` | `?LoggerInterface` | `null` | PSR-3 ロガー |
 | `jsonEncoder` | `JsonEncoder` | `new JsonEncoder()` | メッセージ本文の JSON デコードに使用（`wppack/serializer`） |
 
@@ -107,9 +108,10 @@ return new SqsEventHandler(
 
 1. **WordPress ブートストラップ** — 最初のレコードの `MultisiteStamp` のサイトとして `wp-load.php` を読み込み
 2. SQS イベントの `Records` を順次処理
-3. 各レコードの `body` を JSON デコードし、`SerializerInterface::decode()` で Envelope に復元
-4. 読み込んだサイトと異なるサイトのメッセージは失敗とし、再配信に任せる
-5. `MessageBusInterface::dispatch()` で `ReceivedStamp('sqs')` 付きでディスパッチ
+3. 読み込んだサイトと異なるサイトのメッセージは失敗とし、再配信に任せる
+4. ハンドラーのないクラスのメッセージは、オブジェクトを生成する前に失敗とする
+5. `body` を JSON デコードし、`SerializerInterface::decode()` で Envelope に復元
+6. `MessageBusInterface::dispatch()` で `ReceivedStamp('sqs')` 付きでディスパッチ
 
 ### batchItemFailures
 

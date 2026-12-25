@@ -84,7 +84,7 @@ class MyPluginSettingsPage extends AbstractAdminPage
 
 | position | カテゴリ | 例 |
 |----------|---------|-----|
-| 100 | インフラ（Cache, Storage, Mail 等） | RedisCachePlugin, S3StoragePlugin, AmazonMailerPlugin |
+| 100 | インフラ（Cache, Storage, Mail 等） | RedisCachePlugin, S3StoragePlugin, AmazonMailerPlugin, EventBridgeSchedulerPlugin |
 | 200 | 認証（SSO, OAuth 等） | SamlLoginPlugin, OAuthLoginPlugin, PasskeyLoginPlugin |
 | 300 | プロビジョニング | ScimPlugin, RoleProvisioningPlugin |
 
