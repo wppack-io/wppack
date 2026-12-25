@@ -187,6 +187,60 @@ final class ScheduleSynchronizerTest extends TestCase
     }
 
     #[Test]
+    public function failedEventCanBeScheduledAgain(): void
+    {
+        $interceptor = new WpCronInterceptor($this->eventBridge->scheduler(), new EventBridgeScheduleFactory(), new SqsPayloadFactory());
+        $interceptor->register();
+        $now = time();
+        _set_cron_array([$now - 60 => ['again' => [md5(serialize([])) => ['schedule' => false, 'args' => [], 'failed' => $now]]]]);
+
+        try {
+            self::assertFalse(wp_next_scheduled('again'));
+            self::assertTrue(wp_schedule_single_event($now + 5, 'again'));
+            self::assertSame($now + 5, wp_next_scheduled('again'));
+            self::assertFalse(wp_schedule_single_event($now + 5, 'again'));
+            self::assertFalse(wp_next_scheduled('other'));
+
+            wp_schedule_event($now + 600, 'hourly', 'recurring', ['a']);
+            self::assertEquals(
+                (object) ['hook' => 'recurring', 'timestamp' => $now + 600, 'schedule' => 'hourly', 'args' => ['a'], 'interval' => 3600],
+                wp_get_scheduled_event('recurring', ['a']),
+            );
+        } finally {
+            $interceptor->unregister();
+        }
+    }
+
+    #[Test]
+    public function oddEventKeepsNothingElseBack(): void
+    {
+        $at = time() + 600;
+        $key = md5(serialize([]));
+        _set_cron_array([$at => [
+            'float' => [$key => ['schedule' => 'half', 'args' => [], 'interval' => 1800.0]],
+            'string' => [$key => ['schedule' => 'text', 'args' => [], 'interval' => '3600']],
+            'infinite' => ['x' => ['schedule' => false, 'args' => [\INF]]],
+            'normal' => [$key => ['schedule' => false, 'args' => []]],
+        ]]);
+
+        self::assertEquals(new SynchronizationResult(created: 3, unchanged: 1), $this->synchronizer()->synchronize());
+        self::assertEqualsCanonicalizing(['rate(30 minutes)', 'rate(1 hour)', gmdate('\a\t(Y-m-d\TH:i:s)', $at)], array_column($this->eventBridge->schedules, 'ScheduleExpression'));
+        self::assertSame('unsupported', $this->statuses()['infinite']);
+    }
+
+    #[Test]
+    public function manyLeftoversAreDeletedAndErrorsCounted(): void
+    {
+        for ($i = 0; $i < 120; ++$i) {
+            $this->eventBridge->schedules[$id = \sprintf('wpcron_gone%03d_40cd750b', $i)] = ['Name' => $id, 'State' => 'ENABLED', 'Target' => ['Arn' => FakeEventBridge::QUEUE]];
+        }
+        $this->eventBridge->refuse = 'gone007';
+
+        self::assertEquals(new SynchronizationResult(deleted: 119, failed: 1), $this->synchronizer()->synchronize());
+        self::assertSame(['wpcron_gone007_40cd750b'], array_keys($this->eventBridge->schedules));
+    }
+
+    #[Test]
     public function eventsWithTheSameScheduleKeepOneOfThem(): void
     {
         $now = time();

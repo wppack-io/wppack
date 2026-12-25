@@ -70,19 +70,11 @@ final class EventBridgeScheduler implements SchedulerInterface
     public function unschedule(string $scheduleId): void
     {
         try {
-            $this->client()->deleteSchedule(new DeleteScheduleInput([
-                'Name' => $scheduleId,
-                'GroupName' => $this->groupResolver->resolve(),
-                // Optional by its documentation, but refused without one
-                'ClientToken' => bin2hex(random_bytes(16)),
-            ]));
+            $this->client()->deleteSchedule($this->deleteInput($scheduleId));
         } catch (ResourceNotFoundException) {
             // Already deleted — idempotent
         } catch (\Throwable $e) {
-            throw new EventBridgeException(
-                sprintf('Failed to delete schedule "%s": %s', $scheduleId, $e->getMessage()),
-                previous: $e,
-            );
+            throw $this->deleteFailed($scheduleId, $e);
         }
     }
 
@@ -239,6 +231,37 @@ final class EventBridgeScheduler implements SchedulerInterface
     }
 
     /**
+     * Deletes many schedules, several at the same time.
+     *
+     * @param list<string> $scheduleIds
+     *
+     * @return array<string, EventBridgeException> the errors, by ID
+     */
+    public function unscheduleAll(array $scheduleIds): array
+    {
+        $errors = [];
+
+        foreach (array_chunk($scheduleIds, self::CONCURRENCY) as $chunk) {
+            $results = [];
+            foreach ($chunk as $scheduleId) {
+                $results[$scheduleId] = $this->client()->deleteSchedule($this->deleteInput($scheduleId));
+            }
+
+            foreach ($results as $scheduleId => $result) {
+                try {
+                    $result->resolve();
+                } catch (ResourceNotFoundException) {
+                    // Already deleted — idempotent
+                } catch (\Throwable $e) {
+                    $errors[$scheduleId] = $this->deleteFailed($scheduleId, $e);
+                }
+            }
+        }
+
+        return $errors;
+    }
+
+    /**
      * Whether creating the schedule again would change nothing.
      */
     public function matches(GetScheduleOutput $schedule, ScheduleDefinition $definition): bool
@@ -252,6 +275,21 @@ final class EventBridgeScheduler implements SchedulerInterface
             && $target->getRoleArn() === $this->roleArn
             && $target->getInput() === $definition->payload
             && $definition->runsLike((string) $schedule->getScheduleExpression(), $schedule->getStartDate());
+    }
+
+    private function deleteInput(string $scheduleId): DeleteScheduleInput
+    {
+        return new DeleteScheduleInput([
+            'Name' => $scheduleId,
+            'GroupName' => $this->groupResolver->resolve(),
+            // Optional by its documentation, but refused without one
+            'ClientToken' => bin2hex(random_bytes(16)),
+        ]);
+    }
+
+    private function deleteFailed(string $scheduleId, \Throwable $e): EventBridgeException
+    {
+        return new EventBridgeException(sprintf('Failed to delete schedule "%s": %s', $scheduleId, $e->getMessage()), previous: $e);
     }
 
     private function client(): SchedulerClient

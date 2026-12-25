@@ -365,6 +365,26 @@ final class ActionSchedulerTest extends TestCase
     }
 
     #[Test]
+    public function actionThatCannotBeReadIsNotTakenForComplete(): void
+    {
+        global $wpdb;
+
+        $id = as_schedule_single_action(time() + 60, 'as_job', ['x']);
+        $message = $this->message();
+        $wpdb->update($wpdb->prefix . 'actionscheduler_actions', ['schedule' => serialize(false)], ['action_id' => $id]);
+
+        try {
+            ($this->handler)($message);
+            self::fail('SQS is to retry');
+        } catch (SchedulerException $e) {
+            self::assertStringContainsString('could not be read', $e->getMessage());
+        }
+
+        self::assertSame(\ActionScheduler_Store::STATUS_PENDING, \ActionScheduler::store()->get_status((string) $id));
+        self::assertSame([], $this->runs);
+    }
+
+    #[Test]
     public function messageCannotChooseTheHookOrItsArguments(): void
     {
         $calls = 0;

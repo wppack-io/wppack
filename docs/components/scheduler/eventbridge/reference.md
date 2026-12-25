@@ -88,6 +88,7 @@ $scheduler->createScheduleRaw(
 | `pre_schedule_event` | Saves the event in the database and registers it with EventBridge |
 | `pre_reschedule_event` | Updates only the database. EventBridge does the repeating |
 | `pre_unschedule_event`, `pre_clear_scheduled_hook`, `pre_unschedule_hook` | Delete from the database and EventBridge. A recurring event run with `wp cron event run` stays in EventBridge |
+| `pre_get_scheduled_event` | Leaves out one-time events that have failed, so that they can be scheduled again |
 | `pre_get_ready_cron_jobs` | Returns an empty array, so that WordPress runs nothing |
 
 | `ActionSchedulerInterceptor` | What it does |

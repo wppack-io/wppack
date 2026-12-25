@@ -30,6 +30,9 @@ use WPPack\Component\Scheduler\Scheduler\SchedulerInterface;
  * Write: pre_* filters → EventBridge + local wp_options.cron (dual-write)
  * Read:  wp_options.cron directly (fast, admin tool compatible)
  * Exec:  pre_get_ready_cron_jobs → [] (disable local execution, EventBridge is sole executor)
+ *
+ * @phpstan-import-type Event from CronArrayHelper
+ * @phpstan-import-type Events from CronArrayHelper
  */
 final class WpCronInterceptor
 {
@@ -57,6 +60,7 @@ final class WpCronInterceptor
         add_filter('pre_unschedule_event', [$this, 'onPreUnscheduleEvent'], 10, 4);
         add_filter('pre_clear_scheduled_hook', [$this, 'onPreClearScheduledHook'], 10, 3);
         add_filter('pre_unschedule_hook', [$this, 'onPreUnscheduleHook'], 10, 2);
+        add_filter('pre_get_scheduled_event', [$this, 'onPreGetScheduledEvent'], 10, 4);
         add_filter('pre_get_ready_cron_jobs', [$this, 'onPreGetReadyCronJobs'], 10, 1);
     }
 
@@ -67,6 +71,7 @@ final class WpCronInterceptor
         remove_filter('pre_unschedule_event', [$this, 'onPreUnscheduleEvent'], 10);
         remove_filter('pre_clear_scheduled_hook', [$this, 'onPreClearScheduledHook'], 10);
         remove_filter('pre_unschedule_hook', [$this, 'onPreUnscheduleHook'], 10);
+        remove_filter('pre_get_scheduled_event', [$this, 'onPreGetScheduledEvent'], 10);
         remove_filter('pre_get_ready_cron_jobs', [$this, 'onPreGetReadyCronJobs'], 10);
     }
 
@@ -131,13 +136,56 @@ final class WpCronInterceptor
         $to = max((int) $event->timestamp, $now) + $margin;
         $key = CronArrayHelper::key($event->args);
 
-        foreach (_get_cron_array() as $timestamp => $hooks) {
-            if ($timestamp >= $from && $timestamp <= $to && isset($hooks[$event->hook][$key])) {
+        foreach ($this->pending($event->hook, $key) as $timestamp => $pending) {
+            if ($timestamp >= $from && $timestamp <= $to) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * Intercept wp_get_scheduled_event() and wp_next_scheduled().
+     *
+     * A one-time event that has failed stays in the list for SQS to retry.
+     * WordPress would have taken it off: it must not keep a plugin from
+     * scheduling the event again.
+     *
+     * @param mixed $args      Hook arguments
+     * @param mixed $timestamp null for the next event
+     */
+    public function onPreGetScheduledEvent(mixed $pre, string $hook, mixed $args, mixed $timestamp): mixed
+    {
+        if ($pre !== null || $timestamp || !\is_array($args)) {
+            return $pre;
+        }
+
+        foreach ($this->pending($hook, CronArrayHelper::key($args)) as $next => $event) {
+            $found = ['hook' => $hook, 'timestamp' => $next, 'schedule' => $event['schedule'], 'args' => $args];
+
+            return (object) (isset($event['interval']) ? $found + ['interval' => $event['interval']] : $found);
+        }
+
+        return false;
+    }
+
+    /**
+     * The events with their times, without those that have failed.
+     *
+     * @return iterable<int, Event>
+     */
+    private function pending(string $hook, string $key): iterable
+    {
+        /** @var Events $crons */
+        $crons = _get_cron_array();
+
+        foreach ($crons as $timestamp => $hooks) {
+            $event = $hooks[$hook][$key] ?? null;
+            if ($event !== null && !isset($event['failed'])) {
+                yield $timestamp => $event;
+            }
+        }
     }
 
     /**

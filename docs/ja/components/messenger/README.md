@@ -469,6 +469,11 @@ interface HandlerLocatorInterface
      * @return iterable<HandlerDescriptor>
      */
     public function getHandlers(object $message): iterable;
+
+    /**
+     * そのクラスのメッセージを処理するハンドラーがあるか
+     */
+    public function handles(string $messageClass): bool;
 }
 ```
 

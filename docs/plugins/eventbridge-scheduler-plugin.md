@@ -76,6 +76,8 @@ define('SCHEDULER_ROLE_ARN', 'arn:aws:iam::123456789012:role/EventBridgeSchedule
 
 Constants and environment variables take precedence over the saved settings. While the ARN of the queue or the role is missing or malformed, the plugin leaves the events alone and WordPress runs them as before.
 
+When you change the group or the Region, the previous schedules stay. Before the change, turn off WP-Cron and Action Scheduler and [synchronize](#synchronizing), which deletes them.
+
 Events that already exist are registered by the first automatic synchronization, about a minute after the first request that follows the configuration.
 
 ## Checking the registration

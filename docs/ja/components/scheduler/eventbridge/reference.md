@@ -88,6 +88,7 @@ $scheduler->createScheduleRaw(
 | `pre_schedule_event` | DB に保存し、EventBridge に登録する |
 | `pre_reschedule_event` | DB のみを更新する。繰り返しは EventBridge が行う |
 | `pre_unschedule_event`、`pre_clear_scheduled_hook`、`pre_unschedule_hook` | DB と EventBridge から削除する。`wp cron event run` で実行した繰り返しの予定は、EventBridge に残す |
+| `pre_get_scheduled_event` | 実行に失敗した 1 回だけの予定を除く。同じ予定を再び登録できるようにするため |
 | `pre_get_ready_cron_jobs` | 空の配列を返し、WordPress による実行を停止する |
 
 | `ActionSchedulerInterceptor` | 動作 |

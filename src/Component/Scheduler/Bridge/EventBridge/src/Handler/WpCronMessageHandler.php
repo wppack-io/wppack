@@ -108,7 +108,7 @@ final class WpCronMessageHandler
             }
 
             $event = $crons[$previous][$message->hook][$message->key];
-            $next = self::nextRun($planned !== false ? $planned : $previous, $event['interval'] ?? (int) (wp_get_schedules()[$message->schedule]['interval'] ?? 0));
+            $next = self::nextRun($planned !== false ? $planned : $previous, (int) ($event['interval'] ?? wp_get_schedules()[$message->schedule]['interval'] ?? 0));
             $crons = CronArrayHelper::without($crons, $previous, $message->hook, $message->key);
             $crons[$next][$message->hook][$message->key] = $event;
 

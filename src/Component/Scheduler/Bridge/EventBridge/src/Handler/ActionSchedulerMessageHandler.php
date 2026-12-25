@@ -70,6 +70,10 @@ final class ActionSchedulerMessageHandler
         }
 
         $action = \ActionScheduler::store()->fetch_action((string) $message->actionId);
+        if ($action instanceof \ActionScheduler_NullAction) {
+            // It is there, but could not be read: SQS is to deliver the message again
+            throw new SchedulerException(\sprintf('Action Scheduler action #%d could not be read.', $message->actionId));
+        }
         $schedule = $action->get_schedule();
 
         if ($schedule->is_recurring()) {

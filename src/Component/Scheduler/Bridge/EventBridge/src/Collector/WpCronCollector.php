@@ -35,7 +35,8 @@ final class WpCronCollector
                         'hook' => $hook,
                         'args' => $entry['args'] ?? [], // @phpstan-ignore nullCoalesce.offset (cron entries written by other code may lack the key)
                         'schedule' => $entry['schedule'] ?? false, // @phpstan-ignore nullCoalesce.offset (cron entries written by other code may lack the key)
-                        'interval' => $entry['interval'] ?? 0,
+                        // A plugin can give the interval as a float or a string
+                        'interval' => (int) ($entry['interval'] ?? 0),
                         'timestamp' => (int) $timestamp,
                         'failed' => isset($entry['failed']),
                     ];

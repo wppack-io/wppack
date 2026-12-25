@@ -53,19 +53,23 @@ final class ScheduleSynchronizer
     public function synchronize(): SynchronizationResult
     {
         $counts = ['created' => 0, 'updated' => 0, 'deleted' => 0, 'unchanged' => 0, 'failed' => 0];
+        $leftovers = [];
 
         foreach ($this->entries(compare: true) as $entry) {
+            if ($entry->status === ScheduleStatus::Leftover) {
+                $leftovers[] = $entry->id;
+
+                continue;
+            }
+
             $change = match ($entry->status) {
                 ScheduleStatus::Missing => 'created',
                 ScheduleStatus::Outdated => 'updated',
-                ScheduleStatus::Leftover => 'deleted',
                 default => 'unchanged',
             };
 
             try {
-                if ($change === 'deleted') {
-                    $this->scheduler->unschedule($entry->id);
-                } elseif ($change !== 'unchanged' && $entry->definition !== null) {
+                if ($change !== 'unchanged' && $entry->definition !== null) {
                     $this->scheduler->createScheduleRaw(
                         $entry->id,
                         $entry->definition->expression,
@@ -77,13 +81,15 @@ final class ScheduleSynchronizer
                 ++$counts[$change];
             } catch (\Throwable $e) {
                 ++$counts['failed'];
-                $this->logger?->error('Failed to synchronize EventBridge schedule "{id}" of "{hook}": {error}', [
-                    'id' => $entry->id,
-                    'hook' => $entry->hook,
-                    'error' => $e->getMessage(),
-                    'exception' => $e,
-                ]);
+                $this->logFailure($entry->id, $entry->hook, $e);
             }
+        }
+
+        $errors = $this->scheduler->unscheduleAll($leftovers);
+        $counts['deleted'] = \count($leftovers) - \count($errors);
+        $counts['failed'] += \count($errors);
+        foreach ($errors as $id => $e) {
+            $this->logFailure((string) $id, '', $e);
         }
 
         return new SynchronizationResult(...$counts);
@@ -136,6 +142,16 @@ final class ScheduleSynchronizer
         return $entries;
     }
 
+    private function logFailure(string $id, string $hook, \Throwable $e): void
+    {
+        $this->logger?->error('Failed to synchronize EventBridge schedule "{id}" of "{hook}": {error}', [
+            'id' => $id,
+            'hook' => $hook,
+            'error' => $e->getMessage(),
+            'exception' => $e,
+        ]);
+    }
+
     /**
      * Recurring events of a hook with the same arguments share a schedule, so
      * an ID can have several definitions.
@@ -149,7 +165,16 @@ final class ScheduleSynchronizer
 
         if ($source === ScheduleSource::WpCron) {
             foreach ($this->wpCron ? (new WpCronCollector())->collect() : [] as $event) {
-                $definition = $this->definitions->forWpCronEvent($event['hook'], $event['args'], $event['schedule'], $event['timestamp'], $event['interval']);
+                try {
+                    $definition = $this->definitions->forWpCronEvent($event['hook'], $event['args'], $event['schedule'], $event['timestamp'], $event['interval']);
+                } catch (\JsonException $e) {
+                    // Arguments that JSON cannot hold must not keep back the other events
+                    $id = 'wpcron_' . md5($event['hook'] . serialize($event['args']) . $event['timestamp']);
+                    $others[] = new ScheduleEntry($source, ScheduleStatus::Unsupported, $id, hook: $event['hook'], error: $e->getMessage());
+
+                    continue;
+                }
+
                 if ($event['failed']) {
                     $others[] = new ScheduleEntry($source, ScheduleStatus::Failed, $definition->id, $definition, $event['hook']);
                 } else {
