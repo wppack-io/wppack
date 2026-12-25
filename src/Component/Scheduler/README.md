@@ -78,7 +78,7 @@ add_action('cleanup', static function (string $payload) use ($messageBus): void 
 
 `EventBridgeScheduler` uses the `$scheduleId` as the schedule name and sends the message to SQS as JSON. The SQS consumer of `wppack/sqs-messenger` dispatches it.
 
-The EventBridge bridge also provides **opt-in takeover interceptors** (`WpCronInterceptor`, `ActionSchedulerInterceptor`) that redirect existing `wp_schedule_event()` / `as_schedule_*()` calls to EventBridge. Call `$interceptor->register()` only if you want EventBridge to become the sole executor. Without it, WP-Cron and Action Scheduler keep running locally.
+The EventBridge bridge also provides **opt-in takeover interceptors** (`WpCronInterceptor`, `ActionSchedulerInterceptor`) that redirect existing `wp_schedule_event()` / `as_schedule_*()` calls to EventBridge. Call `$interceptor->register()` only if you want EventBridge to become the sole executor. Without it, WP-Cron and Action Scheduler keep running locally. The plugin [`wppack/eventbridge-scheduler-plugin`](../../Plugin/EventBridgeSchedulerPlugin/) does this for you, with settings pages and WP-CLI commands.
 
 ## Documentation
 

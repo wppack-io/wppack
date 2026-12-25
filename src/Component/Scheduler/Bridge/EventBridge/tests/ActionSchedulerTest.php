@@ -385,6 +385,25 @@ final class ActionSchedulerTest extends TestCase
     }
 
     #[Test]
+    public function scheduleOfAnActionThatCannotBeReadIsKept(): void
+    {
+        global $wpdb;
+
+        $eventBridge = new FakeEventBridge();
+        $broken = as_schedule_single_action(time() + 600, 'as_job', ['broken']);
+        as_schedule_single_action(time() + 600, 'as_job', ['gone']);
+        $this->synchronizer($eventBridge)->synchronize();
+        $count = \count($eventBridge->schedules);
+
+        $wpdb->update($wpdb->prefix . 'actionscheduler_actions', ['schedule' => serialize(false)], ['action_id' => $broken]);
+        as_unschedule_action('as_job', ['gone']);
+
+        self::assertSame(1, $this->synchronizer($eventBridge)->synchronize()->deleted);
+        self::assertCount($count - 1, $eventBridge->schedules);
+        self::assertNotSame([], preg_grep("/^as_[0-9a-f]+_{$broken}$/", array_keys($eventBridge->schedules)));
+    }
+
+    #[Test]
     public function messageCannotChooseTheHookOrItsArguments(): void
     {
         $calls = 0;

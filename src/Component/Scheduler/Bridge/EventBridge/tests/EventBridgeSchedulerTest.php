@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Scheduler\Bridge\EventBridge\Tests;
 
+use AsyncAws\Core\Test\ResultMockFactory;
 use AsyncAws\Scheduler\Exception\ConflictException;
 use AsyncAws\Scheduler\Exception\ResourceNotFoundException;
 use AsyncAws\Scheduler\Input\CreateScheduleGroupInput;
@@ -25,6 +26,7 @@ use AsyncAws\Scheduler\Result\DeleteScheduleOutput;
 use AsyncAws\Scheduler\Result\GetScheduleOutput;
 use AsyncAws\Scheduler\Result\UpdateScheduleOutput;
 use AsyncAws\Scheduler\SchedulerClient;
+use AsyncAws\Scheduler\ValueObject\Target;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -128,13 +130,15 @@ final class EventBridgeSchedulerTest extends TestCase
     #[Test]
     public function unscheduleDeletesSchedule(): void
     {
+        $this->scheduleExists();
         $this->schedulerClient->expects(self::once())
             ->method('deleteSchedule')
             ->with(self::callback(static function (DeleteScheduleInput $input): bool {
                 return $input->getName() === 'test-schedule'
                     && $input->getGroupName() === 'test'
                     && preg_match('/^[a-zA-Z0-9_-]{1,64}$/', (string) $input->getClientToken()) === 1;
-            }));
+            }))
+            ->willReturn(ResultMockFactory::create(DeleteScheduleOutput::class));
 
         $this->scheduler->unschedule('test-schedule');
     }
@@ -142,6 +146,7 @@ final class EventBridgeSchedulerTest extends TestCase
     #[Test]
     public function unscheduleIgnoresResourceNotFoundException(): void
     {
+        $this->scheduleExists();
         $response = $this->createMockResponse(404);
         $exception = new ResourceNotFoundException($response);
 
@@ -156,6 +161,7 @@ final class EventBridgeSchedulerTest extends TestCase
     #[Test]
     public function unscheduleWrapsOtherExceptionsInEventBridgeException(): void
     {
+        $this->scheduleExists();
         $this->schedulerClient->expects(self::once())
             ->method('deleteSchedule')
             ->willThrowException(new \RuntimeException('Network error'));
@@ -257,6 +263,7 @@ final class EventBridgeSchedulerTest extends TestCase
     #[Test]
     public function createScheduleRawFallsBackToUpdateOnConflict(): void
     {
+        $this->scheduleExists();
         $response = $this->createMockResponse(409);
         $conflictException = new ConflictException($response);
 
@@ -277,6 +284,7 @@ final class EventBridgeSchedulerTest extends TestCase
     #[Test]
     public function createScheduleRawThrowsEventBridgeExceptionWhenUpdateFails(): void
     {
+        $this->scheduleExists();
         $response = $this->createMockResponse(409);
         $conflictException = new ConflictException($response);
 
@@ -327,6 +335,7 @@ final class EventBridgeSchedulerTest extends TestCase
     #[Test]
     public function createScheduleRawPreservesPreviousExceptionOnUpdateFailure(): void
     {
+        $this->scheduleExists();
         $response = $this->createMockResponse(409);
         $conflictException = new ConflictException($response);
         $updateError = new \RuntimeException('Update error');
@@ -350,6 +359,7 @@ final class EventBridgeSchedulerTest extends TestCase
     #[Test]
     public function unschedulePreservesPreviousException(): void
     {
+        $this->scheduleExists();
         $original = new \RuntimeException('Delete error');
 
         $this->schedulerClient->expects(self::once())
@@ -379,6 +389,13 @@ final class EventBridgeSchedulerTest extends TestCase
         } catch (EventBridgeException $e) {
             self::assertSame($original, $e->getPrevious());
         }
+    }
+
+    private function scheduleExists(): void
+    {
+        $this->schedulerClient->method('getSchedule')->willReturn(ResultMockFactory::create(GetScheduleOutput::class, [
+            'Target' => new Target(['Arn' => 'arn:aws:sqs:us-east-1:123456789:test-queue', 'RoleArn' => 'arn:aws:iam::123456789:role/test-role']),
+        ]));
     }
 
     private function createMockResponse(int $statusCode): ResponseInterface

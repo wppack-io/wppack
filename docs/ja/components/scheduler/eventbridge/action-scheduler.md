@@ -27,7 +27,7 @@ $interceptor = new ActionSchedulerInterceptor(
 $interceptor->register();
 ```
 
-既存のアクションは、[`ScheduleSynchronizer`](wp-cron.md#切り替え手順) に `actionScheduler: true` を指定して EventBridge に登録します。Action Scheduler の初期化後（`action_scheduler_init` アクション以降）に実行してください。何度実行しても構いません。
+既存のアクションは、[`ScheduleSynchronizer`](wp-cron.md#切り替え手順) に `actionScheduler: true` を指定して EventBridge に登録します。WP-Cron を置き換えていない場合は、`wpCron: false` も指定します。Action Scheduler の初期化後（`action_scheduler_init` アクション以降）に実行してください。何度実行しても構いません。
 
 Lambda には `ActionSchedulerMessageHandler` を登録します（[例](README.md#3-lambda-でメッセージを処理する)）。`scheduler` は必ず指定してください。取り消しまたは削除されたアクションのスケジュールを削除するために使用します。
 

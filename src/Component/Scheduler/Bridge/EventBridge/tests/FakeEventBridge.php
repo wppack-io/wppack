@@ -39,6 +39,9 @@ final class FakeEventBridge
     /** The part of a schedule ID, or "schedules" for the list, whose requests are refused */
     public ?string $refuse = null;
 
+    /** Called once, with the next change */
+    public ?\Closure $onChange = null;
+
     public function scheduler(string $queue = self::QUEUE): EventBridgeScheduler
     {
         return new EventBridgeScheduler(
@@ -88,6 +91,8 @@ final class FakeEventBridge
         }
 
         $this->changes[] = $method . ' ' . $name;
+        [$onChange, $this->onChange] = [$this->onChange, null];
+        $onChange !== null && $onChange();
         if ($method === 'DELETE') {
             unset($this->schedules[$name]);
 

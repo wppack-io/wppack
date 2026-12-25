@@ -27,7 +27,8 @@ final class MultisiteScheduleGroupResolver implements ScheduleGroupResolverInter
     {
         $blogId ??= $this->blogContext->getCurrentBlogId();
 
-        if ($blogId <= 0 || $blogId === $this->blogContext->getMainSiteId()) {
+        // Each network has a main site; only that of the main network has no suffix
+        if ($blogId <= 0 || ($blogId === $this->blogContext->getMainSiteId() && is_main_network())) {
             return $this->prefix;
         }
 

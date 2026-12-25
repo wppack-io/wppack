@@ -232,12 +232,80 @@ final class ScheduleSynchronizerTest extends TestCase
     public function manyLeftoversAreDeletedAndErrorsCounted(): void
     {
         for ($i = 0; $i < 120; ++$i) {
-            $this->eventBridge->schedules[$id = \sprintf('wpcron_gone%03d_40cd750b', $i)] = ['Name' => $id, 'State' => 'ENABLED', 'Target' => ['Arn' => FakeEventBridge::QUEUE]];
+            $this->eventBridge->schedules[$id = \sprintf('wpcron_gone%03d_40cd750b', $i)] = ['Name' => $id, 'State' => 'ENABLED', 'Target' => ['Arn' => FakeEventBridge::QUEUE, 'RoleArn' => FakeEventBridge::ROLE]];
         }
         $this->eventBridge->refuse = 'gone007';
 
         self::assertEquals(new SynchronizationResult(deleted: 119, failed: 1), $this->synchronizer()->synchronize());
         self::assertSame(['wpcron_gone007_40cd750b'], array_keys($this->eventBridge->schedules));
+    }
+
+    #[Test]
+    public function scheduleOfAnotherInstallationInTheGroupIsLeftAlone(): void
+    {
+        wp_schedule_event(time() + 600, 'hourly', 'shared');
+        $id = (new ScheduleIdGenerator())->forWpCronEvent('shared', [], 'hourly', 0);
+        $other = $this->eventBridge->scheduler('arn:aws:sqs:us-east-1:123456789012:other');
+        $other->createScheduleRaw($id, 'rate(1 hour)', '{"other":1}');
+        $before = $this->eventBridge->schedules;
+
+        self::assertEquals(new SynchronizationResult(failed: 1), $this->synchronizer()->synchronize());
+        try {
+            $this->eventBridge->scheduler()->unschedule($id);
+            self::fail('It is not ours');
+        } catch (EventBridgeException $e) {
+            self::assertStringContainsString('sends to another queue', $e->getMessage());
+        }
+        self::assertSame($before, $this->eventBridge->schedules);
+
+        $other->unschedule($id);
+        self::assertSame([], $this->eventBridge->schedules);
+    }
+
+    #[Test]
+    public function argumentsThatAreNotAnArrayAreLeftToWordPress(): void
+    {
+        $interceptor = new WpCronInterceptor($this->eventBridge->scheduler(), new EventBridgeScheduleFactory(), new SqsPayloadFactory());
+        $interceptor->register();
+
+        try {
+            wp_schedule_event(time() + 600, 'hourly', 'odd', ''); // @phpstan-ignore argument.type
+            wp_schedule_event(time() + 600, 'hourly', 'normal');
+
+            self::assertEqualsCanonicalizing(['odd' => 'unsupported', 'normal' => 'registered'], $this->statuses());
+            self::assertEquals(new SynchronizationResult(unchanged: 2), $this->synchronizer()->synchronize());
+
+            self::assertSame(1, wp_unschedule_hook('odd'));
+            self::assertSame(['normal' => 'registered'], $this->statuses());
+        } finally {
+            $interceptor->unregister();
+        }
+    }
+
+    #[Test]
+    public function oldFailuresAreForgotten(): void
+    {
+        $now = time();
+        $failed = static fn(int $days): array => [md5(serialize([])) => ['schedule' => false, 'args' => [], 'failed' => $now - $days * 86400]];
+        _set_cron_array([$now - 20 * 86400 => ['old' => $failed(15), 'recent' => $failed(13)]]);
+
+        $this->synchronizer()->synchronize();
+
+        self::assertSame(['recent' => 'failed'], $this->statuses());
+    }
+
+    #[Test]
+    public function eventThatComesBackDuringTheSynchronizationKeepsItsSchedule(): void
+    {
+        $id = (new ScheduleIdGenerator())->forWpCronEvent('back', [], 'hourly', 0);
+        $this->eventBridge->scheduler()->createScheduleRaw($id, 'rate(1 hour)', '{}');
+        wp_schedule_event(time() + 600, 'hourly', 'new');
+        $this->eventBridge->onChange = static function (): void {
+            wp_schedule_event(time() + 600, 'hourly', 'back');
+        };
+
+        self::assertSame(0, $this->synchronizer()->synchronize()->deleted);
+        self::assertArrayHasKey($id, $this->eventBridge->schedules);
     }
 
     #[Test]

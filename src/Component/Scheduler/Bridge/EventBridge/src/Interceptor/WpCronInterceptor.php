@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Component\Scheduler\Bridge\EventBridge\Interceptor;
 
 use Psr\Log\LoggerInterface;
+use WPPack\Component\Scheduler\Bridge\EventBridge\BulkRemoval;
 use WPPack\Component\Scheduler\Bridge\EventBridge\CronArrayHelper;
 use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
 use WPPack\Component\Scheduler\Bridge\EventBridge\ScheduleIdGenerator;
@@ -84,9 +85,14 @@ final class WpCronInterceptor
      * @param \stdClass           $event   WP-Cron event object {hook, args, timestamp, schedule, interval?}
      * @param bool                $wpError Whether to return a WP_Error on failure
      */
-    public function onPreScheduleEvent(null|bool|\WP_Error $pre, \stdClass $event, bool $wpError = false): bool|\WP_Error
+    public function onPreScheduleEvent(null|bool|\WP_Error $pre, \stdClass $event, bool $wpError = false): null|bool|\WP_Error
     {
         if ($pre !== null) {
+            return $pre;
+        }
+
+        // WordPress takes anything, but cannot run a hook with it
+        if (!\is_array($event->args)) {
             return $pre;
         }
 
@@ -199,9 +205,9 @@ final class WpCronInterceptor
      * @param \stdClass           $event   WP-Cron event object {hook, args, timestamp, schedule, interval}
      * @param bool                $wpError Whether to return a WP_Error on failure
      */
-    public function onPreRescheduleEvent(null|bool|\WP_Error $pre, \stdClass $event, bool $wpError = false): bool|\WP_Error
+    public function onPreRescheduleEvent(null|bool|\WP_Error $pre, \stdClass $event, bool $wpError = false): null|bool|\WP_Error
     {
-        if ($pre !== null) {
+        if ($pre !== null || !\is_array($event->args)) {
             return $pre;
         }
 
@@ -224,11 +230,11 @@ final class WpCronInterceptor
      * @param null|bool|\WP_Error $pre       Short-circuit value
      * @param int                 $timestamp Event timestamp
      * @param string              $hook      Hook name
-     * @param array<mixed>        $args      Hook arguments
+     * @param mixed               $args      Hook arguments
      */
-    public function onPreUnscheduleEvent(null|bool|\WP_Error $pre, int $timestamp, string $hook, array $args): bool|\WP_Error
+    public function onPreUnscheduleEvent(null|bool|\WP_Error $pre, int $timestamp, string $hook, mixed $args): null|bool|\WP_Error
     {
-        if ($pre !== null) {
+        if ($pre !== null || !\is_array($args)) {
             return $pre;
         }
 
@@ -259,14 +265,14 @@ final class WpCronInterceptor
      * Removes all schedules matching hook+args from EventBridge and local cron array.
      *
      * @param null|int     $pre  Short-circuit value
-     * @param string       $hook Hook name
-     * @param array<mixed> $args Hook arguments
+     * @param string   $hook Hook name
+     * @param mixed    $args Hook arguments
      *
-     * @return int Number of unscheduled events
+     * @return int|null Number of unscheduled events
      */
-    public function onPreClearScheduledHook(null|int $pre, string $hook, array $args): int
+    public function onPreClearScheduledHook(null|int $pre, string $hook, mixed $args): ?int
     {
-        return $pre ?? $this->clear($hook, CronArrayHelper::key($args));
+        return $pre ?? (\is_array($args) ? $this->clear($hook, CronArrayHelper::key($args)) : null);
     }
 
     /**
@@ -289,7 +295,7 @@ final class WpCronInterceptor
      */
     private function clear(string $hook, ?string $key): int
     {
-        /** @var list<array{array<mixed>, string|false, int}> $removed */
+        /** @var list<array{mixed, string|false, int}> $removed */
         $removed = [];
 
         CronArrayHelper::update(static function (array $crons) use ($hook, $key, &$removed): array {
@@ -306,8 +312,15 @@ final class WpCronInterceptor
             return $crons;
         });
 
+        $ids = [];
         foreach ($removed as [$args, $schedule, $timestamp]) {
-            $this->deleteSchedule($hook, $args, $schedule, $timestamp);
+            // Of another kind they have no schedule
+            if (\is_array($args)) {
+                $ids[] = $this->idGenerator->forWpCronEvent($hook, $args, $schedule, $timestamp);
+            }
+        }
+        foreach ((new BulkRemoval($this->scheduler))->remove(array_values(array_unique($ids))) as $e) {
+            $this->logFailure('Failed to delete EventBridge schedule for WP-Cron event "{hook}": {error}', $hook, $e);
         }
 
         return \count($removed);

@@ -21,10 +21,15 @@ namespace WPPack\Component\Scheduler\Bridge\EventBridge\Collector;
 final class ActionSchedulerCollector
 {
     /**
+     * @param list<int> $unreadable is given the IDs of pending actions whose details cannot be read
+     *
+     * @param-out list<int> $unreadable
+     *
      * @return list<Action>
      */
-    public function collect(): array
+    public function collect(array &$unreadable = []): array
     {
+        $unreadable = [];
         if (!class_exists(\ActionScheduler::class)) {
             return [];
         }
@@ -40,7 +45,17 @@ final class ActionSchedulerCollector
             throw new \RuntimeException('The actions of Action Scheduler could not be read: ' . $wpdb->last_error);
         }
 
-        return array_values(array_filter(array_map(fn(int|string $id): ?array => $this->find((int) $id), $actionIds)));
+        $actions = [];
+        foreach ($actionIds as $id) {
+            $action = $this->find((int) $id);
+            if ($action !== null) {
+                $actions[] = $action;
+            } else {
+                $unreadable[] = (int) $id;
+            }
+        }
+
+        return $actions;
         // @codeCoverageIgnoreEnd
     }
 

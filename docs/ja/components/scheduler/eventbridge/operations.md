@@ -36,13 +36,15 @@ Failed to create EventBridge schedule for WP-Cron event "my_hook": ...
 
 予定は WordPress のデータベースに保存されています。原因を解消してから、再登録してください。
 
+EventBridgeSchedulerPlugin を使用している場合は、`wp wppack scheduler sync` を実行します。それ以外の場合は、次のように実行します。
+
 ```php
 $synchronizer->synchronize();
 ```
 
 | | 自動再登録 |
 |---|---|
-| WP-Cron | なし。`synchronize()` を実行する |
+| WP-Cron | [EventBridgeSchedulerPlugin](../../../plugins/eventbridge-scheduler-plugin.md) を使用している場合は、1 時間ごと。それ以外の場合はなし。`synchronize()` を実行する |
 | Action Scheduler | あり。予定時刻を 15 分過ぎても実行されていないアクションを、25 件ずつ再登録する |
 
 Action Scheduler の自動再登録は、WP-Cron の `action_scheduler_run_queue` イベント（1 分ごと）で実行されます。[WP-Cron も置き換えて](wp-cron.md)おり、このイベントの登録にも失敗している場合は、`synchronize()` を実行してください。
@@ -54,14 +56,16 @@ Action Scheduler の自動再登録は、WP-Cron の `action_scheduler_run_queue
 | 状態 | ステータス | `synchronize()` の動作 |
 |---|---|---|
 | スケジュールが正しい | `registered` | 何もしない |
-| 予定に対応するスケジュールがない | `missing` | 作成する |
-| 時刻、メッセージ、キュー、ロールが異なる。またはスケジュールが無効になっている | `outdated` | 更新する |
+| このキューに送信する、予定に対応するスケジュールがない | `missing` | 作成する |
+| 時刻、メッセージ、ロールが異なる。またはスケジュールが無効になっている | `outdated` | 更新する |
 | スケジュールに対応する予定がない | `leftover` | 削除する |
 | WP-Cron の 1 回だけの予定が、例外で終了した | `failed` | 何もしない。SQS の再試行、デッドレターキューからの再送、`wp cron event run` で再実行される |
-| EventBridge で表現できない式 | `unsupported` | 何もしない |
+| EventBridge で表現できない式である。または、予定の引数が配列でないか、JSON に変換できない | `unsupported` | 何もしない |
 
 - 繰り返しのスケジュールは、開始し直しません。次回の実行が WordPress の予定時刻と一致していれば、そのまま残します。
-- 独自のメッセージのスケジュールと、別のキューに送信するスケジュールは変更しません。
+- 独自のメッセージのスケジュールは変更しません。
+- 別のキューに送信するスケジュールは、別の環境のものとして扱い、上書きも削除もしません。同じ名前のスケジュールが必要な場合は、エラーがログに記録されます。スケジュールグループは環境ごとに分けてください。
+- 失敗した予定は、14 日後に削除されます。
 - スケジュールまたは予定を読み取れない場合は、何も変更しません。
 - 予定時刻を過ぎた 1 回だけの予定は、メッセージが SQS で待機している間、スケジュールがありません。このときに同期するとメッセージがもう 1 件送信されますが、[実行されるのは 1 回](#重複実行の防止)です。
 

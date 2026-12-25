@@ -69,22 +69,16 @@ final class EventBridgeScheduler implements SchedulerInterface
 
     public function unschedule(string $scheduleId): void
     {
-        try {
-            $this->client()->deleteSchedule($this->deleteInput($scheduleId));
-        } catch (ResourceNotFoundException) {
-            // Already deleted — idempotent
-        } catch (\Throwable $e) {
-            throw $this->deleteFailed($scheduleId, $e);
+        $error = $this->unscheduleAll([$scheduleId])[$scheduleId] ?? null;
+        if ($error !== null) {
+            throw $error;
         }
     }
 
     public function has(string $scheduleId): bool
     {
         try {
-            $this->client()->getSchedule(new GetScheduleInput([
-                'Name' => $scheduleId,
-                'GroupName' => $this->groupResolver->resolve(),
-            ]));
+            $this->client()->getSchedule($this->getInput($scheduleId));
 
             return true;
         } catch (ResourceNotFoundException) {
@@ -152,6 +146,10 @@ final class EventBridgeScheduler implements SchedulerInterface
             }
         } catch (ConflictException) {
             try {
+                $current = $this->find([$scheduleId])[$scheduleId] ?? null;
+                if ($current !== null) {
+                    $this->assertOwn($current);
+                }
                 $this->client()->updateSchedule(new UpdateScheduleInput($input));
             } catch (\Throwable $e) {
                 throw new EventBridgeException(
@@ -209,10 +207,7 @@ final class EventBridgeScheduler implements SchedulerInterface
             $results = [];
             // The client sends them together, and waits when a result is read
             foreach ($chunk as $scheduleId) {
-                $results[$scheduleId] = $this->client()->getSchedule(new GetScheduleInput([
-                    'Name' => $scheduleId,
-                    'GroupName' => $this->groupResolver->resolve(),
-                ]));
+                $results[$scheduleId] = $this->client()->getSchedule($this->getInput($scheduleId));
             }
 
             foreach ($results as $scheduleId => $result) {
@@ -231,7 +226,8 @@ final class EventBridgeScheduler implements SchedulerInterface
     }
 
     /**
-     * Deletes many schedules, several at the same time.
+     * Deletes many schedules, several at the same time. One that sends to
+     * another queue is left alone, and an error.
      *
      * @param list<string> $scheduleIds
      *
@@ -244,16 +240,34 @@ final class EventBridgeScheduler implements SchedulerInterface
         foreach (array_chunk($scheduleIds, self::CONCURRENCY) as $chunk) {
             $results = [];
             foreach ($chunk as $scheduleId) {
-                $results[$scheduleId] = $this->client()->deleteSchedule($this->deleteInput($scheduleId));
+                $results[$scheduleId] = $this->client()->getSchedule($this->getInput($scheduleId));
             }
 
+            $deletions = [];
             foreach ($results as $scheduleId => $result) {
                 try {
                     $result->resolve();
+                    $this->assertOwn($result);
+                    $deletions[$scheduleId] = $this->client()->deleteSchedule(new DeleteScheduleInput([
+                        'Name' => (string) $scheduleId,
+                        'GroupName' => $this->groupResolver->resolve(),
+                        // Optional by its documentation, but refused without one
+                        'ClientToken' => bin2hex(random_bytes(16)),
+                    ]));
                 } catch (ResourceNotFoundException) {
                     // Already deleted — idempotent
                 } catch (\Throwable $e) {
-                    $errors[$scheduleId] = $this->deleteFailed($scheduleId, $e);
+                    $errors[$scheduleId] = $this->deleteFailed((string) $scheduleId, $e);
+                }
+            }
+
+            foreach ($deletions as $scheduleId => $deletion) {
+                try {
+                    $deletion->resolve();
+                } catch (ResourceNotFoundException) {
+                    // Deleted in the meantime
+                } catch (\Throwable $e) {
+                    $errors[$scheduleId] = $this->deleteFailed((string) $scheduleId, $e);
                 }
             }
         }
@@ -277,14 +291,21 @@ final class EventBridgeScheduler implements SchedulerInterface
             && $definition->runsLike((string) $schedule->getScheduleExpression(), $schedule->getStartDate());
     }
 
-    private function deleteInput(string $scheduleId): DeleteScheduleInput
+    private function getInput(string $scheduleId): GetScheduleInput
     {
-        return new DeleteScheduleInput([
-            'Name' => $scheduleId,
-            'GroupName' => $this->groupResolver->resolve(),
-            // Optional by its documentation, but refused without one
-            'ClientToken' => bin2hex(random_bytes(16)),
-        ]);
+        return new GetScheduleInput(['Name' => $scheduleId, 'GroupName' => $this->groupResolver->resolve()]);
+    }
+
+    /**
+     * Installations can share a group by mistake: the events of WordPress
+     * itself have the same schedule IDs in all of them.
+     */
+    private function assertOwn(GetScheduleOutput $schedule): void
+    {
+        $queue = $schedule->getTarget()?->getArn();
+        if ($queue !== null && $queue !== $this->targetArn) {
+            throw new EventBridgeException(sprintf('It sends to another queue, "%s". Use a schedule group of its own for each installation.', $queue));
+        }
     }
 
     private function deleteFailed(string $scheduleId, \Throwable $e): EventBridgeException

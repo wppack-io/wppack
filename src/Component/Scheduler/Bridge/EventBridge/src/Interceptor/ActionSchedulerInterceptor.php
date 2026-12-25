@@ -15,6 +15,7 @@ namespace WPPack\Component\Scheduler\Bridge\EventBridge\Interceptor;
 
 use Psr\Log\LoggerInterface;
 use WPPack\Component\Scheduler\Bridge\EventBridge\ActionSchedulerRuns;
+use WPPack\Component\Scheduler\Bridge\EventBridge\BulkRemoval;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Collector\ActionSchedulerCollector;
 use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
 use WPPack\Component\Scheduler\Bridge\EventBridge\ScheduleIdGenerator;
@@ -171,9 +172,7 @@ final class ActionSchedulerInterceptor
      */
     public function onBulkCanceledActions(array $actionIds): void
     {
-        foreach ($actionIds as $actionId) {
-            $this->deleteSchedule((int) $actionId);
-        }
+        $this->deleteSchedules(array_values(array_map('intval', $actionIds)));
     }
 
     /**
@@ -208,33 +207,35 @@ final class ActionSchedulerInterceptor
         return $seconds < 0 ? $seconds : max($seconds, self::MAX_RUN_TIME);
     }
 
-    /**
-     * The action must still be in the store: the schedule ID is made of its details.
-     */
     private function deleteSchedule(int $actionId): void
+    {
+        $this->deleteSchedules([$actionId]);
+    }
+
+    /**
+     * The actions must still be in the store: a schedule ID is made of the
+     * details of its action.
+     *
+     * @param list<int> $actionIds
+     */
+    private function deleteSchedules(array $actionIds): void
     {
         if (!class_exists(\ActionScheduler::class)) {
             return;
         }
 
         // @codeCoverageIgnoreStart
-        $action = \ActionScheduler::store()->fetch_action($actionId);
-
-        if (!$action instanceof \ActionScheduler_Action) {
-            return;
+        $scheduleIds = [];
+        foreach ($actionIds as $actionId) {
+            $action = \ActionScheduler::store()->fetch_action((string) $actionId);
+            if ($action instanceof \ActionScheduler_Action) {
+                $scheduleIds[$actionId] = $this->idGenerator->forActionScheduler($action->get_hook(), $action->get_args(), $actionId);
+            }
         }
 
-        $scheduleId = $this->idGenerator->forActionScheduler(
-            $action->get_hook(),
-            $action->get_args(),
-            $actionId,
-        );
-
-        try {
-            $this->scheduler->unschedule($scheduleId);
-        } catch (\Throwable $e) {
+        foreach ((new BulkRemoval($this->scheduler))->remove(array_values($scheduleIds)) as $scheduleId => $e) {
             $this->logger?->error('Failed to delete EventBridge schedule for Action Scheduler action #{actionId}: {error}', [
-                'actionId' => $actionId,
+                'actionId' => array_search($scheduleId, $scheduleIds, true),
                 'error' => $e->getMessage(),
                 'exception' => $e,
             ]);

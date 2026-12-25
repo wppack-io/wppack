@@ -30,6 +30,8 @@ $interceptor->register();
 Register the events that already exist with `ScheduleSynchronizer`.
 
 ```php
+use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
+use WPPack\Component\Scheduler\Bridge\EventBridge\SqsPayloadFactory;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Synchronization\ScheduleSynchronizer;
 
 $synchronizer = new ScheduleSynchronizer(
@@ -37,13 +39,16 @@ $synchronizer = new ScheduleSynchronizer(
     scheduleFactory: new EventBridgeScheduleFactory(),
     payloadFactory: new SqsPayloadFactory(),
     logger: $logger,
-    wpCron: true,           // true if you replaced WP-Cron
-    actionScheduler: false, // true if you replaced Action Scheduler
+    wpCron: true,           // WP-Cron is replaced; false deletes its schedules
+    actionScheduler: false, // Action Scheduler is not replaced; false deletes its schedules
 );
 $result = $synchronizer->synchronize(); // $result->created, updated, deleted, unchanged, failed
 ```
 
-You can run it any number of times: it only changes what differs ([how](operations.md#synchronizing)).
+> [!IMPORTANT]
+> Set `wpCron` and `actionScheduler` to `true` for what you have replaced, and only for that. `false` **deletes all schedules** of that kind, and `true` without the interceptor makes both WordPress and EventBridge run the events.
+
+Run it from a WP-CLI command or on a schedule, not on every request. You can run it any number of times: it only changes what differs ([how](operations.md#synchronizing)).
 
 On Lambda, register `WpCronMessageHandler` ([example](README.md#3-process-messages-on-lambda)). It uses `scheduler` to delete the schedules of recurring events that were cancelled.
 

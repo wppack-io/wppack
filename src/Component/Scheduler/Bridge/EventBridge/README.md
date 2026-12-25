@@ -39,6 +39,12 @@ Calling `$scheduler->schedule($scheduleId, $message)` creates or updates a sched
 ScheduledMessage → EventBridge Scheduler → SQS → Lambda (wppack/messenger)
 ```
 
+### Replacing WP-Cron and Action Scheduler
+
+`Interceptor\WpCronInterceptor` and `Interceptor\ActionSchedulerInterceptor` register the events of WordPress and its plugins with EventBridge, and `Handler\WpCronMessageHandler` and `Handler\ActionSchedulerMessageHandler` run them on Lambda, once each. `Synchronization\ScheduleSynchronizer` makes the schedules match the events and can run any number of times.
+
+The plugin [`wppack/eventbridge-scheduler-plugin`](../../../../Plugin/EventBridgeSchedulerPlugin/) sets all of this up without code.
+
 ### Multisite Support
 
 The bridge resolves schedule groups per site using `ScheduleGroupResolverInterface`, keeping schedules isolated across a multisite network. The groups are created with their first schedule. The payload names the site (`MultisiteStamp`), and the consumer loads WordPress as that site, with the plugins active there.

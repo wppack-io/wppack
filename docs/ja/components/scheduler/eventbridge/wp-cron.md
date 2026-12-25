@@ -30,6 +30,8 @@ $interceptor->register();
 既存の予定は、`ScheduleSynchronizer` で EventBridge に登録します。
 
 ```php
+use WPPack\Component\Scheduler\Bridge\EventBridge\EventBridgeScheduleFactory;
+use WPPack\Component\Scheduler\Bridge\EventBridge\SqsPayloadFactory;
 use WPPack\Component\Scheduler\Bridge\EventBridge\Synchronization\ScheduleSynchronizer;
 
 $synchronizer = new ScheduleSynchronizer(
@@ -37,13 +39,16 @@ $synchronizer = new ScheduleSynchronizer(
     scheduleFactory: new EventBridgeScheduleFactory(),
     payloadFactory: new SqsPayloadFactory(),
     logger: $logger,
-    wpCron: true,           // WP-Cron を置き換えた場合は true
-    actionScheduler: false, // Action Scheduler を置き換えた場合は true
+    wpCron: true,           // WP-Cron を置き換えている。false の場合はスケジュールを削除する
+    actionScheduler: false, // Action Scheduler を置き換えていない。false の場合はスケジュールを削除する
 );
 $result = $synchronizer->synchronize(); // $result->created, updated, deleted, unchanged, failed
 ```
 
-差分だけを反映するため、何度実行しても構いません（[仕組み](operations.md#同期)）。
+> [!IMPORTANT]
+> `wpCron` と `actionScheduler` は、置き換えたものだけを `true` にしてください。`false` を指定した種類の**スケジュールはすべて削除されます**。置き換えていないものを `true` にすると、WordPress と EventBridge の両方が実行します。
+
+リクエストごとではなく、WP-CLI コマンドや定期実行で実行してください。差分だけを反映するため、何度実行しても構いません（[仕組み](operations.md#同期)）。
 
 Lambda には `WpCronMessageHandler` を登録します（[例](README.md#3-lambda-でメッセージを処理する)）。`scheduler` は、取り消された繰り返しの予定のスケジュールを削除するために使用します。
 

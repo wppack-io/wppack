@@ -21,7 +21,7 @@ use WPPack\Component\Scheduler\Bridge\EventBridge\CronArrayHelper;
 final class WpCronCollector
 {
     /**
-     * @return list<array{hook: string, args: array<mixed>, schedule: string|false, interval: int, timestamp: int, failed: bool}>
+     * @return list<array{hook: string, args: mixed, schedule: string|false, interval: int, timestamp: int, failed: bool}>
      */
     public function collect(): array
     {

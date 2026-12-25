@@ -58,6 +58,21 @@ final class MultisiteScheduleGroupResolverTest extends TestCase
     }
 
     #[Test]
+    public function mainSiteOfAnotherNetworkReturnsSuffixedGroup(): void
+    {
+        if (!is_multisite()) {
+            self::markTestSkipped('Only a multisite has networks.');
+        }
+
+        add_filter('get_main_network_id', $other = static fn(): int => 99);
+        try {
+            self::assertSame('wppack_' . get_main_site_id(), $this->resolver->resolve(get_main_site_id()));
+        } finally {
+            remove_filter('get_main_network_id', $other);
+        }
+    }
+
+    #[Test]
     public function largeSubSiteIdReturnsSuffixedGroup(): void
     {
         self::assertSame('wppack_999', $this->resolver->resolve(999));

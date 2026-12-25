@@ -36,13 +36,15 @@ Failed to create EventBridge schedule for WP-Cron event "my_hook": ...
 
 The event itself is still in the WordPress database. Fix the cause, then register it again.
 
+With the EventBridgeSchedulerPlugin, run `wp wppack scheduler sync`. Without it:
+
 ```php
 $synchronizer->synchronize();
 ```
 
 | | Registered again automatically? |
 |---|---|
-| WP-Cron | No. Call `synchronize()` |
+| WP-Cron | With the [EventBridgeSchedulerPlugin](../../../plugins/eventbridge-scheduler-plugin.md), every hour. Otherwise no: call `synchronize()` |
 | Action Scheduler | Yes: actions that have not run 15 minutes after their time, 25 at a time |
 
 For Action Scheduler this happens on the WP-Cron event `action_scheduler_run_queue`, every minute. If you [replaced WP-Cron too](wp-cron.md) and that event is not registered either, call `synchronize()`.
@@ -54,14 +56,16 @@ For Action Scheduler this happens on the WP-Cron event `action_scheduler_run_que
 | State | Status | What `synchronize()` does |
 |---|---|---|
 | The schedule is right | `registered` | Nothing |
-| An event has no schedule | `missing` | Creates it |
-| The time, message, queue or role differs, or the schedule is disabled | `outdated` | Updates it |
+| An event has no schedule in this queue | `missing` | Creates it |
+| The time, message or role differs, or the schedule is disabled | `outdated` | Updates it |
 | A schedule has no event any more | `leftover` | Deletes it |
 | A one-time event of WP-Cron ended with an exception | `failed` | Nothing. It runs again when SQS retries, when you send it back from the dead-letter queue, or with `wp cron event run` |
-| EventBridge cannot express the times | `unsupported` | Nothing |
+| EventBridge cannot express the times, or the arguments of the event are not an array or cannot be stored as JSON | `unsupported` | Nothing |
 
 - A recurring schedule is not started anew. As long as its next run is at the time in WordPress, it is left as it is.
-- Schedules of your own messages, and schedules that send to another queue, are not touched.
+- Schedules of your own messages are not touched.
+- A schedule that sends to another queue belongs to another installation. It is neither overwritten nor deleted; if an event here needs the same name, that is an error in the log. Use a schedule group of its own for each installation.
+- A failed event is removed after 14 days.
 - If the schedules or the events cannot be read, nothing is changed.
 - A one-time event that is due has no schedule while its message waits in SQS. Synchronizing then sends a second message, but the event still [runs once](#preventing-duplicate-runs).
 

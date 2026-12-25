@@ -323,7 +323,8 @@ final class WpCronInterceptorTest extends TestCase
         $result = $this->interceptor->onPreClearScheduledHook(null, 'my_hook', $args);
 
         self::assertSame(2, $result);
-        self::assertCount(2, $this->scheduler->unscheduleCalls);
+        // They share a schedule
+        self::assertCount(1, $this->scheduler->unscheduleCalls);
     }
 
     #[Test]
@@ -547,8 +548,8 @@ final class WpCronInterceptorTest extends TestCase
         $key = md5(serialize($args));
 
         $crons = _get_cron_array();
-        $crons[$ts1]['clear_hook'][$key] = ['schedule' => 'hourly', 'args' => $args, 'interval' => 3600];
-        $crons[$ts2]['clear_hook'][$key] = ['schedule' => 'hourly', 'args' => $args, 'interval' => 3600];
+        $crons[$ts1]['clear_hook'][$key] = ['schedule' => false, 'args' => $args];
+        $crons[$ts2]['clear_hook'][$key] = ['schedule' => false, 'args' => $args];
         _set_cron_array($crons);
 
         $result = $interceptor->onPreClearScheduledHook(null, 'clear_hook', $args);
