@@ -36,7 +36,8 @@ SQLite に固有の変換と制限を説明します。関数と文の一覧は�
 
 `UnsupportedFeatureException` がスローされます。
 
-- 全文検索（`MATCH ... AGAINST`）と空間関数
+- 全文検索（`MATCH ... AGAINST`）
+- 点（`POINT`）以外の空間関数
 - 複数のテーブルを同時に更新する `UPDATE`
 - `WITH ROLLUP`。ただし、`GROUP BY` の式が 1 つで、`HAVING`、`ORDER BY`、`LIMIT` がない場合は変換されます。
 
@@ -44,9 +45,8 @@ SQLite に固有の変換と制限を説明します。関数と文の一覧は�
 
 変換されずに実行され、エラーになります。
 
-- `JSON_UNQUOTE()`、`EXTRACT(unit FROM d)`、`UUID()`、`CRC32()`、`TO_DAYS()`、`REGEXP_REPLACE()`、`SLEEP()`
-- `LOCK IN SHARE MODE`、`CREATE TABLE ... LIKE`
-- `CREATE INDEX` のプレフィックス長（`a(10)`）、`DROP INDEX i ON t`。インデックスの操作には `ALTER TABLE ... ADD INDEX` と `DROP INDEX` を使用してください。
+- `JSON_UNQUOTE()`、`EXTRACT(unit FROM d)`、`UUID()`、`TO_DAYS()`、`REPEAT()`、`CONV()`、`ASCII()`、`SLEEP()`
+- `LOCK IN SHARE MODE`、`XOR`
 - `SELECT` の列での `COLLATE` と別名の併用（`SELECT a COLLATE utf8mb4_bin AS x`）
 
 ### 結果が MySQL と異なるもの
@@ -55,11 +55,10 @@ SQLite に固有の変換と制限を説明します。関数と文の一覧は�
 |---|---|
 | 文字列の `=` と `ORDER BY` | 大文字と小文字を区別しないのは ASCII の英字のみ |
 | `NOW()` などの現在時刻 | UTC |
-| `RAND()` | 0〜1 の小数ではなく、64 ビットの整数 |
-| `STR_TO_DATE()` | 書式は使用されない。ISO 形式以外の日付は `NULL` |
-| `TIMEDIFF()` | SQLite の同名の関数が実行され、MySQL と異なる書式で返される |
+| `RAND(n)` | 0〜1 の小数。同じ `n` からは同じ値が得られるが、MySQL の値とは異なる |
 | `JSON_EXTRACT()` | 文字列が引用符なしで返される |
-| `CREATE TEMPORARY TABLE` | 通常のテーブルが作成され、接続の終了後も残る |
+| `CREATE TEMPORARY TABLE` | 通常のテーブルが作成され、接続の終了後も残る（`CREATE TEMPORARY TABLE ... SELECT` は一時テーブルになる） |
+| 生成カラム | 通常のカラムが作成され、値は `NULL` になる |
 | `Connection` で渡した数値と、文字列の列の比較 | 文字列として比較される。`$wpdb->prepare()` の `%d` は数値として比較される |
 
 数値として比較するために型を変換した列では、インデックスは使用されません。
@@ -89,6 +88,11 @@ PHP で実装し、SQLite に登録される関数です。`_WPPACK_` で始ま�
 | `TO_BASE64(str)` | 1 | Base64 エンコード |
 | `INET_ATON(ip)` | 1 | IP アドレス → 整数 |
 | `INET_NTOA(num)` | 1 | 整数 → IP アドレス |
+| `REGEXP_REPLACE` / `REGEXP_SUBSTR` / `REGEXP_INSTR` / `REGEXP_LIKE` | 2〜6 | 正規表現による置換と検索。引数は MySQL 8 と同じ |
+| `REVERSE(s)` | 1 | 文字列を逆順にする |
+| `CRC32(s)` | 1 | MySQL と同じ値 |
+| `STR_TO_DATE(s, fmt)` | 2 | MySQL の書式で日付と時刻を読み取る |
+| `ST_GeomFromText(s)` / `ST_PointFromText(s)` / `ST_AsText(p)` / `ST_X(p)` / `ST_Y(p)` | 1 | 点の作成と読み取り。点は `POINT(x y)` という文字列で保存する。`ST_` のない名前にも対応 |
 | `GET_LOCK(name, timeout)` | 2 | `_wppack_locks` テーブルで名前付きロック（再入可能） |
 | `RELEASE_LOCK(name)` | 1 | `_wppack_locks` テーブルからロック解放 |
 | `IS_FREE_LOCK(name)` | 1 | `_wppack_locks` テーブルでロック空きチェック |
@@ -98,6 +102,7 @@ PHP で実装し、SQLite に登録される関数です。`_WPPACK_` で始ま�
 | `CONVERT_TZ(d, from, to)` | 3 | `+09:00` などのオフセットと IANA 名のタイムゾーン変換 |
 | `TIMESTAMPDIFF(unit, a, b)` | 3 | MySQL と同じ単位の差（月は日と時刻を見て丸める） |
 | `DATEDIFF(a, b)` | 2 | 日の差 |
+| `_WPPACK_TIMEDIFF(a, b)` | 2 | `TIMEDIFF()`。時刻の差を `26:30:05` の形式で返す |
 | `WEEK(d [, mode])` / `YEARWEEK(d [, mode])` | 1〜2 | MySQL の週のモード 0〜7 |
 | `DATE_FORMAT(d, fmt)` | 2 | MySQL の書式 |
 | `SUBSTRING_INDEX(s, d, n)` | 3 | 負の `n` にも対応 |
@@ -111,3 +116,9 @@ PHP で実装し、SQLite に登録される関数です。`_WPPACK_` で始ま�
 | `_WPPACK_DATETIME(v [, 'date'\|'time'])` | 1〜2 | `CAST(... AS DATETIME)` と日時の比較の変換先。日時でない値は `NULL` |
 | `_WPPACK_DATE_ADD(d, n, unit, sign, keepsDate)` | 5 | `DATE_ADD` / `DATE_SUB` / `+ INTERVAL` の変換先 |
 | `_WPPACK_INSERT(s, pos, len, t)` | 4 | MySQL の文字列関数 `INSERT()` |
+| `_WPPACK_NUMBER(v, isInteger)` | 2 | 文字列の先頭にある数値を取り出す |
+| `_WPPACK_TRIM(x, s, side)` | 3 | `TRIM(LEADING / TRAILING / BOTH x FROM s)` の変換先 |
+| `_WPPACK_RAND(n)` | 1 | `RAND(n)` の変換先 |
+| `_WPPACK_SET_VARIABLE(name, v)` / `_WPPACK_VARIABLE(name)` | 2 / 1 | ユーザー変数（`@x`）の代入と参照。値は接続ごとに保持される |
+| `_WPPACK_NEXT_ID(table, create)` | 2 | 主キー以外の列の `AUTO_INCREMENT` の値を作る |
+| `_WPPACK_CONSTRAINTS(create)` | 1 | `information_schema` の制約の一覧を作る |

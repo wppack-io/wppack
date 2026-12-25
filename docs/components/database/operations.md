@@ -6,18 +6,12 @@ This page describes logging, read replicas and reconnection with the [`db.php` d
 
 ## Settings
 
-Constants, defined in `wp-config.php`. They cannot be set as environment variables.
+Environment variables, or constants of the same name in `wp-config.php`. A constant takes precedence.
 
-| Constant | Default | Description |
+| Setting | Default | Description |
 |---|---|---|
 | `DATABASE_DSN` | From the `DB_*` constants | The connection |
 | `DATABASE_READER_DSN` | None | The connection for reading |
-| `DATABASE_DRIVER_ENABLED` | `true` | `false` disables the drop-in |
-
-Environment variables:
-
-| Variable | Default | Description |
-|---|---|---|
 | `WPPACK_DB_SLOW_QUERY_MS` | None | The time in milliseconds from which a query is recorded as slow |
 | `WPPACK_DB_QUERIES_MAX` | `10000` | The maximum number of queries recorded with `SAVEQUERIES`. `0` means no limit |
 | `WPPACK_DB_LOG_VALUES` | `0` | `1` writes values to the log. **Do not use it in production** |

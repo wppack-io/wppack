@@ -21,9 +21,9 @@ These run without translation and fail.
 
 - Comparisons of a date or datetime column with a number (`post_date > 20231231`)
 - `LOCK IN SHARE MODE`
-- `TIMEDIFF()` and `SHA1()`, except for `SHA1()` in the lock name of `GET_LOCK()` and the like
+- `SHA1()`, except in the lock name of `GET_LOCK()` and the like
 - User variables (`@a := 1`) for anything other than numbering rows and walking a tree
-- Saving a value that does not fit the type of the column. MySQL converts the value.
+- Saving something that is no valid date to a date or datetime column. MySQL converts the value.
 - `JSON_SET()` on a value that is not JSON. MySQL leaves the value unchanged.
 
 ### Results that differ from MySQL
@@ -31,7 +31,7 @@ These run without translation and fail.
 | Item | Result on PostgreSQL |
 |---|---|
 | `=`, `IN`, `ORDER BY`, `GROUP BY` and unique keys | Case-sensitive. `LIKE` and `REGEXP` are not |
-| Position of `NULL` when sorting | Last in ascending order (first on MySQL) |
+| Position of `NULL` when sorting in a subquery or `UNION` | Last in ascending order (first on MySQL) |
 | `b` in `UPDATE t SET a = a + 1, b = a` | The old `a` (the new one on MySQL) |
 | Row count of an `UPDATE` | Includes rows whose values did not change |
 | Row count of rows updated by `REPLACE` and `ON DUPLICATE KEY UPDATE` | 1 each (2 on MySQL) |
@@ -45,7 +45,7 @@ These run without translation and fail.
 | A number passed through `Connection`, compared with a string column | Compared as a string. `%d` of `$wpdb->prepare()` is compared as a number |
 | Names of indexes copied by `CREATE TABLE ... LIKE` | Chosen by PostgreSQL |
 
-`JSON_VALID()` needs PostgreSQL 16 or later. `JSON_VALID()`, `LAST_INSERT_ID(expr)` and `PROCESSLIST` have not been verified on Aurora DSQL itself.
+`JSON_VALID()` needs PostgreSQL 16 or later.
 
 ## How values are stored
 
@@ -184,7 +184,7 @@ These patterns work on MySQL but not on PostgreSQL, and are translated.
 | `JSON_REMOVE(doc, '$[0]', '$.a')` | `(doc::jsonb #- '{0}' #- '{a}')::text` | Hummingbird |
 | `FROM ((SELECT ...) AS a, (SELECT ...) AS b)` | The parentheses are removed | Hummingbird |
 | `... LEFT JOIN ... FOR UPDATE` | `FOR UPDATE OF` the first table. Rows that may be missing from the LEFT JOIN are not locked | Featured Image from URL |
-| `information_schema.PROCESSLIST`, `SHOW PROCESSLIST` | The connections to this database in `pg_stat_activity` | Backup Migration |
+| `information_schema.PROCESSLIST`, `SHOW PROCESSLIST` | The connections to this database in `pg_stat_activity`. On Aurora DSQL, this connection only | Backup Migration |
 | `VALUES (NULLIF(?, ''))` (date and time or number columns) | Cast to the type of the column | Easy MCP AI |
 | `UPDATE t SET t.pos = (@n := @n + 1) ... ORDER BY FIELD(ID, ...)` after `SELECT @n := 0` | Returns only the value; `ROW_NUMBER()`. The order of the placeholders is kept | Enhanced Media Library |
 | Comparison of `p.id` (the column is `ID`) with `meta_value` | The column type is looked up without regard to case | Featured Image from URL |

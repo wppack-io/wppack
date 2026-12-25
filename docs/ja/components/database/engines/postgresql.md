@@ -42,6 +42,6 @@ define('DATABASE_DSN', 'pgsql://user:pass@host/mydb?search_path=tenant_42,public
 | ゼロ日付（`0000-00-00`） | `0001-01-01` として保存し、取得時に元の値に戻す |
 | 文字列に含まれる NUL バイト | 別の文字に置き換えて保存し、取得時に元の値に戻す（[詳細](../translation/postgresql.md#値の保存形式)） |
 | 全文検索（`MATCH ... AGAINST`） | 非対応。`UnsupportedFeatureException` がスローされる |
-| 空間関数（`ST_*` など） | 変換せずに実行する。PostGIS が必要 |
+| 空間関数（`ST_*` など） | 点（`POINT`）は文字列として保存して対応する。それ以外は変換せずに実行するため、PostGIS が必要 |
 
 そのほかの違いと、変換できない SQL は、[PostgreSQL での変換](../translation/postgresql.md#制限事項)を参照してください。

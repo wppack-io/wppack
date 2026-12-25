@@ -21,9 +21,9 @@ PostgreSQL に固有の変換と制限を説明します。Aurora PostgreSQL（D
 
 - 日付・日時の列と数値の比較（`post_date > 20231231`）
 - `LOCK IN SHARE MODE`
-- `TIMEDIFF()`、`SHA1()`（`GET_LOCK()` などのロック名に使用する `SHA1()` を除く）
+- `SHA1()`（`GET_LOCK()` などのロック名に使用する `SHA1()` を除く）
 - 行番号の採番と階層の探索以外の目的で使用するユーザー変数（`@a := 1`）
-- 列の型に合わない値の保存。MySQL は値を変換して保存します。
+- 日付として正しくない値の、日時の列への保存。MySQL は値を変換して保存します。
 - JSON ではない値に対する `JSON_SET()`。MySQL は値を変更しません。
 
 ### 結果が MySQL と異なるもの
@@ -31,7 +31,7 @@ PostgreSQL に固有の変換と制限を説明します。Aurora PostgreSQL（D
 | 対象 | PostgreSQL での結果 |
 |---|---|
 | `=`、`IN`、`ORDER BY`、`GROUP BY`、ユニークキー | 大文字と小文字を区別する。`LIKE` と `REGEXP` は区別しない |
-| `NULL` の並び順 | 昇順では最後になる（MySQL では最初） |
+| サブクエリと `UNION` での `NULL` の並び順 | 昇順では最後になる（MySQL では最初） |
 | `UPDATE t SET a = a + 1, b = a` の `b` | 更新前の `a` になる（MySQL では更新後） |
 | `UPDATE` の件数 | 値が変わらなかった行も含む |
 | `REPLACE` と `ON DUPLICATE KEY UPDATE` で更新した行の件数 | 1 と数える（MySQL では 2） |
@@ -45,7 +45,7 @@ PostgreSQL に固有の変換と制限を説明します。Aurora PostgreSQL（D
 | `Connection` で渡した数値と、文字列の列の比較 | 文字列として比較される。`$wpdb->prepare()` の `%d` は数値として比較される |
 | `CREATE TABLE ... LIKE` で複製したインデックスの名前 | PostgreSQL が決定する |
 
-`JSON_VALID()` には PostgreSQL 16 以降が必要です。`JSON_VALID()`、`LAST_INSERT_ID(expr)`、`PROCESSLIST` は、Aurora DSQL の実環境では未確認です。
+`JSON_VALID()` には PostgreSQL 16 以降が必要です。
 
 ## 値の保存形式
 
@@ -184,7 +184,7 @@ MySQL では動作し、PostgreSQL では動作しない書き方のうち、次
 | `JSON_REMOVE(doc, '$[0]', '$.a')` | `(doc::jsonb #- '{0}' #- '{a}')::text` | Hummingbird |
 | `FROM ((SELECT ...) AS a, (SELECT ...) AS b)` | 括弧を除去する | Hummingbird |
 | `... LEFT JOIN ... FOR UPDATE` | `FOR UPDATE OF` 最初のテーブル。LEFT JOIN で欠けうる行はロックしない | Featured Image from URL |
-| `information_schema.PROCESSLIST`、`SHOW PROCESSLIST` | `pg_stat_activity` のこのデータベースへの接続 | Backup Migration |
+| `information_schema.PROCESSLIST`、`SHOW PROCESSLIST` | `pg_stat_activity` のこのデータベースへの接続。Aurora DSQL では、この接続のみ | Backup Migration |
 | `VALUES (NULLIF(?, ''))`（日時や数値のカラム） | カラムの型に変換する | Easy MCP AI |
 | `SELECT @n := 0` のあとの `UPDATE t SET t.pos = (@n := @n + 1) ... ORDER BY FIELD(ID, ...)` | 値のみを返す。`ROW_NUMBER()`。プレースホルダの順序は保つ | Enhanced Media Library |
 | `p.id`（カラムは `ID`）と `meta_value` の比較 | 大文字と小文字を区別せずにカラムの型を探す | Featured Image from URL |

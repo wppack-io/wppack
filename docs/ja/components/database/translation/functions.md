@@ -14,7 +14,7 @@ MySQL の関数が、SQLite と PostgreSQL でどのように変換されるか�
 | `CURDATE()` | `date('now')` | `CURRENT_DATE` |
 | `CURTIME()` | `time('now')` | `DATE_TRUNC('second', LOCALTIMESTAMP)::time(0)` |
 | `UNIX_TIMESTAMP([d])` | `strftime('%s','now')`。引数があれば `CAST(strftime('%s', d) AS INTEGER)` | `FLOOR(EXTRACT(EPOCH FROM NOW()))::bigint`。引数があれば `NOW()` の代わりに `d::timestamptz` |
-| `UTC_TIMESTAMP()` | `datetime('now')` | `DATE_TRUNC('second', NOW() AT TIME ZONE 'UTC')` |
+| `UTC_TIMESTAMP` / `UTC_TIMESTAMP()` | `datetime('now')` | `DATE_TRUNC('second', NOW() AT TIME ZONE 'UTC')` |
 | `UTC_DATE()` | `date('now')` | `(NOW() AT TIME ZONE 'UTC')::date` |
 | `UTC_TIME()` | `time('now')` | `DATE_TRUNC('second', NOW() AT TIME ZONE 'UTC')::time(0)` |
 | `FROM_UNIXTIME(t [, fmt])` | `datetime(CAST(t AS NUMERIC), 'unixepoch')`。書式があれば `DATE_FORMAT` の UDF | `TO_TIMESTAMP(t)::timestamp`。書式があれば `TO_CHAR` |
@@ -23,7 +23,7 @@ MySQL の関数が、SQLite と PostgreSQL でどのように変換されるか�
 | `DATE_FORMAT(d, fmt)` | UDF（MySQL の全書式） | `TO_CHAR(d, fmt)` |
 | `DATEDIFF(d1, d2)` | UDF（日の差の整数） | `d1::date - d2::date` |
 | `LOCALTIME()` / `LOCALTIMESTAMP()` | `datetime('now')`（括弧なしも同じ） | `NOW()` と同じ。括弧なしの `LOCALTIME` は変換しないので、PostgreSQL では時刻だけになる |
-| `STR_TO_DATE(s, fmt)` | `date(s)` / `datetime(s)`（書式は使用しない。`2024-01-31` のような ISO の形以外は `NULL`） | `to_date(s, fmt)` / `to_timestamp(s, fmt)::timestamp` |
+| `STR_TO_DATE(s, fmt)` | UDF | `to_date(s, fmt)` / `to_timestamp(s, fmt)::timestamp` |
 | `DAYNAME(d)` | `CASE CAST(strftime('%w', d) AS INTEGER) ... END` | `TO_CHAR(d, 'FMDay')` |
 | `MONTHNAME(d)` | `CASE CAST(strftime('%m', d) AS INTEGER) ... END` | `TO_CHAR(d, 'FMMonth')` |
 | `QUARTER(d)` | `(CAST(strftime('%m', d) AS INTEGER) - 1) / 3 + 1` | `EXTRACT(QUARTER FROM d)` |
@@ -34,6 +34,7 @@ MySQL の関数が、SQLite と PostgreSQL でどのように変換されるか�
 | `TIME_TO_SEC(t)` | substring 分解 | `EXTRACT(EPOCH FROM t::interval)::int` |
 | `SEC_TO_TIME(n)` | `printf('%02d:%02d:%02d', ...)` | `to_char(n * interval '1 second', 'HH24:MI:SS')` |
 | `TIMESTAMPDIFF(unit, a, b)` | UDF | `EXTRACT(EPOCH ...)` か `AGE()` の計算式 |
+| `TIMEDIFF(a, b)` | UDF | `TO_CHAR(ABS(EXTRACT(EPOCH FROM a - b)) * INTERVAL '1 second', 'HH24:MI:SS')`。負の差には `-` を付ける |
 | `CONVERT_TZ(d, from, to)` | UDF | `d::timestamp AT TIME ZONE from AT TIME ZONE to` |
 | `MONTH(d)` | `CAST(strftime('%m', d) AS INTEGER)` | `EXTRACT(MONTH FROM d)` |
 | `YEAR(d)` | `CAST(strftime('%Y', d) AS INTEGER)` | `EXTRACT(YEAR FROM d)` |
@@ -85,7 +86,7 @@ MySQL の関数が、SQLite と PostgreSQL でどのように変換されるか�
 
 | MySQL | SQLite | PostgreSQL |
 |---|---|---|
-| `RAND()` | `random()`（0〜1 の小数ではなく 64 ビットの整数。`ORDER BY RAND()` には使用できる） | `random()` |
+| `RAND()` | `0.5 + random() / 18446744073709551616.0`。`RAND(n)` は UDF | `random()` |
 | `LOG(x)` / `LOG(b, x)` | UDF の `LOG(x)` / `LOG(x) / LOG(b)` | `LN(x)` / `LOG(b::numeric, x::numeric)` |
 
 ## 集計
@@ -141,7 +142,8 @@ MySQL の関数が、SQLite と PostgreSQL でどのように変換されるか�
 | MySQL | SQLite | PostgreSQL |
 |---|---|---|
 | `FULLTEXT MATCH AGAINST` | **UnsupportedFeatureException** | **UnsupportedFeatureException** |
-| `ST_*` / `GeomFromText` 等 | **UnsupportedFeatureException** | pass-through (PostGIS が前提) |
+| `ST_GeomFromText(s)` / `ST_AsText(p)` / `ST_X(p)` / `ST_Y(p)`（点） | UDF。点は `POINT(x y)` という文字列で保存する | 同じ。PostGIS の `geometry` 型の列があるテーブルでは変換しない |
+| そのほかの `ST_*` | **UnsupportedFeatureException** | pass-through (PostGIS が前提) |
 
 ### 名前付きロックの動作
 
@@ -154,7 +156,7 @@ MySQL の関数が、SQLite と PostgreSQL でどのように変換されるか�
 
 - SQLite では、ロックを `_wppack_locks` テーブルで管理します。
 - PostgreSQL では、アドバイザリロックを使用します。ロックの有効範囲はセッションです。`GET_LOCK()` の待機時間は無視され、1 回のみ取得を試みます。
-- Aurora DSQL では使用できません。
+- Aurora DSQL では、ロックを `_wppack_locks` テーブルで管理します。テーブルは、最初にロックを取得するときに作成されます。`GET_LOCK()` は 1 回のみ取得を試みます。ロックは、接続を閉じたとき、または PHP の終了時に解放されます。強制終了されたプロセスのロックは、60 分で失効します。
 
 ## `LOG()` の違い
 

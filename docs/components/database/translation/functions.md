@@ -14,7 +14,7 @@ This page lists how MySQL functions are translated for SQLite and PostgreSQL. On
 | `CURDATE()` | `date('now')` | `CURRENT_DATE` |
 | `CURTIME()` | `time('now')` | `DATE_TRUNC('second', LOCALTIMESTAMP)::time(0)` |
 | `UNIX_TIMESTAMP([d])` | `strftime('%s','now')`. With an argument: `CAST(strftime('%s', d) AS INTEGER)` | `FLOOR(EXTRACT(EPOCH FROM NOW()))::bigint`. With an argument: `d::timestamptz` in place of `NOW()` |
-| `UTC_TIMESTAMP()` | `datetime('now')` | `DATE_TRUNC('second', NOW() AT TIME ZONE 'UTC')` |
+| `UTC_TIMESTAMP` / `UTC_TIMESTAMP()` | `datetime('now')` | `DATE_TRUNC('second', NOW() AT TIME ZONE 'UTC')` |
 | `UTC_DATE()` | `date('now')` | `(NOW() AT TIME ZONE 'UTC')::date` |
 | `UTC_TIME()` | `time('now')` | `DATE_TRUNC('second', NOW() AT TIME ZONE 'UTC')::time(0)` |
 | `FROM_UNIXTIME(t [, fmt])` | `datetime(CAST(t AS NUMERIC), 'unixepoch')`. With a format: the `DATE_FORMAT` UDF | `TO_TIMESTAMP(t)::timestamp`. With a format: `TO_CHAR` |
@@ -23,7 +23,7 @@ This page lists how MySQL functions are translated for SQLite and PostgreSQL. On
 | `DATE_FORMAT(d, fmt)` | UDF (all MySQL formats) | `TO_CHAR(d, fmt)` |
 | `DATEDIFF(d1, d2)` | UDF (difference in days, an integer) | `d1::date - d2::date` |
 | `LOCALTIME()` / `LOCALTIMESTAMP()` | `datetime('now')` (same without parentheses) | Same as `NOW()`. `LOCALTIME` without parentheses is not translated, so PostgreSQL returns only the time |
-| `STR_TO_DATE(s, fmt)` | `date(s)` / `datetime(s)` (the format is not used; anything not in ISO form such as `2024-01-31` gives `NULL`) | `to_date(s, fmt)` / `to_timestamp(s, fmt)::timestamp` |
+| `STR_TO_DATE(s, fmt)` | UDF | `to_date(s, fmt)` / `to_timestamp(s, fmt)::timestamp` |
 | `DAYNAME(d)` | `CASE CAST(strftime('%w', d) AS INTEGER) ... END` | `TO_CHAR(d, 'FMDay')` |
 | `MONTHNAME(d)` | `CASE CAST(strftime('%m', d) AS INTEGER) ... END` | `TO_CHAR(d, 'FMMonth')` |
 | `QUARTER(d)` | `(CAST(strftime('%m', d) AS INTEGER) - 1) / 3 + 1` | `EXTRACT(QUARTER FROM d)` |
@@ -34,6 +34,7 @@ This page lists how MySQL functions are translated for SQLite and PostgreSQL. On
 | `TIME_TO_SEC(t)` | Split with substrings | `EXTRACT(EPOCH FROM t::interval)::int` |
 | `SEC_TO_TIME(n)` | `printf('%02d:%02d:%02d', ...)` | `to_char(n * interval '1 second', 'HH24:MI:SS')` |
 | `TIMESTAMPDIFF(unit, a, b)` | UDF | A formula with `EXTRACT(EPOCH ...)` or `AGE()` |
+| `TIMEDIFF(a, b)` | UDF | `TO_CHAR(ABS(EXTRACT(EPOCH FROM a - b)) * INTERVAL '1 second', 'HH24:MI:SS')`, with `-` before a negative difference |
 | `CONVERT_TZ(d, from, to)` | UDF | `d::timestamp AT TIME ZONE from AT TIME ZONE to` |
 | `MONTH(d)` | `CAST(strftime('%m', d) AS INTEGER)` | `EXTRACT(MONTH FROM d)` |
 | `YEAR(d)` | `CAST(strftime('%Y', d) AS INTEGER)` | `EXTRACT(YEAR FROM d)` |
@@ -85,7 +86,7 @@ This page lists how MySQL functions are translated for SQLite and PostgreSQL. On
 
 | MySQL | SQLite | PostgreSQL |
 |---|---|---|
-| `RAND()` | `random()` (a 64-bit integer, not a fraction between 0 and 1; works for `ORDER BY RAND()`) | `random()` |
+| `RAND()` | `0.5 + random() / 18446744073709551616.0`. `RAND(n)` is a UDF | `random()` |
 | `LOG(x)` / `LOG(b, x)` | UDF `LOG(x)` / `LOG(x) / LOG(b)` | `LN(x)` / `LOG(b::numeric, x::numeric)` |
 
 ## Aggregation
@@ -141,7 +142,8 @@ This page lists how MySQL functions are translated for SQLite and PostgreSQL. On
 | MySQL | SQLite | PostgreSQL |
 |---|---|---|
 | `FULLTEXT MATCH AGAINST` | **UnsupportedFeatureException** | **UnsupportedFeatureException** |
-| `ST_*` / `GeomFromText` and so on | **UnsupportedFeatureException** | Pass-through (requires PostGIS) |
+| `ST_GeomFromText(s)` / `ST_AsText(p)` / `ST_X(p)` / `ST_Y(p)` (points) | UDF. A point is stored as the text `POINT(x y)` | The same. Not translated for a table with a `geometry` column of PostGIS |
+| Other `ST_*` | **UnsupportedFeatureException** | Pass-through (requires PostGIS) |
 
 ### How named locks work
 
@@ -154,7 +156,7 @@ This page lists how MySQL functions are translated for SQLite and PostgreSQL. On
 
 - On SQLite, locks are kept in the table `_wppack_locks`.
 - On PostgreSQL, advisory locks are used. Their scope is the session. `GET_LOCK()` ignores the timeout and tries only once.
-- On Aurora DSQL, they are not available.
+- On Aurora DSQL, locks are kept in the table `_wppack_locks`, which is created with the first lock. `GET_LOCK()` tries only once. Locks are released when the connection is closed or PHP ends, and those of a process that was killed expire after 60 minutes.
 
 ## The meaning of `LOG()`
 

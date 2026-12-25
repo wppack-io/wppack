@@ -36,7 +36,8 @@ Where the rules for types and comparisons differ from MySQL, statements are tran
 
 These throw an `UnsupportedFeatureException`.
 
-- Full-text search (`MATCH ... AGAINST`) and spatial functions
+- Full-text search (`MATCH ... AGAINST`)
+- Spatial functions of anything but a point (`POINT`)
 - An `UPDATE` that changes several tables at once
 - `WITH ROLLUP`, except with a single `GROUP BY` expression and without `HAVING`, `ORDER BY` and `LIMIT`
 
@@ -44,9 +45,8 @@ These throw an `UnsupportedFeatureException`.
 
 These run without translation and fail.
 
-- `JSON_UNQUOTE()`, `EXTRACT(unit FROM d)`, `UUID()`, `CRC32()`, `TO_DAYS()`, `REGEXP_REPLACE()`, `SLEEP()`
-- `LOCK IN SHARE MODE`, `CREATE TABLE ... LIKE`
-- A prefix length in `CREATE INDEX` (`a(10)`) and `DROP INDEX i ON t`. Use `ALTER TABLE ... ADD INDEX` and `DROP INDEX` for indexes.
+- `JSON_UNQUOTE()`, `EXTRACT(unit FROM d)`, `UUID()`, `TO_DAYS()`, `REPEAT()`, `CONV()`, `ASCII()`, `SLEEP()`
+- `LOCK IN SHARE MODE`, `XOR`
 - `COLLATE` together with an alias in the columns of a `SELECT` (`SELECT a COLLATE utf8mb4_bin AS x`)
 
 ### Results that differ from MySQL
@@ -55,11 +55,10 @@ These run without translation and fail.
 |---|---|
 | `=` and `ORDER BY` on strings | Case is ignored only for ASCII letters |
 | The current time, such as `NOW()` | UTC |
-| `RAND()` | A 64-bit integer instead of a fraction between 0 and 1 |
-| `STR_TO_DATE()` | The format is not used. Dates that are not in ISO form become `NULL` |
-| `TIMEDIFF()` | The SQLite function of that name runs and returns a different format |
+| `RAND(n)` | A fraction between 0 and 1. The same `n` gives the same values, but not those of MySQL |
 | `JSON_EXTRACT()` | Strings are returned without quotes |
-| `CREATE TEMPORARY TABLE` | Creates an ordinary table, which stays after the connection closes |
+| `CREATE TEMPORARY TABLE` | Creates an ordinary table, which stays after the connection closes (`CREATE TEMPORARY TABLE ... SELECT` creates a temporary one) |
+| Generated columns | Creates an ordinary column, whose value is `NULL` |
 | A number passed through `Connection`, compared with a string column | Compared as a string. `%d` of `$wpdb->prepare()` is compared as a number |
 
 Columns that are converted for a comparison as a number do not use their index.
@@ -89,6 +88,11 @@ These functions are implemented in PHP and registered with SQLite. Functions tha
 | `TO_BASE64(str)` | 1 | Base64 encoding |
 | `INET_ATON(ip)` | 1 | IP address → integer |
 | `INET_NTOA(num)` | 1 | Integer → IP address |
+| `REGEXP_REPLACE` / `REGEXP_SUBSTR` / `REGEXP_INSTR` / `REGEXP_LIKE` | 2–6 | Replaces and searches with a regular expression, with the arguments of MySQL 8 |
+| `REVERSE(s)` | 1 | Reverses a string |
+| `CRC32(s)` | 1 | The same value as MySQL |
+| `STR_TO_DATE(s, fmt)` | 2 | Reads a date and time in a format of MySQL |
+| `ST_GeomFromText(s)` / `ST_PointFromText(s)` / `ST_AsText(p)` / `ST_X(p)` / `ST_Y(p)` | 1 | Make and read a point, which is stored as the text `POINT(x y)`. The names without `ST_` work as well |
 | `GET_LOCK(name, timeout)` | 2 | Named lock in the `_wppack_locks` table (reentrant) |
 | `RELEASE_LOCK(name)` | 1 | Releases a lock from the `_wppack_locks` table |
 | `IS_FREE_LOCK(name)` | 1 | Checks in the `_wppack_locks` table whether a lock is free |
@@ -98,6 +102,7 @@ These functions are implemented in PHP and registered with SQLite. Functions tha
 | `CONVERT_TZ(d, from, to)` | 3 | Time zone conversion with offsets such as `+09:00` and IANA names |
 | `TIMESTAMPDIFF(unit, a, b)` | 3 | Difference in the units of MySQL (months are rounded by day and time) |
 | `DATEDIFF(a, b)` | 2 | Difference in days |
+| `_WPPACK_TIMEDIFF(a, b)` | 2 | `TIMEDIFF()`. Difference between times, in the form `26:30:05` |
 | `WEEK(d [, mode])` / `YEARWEEK(d [, mode])` | 1-2 | MySQL week modes 0 to 7 |
 | `DATE_FORMAT(d, fmt)` | 2 | MySQL formats |
 | `SUBSTRING_INDEX(s, d, n)` | 3 | Supports a negative `n` |
@@ -111,3 +116,9 @@ These functions are implemented in PHP and registered with SQLite. Functions tha
 | `_WPPACK_DATETIME(v [, 'date'\|'time'])` | 1-2 | Target of `CAST(... AS DATETIME)` and of date and time comparisons. `NULL` for a value that is not a date and time |
 | `_WPPACK_DATE_ADD(d, n, unit, sign, keepsDate)` | 5 | Target of `DATE_ADD` / `DATE_SUB` / `+ INTERVAL` |
 | `_WPPACK_INSERT(s, pos, len, t)` | 4 | The string function `INSERT()` of MySQL |
+| `_WPPACK_NUMBER(v, isInteger)` | 2 | Takes the number at the start of a string |
+| `_WPPACK_TRIM(x, s, side)` | 3 | What `TRIM(LEADING / TRAILING / BOTH x FROM s)` becomes |
+| `_WPPACK_RAND(n)` | 1 | What `RAND(n)` becomes |
+| `_WPPACK_SET_VARIABLE(name, v)` / `_WPPACK_VARIABLE(name)` | 2 / 1 | Sets and reads a user variable (`@x`). The connection keeps the value |
+| `_WPPACK_NEXT_ID(table, create)` | 2 | Makes the value of `AUTO_INCREMENT` on a column other than the primary key |
+| `_WPPACK_CONSTRAINTS(create)` | 1 | Lists the constraints for `information_schema` |

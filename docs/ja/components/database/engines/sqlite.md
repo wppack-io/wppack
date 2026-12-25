@@ -29,6 +29,6 @@ define('DATABASE_DSN', 'sqlite:///path/to/database.db');
 | 大文字と小文字 | 文字列の列は、MySQL と同様に区別しない。ただし、同一とみなすのは ASCII の英字のみ。`BINARY` の列と `_bin` の照合順序の列は区別する。この設定はテーブルの作成時に適用されるため、以前に作成したテーブルには反映されない |
 | カラムの型の変更 | `SHOW COLUMNS` で返される型のみが変更される。SQLite は値ごとに型を持つため、保存済みの値は変わらない |
 | 全文検索（`MATCH ... AGAINST`） | 非対応。`UnsupportedFeatureException` がスローされる |
-| 空間関数（`ST_*` など） | 非対応。`UnsupportedFeatureException` がスローされる |
+| 空間関数（`ST_*` など） | 点（`POINT`）のみ対応。それ以外は `UnsupportedFeatureException` がスローされる |
 
 SQLite にない MySQL の関数（`REGEXP`、`DATE_FORMAT`、`CONCAT_WS`、`MD5`、`GET_LOCK` など）は、PHP で実装して登録されます（[一覧](../translation/sqlite.md#登録される関数)）。そのほかの違いと、変換できない SQL は、[SQLite での変換](../translation/sqlite.md#制限事項)を参照してください。

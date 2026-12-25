@@ -31,7 +31,13 @@ The Composer autoloader is searched as `vendor/autoload.php` in `ABSPATH`, its p
 
 ### 2. Configure the connection
 
-Define `DATABASE_DSN` in `wp-config.php`. `DB_HOST` and the other constants are not needed.
+Set the environment variable `DATABASE_DSN`. `DB_HOST` and the other constants are not needed.
+
+```bash
+DATABASE_DSN=mysql://user:pass@host:3306/mydb
+```
+
+It can also be a constant in `wp-config.php`.
 
 ```php
 define('DATABASE_DSN', 'mysql://user:pass@host:3306/mydb');
@@ -82,10 +88,8 @@ The MySQL connection uses `?charset=` of the DSN (`utf8mb4` by default). With `D
 
 ## Disabling the drop-in
 
-To use the standard connection of WordPress without removing `wp-content/db.php`, define one of these.
+To use the standard connection of WordPress without removing `wp-content/db.php`, set `DATABASE_DSN` to `wpdb://default`.
 
 ```php
-define('DATABASE_DRIVER_ENABLED', false);
-// or
 define('DATABASE_DSN', 'wpdb://default');
 ```

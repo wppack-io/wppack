@@ -29,6 +29,6 @@ define('DATABASE_DSN', 'sqlite:///path/to/database.db');
 | Upper and lower case | Not distinguished in string columns, as in MySQL, but only for ASCII letters. Columns with `BINARY` or a `_bin` collation do distinguish them. This is set when a table is created, so tables created earlier are not affected |
 | Changing the type of a column | Changes only the type reported by `SHOW COLUMNS`. SQLite keeps a type for each value, so stored values do not change |
 | Full-text search (`MATCH ... AGAINST`) | Not supported. Throws an `UnsupportedFeatureException` |
-| Spatial functions (`ST_*` and so on) | Not supported. Throw an `UnsupportedFeatureException` |
+| Spatial functions (`ST_*` and so on) | Only points (`POINT`). Others throw an `UnsupportedFeatureException` |
 
 MySQL functions that SQLite lacks, such as `REGEXP`, `DATE_FORMAT`, `CONCAT_WS`, `MD5` and `GET_LOCK`, are implemented in PHP and registered ([list](../translation/sqlite.md#registered-functions)). For further differences and SQL that cannot be translated, see [Translation for SQLite](../translation/sqlite.md#limits).

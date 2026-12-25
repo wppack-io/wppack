@@ -31,7 +31,13 @@ Composer のオートローダーは、`ABSPATH`、その親、さらにその�
 
 ### 2. 接続先を設定する
 
-`wp-config.php` に `DATABASE_DSN` を定義します。`DB_HOST` などの定数は不要です。
+環境変数 `DATABASE_DSN` を設定します。`DB_HOST` などの定数は不要です。
+
+```bash
+DATABASE_DSN=mysql://user:pass@host:3306/mydb
+```
+
+`wp-config.php` の定数でも設定できます。
 
 ```php
 define('DATABASE_DSN', 'mysql://user:pass@host:3306/mydb');
@@ -82,10 +88,8 @@ MySQL の接続の文字コードには、DSN の `?charset=` を使用します
 
 ## 無効にする
 
-`wp-content/db.php` を残したまま WordPress の標準の接続を使用するには、次のいずれかを定義します。
+`wp-content/db.php` を残したまま WordPress の標準の接続を使用するには、`DATABASE_DSN` に `wpdb://default` を設定します。
 
 ```php
-define('DATABASE_DRIVER_ENABLED', false);
-// または
 define('DATABASE_DSN', 'wpdb://default');
 ```
