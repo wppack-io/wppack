@@ -324,7 +324,6 @@ Several packages use the Site component. The main uses are listed below.
 |---------------|-------|------|
 | S3StoragePlugin | `GenerateThumbnailsHandler` | Generates thumbnails in the correct blog context |
 | S3StoragePlugin | `AttachmentRegistrar` | Registers attachments in the correct blog context |
-| SqsMessenger | `SqsEventHandler` | Handles messages on Lambda in the correct blog context |
 
 ### Uses of SiteRepositoryInterface
 

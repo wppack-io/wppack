@@ -101,16 +101,14 @@ return new SqsEventHandler(
 | `serializer` | `SerializerInterface` | — | Message serializer |
 | `logger` | `?LoggerInterface` | `null` | PSR-3 logger |
 | `jsonEncoder` | `JsonEncoder` | `new JsonEncoder()` | Decodes the JSON of the message body (`wppack/serializer`) |
-| `blogSwitcher` | `BlogSwitcherInterface` | `new BlogSwitcher()` | Switches blogs (`wppack/site`) |
 
 ### Processing flow
 
-1. **Bootstrap WordPress** (first time only) by loading `wp-load.php`
+1. **Bootstrap WordPress** by loading `wp-load.php` as the site in the `MultisiteStamp` of the first record
 2. Process the `Records` of the SQS event in order
 3. Decode the JSON `body` of each record and restore the Envelope with `SerializerInterface::decode()`
-4. If there is a `MultisiteStamp`, switch blogs with `switch_to_blog()`
+4. A message for another site than the one loaded fails, to be delivered again
 5. Dispatch with `MessageBusInterface::dispatch()`, adding `ReceivedStamp('sqs')`
-6. After processing, return with `restore_current_blog()` on multisite
 
 ### batchItemFailures
 
@@ -128,7 +126,9 @@ The handler uses SQS partial batch failures. Turn on `ReportBatchItemFailures` i
 
 ### Multisite support
 
-`AddMultisiteStampMiddleware` adds a `MultisiteStamp` when a message is sent. `SqsEventHandler` reads this stamp when the message is received and switches the context with `switch_to_blog()`. Switching does not load the plugins of another site, so activate the plugin that does the work for the whole network or on the main site.
+`AddMultisiteStampMiddleware` adds a `MultisiteStamp` when a message is sent. `SqsEventHandler` reads this stamp when the message is received and loads WordPress as that site, with the plugins and the theme active there.
+
+WordPress can only be loaded once in a process. Set the **batch size** of the Lambda event source mapping to **1**, and handle each invocation in a new process. Bref does so by default; do not set `BREF_LOOP_MAX`.
 
 ```mermaid
 flowchart LR
@@ -136,7 +136,7 @@ flowchart LR
         s1["dispatch()"] --> s2["AddMultisiteStampMiddleware"] --> s3["MultisiteStamp(blogId: 3)"]
     end
     subgraph receiver["Receiver"]
-        r1["SqsEventHandler"] --> r2["switch_to_blog(3)"] --> r3["dispatch()"] --> r4["handler"] --> r5["restore_current_blog()"]
+        r1["SqsEventHandler"] --> r2["Load WordPress<br/>as site 3"] --> r3["dispatch()"] --> r4["handler"]
     end
     sender -->|"SQS"| receiver
 ```
@@ -240,7 +240,7 @@ flowchart TB
         queue["Message queue"]
     end
     subgraph lambda["Lambda (Bref): SqsEventHandler"]
-        boot["Bootstrap WordPress (first time only)"] --> decode["Deserialize the message"] --> blog["Switch sites on multisite"] --> run["MessageBus::dispatch() → run handlers"] --> response["batchItemFailures response"]
+        boot["Load WordPress as the site of the message"] --> decode["Deserialize the message"] --> run["MessageBus::dispatch() → run handlers"] --> response["batchItemFailures response"]
     end
     send -->|"SQS SendMessage"| queue
     queue -->|"Lambda trigger"| boot
@@ -299,5 +299,4 @@ $messageBus->dispatch(
 ### Required
 - **wppack/messenger** -- Message bus foundation
 - **wppack/serializer** -- JSON encoding
-- **wppack/site** -- Switches blogs
 - **async-aws/sqs ^2.0** -- SQS API client

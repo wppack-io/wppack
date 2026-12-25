@@ -101,16 +101,14 @@ return new SqsEventHandler(
 | `serializer` | `SerializerInterface` | — | メッセージシリアライザー |
 | `logger` | `?LoggerInterface` | `null` | PSR-3 ロガー |
 | `jsonEncoder` | `JsonEncoder` | `new JsonEncoder()` | メッセージ本文の JSON デコードに使用（`wppack/serializer`） |
-| `blogSwitcher` | `BlogSwitcherInterface` | `new BlogSwitcher()` | ブログの切り替え（`wppack/site`） |
 
 ### 処理フロー
 
-1. **WordPress ブートストラップ**（初回のみ）— `wp-load.php` を読み込み
+1. **WordPress ブートストラップ** — 最初のレコードの `MultisiteStamp` のサイトとして `wp-load.php` を読み込み
 2. SQS イベントの `Records` を順次処理
 3. 各レコードの `body` を JSON デコードし、`SerializerInterface::decode()` で Envelope に復元
-4. `MultisiteStamp` があれば `switch_to_blog()` でブログを切り替え
+4. 読み込んだサイトと異なるサイトのメッセージは失敗とし、再配信に任せる
 5. `MessageBusInterface::dispatch()` で `ReceivedStamp('sqs')` 付きでディスパッチ
-6. 処理完了後、マルチサイトの場合は `restore_current_blog()` で復帰
 
 ### batchItemFailures
 
@@ -128,7 +126,9 @@ SQS の partial batch failure を活用します。Lambda のイベントソー�
 
 ### マルチサイト対応
 
-`AddMultisiteStampMiddleware` が送信時に `MultisiteStamp` を自動付与します。`SqsEventHandler` は受信時にこの Stamp を読み取り、`switch_to_blog()` でコンテキストを切り替えます。切り替えても別のサイトのプラグインは読み込まれないため、処理を行うプラグインはネットワーク全体かメインサイトで有効にしてください。
+`AddMultisiteStampMiddleware` が送信時に `MultisiteStamp` を自動付与します。`SqsEventHandler` は受信時にこの Stamp を読み取り、そのサイトとして WordPress を読み込みます。サイトで有効なプラグインとテーマも読み込まれます。
+
+1 つのプロセスで WordPress を読み込めるのは 1 回だけです。Lambda のイベントソースマッピングの**バッチサイズは 1** にし、起動ごとに新しいプロセスで処理してください。Bref では既定で新しいプロセスになるため、`BREF_LOOP_MAX` は設定しないでください。
 
 ```mermaid
 flowchart LR
@@ -136,7 +136,7 @@ flowchart LR
         s1["dispatch()"] --> s2["AddMultisiteStampMiddleware"] --> s3["MultisiteStamp(blogId: 3)"]
     end
     subgraph receiver["受信側"]
-        r1["SqsEventHandler"] --> r2["switch_to_blog(3)"] --> r3["dispatch()"] --> r4["handler"] --> r5["restore_current_blog()"]
+        r1["SqsEventHandler"] --> r2["サイト 3 として<br/>WordPress を読み込む"] --> r3["dispatch()"] --> r4["handler"]
     end
     sender -->|"SQS"| receiver
 ```
@@ -240,7 +240,7 @@ flowchart TB
         queue["メッセージキュー"]
     end
     subgraph lambda["Lambda (Bref): SqsEventHandler"]
-        boot["WordPress ブートストラップ（初回のみ）"] --> decode["メッセージデシリアライズ"] --> blog["マルチサイト切り替え"] --> run["MessageBus::dispatch() → Handler 実行"] --> response["batchItemFailures レスポンス"]
+        boot["メッセージのサイトとして WordPress を読み込む"] --> decode["メッセージデシリアライズ"] --> run["MessageBus::dispatch() → Handler 実行"] --> response["batchItemFailures レスポンス"]
     end
     send -->|"SQS SendMessage"| queue
     queue -->|"Lambda トリガー"| boot
@@ -299,5 +299,4 @@ $messageBus->dispatch(
 ### 必須
 - **wppack/messenger** -- メッセージバス基盤
 - **wppack/serializer** -- JSON エンコード
-- **wppack/site** -- ブログの切り替え
 - **async-aws/sqs ^2.0** -- SQS API クライアント

@@ -16,18 +16,18 @@ namespace WPPack\Component\Messenger\Bridge\Sqs\Handler;
 use Psr\Log\LoggerInterface;
 use WPPack\Component\Messenger\MessageBusInterface;
 use WPPack\Component\Messenger\Serializer\SerializerInterface;
+use WPPack\Component\Messenger\Stamp\MultisiteStamp;
 use WPPack\Component\Messenger\Stamp\ReceivedStamp;
 use WPPack\Component\Serializer\Encoder\JsonEncoder;
-use WPPack\Component\Site\BlogSwitcher;
-use WPPack\Component\Site\BlogSwitcherInterface;
 
+/**
+ * WordPress is loaded as the site of the message, with the plugins and the
+ * theme of that site. It can only be loaded once in a process: the batch size
+ * of the trigger should be 1, and each invocation have a process of its own, as
+ * it has with Bref unless BREF_LOOP_MAX is set.
+ */
 final class SqsEventHandler
 {
-    /**
-     * Tracks whether WordPress has already been bootstrapped in this process.
-     * Lambda reuses containers across invocations — this flag prevents loading
-     * wp-load.php multiple times within the same container lifecycle.
-     */
     private static bool $booted = false;
 
     public function __construct(
@@ -36,7 +36,6 @@ final class SqsEventHandler
         private readonly SerializerInterface $serializer,
         private readonly ?LoggerInterface $logger = null,
         private readonly JsonEncoder $jsonEncoder = new JsonEncoder(),
-        private readonly BlogSwitcherInterface $blogSwitcher = new BlogSwitcher(),
     ) {}
 
     /**
@@ -50,7 +49,7 @@ final class SqsEventHandler
      */
     public function __invoke(array $event): array
     {
-        $this->bootstrap();
+        $this->bootstrap(self::siteOf($event['Records'][0]['body'] ?? ''));
 
         $failures = [];
 
@@ -81,29 +80,59 @@ final class SqsEventHandler
         $data = $this->jsonEncoder->decode($record['body'], 'json');
         $envelope = $this->serializer->decode($data);
 
-        $multisiteStamp = $envelope->last(\WPPack\Component\Messenger\Stamp\MultisiteStamp::class);
-
-        $dispatch = function () use ($envelope, $record): void {
-            $existingStamps = $envelope->all();
-            $this->messageBus->dispatch(
-                $envelope->getMessage(),
-                [...$existingStamps, new ReceivedStamp('sqs')],
-            );
-
-            $this->logger?->info('Successfully processed SQS message {messageId}', [
-                'messageId' => $record['messageId'],
-                'messageClass' => $envelope->getMessage()::class,
-            ]);
-        };
-
-        if ($multisiteStamp !== null) {
-            $this->blogSwitcher->runInBlog($multisiteStamp->blogId, $dispatch);
-        } else {
-            $dispatch();
+        $site = $envelope->last(MultisiteStamp::class)?->blogId;
+        if ($site !== null && is_multisite() && $site !== get_current_blog_id()) {
+            // Its plugins are not loaded: tasks would be lost without an error
+            throw new \RuntimeException(\sprintf(
+                'The message is for site %d, but WordPress is loaded as site %d. Set the batch size of the trigger to 1.',
+                $site,
+                get_current_blog_id(),
+            ));
         }
+
+        $this->messageBus->dispatch($envelope->getMessage(), [...$envelope->all(), new ReceivedStamp('sqs')]);
+
+        $this->logger?->info('Successfully processed SQS message {messageId}', [
+            'messageId' => $record['messageId'],
+            'messageClass' => $envelope->getMessage()::class,
+        ]);
     }
 
-    private function bootstrap(): void
+    /**
+     * Read before WordPress is loaded, and with it the classes of its plugins.
+     */
+    private static function siteOf(string $body): ?int
+    {
+        $stamps = json_decode($body, true)['headers']['stamps'][MultisiteStamp::class] ?? null;
+
+        return \is_array($stamps) ? (int) (end($stamps)['blogId'] ?? 0) ?: null : null;
+    }
+
+    /**
+     * A network looks for its site by the address of the request, which there
+     * is none of here. The filter is in place before WordPress loads.
+     *
+     * @param int|null $site null for the main site
+     */
+    private static function selectSite(?int $site): void
+    {
+        $GLOBALS['wp_filter']['pre_get_site_by_path'][10][] = [
+            'accepted_args' => 0,
+            'function' => static function () use ($site): \WP_Site|false {
+                $found = get_site($site ?? (\defined('BLOG_ID_CURRENT_SITE') ? (int) \constant('BLOG_ID_CURRENT_SITE') : 1));
+                if ($found === null) {
+                    return false;
+                }
+
+                $_SERVER['HTTP_HOST'] = $_SERVER['SERVER_NAME'] = $found->domain;
+                $_SERVER['REQUEST_URI'] = $found->path;
+
+                return $found;
+            },
+        ];
+    }
+
+    private function bootstrap(?int $site): void
     {
         if (self::$booted) {
             return;
@@ -116,6 +145,12 @@ final class SqsEventHandler
                 'WordPress bootstrap file not found at "%s".',
                 $wpLoadPath,
             ));
+        }
+
+        if (!\defined('WPINC')) {
+            // Some plugins only add their background tasks then
+            \defined('DOING_CRON') || \define('DOING_CRON', true);
+            self::selectSite($site);
         }
 
         require_once $wpLoadPath;

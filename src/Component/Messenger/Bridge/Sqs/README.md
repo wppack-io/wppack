@@ -48,7 +48,7 @@ return new SqsEventHandler(
 );
 ```
 
-The handler supports SQS partial batch failure reporting, returning failed message IDs so that only failed messages are retried. Turn on `ReportBatchItemFailures` in the event source mapping.
+The handler supports SQS partial batch failure reporting, returning failed message IDs so that only failed messages are retried. Turn on `ReportBatchItemFailures` in the event source mapping, and set its batch size to 1: WordPress is loaded as the site of the message, once in a process.
 
 ## Dependencies
 

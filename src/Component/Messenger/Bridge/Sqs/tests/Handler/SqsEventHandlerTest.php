@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Messenger\Bridge\Sqs\Tests\Handler;
 
+use Composer\Autoload\ClassLoader;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -21,6 +22,7 @@ use WPPack\Component\Messenger\Bridge\Sqs\Handler\SqsEventHandler;
 use WPPack\Component\Messenger\Envelope;
 use WPPack\Component\Messenger\MessageBusInterface;
 use WPPack\Component\Messenger\Serializer\SerializerInterface;
+use WPPack\Component\Messenger\Stamp\MultisiteStamp;
 use WPPack\Component\Messenger\Stamp\ReceivedStamp;
 
 #[CoversClass(SqsEventHandler::class)]
@@ -171,5 +173,104 @@ final class SqsEventHandlerTest extends TestCase
             // Restore booted state so other tests aren't affected
             $prop->setValue(null, true);
         }
+    }
+
+    /**
+     * Loads a stand-in for WordPress in a process of its own.
+     *
+     * @param list<int|null> $sites the site each message is for
+     *
+     * @return array<string, mixed>
+     */
+    private function handleInNewProcess(array $sites): array
+    {
+        file_put_contents($this->wordpressPath . '/wp-load.php', <<<'PHP'
+            <?php
+            final class WP_Site
+            {
+                public string $path = '/';
+
+                public function __construct(public int $id, public string $domain) {}
+            }
+            function get_site(int $id): ?WP_Site { return $id < 9 ? new WP_Site($id, "site$id.example.com") : null; }
+            function is_multisite(): bool { return true; }
+            function get_current_blog_id(): int { return $GLOBALS['site']->id ?? 0; }
+            $GLOBALS['site'] = $GLOBALS['wp_filter']['pre_get_site_by_path'][10][0]['function']();
+            PHP);
+        $records = array_map(static fn(?int $site): array => [
+            'messageId' => 'for-' . ($site ?? 'none'),
+            'body' => json_encode([
+                'headers' => ['type' => \stdClass::class, 'stamps' => $site === null ? [] : [MultisiteStamp::class => [['blogId' => $site]]]],
+                'body' => '{}',
+            ], \JSON_THROW_ON_ERROR),
+        ], $sites);
+        file_put_contents($this->wordpressPath . '/run.php', <<<'PHP'
+            <?php
+            require $argv[1];
+            $bus = new class implements WPPack\Component\Messenger\MessageBusInterface {
+                public int $count = 0;
+
+                public function dispatch(object $message, array $stamps = []): WPPack\Component\Messenger\Envelope
+                {
+                    ++$this->count;
+
+                    return WPPack\Component\Messenger\Envelope::wrap($message, $stamps);
+                }
+            };
+            $handler = new WPPack\Component\Messenger\Bridge\Sqs\Handler\SqsEventHandler(__DIR__, $bus, new WPPack\Component\Messenger\Serializer\JsonSerializer());
+            $result = $handler(['Records' => json_decode($argv[2], true)]);
+            echo json_encode([
+                'site' => get_current_blog_id(),
+                'host' => $_SERVER['HTTP_HOST'] ?? null,
+                'cron' => defined('DOING_CRON'),
+                'dispatched' => $bus->count,
+                'failed' => array_column($result['batchItemFailures'], 'itemIdentifier'),
+            ]);
+            PHP);
+
+        try {
+            $process = proc_open([
+                \PHP_BINARY,
+                $this->wordpressPath . '/run.php',
+                \dirname((string) (new \ReflectionClass(ClassLoader::class))->getFileName(), 2) . '/autoload.php',
+                json_encode($records, \JSON_THROW_ON_ERROR),
+            ], [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes);
+            self::assertIsResource($process);
+            $output = (string) stream_get_contents($pipes[1]);
+            proc_close($process);
+        } finally {
+            unlink($this->wordpressPath . '/run.php');
+        }
+
+        $result = json_decode($output, true);
+        self::assertIsArray($result, $output);
+
+        return $result;
+    }
+
+    #[Test]
+    public function wordPressIsLoadedAsTheSiteOfTheMessage(): void
+    {
+        self::assertSame(
+            ['site' => 3, 'host' => 'site3.example.com', 'cron' => true, 'dispatched' => 1, 'failed' => []],
+            $this->handleInNewProcess([3]),
+        );
+        self::assertSame(1, $this->handleInNewProcess([null])['site']);
+    }
+
+    #[Test]
+    public function messageForAnotherSiteIsDeliveredAgain(): void
+    {
+        $result = $this->handleInNewProcess([2, 3, 2]);
+
+        self::assertSame(2, $result['site']);
+        self::assertSame(2, $result['dispatched']);
+        self::assertSame(['for-3'], $result['failed']);
+    }
+
+    #[Test]
+    public function messageForASiteThatIsGoneFails(): void
+    {
+        self::assertSame(['for-9'], $this->handleInNewProcess([9])['failed']);
     }
 }

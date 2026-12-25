@@ -324,7 +324,6 @@ Site コンポーネントは複数のパッケージから利用されている
 |---------------|-------|------|
 | S3StoragePlugin | `GenerateThumbnailsHandler` | 正しいブログコンテキストでサムネイル生成 |
 | S3StoragePlugin | `AttachmentRegistrar` | 正しいブログコンテキストで添付ファイル登録 |
-| SqsMessenger | `SqsEventHandler` | Lambda でメッセージを正しいブログコンテキストで処理 |
 
 ### SiteRepositoryInterface の利用
 

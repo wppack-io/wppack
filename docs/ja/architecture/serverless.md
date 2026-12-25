@@ -172,7 +172,7 @@ return new SqsEventHandler(
 );
 ```
 
-`SqsEventHandler` は最初の呼び出しで `wp-load.php` を読み込み、各レコードをメッセージに戻して `$messageBus` にディスパッチします。戻り値は `batchItemFailures` なので、イベントソースマッピングで `ReportBatchItemFailures` を有効にすると、失敗したメッセージだけが再試行されます。
+`SqsEventHandler` は、メッセージのサイトとして WordPress を読み込み、各レコードをメッセージに戻して `$messageBus` にディスパッチします。戻り値は `batchItemFailures` なので、イベントソースマッピングで `ReportBatchItemFailures` を有効にすると、失敗したメッセージだけが再試行されます。[バッチサイズは 1](../components/messenger/sqs-messenger.md#マルチサイト対応) にしてください。
 
 `SqsEventHandler` が処理できるのは、`SqsTransport` や EventBridge ブリッジが作る WPPack 形式のメッセージだけです。S3・GuardDuty・SES の通知は AWS の形式で届くので、専用のキューと関数で受け取り、`S3EventNormalizer` や `SesNotificationNormalizer` でメッセージに変換してからディスパッチします。
 
