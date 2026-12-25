@@ -41,6 +41,23 @@ vendor/bin/phpunit --testsuite Component
 vendor/bin/phpunit src/Component/HttpClient/tests/HttpClientTest.php
 ```
 
+### Parallel Runs
+
+```bash
+bin/test-parallel
+```
+
+Runs all tests in four groups of components at a time. It takes the same environment variables as `vendor/bin/phpunit` and writes the output of each group to `var/tests/<group>.txt`.
+
+| Group | Covers |
+|---|---|
+| `data` | Database, Cache, Scim, RedisCachePlugin |
+| `security` | Security, Debug, Rest |
+| `plugin` | The other plugins |
+| `other` | The other components, including new ones |
+
+Each group has its own database and `wp-content`. The other services are shared, so tests that empty the same cache have to be in the same group. The groups are defined in `GROUPS` in `bin/test-parallel`.
+
 ### Environment Variables
 
 | Variable | Default | Purpose |
@@ -109,7 +126,7 @@ $extraIncludes = [
 ```php
 // tests/wp-config.php (excerpt)
 define('ABSPATH', dirname(__DIR__) . '/web/wp/');
-define('DB_NAME', 'wppack_test');
+define('DB_NAME', 'wppack_test' . ($wppackTestGroup === '' ? '' : '_' . $wppackTestGroup));
 define('DB_USER', 'root');
 define('DB_PASSWORD', 'password');
 define('DB_HOST', ($_SERVER['WPPACK_TEST_DB_HOST'] ?? '') ?: '127.0.0.1:' . ($_SERVER['WPPACK_TEST_DB_PORT'] ?? '3307'));
@@ -383,8 +400,8 @@ XDEBUG_MODE=coverage vendor/bin/phpunit \
     --coverage-clover var/coverage-database.xml
 ```
 
-CI uploads `coverage.xml` (Clover for everything) and `junit.xml` (test results)
-to Codecov. The Codecov comment on a PR shows the coverage change for the diff.
+CI uploads the Clover and JUnit XML files (test results) of each [parallel group](#parallel-runs)
+to Codecov, which adds them up. The Codecov comment on a PR shows the coverage change for the diff.
 
 ### Guidelines for New Tests
 
@@ -434,5 +451,7 @@ In addition, `.github/workflows/verify-lockfile.yml` verifies that `actions.lock
 **Additional setup:**
 - Valkey Cluster: starts 3 nodes individually with `docker run` and forms a cluster with `valkey-cli --cluster create`
 - Valkey Sentinel: starts a master and a replica, then 3 Sentinel processes, and waits for them to discover the master
+
+**Parallel runs:** `bin/test-parallel` runs the tests in 4 processes.
 
 **Coverage:** collected with PCOV and uploaded with Codecov OIDC (`use_oidc: true`). Test results (JUnit XML) are uploaded the same way.

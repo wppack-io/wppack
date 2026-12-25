@@ -41,6 +41,23 @@ vendor/bin/phpunit --testsuite Component
 vendor/bin/phpunit src/Component/HttpClient/tests/HttpClientTest.php
 ```
 
+### 並列実行
+
+```bash
+bin/test-parallel
+```
+
+すべてのテストを、コンポーネントの 4 つの組に分けて同時に実行します。環境変数は `vendor/bin/phpunit` と同じものを使います。組ごとの出力は `var/tests/<組>.txt` に保存します。
+
+| 組 | 対象 |
+|---|---|
+| `data` | Database、Cache、Scim、RedisCachePlugin |
+| `security` | Security、Debug、Rest |
+| `plugin` | そのほかのプラグイン |
+| `other` | そのほかのコンポーネント。新しいコンポーネントもここに入る |
+
+データベースと `wp-content` は組ごとに分かれます。そのほかのサービスは共有するため、同じキャッシュを空にするテストは同じ組に入れてください。組の定義は `bin/test-parallel` の `GROUPS` にあります。
+
 ### 環境変数
 
 | 変数 | 既定値 | 用途 |
@@ -109,7 +126,7 @@ $extraIncludes = [
 ```php
 // tests/wp-config.php（抜粋）
 define('ABSPATH', dirname(__DIR__) . '/web/wp/');
-define('DB_NAME', 'wppack_test');
+define('DB_NAME', 'wppack_test' . ($wppackTestGroup === '' ? '' : '_' . $wppackTestGroup));
 define('DB_USER', 'root');
 define('DB_PASSWORD', 'password');
 define('DB_HOST', ($_SERVER['WPPACK_TEST_DB_HOST'] ?? '') ?: '127.0.0.1:' . ($_SERVER['WPPACK_TEST_DB_PORT'] ?? '3307'));
@@ -383,8 +400,7 @@ XDEBUG_MODE=coverage vendor/bin/phpunit \
     --coverage-clover var/coverage-database.xml
 ```
 
-CI が Codecov にアップロードするのは `coverage.xml`（全体 Clover）と
-`junit.xml`（test results）です。PR 上の Codecov コメントで差分ベースの
+CI は、[並列実行](#並列実行)の組ごとの Clover と JUnit XML（test results）を Codecov にアップロードし、Codecov が合算します。PR 上の Codecov コメントで差分ベースの
 coverage change が確認できます。
 
 ### 新規テストを書く指針
@@ -434,5 +450,7 @@ GitHub Actions のワークフロー（`.github/workflows/ci.yml`）が、`1.x` 
 **追加セットアップ:**
 - Valkey Cluster: 3 ノードを `docker run` で個別起動し、`valkey-cli --cluster create` でクラスタ構成
 - Valkey Sentinel: master + replica を起動後、3 つの Sentinel プロセスを起動し、master 検出を待機
+
+**並列実行:** テストは `bin/test-parallel` で 4 プロセスに分けて実行。
 
 **カバレッジ:** PCOV でカバレッジを取得し、Codecov OIDC（`use_oidc: true`）でアップロード。テスト結果（JUnit XML）も同様にアップロード。

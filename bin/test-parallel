@@ -1,0 +1,120 @@
+#!/usr/bin/env php
+<?php
+
+/*
+ * This file is part of the WPPack package.
+ *
+ * (c) Tsuyoshi Tsurushima
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+declare(strict_types=1);
+
+/*
+ * Runs all tests in several PHPUnit processes at a time.
+ *
+ *   bin/test-parallel                       run them, with the variables that PHPUnit takes
+ *   bin/test-parallel --coverage-dir=<dir>  write coverage-<group>.xml and junit-<group>.xml there as well
+ *
+ * Each group of components has a database and a wp-content directory of its
+ * own. The other services are shared: components that empty the same cache have
+ * to be in the same group. "other" takes every component that is not listed.
+ */
+const GROUPS = [
+    // Its tests name the database "wppack_test", which this group is given
+    'data' => ['Component/Database', 'Component/Cache', 'Component/Scim', 'Plugin/RedisCachePlugin'],
+    'security' => ['Component/Security', 'Component/Debug', 'Component/Rest'],
+    'plugin' => ['Plugin/*', 'MuPlugin/*'],
+    'other' => ['Component/*'],
+];
+const DEFAULT_GROUP = 'data';
+
+chdir(dirname(__DIR__));
+$coverageDir = getopt('', ['coverage-dir:'])['coverage-dir'] ?? null;
+$setting = static fn(string $name): string => (string) getenv($name);
+
+$assigned = $processes = [];
+foreach (GROUPS as $group => $patterns) {
+    $directories = [];
+    foreach ($patterns as $pattern) {
+        foreach (array_diff(glob("src/$pattern", GLOB_ONLYDIR) ?: [], $assigned) as $component) {
+            $assigned[] = $component;
+            array_push($directories, ...glob("$component/{tests,Bridge/*/tests}", GLOB_ONLYDIR | GLOB_BRACE) ?: []);
+        }
+    }
+    // In the order of phpunit.xml.dist: some tests define constants that others look at
+    usort($directories, static fn(string $x, string $y): int => [str_contains($x, '/Bridge/'), $x] <=> [str_contains($y, '/Bridge/'), $y]);
+
+    $env = getenv();
+    if ($group !== DEFAULT_GROUP) {
+        $env['WPPACK_TEST_GROUP'] = $group;
+        $env['DATABASE_DSN'] = createDatabase("wppack_test_$group", $setting);
+        createContentDirectory("var/tests/$group/wp-content");
+    }
+
+    is_dir('var/tests') || mkdir('var/tests', 0777, true);
+    $command = [PHP_BINARY, 'vendor/bin/phpunit', '--do-not-cache-result'];
+    if ($coverageDir !== null) {
+        is_dir($coverageDir) || mkdir($coverageDir, 0777, true);
+        array_push($command, '--coverage-clover', "$coverageDir/coverage-$group.xml", '--log-junit', "$coverageDir/junit-$group.xml");
+    }
+    $output = "var/tests/$group.txt";
+    $process = proc_open([...$command, ...$directories], [['file', '/dev/null', 'r'], ['file', $output, 'w'], ['redirect', 1]], $pipes, null, $env);
+    $processes[$group] = [$process, $output, microtime(true)];
+}
+
+$failed = [];
+while ($processes !== []) {
+    foreach ($processes as $group => [$process, $output, $start]) {
+        $status = proc_get_status($process);
+        if ($status['running']) {
+            continue;
+        }
+
+        unset($processes[$group]);
+        if ($status['exitcode'] !== 0) {
+            $failed[] = $group;
+        }
+        $title = sprintf('%s: %s in %d s', $group, $status['exitcode'] === 0 ? 'passed' : 'FAILED', microtime(true) - $start);
+        $text = (string) file_get_contents($output);
+        echo getenv('GITHUB_ACTIONS') !== false && $status['exitcode'] === 0 ? "::group::$title\n$text\n::endgroup::\n" : "== $title\n$text\n";
+    }
+    usleep(200_000);
+}
+
+echo $failed === [] ? "All groups passed.\n" : 'Failed: ' . implode(', ', $failed) . "\n";
+exit($failed === [] ? 0 : 1);
+
+/**
+ * @param Closure(string): string $setting
+ *
+ * @return string DATABASE_DSN for the database, or an empty string without one
+ */
+function createDatabase(string $name, Closure $setting): string
+{
+    [$host, $port] = explode(':', $setting('WPPACK_TEST_DB_HOST') ?: '127.0.0.1:' . ($setting('WPPACK_TEST_DB_PORT') ?: '3307'));
+    (new mysqli($host, 'root', 'password', port: (int) $port))->query("CREATE DATABASE IF NOT EXISTS $name");
+
+    $dsn = $setting('DATABASE_DSN');
+    if (str_starts_with($dsn, 'sqlite:')) {
+        return (string) preg_replace('/(\.\w+)?$/', "-$name\$1", $dsn, 1);
+    }
+    if (str_starts_with($dsn, 'pgsql:')) {
+        $url = parse_url($dsn);
+        $connection = pg_connect(sprintf('host=%s port=%d dbname=%s user=%s password=%s', $url['host'], $url['port'] ?? 5432, ltrim($url['path'], '/'), $url['user'], $url['pass']));
+        if (pg_num_rows(pg_query_params($connection, 'SELECT 1 FROM pg_database WHERE datname = $1', [$name])) === 0) {
+            pg_query($connection, "CREATE DATABASE $name");
+        }
+    }
+
+    // wpdb:// names no database
+    return (string) preg_replace('#/wppack_test(?=$|\?)#', "/$name", $dsn);
+}
+
+function createContentDirectory(string $directory): void
+{
+    is_dir("$directory/themes") || mkdir("$directory/themes", 0777, true);
+    is_link("$directory/db.php") || symlink(getcwd() . '/src/Component/Database/drop-in/db.php', "$directory/db.php");
+}

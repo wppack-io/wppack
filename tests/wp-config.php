@@ -17,7 +17,9 @@ define('ABSPATH', dirname(__DIR__) . '/web/wp/');
 // Test-only wp-content directory that exposes only the Database db.php drop-in,
 // so DATABASE_DSN can route $wpdb through WPPackWpdb without pulling in the dev
 // object-cache drop-in or plugins.
-define('WP_CONTENT_DIR', __DIR__ . '/wp-content');
+// Each process of bin/test-parallel has a directory and a database of its own.
+$wppackTestGroup = $_SERVER['WPPACK_TEST_GROUP'] ?? '';
+define('WP_CONTENT_DIR', $wppackTestGroup === '' ? __DIR__ . '/wp-content' : dirname(__DIR__) . '/var/tests/' . $wppackTestGroup . '/wp-content');
 
 // DATABASE_DSN drives the db.php drop-in if set (matrix-driven CI testing).
 // When unset, the db.php drop-in falls back to auto-building a MySQL DSN
@@ -28,7 +30,8 @@ if ($wppackTestDatabaseDsn !== '') {
 }
 unset($wppackTestDatabaseDsn);
 
-define('DB_NAME', 'wppack_test');
+define('DB_NAME', 'wppack_test' . ($wppackTestGroup === '' ? '' : '_' . $wppackTestGroup));
+unset($wppackTestGroup);
 define('DB_USER', 'root');
 define('DB_PASSWORD', 'password');
 define('DB_HOST', ($_SERVER['WPPACK_TEST_DB_HOST'] ?? '') ?: '127.0.0.1:' . ($_SERVER['WPPACK_TEST_DB_PORT'] ?? '3307'));
