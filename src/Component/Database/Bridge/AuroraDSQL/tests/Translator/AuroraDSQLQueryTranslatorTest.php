@@ -16,6 +16,7 @@ namespace WPPack\Component\Database\Bridge\AuroraDSQL\Tests\Translator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\Database\Bridge\AuroraDSQL\TemporaryTables;
 use WPPack\Component\Database\Bridge\AuroraDSQL\Translator\AuroraDSQLQueryTranslator;
 use WPPack\Component\Database\Exception\UnsupportedFeatureException;
 
@@ -190,14 +191,45 @@ final class AuroraDSQLQueryTranslatorTest extends TestCase
     // ── Reject unsupported CREATE ──
 
     #[Test]
-    public function temporaryTableIsRejected(): void
+    public function temporaryTableIsAnOrdinaryOneOfAnotherName(): void
     {
-        $translator = new AuroraDSQLQueryTranslator();
+        $tables = new TemporaryTables(static fn(): array => [], 7);
+        $translator = new AuroraDSQLQueryTranslator(temporaryTables: $tables);
+
+        $statements = $translator->translate('CREATE TEMPORARY TABLE tmp (id INT NOT NULL, PRIMARY KEY (id))');
+        self::assertCount(2, $statements);
+        self::assertMatchesRegularExpression('/^CREATE TABLE "_wppack_tmp_\d+_7_1" \("id" INTEGER NOT NULL, PRIMARY KEY \("id"\)\)$/', $statements[0]);
+
+        $tables->add('tmp', '_wppack_tmp_1_7_1');
+        self::assertSame([], $translator->translate('CREATE TEMPORARY TABLE IF NOT EXISTS tmp (id INT)'));
+        self::assertSame(
+            ['SELECT "_wppack_tmp_1_7_1".id, t.tmp FROM "_wppack_tmp_1_7_1" JOIN t ON t.a = \'tmp\''],
+            $translator->translate("SELECT tmp.id, t.tmp FROM `TMP` JOIN t ON t.a = 'tmp'"),
+        );
+        self::assertSame(['SELECT * FROM tmp2'], $translator->translate('SELECT * FROM tmp2'));
+    }
+
+    #[Test]
+    #[DataProvider('unsupportedTemporaryTables')]
+    public function temporaryTableThatCannotStandInIsRejected(string $sql): void
+    {
+        $tables = new TemporaryTables(static fn(): array => [], 7);
+        $tables->add('tmp', '_wppack_tmp_1_7_1');
 
         $this->expectException(UnsupportedFeatureException::class);
-        $this->expectExceptionMessageMatches('/temporary table/i');
 
-        $translator->translate('CREATE TEMPORARY TABLE tmp (id INT)');
+        (new AuroraDSQLQueryTranslator(temporaryTables: $tables))->translate($sql);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function unsupportedTemporaryTables(): iterable
+    {
+        yield 'renamed' => ['ALTER TABLE tmp RENAME TO permanent'];
+        yield 'renamed with RENAME TABLE' => ['RENAME TABLE tmp TO permanent'];
+        yield 'a query with columns of its own' => ['CREATE TEMPORARY TABLE other (id int) SELECT 1 AS a'];
+        yield 'dropping one that is not there' => ['DROP TEMPORARY TABLE permanent'];
     }
 
     #[Test]

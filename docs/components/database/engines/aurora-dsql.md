@@ -120,7 +120,7 @@ In addition to those of [PostgreSQL](postgresql.md#differences-from-mysql):
 | Item | Behavior |
 |---|---|
 | Sorting | By character code. Upper case comes before lower case |
-| Temporary tables | Not supported |
+| Temporary tables | Ordinary tables stand in for them, and are dropped when the connection is closed ([details](../translation/aurora-dsql.md#temporary-tables)) |
 | Existing columns | A new type moves the values to a new column ([details](../translation/aurora-dsql.md#changing-the-type-of-a-column)). `NOT NULL` cannot be added, and the primary key cannot be changed |
 | Adding a column with `DEFAULT` or `NOT NULL` | Supported. Existing rows are filled in batches of up to 3,000. The `NOT NULL` constraint is not added ([details](../translation/aurora-dsql.md#adding-a-column)) |
 | `TRUNCATE` | Becomes `DELETE`. Fails with more than 3,000 rows |

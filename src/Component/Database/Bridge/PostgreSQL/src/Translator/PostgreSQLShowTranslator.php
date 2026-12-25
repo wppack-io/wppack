@@ -101,7 +101,7 @@ final class PostgreSQLShowTranslator
 
     private const TABLES = <<<'SQL'
         SELECT table_name::text AS table_name, CASE table_type WHEN 'VIEW' THEN 'VIEW' ELSE 'BASE TABLE' END AS table_type
-        FROM information_schema.tables WHERE table_schema = current_schema() AND table_name <> '_wppack_locks'
+        FROM information_schema.tables WHERE table_schema = current_schema() AND NOT starts_with(table_name::text, '_wppack_')
         SQL;
 
     /** @internal */
@@ -119,7 +119,7 @@ final class PostgreSQLShowTranslator
         SQL . ' ' . self::DATA_LENGTH . ' AS "Data_length", 0 AS "Max_data_length", ' . self::INDEX_LENGTH . ' AS "Index_length", ' . <<<'SQL'
         0 AS "Data_free", NULL AS "Auto_increment", NULL AS "Create_time", NULL AS "Update_time", NULL AS "Check_time",
         'utf8mb4_unicode_ci' AS "Collation", NULL AS "Checksum", '' AS "Create_options", COALESCE(obj_description(c.oid, 'pg_class'), '') AS "Comment"
-        FROM pg_class c WHERE c.relkind IN ('r', 'p') AND c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema()) AND c.relname <> '_wppack_locks'
+        FROM pg_class c WHERE c.relkind IN ('r', 'p') AND c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema()) AND NOT starts_with(c.relname::text, '_wppack_')
         SQL;
 
     /** Views of MySQL's information_schema, by the columns plugins ask for. */

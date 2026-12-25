@@ -180,6 +180,89 @@ final class AuroraDSQLWpdbIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function temporaryTablesBelongToTheConnection(): void
+    {
+        $wpdb = $this->testWpdb;
+        $other = $this->connectToProxy();
+        $ordinary = fn(): array => $other->executeQuery("SELECT tablename::text AS t FROM pg_tables WHERE starts_with(tablename::text, '_wppack_tmp_')")->fetchAllAssociative();
+
+        try {
+            $this->execute($wpdb, 'CREATE TABLE wpt_src (id int NOT NULL AUTO_INCREMENT, name varchar(20), n bigint, PRIMARY KEY (id))');
+            $this->execute($wpdb, "INSERT INTO wpt_src (name, n) VALUES ('a', 1), ('b', 2), (NULL, 2)");
+
+            // Of a query, as MailPoet and Booking Package make theirs
+            self::assertTrue($wpdb->query($wpdb->prepare('CREATE TEMPORARY TABLE IF NOT EXISTS wpt_ids (INDEX i (n), PRIMARY KEY (`n`)) SELECT DISTINCT n, %s AS x FROM wpt_src WHERE id < %d', 'x', 9)), $wpdb->last_error);
+            self::assertSame(2, $wpdb->rows_affected);
+            self::assertTrue($wpdb->query('CREATE TEMPORARY TABLE IF NOT EXISTS wpt_ids SELECT 5 AS n'), $wpdb->last_error);
+            self::assertSame('3', $wpdb->get_var('SELECT COUNT(*) FROM wpt_src s JOIN wpt_ids ON wpt_ids.n = s.n'), $wpdb->last_error);
+            self::assertFalse($this->attempt($wpdb, 'INSERT INTO wpt_ids (n) VALUES (1)'));
+
+            $this->execute($wpdb, 'CREATE TEMPORARY TABLE wpt_src_tmp SELECT * FROM wpt_src WHERE id = 2');
+            $this->execute($wpdb, 'ALTER TABLE wpt_src_tmp drop `id`');
+            $this->execute($wpdb, "UPDATE wpt_src_tmp SET name = 'copy'");
+            $this->execute($wpdb, 'INSERT INTO wpt_src SELECT 0,wpt_src_tmp.* FROM wpt_src_tmp');
+            $this->execute($wpdb, 'DROP TABLE wpt_src_tmp');
+            self::assertSame(['4', 'copy', '2'], $wpdb->get_row('SELECT * FROM wpt_src ORDER BY id DESC LIMIT 1', ARRAY_N));
+
+            // It hides a permanent table, which others go on using
+            $this->execute($wpdb, 'CREATE TEMPORARY TABLE wpt_src (id int NOT NULL, PRIMARY KEY (id))');
+            self::assertSame('0', $wpdb->get_var('SELECT COUNT(*) FROM wpt_src'));
+            self::assertSame('4', (string) $other->executeQuery('SELECT COUNT(*) FROM wpt_src')->fetchOne());
+            $this->execute($wpdb, 'DROP TEMPORARY TABLE wpt_src');
+            self::assertSame('4', $wpdb->get_var('SELECT COUNT(*) FROM wpt_src'));
+
+            self::assertCount(1, $ordinary());
+            self::assertSame([], preg_grep('/_wppack_/', $wpdb->get_col('SHOW TABLES')));
+
+            // Dropping one in a transaction does not commit it
+            $wpdb->query('START TRANSACTION');
+            $this->execute($wpdb, "INSERT INTO wpt_src (name) VALUES ('undone')");
+            $this->execute($wpdb, 'DROP TEMPORARY TABLE IF EXISTS wpt_ids');
+            self::assertFalse($this->attempt($wpdb, 'CREATE TEMPORARY TABLE wpt_late (id int)'));
+            $wpdb->query('ROLLBACK');
+            self::assertSame('4', $wpdb->get_var('SELECT COUNT(*) FROM wpt_src'));
+
+            $this->execute($wpdb, 'CREATE TEMPORARY TABLE wpt_left LIKE wpt_src');
+            self::assertInstanceOf(WPPackWpdb::class, $wpdb);
+            $wpdb->getWriter()->close();
+            self::assertSame([], $ordinary());
+        } finally {
+            $wpdb->query('DROP TABLE IF EXISTS wpt_src');
+            $other->close();
+        }
+    }
+
+    #[Test]
+    public function temporaryTablesOfAKilledProcessAreDroppedLater(): void
+    {
+        $wpdb = $this->testWpdb;
+        $now = time();
+        foreach ([$now - 90000, $now - 3600] as $time) {
+            $this->execute($wpdb, "CREATE TABLE _wppack_tmp_{$time}_1_1 (id int)");
+        }
+
+        try {
+            $this->execute($wpdb, 'CREATE TEMPORARY TABLE wpt_new (id int)');
+            self::assertSame(['_wppack_tmp_' . ($now - 3600) . '_1_1'], $wpdb->get_col("SELECT tablename FROM pg_tables WHERE tablename LIKE '%\\_1\\_1' AND tablename LIKE '\\_wppack\\_tmp%'"));
+        } finally {
+            foreach ([$now - 90000, $now - 3600] as $time) {
+                $wpdb->query("DROP TABLE IF EXISTS _wppack_tmp_{$time}_1_1");
+            }
+        }
+    }
+
+    private function attempt(\wpdb $wpdb, string $sql): int|bool
+    {
+        $suppressed = $wpdb->suppress_errors();
+
+        try {
+            return $wpdb->query($sql);
+        } finally {
+            $wpdb->suppress_errors($suppressed);
+        }
+    }
+
+    #[Test]
     public function aSchemaChangeCommitsTheOpenTransaction(): void
     {
         $wpdb = $this->testWpdb;

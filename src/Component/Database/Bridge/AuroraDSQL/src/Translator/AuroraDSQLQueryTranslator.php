@@ -18,6 +18,7 @@ use PhpMyAdmin\SqlParser\Token;
 use PhpMyAdmin\SqlParser\TokenType;
 use Psr\Log\LoggerInterface;
 use WPPack\Component\Database\Bridge\AuroraDSQL\LockStatement;
+use WPPack\Component\Database\Bridge\AuroraDSQL\TemporaryTables;
 use WPPack\Component\Database\Bridge\PostgreSQL\Translator\PostgreSQLQueryTranslator;
 use WPPack\Component\Database\Bridge\PostgreSQL\Translator\PostgreSQLShowTranslator;
 use WPPack\Component\Database\Bridge\PostgreSQL\Translator\TableInspector;
@@ -54,14 +55,17 @@ final class AuroraDSQLQueryTranslator implements QueryTranslatorInterface
     private readonly TableInspector $inspector;
     private readonly PostgreSQLQueryTranslator $pgsql;
     private readonly AuroraDSQLSchemaTranslator $schema;
+    private readonly TemporaryTables $temporaryTables;
+    private readonly TemporaryTableTranslator $temporary;
 
     /**
      * @param DriverInterface|null $driver        reads the constraints and columns that ON DUPLICATE KEY
      *                                            UPDATE, REPLACE and CHANGE COLUMN depend on
      * @param int                  $identityCache see AuroraDSQLSchemaTranslator
      * @param int                  $connectionId  what CONNECTION_ID() returns
+     * @param TemporaryTables|null $temporaryTables those of the driver
      */
-    public function __construct(?DriverInterface $driver = null, ?LoggerInterface $logger = null, int $identityCache = 1, private readonly int $connectionId = 0)
+    public function __construct(?DriverInterface $driver = null, ?LoggerInterface $logger = null, int $identityCache = 1, private readonly int $connectionId = 0, ?TemporaryTables $temporaryTables = null)
     {
         $this->inspector = new TableInspector(
             $driver,
@@ -71,17 +75,22 @@ final class AuroraDSQLQueryTranslator implements QueryTranslatorInterface
         );
         $this->pgsql = new PostgreSQLQueryTranslator($driver, $logger, $this->inspector);
         $this->schema = new AuroraDSQLSchemaTranslator($this->pgsql, $this->inspector, $identityCache);
+        $this->temporaryTables = $temporaryTables ?? new TemporaryTables(static fn(): array => [], $connectionId);
+        $this->temporary = new TemporaryTableTranslator($this->temporaryTables, $this->pgsql, $this->schema, static fn(): bool => $driver?->inTransaction() ?? false);
     }
 
     public function translate(string $sql): array
     {
         $sql = trim($sql);
 
-        // MySQL drops only a temporary table here, and DSQL has none.
-        if (preg_match('/^DROP\s+TEMPORARY\s+TABLE\s+IF\s+EXISTS\b/i', $sql)) {
-            return [];
+        $statements = $this->temporary->translate($sql);
+        if ($statements !== null) {
+            $this->inspector->forget();
+
+            return $statements;
         }
 
+        $sql = $this->temporaryTables->rename($sql);
         $this->rejectUnsupported($sql);
 
         if (PostgreSQLQueryTranslator::isNative($sql)) {
@@ -125,7 +134,7 @@ final class AuroraDSQLQueryTranslator implements QueryTranslatorInterface
     private function rejectUnsupported(string $sql): void
     {
         $reason = match (true) {
-            preg_match('/^(?:CREATE\s+(?:LOCAL\s+|GLOBAL\s+)?TEMP(?:ORARY)?|DROP\s+TEMPORARY)\s+TABLE\b/i', $sql) === 1
+            preg_match('/^CREATE\s+(?:LOCAL\s+|GLOBAL\s+)?TEMP(?:ORARY)?\s+TABLE\b/i', $sql) === 1
                 => 'Aurora DSQL has no temporary tables.',
             preg_match('/^CREATE\s+(?:DEFINER\s*=\s*\S+\s+)?(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\b/i', $sql) === 1
                 && !PostgreSQLQueryTranslator::isNative($sql)

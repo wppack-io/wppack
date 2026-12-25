@@ -17,7 +17,7 @@ English | [日本語](../../ja/components/database/tested-plugins.md)
 
 - **Screens**: The plugin was activated, and all of its admin screens, `GET` routes of the REST API and cron events were run. Posts, comments, users and media were created and deleted.
 - **Functions**: In addition, the main functions of the plugin were used, such as sending a form, creating an order, or saving and reading settings.
-- ✅ means that there was no error that does not occur on MySQL. △ means that some functions do not work, and ✕ that the plugin does not work. The details of △ and ✕ are also below the table.
+- ✅ means that there was no error that does not occur on MySQL. ✕ means that the plugin does not work; the reason is also below the table.
 
 Functions that need a connection to another service, and those of paid versions, were not tested.
 
@@ -26,13 +26,6 @@ Functions that need a connection to another service, and those of paid versions,
 | Plugin | Engines | Reason |
 |---|---|---|
 | Independent Analytics | SQLite, PostgreSQL, Aurora DSQL | Does not work, because it opens its own connection to MySQL instead of using `$wpdb` |
-
-## Plugins with functions that do not work
-
-| Plugin | Engines | What does not work |
-|---|---|---|
-| MailPoet | Aurora DSQL | The help screen does not work, because it uses a temporary table |
-| Booking Package | Aurora DSQL | Copying a calendar does not work, because it uses temporary tables |
 
 ## List
 
@@ -133,11 +126,9 @@ ACF PRO itself was not tested. With Secure Custom Fields, functions of the same 
 | The Events Calendar | 6.18.7.1 | Functions | ✅ | ✅ | ✅ | ✅ |
 | Event Tickets | 5.31.4.1 | Screens | ✅ | ✅ | ✅ | ✅ |
 | WP Job Manager | 2.4.13 | Functions | ✅ | ✅ | ✅ | ✅ |
-| Booking Package | 1.7.58 | Functions | ✅ | ✅ | ✅ | △ |
+| Booking Package | 1.7.58 | Functions | ✅ | ✅ | ✅ | ✅ |
 | My Calendar | 3.8.18 | Functions | ✅ | ✅ | ✅ | ✅ |
 | Simple Calendar | 4.3.5 | Screens | ✅ | ✅ | ✅ | ✅ |
-
-- **Booking Package** (Aurora DSQL): Copying a calendar does not work, because it uses temporary tables
 
 ### Communities and comments
 
@@ -151,7 +142,7 @@ ACF PRO itself was not tested. With Secure Custom Fields, functions of the same 
 
 | Plugin | Version | Tested | MySQL | SQLite | PostgreSQL | Aurora DSQL |
 |---|---|---|:---:|:---:|:---:|:---:|
-| MailPoet | 5.48.0 | Functions | ✅ | ✅ | ✅ | △ |
+| MailPoet | 5.48.0 | Functions | ✅ | ✅ | ✅ | ✅ |
 | Newsletter | 9.6.2 | Functions | ✅ | ✅ | ✅ | ✅ |
 | FluentCRM | 3.3.7 | Functions | ✅ | ✅ | ✅ | ✅ |
 | Icegram Express | 5.9.48 | Functions | ✅ | ✅ | ✅ | ✅ |
@@ -163,8 +154,6 @@ ACF PRO itself was not tested. With Secure Custom Fields, functions of the same 
 | Hustle | 7.8.14.7 | Screens | ✅ | ✅ | ✅ | ✅ |
 | OptinMonster | 2.18.0 | Screens | ✅ | ✅ | ✅ | ✅ |
 | SeedProd | 6.20.14 | Screens | ✅ | ✅ | ✅ | ✅ |
-
-- **MailPoet** (Aurora DSQL): The help screen does not work, because it uses a temporary table
 
 ### Building and showing pages
 

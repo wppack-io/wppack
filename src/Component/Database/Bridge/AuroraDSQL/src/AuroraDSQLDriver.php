@@ -70,6 +70,7 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
     /** What CONNECTION_ID() returns, as DSQL does not number its sessions; owns the named locks. */
     private int $connectionId;
     private ?NamedLocks $locks = null;
+    private ?TemporaryTables $temporaryTables = null;
 
     /** Runs the statements of the locks while a transaction is open. */
     private ?self $lockSession = null;
@@ -193,7 +194,7 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
 
     public function getQueryTranslator(): QueryTranslatorInterface
     {
-        return new AuroraDSQLQueryTranslator($this, $this->logger, $this->identityCache, $this->connectionId);
+        return new AuroraDSQLQueryTranslator($this, $this->logger, $this->identityCache, $this->connectionId, $this->temporaryTables());
     }
 
     /**
@@ -232,6 +233,17 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
             $typeChange->apply($this, $this->executeInBatches(...));
 
             return 0;
+        }
+
+        $temporaryTable = TemporaryTableStatement::fromStatement($sql);
+        if ($temporaryTable !== null) {
+            return $temporaryTable->apply(
+                $this->temporaryTables(),
+                fn(string $sql, array $params): array => $this->executeQuery($sql, $params)->fetchAllAssociative(),
+                $this->executeStatement(...),
+                $params,
+                $this->inTransaction(),
+            );
         }
 
         [$sql, $params] = $this->withLocks($sql, $params);
@@ -347,7 +359,7 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
      */
     public function runAsMySQL(string $sql, \Closure $statement): mixed
     {
-        if ($this->inTransaction() && preg_match('/^\s*(?:CREATE|ALTER|DROP|TRUNCATE|RENAME)\b/i', $sql) === 1) {
+        if ($this->inTransaction() && preg_match('/^\s*(?:(?:CREATE|DROP)\b(?!\s+TEMPORARY\b)|(?:ALTER|TRUNCATE|RENAME)\b)/i', $sql) === 1) {
             $this->executeStatement('COMMIT');
         }
 
@@ -361,7 +373,7 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
         parent::__clone();
         $this->connectedAt = null;
         $this->connectionId = random_int(1, 2147483647);
-        $this->locks = $this->lockSession = null;
+        $this->locks = $this->lockSession = $this->temporaryTables = null;
     }
 
     public function close(): void
@@ -373,6 +385,12 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
         }
         $this->lockSession?->close();
         $this->lockSession = null;
+
+        try {
+            $this->temporaryTables?->dropAll();
+        } catch (DriverException $e) {
+            $this->logger?->warning(\sprintf('[AuroraDSQL] The temporary tables were not dropped: %s', $e->getMessage()));
+        }
 
         parent::close();
     }
@@ -397,6 +415,18 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
         }, $this->connectionId);
 
         return $statement->resolve($this->locks, $params);
+    }
+
+    private function temporaryTables(): TemporaryTables
+    {
+        return $this->temporaryTables ??= new TemporaryTables(function (string $sql, array $params): array {
+            if (preg_match('/^SELECT\b/', $sql) === 1) {
+                return $this->executeQuery($sql, $params)->fetchAllAssociative();
+            }
+            $this->executeStatement($sql, $params);
+
+            return [];
+        }, $this->connectionId);
     }
 
     // ── Transaction with OCC retry ──

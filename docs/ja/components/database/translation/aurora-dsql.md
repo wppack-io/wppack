@@ -25,7 +25,7 @@
 | `CREATE VIEW` の `ALGORITHM` / `DEFINER` | 除去する。`SQL SECURITY INVOKER` は `WITH (security_invoker = true)` |
 | `ON UPDATE CURRENT_TIMESTAMP` | PostgreSQL と同じく PL/pgSQL のトリガーを作成する（DSQL は 2026-12-18 からトリガーに対応） |
 | `TRUNCATE TABLE t` | `DELETE FROM "t"` の後、identity を 1 に戻す |
-| `DROP TEMPORARY TABLE IF EXISTS t` | 無視 |
+| `CREATE TEMPORARY TABLE t` / `DROP TEMPORARY TABLE t` | 接続ごとに名前の異なる通常のテーブルの作成 / 削除（[詳細](#一時テーブル)） |
 | `LOCK IN SHARE MODE` / `FOR SHARE` | `FOR UPDATE` |
 | `NOWAIT` / `SKIP LOCKED` | 除去する。DSQL はロックを待たず、衝突は `COMMIT` で報告される |
 
@@ -76,7 +76,6 @@ ALTER TABLE t ADD CONSTRAINT t_c_not_null CHECK (c IS NOT NULL)
 
 | 入力 | 理由 |
 |------|------|
-| `CREATE TEMPORARY TABLE …` | 一時テーブルがない。永続テーブルに読み替えると意図と変わる |
 | MySQL の本体を持つ `CREATE TRIGGER …` | 本体は変換できない。PostgreSQL 用に書いたもの（`EXECUTE FUNCTION`）はそのまま実行する |
 | MySQL の本体を持つ `CREATE FUNCTION` / `CREATE PROCEDURE` | 本体は変換できない。PostgreSQL 用に書いたもの（`LANGUAGE sql` / `plpgsql`）はそのまま実行する |
 | 名前に式を指定した `GET_LOCK()` など | 名前には文字列（またはその `SHA1()`）だけを指定できる |
@@ -86,6 +85,15 @@ ALTER TABLE t ADD CONSTRAINT t_c_not_null CHECK (c IS NOT NULL)
 | 主キーがあるテーブルの主キーの変更 | 未対応 |
 | 8 列を超える主キー・インデックス | DSQL の上限。`CREATE TABLE` に含まれるときは、テーブルも作成しない |
 | 解析できない定義を含む `CREATE TABLE` | 一部を落としたまま作成しない |
+
+## 一時テーブル
+
+DSQL には一時テーブルがないため、`CREATE TEMPORARY TABLE` は接続ごとに名前の異なる通常のテーブルを作成します。同じ接続で実行する SQL では、テーブル名が自動的に置き換えられます。
+
+- 接続を閉じるとき、または PHP の終了時に削除されます。PHP が強制終了して残ったテーブルは、1 日が経過した後、次に一時テーブルを作成するときに削除されます。
+- `SHOW TABLES` と `information_schema` には含まれません。
+- `CREATE TEMPORARY TABLE ... SELECT` では、主キーとユニークキーだけが作成されます。カラムの定義は指定できません。
+- トランザクション中の作成と、一時テーブルの名前の変更はできません。`UnsupportedFeatureException` がスローされます。
 
 ## カラムの型を変更する
 

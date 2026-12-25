@@ -25,7 +25,7 @@ Statements that change the schema are translated to the syntax of DSQL. For all 
 | `ALGORITHM` / `DEFINER` of `CREATE VIEW` | Removed. `SQL SECURITY INVOKER` becomes `WITH (security_invoker = true)` |
 | `ON UPDATE CURRENT_TIMESTAMP` | Creates a PL/pgSQL trigger, as on PostgreSQL (DSQL supports triggers since 2026-12-18) |
 | `TRUNCATE TABLE t` | `DELETE FROM "t"`, after which the identity is set back to 1 |
-| `DROP TEMPORARY TABLE IF EXISTS t` | Ignored |
+| `CREATE TEMPORARY TABLE t` / `DROP TEMPORARY TABLE t` | Creates / drops an ordinary table whose name differs for each connection ([details](#temporary-tables)) |
 | `LOCK IN SHARE MODE` / `FOR SHARE` | `FOR UPDATE` |
 | `NOWAIT` / `SKIP LOCKED` | Removed. DSQL does not wait for locks, and reports conflicts at `COMMIT` |
 
@@ -76,7 +76,6 @@ These throw an `UnsupportedFeatureException`.
 
 | Input | Reason |
 |------|------|
-| `CREATE TEMPORARY TABLE …` | There are no temporary tables. Reading it as a permanent table would change its intent |
 | `CREATE TRIGGER …` with a MySQL body | The body cannot be translated. One written for PostgreSQL (`EXECUTE FUNCTION`) runs unchanged |
 | `CREATE FUNCTION` / `CREATE PROCEDURE` with a MySQL body | The body cannot be translated. One written for PostgreSQL (`LANGUAGE sql` / `plpgsql`) runs unchanged |
 | `GET_LOCK()` and so on with a name that is an expression | The name has to be a string (or the `SHA1()` of one) |
@@ -86,6 +85,15 @@ These throw an `UnsupportedFeatureException`.
 | Changing the primary key of a table that has one | Not supported |
 | Primary keys and indexes with more than 8 columns | A limit of DSQL. If it is part of a `CREATE TABLE`, the table is not created either |
 | `CREATE TABLE` with a definition that cannot be parsed | The table is not created with a part missing |
+
+## Temporary tables
+
+DSQL has no temporary tables, so `CREATE TEMPORARY TABLE` creates an ordinary table whose name differs for each connection. The name is replaced in the SQL that runs on the same connection.
+
+- The table is dropped when the connection is closed or PHP ends. If PHP is killed, the table is dropped after a day, the next time a temporary table is created.
+- `SHOW TABLES` and `information_schema` do not include it.
+- `CREATE TEMPORARY TABLE ... SELECT` creates only primary and unique keys. Column definitions cannot be given.
+- A temporary table cannot be created within a transaction, or renamed. An `UnsupportedFeatureException` is thrown.
 
 ## Changing the type of a column
 
