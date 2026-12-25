@@ -109,19 +109,85 @@ final class TemporaryTables
             return $sql;
         }
 
-        $result = $previous = '';
-        foreach ((new Lexer($sql))->list->tokens as $token) {
-            if ($token->type === TokenType::Delimiter) {
-                continue;
-            }
+        $tokens = array_values(array_filter((new Lexer($sql))->list->tokens, static fn(Token $token): bool => $token->type !== TokenType::Delimiter));
+        [$isTable, $aliases] = $this->findNames($tokens);
 
-            // Not a.name, which is a column
-            $table = $previous !== '.' && self::isName($token) ? $this->find(trim($token->token, '`')) : null;
-            $result .= $table !== null ? '`' . $table . '`' : $token->token;
-            $previous = $token->type === TokenType::Whitespace ? $previous : $token->token;
+        $result = '';
+        foreach ($tokens as $i => $token) {
+            $name = strtolower(trim($token->token, '`'));
+            // A qualifier, as in tmp.id, is the table unless something else goes by the name
+            $isRenamed = $isTable[$i] ?? ($isTable !== [] && !isset($aliases[$name]) && isset($this->tables[$name]) && self::isName($token) && self::next($tokens, $i) === '.');
+            $result .= $isRenamed ? '`' . $this->tables[$name] . '`' : $token->token;
         }
 
         return $result;
+    }
+
+    /**
+     * Tells the tables from the columns and aliases that have the same name.
+     *
+     * @param list<Token> $tokens
+     *
+     * @return array{array<int, true>, array<string, true>} the positions of the tables, and the names that are aliases
+     */
+    private function findNames(array $tokens): array
+    {
+        $isTable = $aliases = [];
+        // At each depth, whether a comma is followed by another table
+        $lists = [false];
+        $previous = null;
+
+        foreach ($tokens as $i => $token) {
+            if ($token->type === TokenType::Whitespace || $token->type === TokenType::Comment) {
+                continue;
+            }
+
+            $word = strtoupper($token->token);
+            $before = $previous !== null ? strtoupper($previous->token) : '';
+            $list = array_key_last($lists);
+            $isExpected = $previous === null
+                ? $token->type !== TokenType::Keyword
+                : preg_match('/^(?:FROM|INTO|TABLE|EXISTS|IGNORE|INSERT|REPLACE|DELETE|TRUNCATE|DESCRIBE|LOW_PRIORITY|QUICK|.*JOIN)$/', $before) === 1
+                    || ($lists[$list] && ($before === ',' || $before === '('))
+                    // CREATE TABLE a LIKE b, CREATE INDEX i ON b
+                    || ($before === 'LIKE' && preg_match('/^\s*(?:LIKE|CREATE)\b/i', $tokens[0]->token) === 1)
+                    // Not ORDER BY a DESC, ON DUPLICATE KEY UPDATE
+                    || (\in_array($before, ['DESC', 'UPDATE'], true) && $previous === $tokens[0])
+                    || ($before === 'ON' && preg_match('/^(?:CREATE|DROP)$/i', $tokens[0]->token) === 1);
+
+            if ($word === '(') {
+                $lists[] = $isExpected && $lists[$list];
+            } elseif ($word === ')') {
+                \count($lists) > 1 && array_pop($lists);
+            } elseif (preg_match('/^(?:FROM|INTO|UPDATE|TABLE|DELETE|.*JOIN)$/', $word) === 1) {
+                $lists[$list] = true;
+            } elseif (preg_match('/^(?:SELECT|WHERE|SET|VALUES?|GROUP(?: BY)?|ORDER(?: BY)?|HAVING|LIMIT)$/', $word) === 1) {
+                $lists[$list] = false;
+            } elseif (self::isName($token) && $this->find(trim($token->token, '`')) !== null && self::next($tokens, $i) !== '.') {
+                if ($isExpected) {
+                    $isTable[$i] = true;
+                } elseif ($lists[$list] && ($before === 'AS' || $before === ')' || ($previous !== null && self::isName($previous)))) {
+                    $aliases[strtolower(trim($token->token, '`'))] = true;
+                }
+            }
+            $previous = $token;
+        }
+
+        return [$isTable, $aliases];
+    }
+
+    /**
+     * @param list<Token> $tokens
+     */
+    private static function next(array $tokens, int $i): ?string
+    {
+        while (($token = $tokens[++$i] ?? null) !== null) {
+            if ($token->type !== TokenType::Whitespace && $token->type !== TokenType::Comment) {
+                return $token->token;
+            }
+        }
+
+        return null;
     }
 
     private static function isName(Token $token): bool

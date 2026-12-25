@@ -23,7 +23,7 @@ final class DateParser
     /** The pattern of each part of a format, and what it gives. */
     private const PARTS = [
         'Y' => ['\d{4}', 'year'], 'y' => ['\d{1,2}', 'shortYear'], 'm' => ['\d{1,2}', 'month'], 'c' => ['\d{1,2}', 'month'], 'M' => ['[A-Za-z]+', 'monthName'],
-        'b' => ['[A-Za-z]{3}', 'monthName'], 'd' => ['\d{1,2}', 'day'], 'e' => ['\d{1,2}', 'day'], 'D' => ['\d{1,2}(?=st|nd|rd|th)', 'day'],
+        'b' => ['[A-Za-z]{3}', 'monthName'], 'd' => ['\d{1,2}', 'day'], 'e' => ['\d{1,2}', 'day'], 'D' => ['\d{1,2}(?:st|nd|rd|th)', 'day'],
         'H' => ['\d{1,2}', 'hour'], 'k' => ['\d{1,2}', 'hour'], 'h' => ['\d{1,2}', 'hour12'], 'I' => ['\d{1,2}', 'hour12'], 'l' => ['\d{1,2}', 'hour12'],
         'i' => ['\d{1,2}', 'minute'], 's' => ['\d{1,2}', 'second'], 'S' => ['\d{1,2}', 'second'], 'f' => ['\d{1,6}', 'fraction'], 'p' => ['[AaPp][Mm]', 'half'],
         'W' => ['[A-Za-z]+', 'weekday'], 'a' => ['[A-Za-z]{3}', 'weekday'],
@@ -83,14 +83,29 @@ final class DateParser
      */
     public static function difference(?string $to, ?string $from): ?string
     {
-        $times = array_map(static fn(?string $time): int|false => $time === null ? false : strtotime($time . ' UTC'), [$to, $from]);
+        $isTime = static fn(?string $time): bool => preg_match('/^-?\d{1,3}:/', (string) $time) === 1;
+        $times = array_map(static fn(?string $time): int|false => match (true) {
+            $time === null => false,
+            $isTime($time) => self::secondsOf($time),
+            default => strtotime($time . ' UTC'),
+        }, [$to, $from]);
         // MySQL takes only two values of the same kind
-        if (\in_array(false, $times, true) || str_contains((string) $to, '-') !== str_contains((string) $from, '-')) {
+        if (\in_array(false, $times, true) || $isTime($to) !== $isTime($from)) {
             return null;
         }
 
         $seconds = abs($times[0] - $times[1]);
 
         return \sprintf('%s%02d:%02d:%02d', $times[0] < $times[1] ? '-' : '', intdiv($seconds, 3600), intdiv($seconds, 60) % 60, $seconds % 60);
+    }
+
+    /**
+     * A time of MySQL may be longer than a day, or negative.
+     */
+    private static function secondsOf(string $time): int
+    {
+        [$hours, $minutes, $seconds] = [...array_map(intval(...), explode(':', ltrim($time, '-'))), 0, 0];
+
+        return (str_starts_with($time, '-') ? -1 : 1) * ($hours * 3600 + $minutes * 60 + $seconds);
     }
 }

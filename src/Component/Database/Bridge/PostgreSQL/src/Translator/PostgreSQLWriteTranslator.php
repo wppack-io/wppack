@@ -39,6 +39,8 @@ final class PostgreSQLWriteTranslator
 {
     private const IDENTIFIER = '(?:`[^`]+`|"[^"]+"|[\w$]+)';
 
+    private const TEXT_FUNCTION = '/^(?:CONCAT(?:_WS)?|MD5|SHA[12]?|LOWER|UPPER|HEX|REPLACE|SUBSTR(?:ING)?|LEFT|RIGHT)\s*\(.*\)$/is';
+
     private const MODIFIERS = '(?:(?:LOW_PRIORITY|HIGH_PRIORITY|DELAYED|QUICK|IGNORE)\s+)*';
 
     public function __construct(
@@ -229,7 +231,7 @@ final class PostgreSQLWriteTranslator
             ));
         }
 
-        $known = preg_match('/=\s*(?:\'\'|""|NULL)\s*(?:,|$)/i', $set) === 1 ? $this->inspector->columns($this->targetName($references)) : [];
+        $known = preg_match('/=\s*(?:(?:\'\'|""|NULL)\s*(?:,|$)|(?:CONCAT|MD5|SHA|LOWER|UPPER|HEX|REPLACE|SUBSTR|LEFT|RIGHT))/i', $set) === 1 ? $this->inspector->columns($this->targetName($references)) : [];
         $assignments = array_map(
             function (string $assignment) use ($id, $known): string {
                 $assignment = (string) preg_replace("/^(?:$id\s*\.\s*){1,2}($id\s*=)/", '$1', $assignment);
@@ -488,7 +490,8 @@ final class PostgreSQLWriteTranslator
      */
     private function countedRows(string $table, array $names, string $select, ?string $updates): array
     {
-        if ($updates === null || preg_match('/^(' . self::IDENTIFIER . ')\s*=\s*\1\s*\+\s*(\d+)$/', trim($updates, "; \n"), $m) !== 1) {
+        // Each row of a DISTINCT comes once
+        if ($updates === null || preg_match('/^SELECT\s+DISTINCT\b/i', $select) === 1 || preg_match('/^(' . self::IDENTIFIER . ')\s*=\s*\1\s*\+\s*(\d+)$/', trim($updates, "; \n"), $m) !== 1) {
             return [$select, $updates];
         }
 
@@ -619,6 +622,11 @@ final class PostgreSQLWriteTranslator
             return "'$value'";
         }
 
+        // PostgreSQL does not store what a function of text returns as bytes
+        if ($type === 'bytea' && preg_match(self::TEXT_FUNCTION, $value) === 1) {
+            return \sprintf('UNHEX(HEX(%s))', $value);
+        }
+
         if (preg_match('/^([\'"])([^\'"\\\\]*)\1$/', $value, $m) !== 1) {
             return $value;
         }
@@ -741,7 +749,20 @@ final class PostgreSQLWriteTranslator
     {
         $position = $column !== null ? array_search($column, $names, true) : false;
         $clauses = StatementSplitter::clauses($select, ['FROM', 'UNION', 'UNION ALL', 'UNION DISTINCT']);
-        if ($position === false || isset($clauses['UNION']) || !preg_match('/^(SELECT\s+)(?!DISTINCT\b)(.+)$/is', $clauses[''], $m)) {
+        if ($position === false) {
+            return $select;
+        }
+
+        if (array_intersect_key($clauses, ['UNION' => 1, 'UNION ALL' => 1, 'UNION DISTINCT' => 1]) !== []) {
+            // An ID of its own for each row, after the rows were compared
+            $columns = array_map(static fn(int $i): string => '_i' . $i, array_keys($names));
+            $list = implode(', ', $columns);
+            $columns[$position] = \sprintf('COALESCE(NULLIF(CAST(%s AS BIGINT), 0), nextval(%s))', $columns[$position], $this->sequenceOf($table, (string) $column));
+
+            return \sprintf('SELECT %s FROM (%s) AS _rows (%s)', implode(', ', $columns), $select, $list);
+        }
+
+        if (!preg_match('/^(SELECT\s+)(?!DISTINCT\b)(.+)$/is', $clauses[''], $m)) {
             return $select;
         }
 

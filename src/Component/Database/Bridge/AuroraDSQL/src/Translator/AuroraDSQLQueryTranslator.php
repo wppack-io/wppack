@@ -64,19 +64,28 @@ final class AuroraDSQLQueryTranslator implements QueryTranslatorInterface
      * @param int                  $identityCache see AuroraDSQLSchemaTranslator
      * @param int                  $connectionId  what CONNECTION_ID() returns
      * @param TemporaryTables|null $temporaryTables those of the driver
+     * @param TableInspector|null  $inspector     that of the driver
      */
-    public function __construct(?DriverInterface $driver = null, ?LoggerInterface $logger = null, int $identityCache = 1, private readonly int $connectionId = 0, ?TemporaryTables $temporaryTables = null)
+    public function __construct(?DriverInterface $driver = null, ?LoggerInterface $logger = null, int $identityCache = 1, private readonly int $connectionId = 0, ?TemporaryTables $temporaryTables = null, ?TableInspector $inspector = null)
     {
-        $this->inspector = new TableInspector(
+        $this->inspector = $inspector ?? self::createInspector($driver, $logger);
+        $this->pgsql = new PostgreSQLQueryTranslator($driver, $logger, $this->inspector);
+        $this->schema = new AuroraDSQLSchemaTranslator($this->pgsql, $this->inspector, $identityCache);
+        $this->temporaryTables = $temporaryTables ?? new TemporaryTables(static fn(): array => [], $connectionId);
+        $this->temporary = new TemporaryTableTranslator($this->temporaryTables, $this->pgsql, $this->schema, static fn(): bool => $driver?->inTransaction() ?? false);
+    }
+
+    /**
+     * @internal
+     */
+    public static function createInspector(?DriverInterface $driver, ?LoggerInterface $logger): TableInspector
+    {
+        return new TableInspector(
             $driver,
             $logger,
             // One that is being built is waited for when it is needed; see AuroraDSQLDriver::waitForIndexes().
             "i.indisvalid OR EXISTS (SELECT 1 FROM sys.jobs j WHERE j.object_id = i.indexrelid AND j.status NOT IN ('failed', 'cancelled'))",
         );
-        $this->pgsql = new PostgreSQLQueryTranslator($driver, $logger, $this->inspector);
-        $this->schema = new AuroraDSQLSchemaTranslator($this->pgsql, $this->inspector, $identityCache);
-        $this->temporaryTables = $temporaryTables ?? new TemporaryTables(static fn(): array => [], $connectionId);
-        $this->temporary = new TemporaryTableTranslator($this->temporaryTables, $this->pgsql, $this->schema, static fn(): bool => $driver?->inTransaction() ?? false);
     }
 
     public function translate(string $sql): array

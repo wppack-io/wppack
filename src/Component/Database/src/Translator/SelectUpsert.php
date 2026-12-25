@@ -32,7 +32,7 @@ final readonly class SelectUpsert
     /**
      * @param string                $read        a SELECT of the values to insert, and of what the update uses
      * @param array<string, string> $columns     what $read calls the value of each column to insert
-     * @param array<string, string> $assignments the new value of each column to update, computed from what $read returns
+     * @param array<string, string> $assignments the new value of each column to update, computed from what $read returns and from the row that is there
      */
     private function __construct(
         public string $read,

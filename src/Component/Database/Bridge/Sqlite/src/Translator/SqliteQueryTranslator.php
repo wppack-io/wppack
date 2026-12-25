@@ -958,7 +958,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
         $item = 0;
         // The tokens before the current one, without spaces
         $before = [null, null];
-        $added = false;
+        $added = $isBytes = false;
         $selectClauses = [];
 
         try {
@@ -1031,18 +1031,36 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
                 } elseif ($phase === 'select' && $depth === 0 && $keyword === 'FROM' && !$added) {
                     $rw->add($extraValues . ' ');
                     $added = true;
-                } elseif ($phase === 'select' && $depth === 0 && $keyword !== null) {
+                } elseif ($phase === 'select' && $depth === 0 && str_starts_with((string) $keyword, 'UNION')) {
+                    // Another SELECT, of the same columns
+                    $rw->add($added ? '' : $extraValues . ' ');
+                    $added = false;
+                    $selectClauses = [];
+                    $item = 0;
+                } elseif ($phase === 'select' && $depth === 0 && $keyword !== null && $keyword !== 'SELECT') {
                     $selectClauses[] = $keyword;
+                }
+
+                if ($phase === 'values' && $depth === 1 && $isBytes && ($token->token === ',' || $token->token === ')')) {
+                    $rw->add(' AS BLOB)');
+                    $isBytes = false;
+                } elseif ($phase === 'values' && $depth === 1 && !$isBytes && \in_array($before[1], ['(', ','], true) && !$this->isSemanticVoid($token)
+                    && self::isBinaryType($known[$names[$item] ?? '']['type'] ?? '') && !\in_array($this->nextMeaningful($rw)?->token, [',', ')'], true)) {
+                    // What a function returns
+                    $rw->add('CAST(');
+                    $isBytes = true;
                 }
 
                 if ($token->token === '?' || $token->type === TokenType::String) {
                     $column = match (true) {
                         $phase === 'values' && $depth === 1 && \in_array($before[1], ['(', ','], true) => $names[$item] ?? null,
+                        $phase === 'select' && $depth === 0 && $selectClauses === [] && \in_array($before[1], ['SELECT', ','], true)
+                            && self::isBinaryType($known[$names[$item] ?? '']['type'] ?? '') => $names[$item],
                         $phase === 'upsert' && $depth === 0 && $before[1] === '=' => strtolower(trim((string) $before[0], '`"')),
                         default => null,
                     };
                     $type = $known[$column ?? '']['type'] ?? '';
-                    if ((self::isNumberType($type) || self::isBinaryType($type)) && \in_array($this->nextMeaningful($rw)?->token, [',', ')', ';', null], true)) {
+                    if ((self::isNumberType($type) || self::isBinaryType($type)) && (\in_array($next = $this->nextMeaningful($rw)?->token, [',', ')', ';', null], true) || ($phase === 'select' && preg_match('/^(?:FROM|UNION|ON\b)/i', $next) === 1))) {
                         $rw->skip();
                         $rw->add(self::storedValue($token->token === '?' ? '?' : self::quoteLiteral((string) $token->value), $type));
                         $before = [$before[1], '?'];
@@ -1132,11 +1150,18 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
 
         $columns = array_change_key_case($upsert->columns);
         $type = static fn(string $column): string => $known[strtolower($column)]['type'] ?? '';
+        // The driver binds the values to the first statement
         $values = $setters = [];
         foreach ($upsert->assignments as $column => $value) {
-            $as = '_u' . \count($values);
-            $values[] = $this->translateFragment($value) . ' AS ' . $as;
-            $setters[] = $this->quoteId($column) . ' = ' . self::storedValue('_source.' . $as, $type($column));
+            $value = (string) preg_replace_callback('/\'(?:[^\']|\'\')*\'|"(?:[^"]|"")*"|\?/', static function (array $m) use (&$values): string {
+                if ($m[0] !== '?') {
+                    return $m[0];
+                }
+                $values[] = '? AS _p' . \count($values);
+
+                return '_source._p' . (\count($values) - 1);
+            }, $this->translateFragment($value));
+            $setters[] = $this->quoteId($column) . ' = ' . self::storedValue($value, $type($column));
         }
 
         $target = $this->quoteId($table);
@@ -1148,7 +1173,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
 
         // The driver runs these as one
         return SqliteDriver::scriptMarker() . ' ' . implode(";\n", [
-            \sprintf('CREATE TEMP TABLE %s AS WITH _rows AS (%s) SELECT _rows.*, %s FROM _rows', $rows, $read[0], implode(', ', $values)),
+            \sprintf('CREATE TEMP TABLE %s AS WITH _rows AS (%s) SELECT %s FROM _rows', $rows, $read[0], implode(', ', ['_rows.*', ...$values])),
             \sprintf('UPDATE %s SET %s FROM temp.%s AS _source WHERE %s', $target, implode(', ', $setters), $rows, $match),
             \sprintf(
                 'INSERT INTO %s (%s) SELECT %s FROM temp.%s AS _source WHERE NOT EXISTS (SELECT 1 FROM %s WHERE %s)',
@@ -1351,7 +1376,9 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
             }
         }
 
-        if ($this->columnTypes !== null && ($token->type === TokenType::None || ($token->type === TokenType::Symbol && ($token->flags & Token::FLAG_SYMBOL_BACKTICK) !== 0))
+        if ($this->columnTypes !== null && ($token->type === TokenType::None || ($token->type === TokenType::Symbol && ($token->flags & Token::FLAG_SYMBOL_BACKTICK) !== 0)
+                // hash, status, type
+                || ($token->type === TokenType::Keyword && ($token->flags & Token::FLAG_KEYWORD_RESERVED) === 0 && isset($this->columnTypes[strtolower($token->token)])))
             && $rw->previous()?->token !== '.' && $this->translateComparedColumn($rw)) {
             return;
         }
@@ -1640,7 +1667,7 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
             }
             $value = $this->translateFragment($m[2]);
 
-            return $this->quoteId($name) . ' = ' . (preg_match("/^(?:\\?|'[^']*'|\"[^\"]*\")$/", trim($m[2])) === 1
+            return $this->quoteId($name) . ' = ' . (preg_match("/^(?:\\?|'[^']*'|\"[^\"]*\")$/", trim($m[2])) === 1 || self::isBinaryType($column['type'] ?? '')
                 ? self::storedValue($value, $column['type'] ?? '')
                 : $value);
         }, $assignments));
@@ -1737,6 +1764,46 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
     }
 
     /**
+     * `hash IN ('a', 'b')` and `hash BETWEEN 'a' AND 'b'` of a binary column
+     *
+     * @param int $length of the name of the column, in tokens
+     */
+    private function translateBinaryRange(QueryRewriter $rw, int $length): bool
+    {
+        $n = $length + 1;
+        $n += $rw->peekNth($n)?->keyword === 'NOT' ? 1 : 0;
+        $operator = (string) $rw->peekNth($n)?->keyword;
+        $isList = \in_array($operator, ['IN', 'NOT IN'], true);
+        if (!$isList && !\in_array($operator, ['BETWEEN', 'NOT BETWEEN'], true)) {
+            return false;
+        }
+
+        $values = [];
+        for ($k = $n + ($isList ? 2 : 1); ($token = $rw->peekNth($k)) !== null; ++$k) {
+            if ($token->type === TokenType::String || $token->token === '?') {
+                $values[] = \sprintf('CAST(%s AS BLOB)', $token->token === '?' ? '?' : self::quoteLiteral((string) $token->value));
+                if (!$isList && \count($values) === 2) {
+                    break;
+                }
+            } elseif ($token->token === ')' && $isList && $values !== []) {
+                break;
+            } elseif ($token->token !== ',' && $token->keyword !== 'AND') {
+                return false;
+            }
+        }
+
+        for ($i = 0; $i < $length; ++$i) {
+            $this->consumeName($rw);
+        }
+        for ($i = $length; $i < $k; ++$i) {
+            $rw->skip();
+        }
+        $rw->add(\sprintf($isList ? ' %s (%s)' : ' %s %s', str_starts_with($operator, 'NOT') || $n > $length + 1 ? 'NOT ' . ($isList ? 'IN' : 'BETWEEN') : $operator, implode($isList ? ', ' : ' AND ', $values)));
+
+        return true;
+    }
+
+    /**
      * A key or a hash; what a BLOB holds is not compared.
      */
     private static function isBinaryType(string $type): bool
@@ -1792,6 +1859,9 @@ final class SqliteQueryTranslator implements QueryTranslatorInterface
             $rw->skip();
             $rw->add(\sprintf(' CAST(%s AS BLOB)', $operand->token === '?' ? '?' : self::quoteLiteral((string) $operand->value)));
 
+            return true;
+        }
+        if ($type !== null && self::isBinaryType($type) && $this->translateBinaryRange($rw, $n)) {
             return true;
         }
         $isNumber = $type !== null && self::isNumberType($type);

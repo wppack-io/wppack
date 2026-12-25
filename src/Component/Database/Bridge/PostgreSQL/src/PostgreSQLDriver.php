@@ -105,7 +105,7 @@ class PostgreSQLDriver extends AbstractDriver implements MySQLTransactionInterfa
         $this->inTx = $this->hasInsertIdSetting = $this->hasStatementSavepoint = false;
         $this->generatedId = null;
         $this->parameterTypes = null;
-        $this->inspector = null;
+        $this->inspector?->forget();
     }
 
     public function getName(): string
@@ -138,7 +138,7 @@ class PostgreSQLDriver extends AbstractDriver implements MySQLTransactionInterfa
 
     public function getQueryTranslator(): \WPPack\Component\Database\Translator\QueryTranslatorInterface
     {
-        return new PostgreSQLQueryTranslator($this);
+        return new PostgreSQLQueryTranslator($this, inspector: $this->inspector());
     }
 
     public function getNativeConnection(): mixed
@@ -406,7 +406,7 @@ class PostgreSQLDriver extends AbstractDriver implements MySQLTransactionInterfa
                 self::OID_BYTEA => pg_unescape_bytea(...),
                 // MySQL takes the spaces that fill a CHAR off again.
                 self::OID_BPCHAR => static fn(string $value): string => NulByte::decode(rtrim($value, ' ')),
-                self::OID_TEXT, self::OID_VARCHAR, self::OID_UNKNOWN => NulByte::decode(...),
+                self::OID_TEXT, self::OID_VARCHAR, self::OID_UNKNOWN => static fn(string $value): string => NulByte::decode(ZeroDate::decode($value)),
                 self::OID_DATE, self::OID_TIMESTAMP, self::OID_TIMESTAMPTZ => ZeroDate::decode(...),
                 default => null,
             };
@@ -564,9 +564,20 @@ class PostgreSQLDriver extends AbstractDriver implements MySQLTransactionInterfa
      */
     private function columnTypes(string $table): array
     {
-        $this->inspector ??= new TableInspector($this);
+        return array_map(static fn(array $column): string => $column['type'], $this->inspector()->columns($table));
+    }
 
-        return array_map(static fn(array $column): string => $column['type'], $this->inspector->columns($table));
+    /**
+     * What is read of a table serves the translator as well.
+     */
+    protected function inspector(): TableInspector
+    {
+        return $this->inspector ??= $this->createInspector();
+    }
+
+    protected function createInspector(): TableInspector
+    {
+        return new TableInspector($this);
     }
 
     /**

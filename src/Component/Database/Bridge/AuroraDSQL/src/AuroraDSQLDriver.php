@@ -24,6 +24,7 @@ use Psr\Log\LoggerInterface;
 use WPPack\Component\Database\Bridge\AuroraDSQL\Translator\AuroraDSQLQueryTranslator;
 use WPPack\Component\Database\Bridge\AuroraDSQL\Translator\AuroraDSQLSchemaTranslator;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
+use WPPack\Component\Database\Bridge\PostgreSQL\Translator\TableInspector;
 use WPPack\Component\Database\Driver\TransactionRetryInterface;
 use WPPack\Component\Database\Exception\ConnectionException;
 use WPPack\Component\Database\Exception\DriverException;
@@ -194,7 +195,12 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
 
     public function getQueryTranslator(): QueryTranslatorInterface
     {
-        return new AuroraDSQLQueryTranslator($this, $this->logger, $this->identityCache, $this->connectionId, $this->temporaryTables());
+        return new AuroraDSQLQueryTranslator($this, $this->logger, $this->identityCache, $this->connectionId, $this->temporaryTables(), $this->inspector());
+    }
+
+    protected function createInspector(): TableInspector
+    {
+        return AuroraDSQLQueryTranslator::createInspector($this, $this->logger);
     }
 
     /**

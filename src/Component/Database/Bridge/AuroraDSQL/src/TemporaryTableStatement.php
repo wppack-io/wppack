@@ -71,7 +71,14 @@ final readonly class TemporaryTableStatement
         }
         $tables->add($this->names[0], $this->table);
         if ($this->query !== null) {
-            $rows = $execute(\sprintf('INSERT INTO "%s" %s', $this->table, $this->query), $params);
+            try {
+                $rows = $execute(\sprintf('INSERT INTO "%s" %s', $this->table, $this->query), $params);
+            } catch (\Throwable $e) {
+                // MySQL leaves no table behind
+                $tables->drop($this->names[0], !$isInTransaction);
+
+                throw $e;
+            }
         }
 
         return $rows;
@@ -97,6 +104,7 @@ final readonly class TemporaryTableStatement
             $names,
         )) . $from, $params)[0]);
 
-        return array_map(static fn(string $name, mixed $type): string => $quote($name) . ' ' . ($type === 'unknown' ? 'text' : $type), $names, $types);
+        // "character" does not tell its length, and would be of one character
+        return array_map(static fn(string $name, mixed $type): string => $quote($name) . ' ' . (\in_array($type, ['unknown', 'character'], true) ? 'text' : $type), $names, $types);
     }
 }

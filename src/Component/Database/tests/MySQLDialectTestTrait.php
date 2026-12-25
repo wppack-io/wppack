@@ -1101,4 +1101,95 @@ trait MySQLDialectTestTrait
             $this->getTestWpdb()->get_row("SELECT REGEXP_REPLACE('2024-03-05', '([0-9]+)-([0-9]+)-([0-9]+)', '$3.$2.$1'), REGEXP_REPLACE('Abc abc', 'ABC', 'x'), REGEXP_REPLACE('a/b', '/', '\\\\$1')", ARRAY_N),
         );
     }
+
+    #[Test]
+    public function everyRowOfAUnionIsInserted(): void
+    {
+        $this->withTables(['u' => 'id int NOT NULL AUTO_INCREMENT, name varchar(9), PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            self::assertSame(3, $this->execute($wpdb, "INSERT INTO wpt_d_u (id, name) SELECT 0, 'a' UNION ALL SELECT 0, 'b' UNION ALL SELECT 0, 'b'"));
+            self::assertSame(2, $this->execute($wpdb, "INSERT INTO wpt_d_u (id, name) SELECT 9, 'd' UNION SELECT NULL, 'c' UNION SELECT NULL, 'c'"));
+            self::assertSame(['a', 'b', 'b', 'c', 'd'], $wpdb->get_col('SELECT name FROM wpt_d_u ORDER BY name'));
+            self::assertSame('5', $wpdb->get_var('SELECT COUNT(DISTINCT id) FROM wpt_d_u WHERE id > 0'));
+        });
+    }
+
+    #[Test]
+    public function binaryColumnsAreFoundInListsAndRanges(): void
+    {
+        $this->withTables(['h' => 'id int NOT NULL, hash varbinary(16), PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_h (id, hash) VALUES (1, 'aa'), (2, 'bb'), (3, 'cc')");
+            self::assertSame(['1', '3'], $wpdb->get_col("SELECT id FROM wpt_d_h WHERE hash IN ('aa', 'cc') ORDER BY id"), $wpdb->last_error);
+            self::assertSame(['1', '3'], $wpdb->get_col($wpdb->prepare('SELECT id FROM wpt_d_h WHERE hash IN (%s, %s) ORDER BY id', 'aa', 'cc')), $wpdb->last_error);
+            self::assertSame(['2'], $wpdb->get_col("SELECT id FROM wpt_d_h h WHERE h.hash NOT IN ('aa', 'cc')"), $wpdb->last_error);
+            self::assertSame(['2', '3'], $wpdb->get_col("SELECT id FROM wpt_d_h WHERE hash BETWEEN 'b' AND 'd' ORDER BY id"), $wpdb->last_error);
+            self::assertSame(['1'], $wpdb->get_col($wpdb->prepare('SELECT id FROM wpt_d_h WHERE hash NOT BETWEEN %s AND %s', 'b', 'd')), $wpdb->last_error);
+
+            $this->execute($wpdb, "UPDATE wpt_d_h SET hash = CONCAT('d', 'd') WHERE id = 1");
+            $this->execute($wpdb, "INSERT INTO wpt_d_h (id, hash) VALUES (4, LOWER('EE'))");
+            $this->execute($wpdb, "INSERT INTO wpt_d_h (id, hash) SELECT 5, 'ff'");
+            self::assertSame(['1', '4', '5'], $wpdb->get_col("SELECT id FROM wpt_d_h WHERE hash = 'dd' OR hash = 'ee' OR hash = 'ff' ORDER BY id"), $wpdb->last_error);
+        });
+    }
+
+    #[Test]
+    public function aSelectOfDistinctRowsCountsEachOnce(): void
+    {
+        $this->withTables(['s' => 'name varchar(9) NOT NULL, n int, PRIMARY KEY (name)', 'f' => 'id int NOT NULL, name varchar(9), PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_f (id, name) VALUES (1, 'x'), (2, 'x'), (3, 'y')");
+            foreach ([1, 2] as $n) {
+                $this->execute($wpdb, 'INSERT INTO wpt_d_s (name, n) SELECT DISTINCT name, 1 FROM wpt_d_f ON DUPLICATE KEY UPDATE n = n + 1');
+                self::assertSame([(string) $n, (string) $n], $wpdb->get_col('SELECT n FROM wpt_d_s ORDER BY name'));
+            }
+        });
+    }
+
+    #[Test]
+    public function aZeroDateIsKeptInAText(): void
+    {
+        $this->withTables(['z' => 'id int NOT NULL, v longtext, at datetime, PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $zero = '0000-00-00 00:00:00';
+            self::assertSame(1, $wpdb->insert('wpt_d_z', ['id' => 1, 'v' => $zero, 'at' => $zero]), $wpdb->last_error);
+            $this->execute($wpdb, "INSERT INTO wpt_d_z (id, v, at) VALUES (2, '$zero', '$zero')");
+            self::assertSame([$zero, $zero], $wpdb->get_col('SELECT v FROM wpt_d_z ORDER BY id'));
+            self::assertSame([$zero, $zero], $wpdb->get_col('SELECT at FROM wpt_d_z ORDER BY id'));
+            self::assertSame(1, $wpdb->update('wpt_d_z', ['v' => '0000-00-00'], ['v' => $zero, 'id' => 2]), $wpdb->last_error);
+            self::assertSame('2', $wpdb->get_var($wpdb->prepare('SELECT id FROM wpt_d_z WHERE v = %s AND at = %s', '0000-00-00', $zero)), $wpdb->last_error);
+        });
+    }
+
+    #[Test]
+    public function anUpsertFromASelectReadsTheRowThatIsThere(): void
+    {
+        $this->withTables(self::PAIR, function (\wpdb $wpdb): void {
+            $this->fillPair($wpdb);
+            $this->execute($wpdb, "INSERT INTO wpt_d_b (id, n, name) SELECT s.id, s.n, s.name FROM wpt_d_a s ON DUPLICATE KEY UPDATE n = wpt_d_b.n + s.n, name = CONCAT(wpt_d_b.name, s.name)");
+            self::assertSame([['1', '110', 'px'], ['2', '220', 'qy'], ['3', '30', 'z']], $wpdb->get_results('SELECT id, n, name FROM wpt_d_b ORDER BY id', ARRAY_N));
+        });
+    }
+
+    #[Test]
+    public function daysWithASuffixAndLongTimesAreRead(): void
+    {
+        $wpdb = $this->getTestWpdb();
+        self::assertSame('2024-03-05', $wpdb->get_var("SELECT STR_TO_DATE('March 5th, 2024', '%M %D, %Y')"), $wpdb->last_error);
+        self::assertSame('26:30:00', $wpdb->get_var("SELECT TIMEDIFF('30:00:00', '03:30:00')"), $wpdb->last_error);
+        self::assertSame('-26:30:00', $wpdb->get_var("SELECT TIMEDIFF('03:30:00', '30:00:00')"), $wpdb->last_error);
+    }
+
+    #[Test]
+    public function aTemporaryTableKeepsTextsOfAFixedLengthAndOtherNames(): void
+    {
+        $this->withTables(['c' => 'id int NOT NULL, code char(5), tmp int, PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $this->execute($wpdb, "INSERT INTO wpt_d_c (id, code, tmp) VALUES (1, 'abc', 7), (2, 'de', 8)");
+            $this->execute($wpdb, 'CREATE TEMPORARY TABLE tmp SELECT id, code FROM wpt_d_c');
+            try {
+                self::assertSame(['abc', 'de'], $wpdb->get_col('SELECT code FROM tmp ORDER BY id'), $wpdb->last_error);
+                self::assertSame([['tmp' => '7'], ['tmp' => '8']], $wpdb->get_results('SELECT tmp FROM wpt_d_c WHERE tmp > 1 ORDER BY tmp', ARRAY_A), $wpdb->last_error);
+                self::assertSame([['tmp' => '2']], $wpdb->get_results('SELECT COUNT(*) AS tmp FROM tmp', ARRAY_A), $wpdb->last_error);
+                self::assertSame('2', $wpdb->get_var('SELECT COUNT(*) FROM wpt_d_c c JOIN tmp ON tmp.id = c.id'), $wpdb->last_error);
+            } finally {
+                $wpdb->query('DROP TEMPORARY TABLE IF EXISTS tmp');
+            }
+        });
+    }
 }

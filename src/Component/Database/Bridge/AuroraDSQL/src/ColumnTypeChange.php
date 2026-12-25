@@ -75,6 +75,7 @@ final readonly class ColumnTypeChange
         $old = self::quote(self::OLD_COLUMN);
         $alter = 'ALTER TABLE ' . $table . ' ';
 
+        $this->assertNotInterrupted($driver);
         $this->assertNoConstraints($driver);
         $indexes = $this->indexes($driver);
         $triggers = $this->updateTriggers($driver);
@@ -94,7 +95,6 @@ final readonly class ColumnTypeChange
         $disabled = [];
         $isRenamed = false;
         try {
-            // Left by a change that was interrupted
             $driver->executeStatement($alter . 'DROP COLUMN IF EXISTS ' . $new);
             $driver->executeStatement($alter . 'DROP COLUMN IF EXISTS ' . $old);
             $driver->executeStatement($alter . 'ADD COLUMN ' . $new . ' ' . $this->type
@@ -131,6 +131,30 @@ final readonly class ColumnTypeChange
 
         foreach ($indexes as $index) {
             $driver->executeStatement($index);
+        }
+    }
+
+    /**
+     * A change that was interrupted leaves its new column, or else the old one
+     * with the values already in the new one: both can go. Both are there only
+     * when it was interrupted between the renames, and then the old one may be
+     * the only one with the values.
+     */
+    private function assertNotInterrupted(AuroraDSQLDriver $driver): void
+    {
+        $left = $driver->executeQuery(
+            'SELECT COUNT(*) FROM pg_attribute a JOIN pg_class t ON t.oid = a.attrelid '
+            . 'WHERE t.relname = ? AND pg_table_is_visible(t.oid) AND NOT a.attisdropped AND a.attname IN (?, ?)',
+            [$this->table, self::NEW_COLUMN, self::OLD_COLUMN],
+        )->fetchOne();
+
+        if ((int) $left === 2) {
+            throw new DriverException(\sprintf(
+                'The type of "%s"."%s" was not changed: an earlier change was interrupted, and "%s" holds the values of the column it was for. Rename or drop it first.',
+                $this->table,
+                $this->column,
+                self::OLD_COLUMN,
+            ));
         }
     }
 

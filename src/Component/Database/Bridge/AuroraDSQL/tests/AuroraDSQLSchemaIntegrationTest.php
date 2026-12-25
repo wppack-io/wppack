@@ -401,4 +401,23 @@ final class AuroraDSQLSchemaIntegrationTest extends TestCase
             $this->driver->executeStatement('DROP TABLE IF EXISTS "' . $table . '" CASCADE');
         }
     }
+
+    #[Test]
+    public function valuesLeftByAnInterruptedTypeChangeAreKept(): void
+    {
+        $this->execute('CREATE TABLE dsqlt_a (id int NOT NULL, n int, _wppack_old_column int, _wppack_new_column bigint, PRIMARY KEY (id))');
+        $this->execute('INSERT INTO dsqlt_a (id, _wppack_old_column) VALUES (1, 7)');
+
+        try {
+            $this->execute('ALTER TABLE dsqlt_a MODIFY n bigint');
+            self::fail('The values are gone.');
+        } catch (DriverException $e) {
+            self::assertStringContainsString('_wppack_old_column', $e->getMessage());
+        }
+        self::assertSame('7', (string) $this->driver->executeQuery('SELECT _wppack_old_column FROM dsqlt_a')->fetchOne());
+
+        // Interrupted before the last step: the column is complete
+        $this->driver->executeStatement('ALTER TABLE dsqlt_a DROP COLUMN _wppack_new_column');
+        $this->execute('ALTER TABLE dsqlt_a MODIFY n bigint');
+    }
 }

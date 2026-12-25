@@ -15,7 +15,8 @@ namespace WPPack\Component\Database\Bridge\PostgreSQL;
 
 /**
  * The zero date of MySQL, which PostgreSQL does not have. It is stored as the
- * earliest date of the years that both have.
+ * earliest date of the years that both have, in columns of text as well: the
+ * value of a placeholder does not tell what column it is for.
  *
  * @internal
  */

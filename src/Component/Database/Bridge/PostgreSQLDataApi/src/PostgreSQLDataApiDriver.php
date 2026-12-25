@@ -229,8 +229,6 @@ class PostgreSQLDataApiDriver extends AbstractDriver
             return $this->readField($field);
         }
 
-        return \in_array($column?->getTypeName(), ['date', 'timestamp', 'timestamptz'], true)
-            ? ZeroDate::decode($field->getStringValue())
-            : NulByte::decode($field->getStringValue());
+        return NulByte::decode(ZeroDate::decode($field->getStringValue()));
     }
 }

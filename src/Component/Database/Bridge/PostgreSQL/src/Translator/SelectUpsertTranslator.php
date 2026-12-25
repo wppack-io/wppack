@@ -58,30 +58,28 @@ final class SelectUpsertTranslator
         }
 
         $columns = $upsert->columns;
-        $setters = $values = [];
+        $setters = [];
         foreach ($upsert->assignments as $column => $value) {
-            $as = '_u' . \count($values);
-            $values[] = $this->expressions->translateFragment($value) . ' AS ' . $as;
-            $setters[] = \sprintf('%s = _source.%s%s', $this->quote($column), $as, $this->cast($known[$column]['type'] ?? ''));
+            $setters[] = \sprintf('%s = (%s)%s', $this->quote($column), $this->expressions->translateFragment($value), $this->cast($known[$column]['type'] ?? ''));
         }
+        $target = $this->quote($table);
 
         $match = implode(' AND ', array_map(
-            fn(string $column): string => \sprintf('_target.%s = _source.%s%s', $this->quote($column), $columns[$column], $this->cast($known[$column]['type'] ?? '')),
+            fn(string $column): string => \sprintf('%s.%s = _source.%s%s', $target, $this->quote($column), $columns[$column], $this->cast($known[$column]['type'] ?? '')),
             $key,
         ));
         $id = $autoIncrement !== null ? $this->quote($autoIncrement) : '0';
 
         return \sprintf(
-            'WITH _rows AS (%s), _source AS (SELECT _rows.*, %s FROM _rows), '
-            . '_updated AS (UPDATE %3$s AS _target SET %4$s FROM _source WHERE %5$s RETURNING %6$s AS id), '
-            . '_inserted AS (INSERT INTO %3$s (%7$s) SELECT %8$s FROM _source WHERE NOT EXISTS (SELECT 1 FROM %3$s AS _target WHERE %5$s) ON CONFLICT DO NOTHING RETURNING %9$s AS id) '
-            . 'SELECT id AS "%10$s" FROM _inserted UNION ALL SELECT id FROM _updated',
+            'WITH _source AS (%s), '
+            . '_updated AS (UPDATE %2$s SET %3$s FROM _source WHERE %4$s RETURNING %5$s AS id), '
+            . '_inserted AS (INSERT INTO %2$s (%6$s) SELECT %7$s FROM _source WHERE NOT EXISTS (SELECT 1 FROM %2$s WHERE %4$s) ON CONFLICT DO NOTHING RETURNING %8$s AS id) '
+            . 'SELECT id AS "%9$s" FROM _inserted UNION ALL SELECT id FROM _updated',
             $read[0],
-            implode(', ', $values),
-            $this->quote($table),
+            $target,
             implode(', ', $setters),
             $match,
-            $autoIncrement !== null ? '_target.' . $id : $id,
+            $autoIncrement !== null ? $target . '.' . $id : $id,
             implode(', ', array_map($this->quote(...), [...$names, ...array_keys($implicit)])),
             implode(', ', [
                 ...array_map(fn(string $name): string => '_source.' . $columns[$name] . $this->cast($known[$name]['type'] ?? ''), $names),
