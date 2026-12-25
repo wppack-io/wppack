@@ -117,7 +117,7 @@ flowchart TB
     sqs --> lambda
 ```
 
-1. `WpCronInterceptor::register()` と `ActionSchedulerInterceptor::register()` を呼ぶと、WP-Cron と Action Scheduler の登録・削除を捕まえるようになる。自動では登録されない
+1. `WpCronInterceptor::register()` と `ActionSchedulerInterceptor::register()` を呼ぶと、WP-Cron と Action Scheduler の登録・削除を捕まえるようになる。[EventBridgeSchedulerPlugin](../plugins/eventbridge-scheduler-plugin.md) を使うと、両方が呼ばれる
 2. スケジュールは WordPress の DB に保存し、EventBridge Scheduler にも作成する
 3. 指定時刻に EventBridge が SQS にメッセージを送信する
 4. Lambda が SQS を消費し、`WpCronMessageHandler` / `ActionSchedulerMessageHandler` が元のフックを実行する
@@ -137,7 +137,7 @@ $scheduler->schedule(
 ```
 
 > [!NOTE]
-> `#[AsSchedule]` を付けたスケジュールプロバイダーを自動で収集する処理は、まだありません。これを担う予定の `wppack/eventbridge-scheduler-plugin` は、現在パッケージ定義だけです。
+> `#[AsSchedule]` を付けたスケジュールプロバイダーを自動で収集する処理は、まだありません。
 
 設定と API の詳細は [EventBridgeScheduler コンポーネント](../components/scheduler/eventbridge/README.md) を参照してください。
 
@@ -145,7 +145,7 @@ $scheduler->schedule(
 
 - WordPress の管理画面や既存のツールから確認できる
 - EventBridge が利用できない環境でも、インターセプターを登録しなければ WP-Cron や Action Scheduler だけで動作する
-- EventBridge への登録に失敗しても DB にデータが残り、インターセプターの `synchronize()` で登録し直せる
+- EventBridge への登録に失敗しても DB にデータが残り、`ScheduleSynchronizer` で登録し直せる
 
 ## Bref (PHP on Lambda) 統合
 

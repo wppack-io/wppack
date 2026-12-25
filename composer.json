@@ -243,6 +243,7 @@
       "WPPack\\Component\\Storage\\Bridge\\Gcs\\Tests\\": "src/Component/Storage/Bridge/Gcs/tests/",
       "WPPack\\Component\\Site\\Tests\\": "src/Component/Site/tests/",
       "WPPack\\Component\\Asset\\Tests\\": "src/Component/Asset/tests/",
+      "WPPack\\Plugin\\EventBridgeSchedulerPlugin\\Tests\\": "src/Plugin/EventBridgeSchedulerPlugin/tests/",
       "WPPack\\Plugin\\S3StoragePlugin\\Tests\\": "src/Plugin/S3StoragePlugin/tests/",
       "WPPack\\Plugin\\AmazonMailerPlugin\\Tests\\": "src/Plugin/AmazonMailerPlugin/tests/",
       "WPPack\\Plugin\\DebugPlugin\\Tests\\": "src/Plugin/DebugPlugin/tests/",

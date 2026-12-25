@@ -117,7 +117,7 @@ flowchart TB
     sqs --> lambda
 ```
 
-1. Calling `WpCronInterceptor::register()` and `ActionSchedulerInterceptor::register()` makes them capture schedules added to or removed from WP-Cron and Action Scheduler. They are not registered automatically
+1. Calling `WpCronInterceptor::register()` and `ActionSchedulerInterceptor::register()` makes them capture schedules added to or removed from WP-Cron and Action Scheduler. The [EventBridgeSchedulerPlugin](../plugins/eventbridge-scheduler-plugin.md) calls both
 2. Schedules are saved in the WordPress DB and also created in EventBridge Scheduler
 3. EventBridge sends a message to SQS at the scheduled time
 4. Lambda consumes SQS, and `WpCronMessageHandler` / `ActionSchedulerMessageHandler` runs the original hook
@@ -137,7 +137,7 @@ $scheduler->schedule(
 ```
 
 > [!NOTE]
-> Nothing collects schedule providers marked with `#[AsSchedule]` automatically yet. `wppack/eventbridge-scheduler-plugin`, which is meant to do so, is currently only a package definition.
+> Nothing collects schedule providers marked with `#[AsSchedule]` automatically yet.
 
 For configuration and API details, see the [EventBridgeScheduler component](../components/scheduler/eventbridge/README.md).
 
@@ -145,7 +145,7 @@ For configuration and API details, see the [EventBridgeScheduler component](../c
 
 - Schedules can be inspected in the WordPress admin and with existing tools
 - Where EventBridge is unavailable, WP-Cron and Action Scheduler work on their own as long as the interceptors are not registered
-- If registration in EventBridge fails, the data stays in the DB, and the interceptors' `synchronize()` can register it again
+- If registration in EventBridge fails, the data stays in the DB, and `ScheduleSynchronizer` registers it again
 
 ## Bref (PHP on Lambda) Integration
 

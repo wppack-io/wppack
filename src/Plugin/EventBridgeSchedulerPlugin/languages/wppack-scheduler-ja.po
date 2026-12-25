@@ -1,0 +1,192 @@
+# Japanese translation for wppack-scheduler
+# Copyright (C) 2026 @wppack/eventbridge-scheduler-plugin
+# This file is distributed under the GPL v2 or later license.
+msgid ""
+msgstr ""
+"Project-Id-Version: @wppack/eventbridge-scheduler-plugin 1.0.0\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-scheduler\n"
+"POT-Creation-Date: 2026-12-25T13:55:41.805Z\n"
+"PO-Revision-Date: 2026-12-25 22:50+0900\n"
+"Last-Translator: WPPack <dev@wppack.io>\n"
+"Language-Team: Japanese <dev@wppack.io>\n"
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"X-Generator: @wp-blocks/make-pot 1.6.6\n"
+"X-Domain: wppack-scheduler\n"
+
+#. Name of the plugin
+msgid "@wppack/eventbridge-scheduler-plugin"
+msgstr "@wppack/eventbridge-scheduler-plugin"
+
+#. Author of the plugin
+msgid "WPPack"
+msgstr "WPPack"
+
+msgid "This is not the ARN of an SQS queue."
+msgstr "SQS キューの ARN ではありません。"
+
+msgid "This is not the ARN of an IAM role."
+msgstr "IAM ロールの ARN ではありません。"
+
+msgid "The schedule group may have up to 50 letters, digits, and the characters _ . -"
+msgstr "スケジュールグループには、半角の英数字と _ . - を 50 文字まで使用できます。"
+
+msgid "SQS Queue ARN"
+msgstr "SQS キューの ARN"
+
+msgid "The standard queue that triggers the Lambda function. EventBridge is used in its region."
+msgstr "Lambda 関数を起動する標準キュー。EventBridge もこのキューのリージョンで使用します。"
+
+msgid "IAM Role ARN"
+msgstr "IAM ロールの ARN"
+
+msgid "The role with which EventBridge sends messages to the queue."
+msgstr "EventBridge がキューにメッセージを送信するためのロール。"
+
+msgid "Schedule Group"
+msgstr "スケジュールグループ"
+
+msgid "On a multisite, the ID of the site is added to it."
+msgstr "マルチサイトでは、末尾にサイトの ID が付きます。"
+
+msgid "WP-Cron"
+msgstr "WP-Cron"
+
+msgid "Action Scheduler"
+msgstr "Action Scheduler"
+
+msgid "Amazon EventBridge"
+msgstr "Amazon EventBridge"
+
+msgid "Run with EventBridge"
+msgstr "EventBridge で実行する予定"
+
+msgid "WordPress stops running the events that are turned on here. Deploy the Lambda function first."
+msgstr "有効にした予定は、WordPress では実行されなくなります。先に Lambda 関数をデプロイしてください。"
+
+msgid "Scheduler Settings"
+msgstr "スケジューラー設定"
+
+msgid "Registered"
+msgstr "登録済み"
+
+msgid "Not registered"
+msgstr "未登録"
+
+msgid "Disabled in EventBridge"
+msgstr "EventBridge で無効"
+
+msgid "Not supported"
+msgstr "登録できない式"
+
+msgid "Failed"
+msgstr "実行に失敗"
+
+msgid "No event"
+msgstr "予定なし"
+
+msgid "Hook"
+msgstr "フック"
+
+msgid "EventBridge"
+msgstr "EventBridge"
+
+msgid "Source"
+msgstr "種類"
+
+msgid "Recurrence"
+msgstr "繰り返し"
+
+msgid "Once"
+msgstr "1 回"
+
+msgid "Next Run"
+msgstr "次回の実行"
+
+msgid "Arguments"
+msgstr "引数"
+
+msgid "Expression"
+msgstr "式"
+
+msgid "Schedule ID"
+msgstr "スケジュール ID"
+
+msgid "Some schedules could not be synchronized."
+msgstr "一部のスケジュールを同期できませんでした。"
+
+msgid "The schedules are synchronized."
+msgstr "スケジュールを同期しました。"
+
+# 1: Number of schedules created. 2: Updated. 3: Deleted. 4: Failed.
+msgid "Created: %1$d, updated: %2$d, deleted: %3$d, failed: %4$d"
+msgstr "作成: %1$d、更新: %2$d、削除: %3$d、失敗: %4$d"
+
+msgid "Failed to load the scheduled events."
+msgstr "予定を読み込めませんでした。"
+
+msgid "Scheduled Events"
+msgstr "予定の一覧"
+
+msgid "Failed to synchronize."
+msgstr "同期できませんでした。"
+
+msgid "Synchronize"
+msgstr "同期"
+
+msgid "Failed to load settings."
+msgstr "設定を読み込めませんでした。"
+
+msgid "Settings saved."
+msgstr "設定を保存しました。"
+
+msgid "Failed to save settings."
+msgstr "設定を保存できませんでした。"
+
+msgid "Close"
+msgstr "閉じる"
+
+msgid "Cancel"
+msgstr "キャンセル"
+
+msgid "Apply"
+msgstr "適用"
+
+msgid "Edit"
+msgstr "編集"
+
+msgid "View"
+msgstr "表示"
+
+msgid "Move up"
+msgstr "上へ移動"
+
+msgid "Move down"
+msgstr "下へ移動"
+
+msgid "Remove"
+msgstr "削除"
+
+msgid "Add"
+msgstr "追加"
+
+msgid "Set by an environment variable"
+msgstr "環境変数で設定されています"
+
+msgid "Set in the configuration"
+msgstr "設定ファイルで設定されています"
+
+msgid "Dismiss"
+msgstr "閉じる"
+
+msgid "Saving"
+msgstr "保存中"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Scheduler"
+msgstr "スケジューラー"

@@ -1,0 +1,35 @@
+{
+  "name": "@wppack/eventbridge-scheduler-plugin",
+  "version": "1.0.0",
+  "private": true,
+  "author": "WPPack",
+  "wpPlugin": {
+    "name": "wppack_scheduler",
+    "packageNamespace": "wppack-scheduler",
+    "scriptGlobal": false,
+    "pages": [
+      "wppack-scheduler",
+      "wppack-scheduled-events"
+    ]
+  },
+  "scripts": {
+    "build": "wp-build && rm -rf build/*.php build/modules build/scripts build/styles build/pages/*/*.php",
+    "start": "wp-build --watch",
+    "make-pot": "makepot . languages --domain=plugin --slug=wppack-scheduler --headers=email:dev@wppack.io --charset=utf8",
+    "make-json": "for f in build/routes/*/content.js build/scripts/*/index.js; do [ -f \"$f\" ] || continue; makejson build languages --slug=wppack-scheduler --no-strip-unused --scriptName \"${f#build/}\" || exit 1; done"
+  },
+  "dependencies": {
+    "@wppack/settings": "*",
+    "@wordpress/admin-ui": "~3.1.0",
+    "@wordpress/api-fetch": "~8.1.0",
+    "@wordpress/dataviews": "~22.0.0",
+    "@wordpress/element": "~10.1.0",
+    "@wordpress/i18n": "~7.1.0",
+    "@wordpress/ui": "~0.26.0"
+  },
+  "devDependencies": {
+    "@wordpress/build": "~0.27.0",
+    "@wordpress/theme": "~4.0.0",
+    "@wp-blocks/make-pot": "^1.6.6"
+  }
+}

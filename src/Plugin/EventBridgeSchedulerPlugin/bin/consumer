@@ -1,0 +1,55 @@
+#!/usr/bin/env php
+<?php
+
+/*
+ * This file is part of the WPPack package.
+ *
+ * (c) Tsuyoshi Tsurushima
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+declare(strict_types=1);
+
+/*
+ * Consumes the messages of an SQS queue: the scheduled events that EventBridge
+ * sends, and any other message that an active plugin has a handler for.
+ *
+ * On Lambda (Bref), set it as the handler: vendor/bin/consumer
+ * By hand, it reads an SQS event from the standard input:
+ *
+ *   vendor/bin/consumer < event.json
+ */
+
+use WPPack\Plugin\EventBridgeSchedulerPlugin\Lambda\Consumer;
+
+(static function (): void {
+    // The first is set by the file that Composer puts in vendor/bin
+    foreach ([
+        $GLOBALS['_composer_autoload_path'] ?? '',
+        __DIR__ . '/../vendor/autoload.php',
+        __DIR__ . '/../../../autoload.php',
+        __DIR__ . '/../../../../vendor/autoload.php',
+    ] as $autoload) {
+        if ($autoload !== '' && is_file($autoload)) {
+            require_once $autoload;
+
+            return;
+        }
+    }
+
+    throw new RuntimeException('The autoloader of Composer was not found.');
+})();
+
+$handler = Consumer::create();
+
+// Bref includes this file and calls what it returns
+if (basename(get_included_files()[0]) !== basename(__FILE__)) {
+    return $handler;
+}
+
+$result = $handler(json_decode((string) stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR));
+echo json_encode($result, JSON_THROW_ON_ERROR), PHP_EOL;
+
+exit($result['batchItemFailures'] === [] ? 0 : 1);

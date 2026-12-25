@@ -8,7 +8,7 @@ Packages that integrate the components as WordPress plugins. Each plugin depends
 
 | Package | Description | Main dependencies |
 |-----------|------|---------|
-| [wppack/eventbridge-scheduler-plugin](./eventbridge-scheduler-plugin.md) | EventBridge-based scheduler (**not implemented yet**; package definition only) | wppack/scheduler, wppack/messenger |
+| [wppack/eventbridge-scheduler-plugin](./eventbridge-scheduler-plugin.md) | Runs WP-Cron and Action Scheduler with EventBridge and Lambda | wppack/eventbridge-scheduler, wppack/sqs-messenger |
 | [wppack/s3-storage-plugin](./s3-storage-plugin.md) | S3-based media storage | wppack/s3-storage, wppack/messenger, wppack/media |
 | [wppack/amazon-mailer-plugin](./amazon-mailer-plugin.md) | Mail delivery through Amazon SES | wppack/amazon-mailer, wppack/hook |
 | [wppack/debug-plugin](./debug-plugin.md) | Debug toolbar | wppack/debug, wppack/hook |

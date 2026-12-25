@@ -5,15 +5,40 @@
   "license": "MIT",
   "require": {
     "php": "^8.2",
-    "bref/bref": "^2.0",
+    "composer-runtime-api": "^2.1",
+    "async-aws/scheduler": "^1.0",
+    "psr/log": "^3.0",
+    "wppack/admin": "^1.0",
+    "wppack/console": "^1.0",
+    "wppack/dependency-injection": "^1.0",
+    "wppack/env": "^1.0",
+    "wppack/eventbridge-scheduler": "^1.0",
+    "wppack/http-foundation": "^1.0",
+    "wppack/kernel": "^1.0",
+    "wppack/logger": "^1.0",
     "wppack/messenger": "^1.0",
-    "wppack/scheduler": "^1.0"
+    "wppack/rest": "^1.0",
+    "wppack/role": "^1.0",
+    "wppack/scheduler": "^1.0",
+    "wppack/site": "^1.0",
+    "wppack/sqs-messenger": "^1.0"
+  },
+  "suggest": {
+    "bref/bref": "The PHP runtime for AWS Lambda"
   },
   "autoload": {
     "psr-4": {
       "WPPack\\Plugin\\EventBridgeSchedulerPlugin\\": "src/"
     }
   },
+  "autoload-dev": {
+    "psr-4": {
+      "WPPack\\Plugin\\EventBridgeSchedulerPlugin\\Tests\\": "tests/"
+    }
+  },
+  "bin": [
+    "bin/consumer"
+  ],
   "extra": {
     "installer-name": "wppack-eventbridge-scheduler"
   }

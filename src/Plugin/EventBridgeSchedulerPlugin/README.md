@@ -2,21 +2,41 @@
 
 [![codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack?component=eventbridge_scheduler_plugin)](https://codecov.io/github/wppack-io/wppack)
 
-> **Not implemented yet.** This package is a definition only (`composer.json`) and contains no PHP code. Installing it does not give you a working WordPress plugin.
+WordPress plugin that runs the events of WP-Cron and Action Scheduler with Amazon EventBridge Scheduler and AWS Lambda.
 
-It is reserved for a WordPress plugin for EventBridge-based scheduling.
-
-## What to use today
-
-Use the bridge package [`wppack/eventbridge-scheduler`](../../Component/Scheduler/Bridge/EventBridge/), which registers WP-Cron events, Action Scheduler actions and your own messages with Amazon EventBridge Scheduler:
+## Installation
 
 ```bash
-composer require wppack/eventbridge-scheduler wppack/sqs-messenger
+composer require wppack/eventbridge-scheduler-plugin
+```
+
+## Requirements
+
+- PHP 8.2+
+- WordPress 7.2 or higher
+- An SQS queue, a Lambda function that it triggers, and an IAM role for EventBridge
+
+## Usage
+
+1. Deploy a Lambda function with the handler `vendor/bin/consumer`
+2. Set the queue and the role, here or at **Settings > Scheduler**:
+
+```php
+// wp-config.php
+define('SCHEDULER_QUEUE_ARN', 'arn:aws:sqs:ap-northeast-1:123456789012:wppack');
+define('SCHEDULER_ROLE_ARN', 'arn:aws:iam::123456789012:role/EventBridgeSchedulerRole');
+```
+
+3. Check the events at **Tools > Scheduled Events**, or with WP-CLI:
+
+```bash
+wp wppack scheduler list
+wp wppack scheduler sync
 ```
 
 ## Documentation
 
-See [full documentation](../../../docs/plugins/eventbridge-scheduler-plugin.md) for how to set up the bridge in your own code, the preparation on AWS, and the limitations.
+See [full documentation](../../../docs/plugins/eventbridge-scheduler-plugin.md).
 
 ## License
 

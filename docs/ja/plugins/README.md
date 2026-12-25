@@ -8,7 +8,7 @@ WordPress プラグインとしてコンポーネントを統合するパッケ�
 
 | パッケージ | 説明 | 主な依存 |
 |-----------|------|---------|
-| [wppack/eventbridge-scheduler-plugin](./eventbridge-scheduler-plugin.md) | EventBridge ベースのスケジューラー（**未実装**。パッケージ定義だけ） | wppack/scheduler, wppack/messenger |
+| [wppack/eventbridge-scheduler-plugin](./eventbridge-scheduler-plugin.md) | WP-Cron と Action Scheduler を EventBridge と Lambda で実行 | wppack/eventbridge-scheduler, wppack/sqs-messenger |
 | [wppack/s3-storage-plugin](./s3-storage-plugin.md) | S3 ベースのメディアストレージ | wppack/s3-storage, wppack/messenger, wppack/media |
 | [wppack/amazon-mailer-plugin](./amazon-mailer-plugin.md) | Amazon SES メール配信 | wppack/amazon-mailer, wppack/hook |
 | [wppack/debug-plugin](./debug-plugin.md) | デバッグツールバー | wppack/debug, wppack/hook |

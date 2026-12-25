@@ -227,7 +227,7 @@ position ソート。
 
 | position | Category | Plugins |
 |----------|----------|---------|
-| 101–103 | Infrastructure (Cache, Storage, Mail) | RedisCachePlugin (101), S3StoragePlugin (102), AmazonMailerPlugin (103) |
+| 101–104 | Infrastructure (Cache, Storage, Mail, Scheduler) | RedisCachePlugin (101), S3StoragePlugin (102), AmazonMailerPlugin (103), EventBridgeSchedulerPlugin (104) |
 | 201–203 | Authentication (SSO, OAuth, Passkey) | SamlLoginPlugin (201), OAuthLoginPlugin (202), PasskeyLoginPlugin (203) |
 | 300–301 | Provisioning | ScimPlugin (300), RoleProvisioningPlugin (301) |
 

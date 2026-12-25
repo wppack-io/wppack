@@ -2,14 +2,143 @@
 
 English | [日本語](../ja/plugins/eventbridge-scheduler-plugin.md)
 
-> [!WARNING]
-> **This plugin is not implemented yet.** `wppack/eventbridge-scheduler-plugin` contains only its `composer.json`. Installing it adds nothing to WordPress: no settings page, no WP-CLI commands and no configuration through environment variables.
+Runs the events of WP-Cron and Action Scheduler with Amazon EventBridge Scheduler and AWS Lambda. The code of WordPress and your other plugins stays as it is.
 
-Running on EventBridge is possible with the `wppack/eventbridge-scheduler` package and an mu-plugin of your own.
+```mermaid
+flowchart LR
+    wp["WordPress<br/>wp_schedule_event()<br/>as_schedule_*()"] -->|"registers the event"| eb["EventBridge Scheduler"]
+    eb -->|"sends a message on time"| sqs["Amazon SQS"]
+    sqs -->|"invokes"| lambda["Lambda<br/>vendor/bin/consumer"]
+```
 
-| Goal | Page |
+| Goal | How |
 |---|---|
-| Set up AWS, WordPress and Lambda | [Running on EventBridge](../components/scheduler/eventbridge/README.md) |
-| Run WP-Cron events on EventBridge | [Replacing WP-Cron](../components/scheduler/eventbridge/wp-cron.md) |
-| Run Action Scheduler on EventBridge | [Replacing Action Scheduler](../components/scheduler/eventbridge/action-scheduler.md) |
-| Solve a problem | [Operations and troubleshooting](../components/scheduler/eventbridge/operations.md) |
+| See whether events are registered with EventBridge | [**Tools > Scheduled Events**](#checking-the-registration), or `wp wppack scheduler list` |
+| Register what is missing | Automatic, every hour. To do it now: the [**Synchronize**](#synchronizing) button, or `wp wppack scheduler sync` |
+| Run the events | The Lambda handler [`vendor/bin/consumer`](#2-deploy-the-lambda-function) |
+
+## Setting up
+
+> [!IMPORTANT]
+> Once the settings are saved, WordPress no longer runs the events. **Deploy the Lambda function first.**
+
+```bash
+composer require wppack/eventbridge-scheduler-plugin bref/bref
+```
+
+### 1. Create the AWS resources
+
+Create an SQS queue, a Lambda function, an IAM role and an IAM policy. For their settings and the policies, see [Running on EventBridge](../components/scheduler/eventbridge/README.md#1-create-the-aws-resources).
+
+### 2. Deploy the Lambda function
+
+Set `vendor/bin/consumer` as the handler. Composer installs this file. An example with [Bref](https://bref.sh/) and the Serverless Framework:
+
+```yaml
+functions:
+    worker:
+        handler: vendor/bin/consumer
+        runtime: php-82
+        timeout: 120
+        events:
+            - sqs:
+                  arn: arn:aws:sqs:ap-northeast-1:123456789012:wppack
+                  batchSize: 1
+                  functionResponseType: ReportBatchItemFailures
+```
+
+- WordPress is loaded from where Composer installed it. Without Composer, set the environment variable `WORDPRESS_PATH` to the directory of `wp-load.php`.
+- An invocation can load one site. Set `batchSize` to 1, and do not set `BREF_LOOP_MAX`.
+
+You can also run `vendor/bin/consumer` by hand. It reads an SQS event from the standard input.
+
+```bash
+vendor/bin/consumer < event.json
+```
+
+### 3. Configure the plugin
+
+Activate the plugin and save the ARNs of the SQS queue and the IAM role at **Settings > Scheduler**. On a multisite, this page is in the network admin. You can also use constants or environment variables.
+
+```php
+// wp-config.php
+define('SCHEDULER_QUEUE_ARN', 'arn:aws:sqs:ap-northeast-1:123456789012:wppack');
+define('SCHEDULER_ROLE_ARN', 'arn:aws:iam::123456789012:role/EventBridgeSchedulerRole');
+```
+
+| Constant or environment variable | Default | Meaning |
+|---|---|---|
+| `SCHEDULER_QUEUE_ARN` | (required) | The ARN of the SQS queue. EventBridge is used in the same Region |
+| `SCHEDULER_ROLE_ARN` | (required) | The ARN of the IAM role with which EventBridge sends to the queue |
+| `SCHEDULER_GROUP` | `wppack` | The name of the schedule group. For sites other than the main site, `_{site ID}` is added |
+| `SCHEDULER_WP_CRON` | `true` | Run WP-Cron with EventBridge |
+| `SCHEDULER_ACTION_SCHEDULER` | `true` | Run Action Scheduler with EventBridge |
+
+Constants and environment variables take precedence over the saved settings. While the ARN of the queue or the role is missing or malformed, the plugin leaves the events alone and WordPress runs them as before.
+
+Events that already exist are registered by the first automatic synchronization, about a minute after the first request that follows the configuration.
+
+## Checking the registration
+
+**Tools > Scheduled Events** lists the events of the site and whether they are registered with EventBridge.
+
+| Shown as | Value in `list` | Meaning and action |
+|---|---|---|
+| Registered | `registered` | EventBridge runs the event |
+| Not registered | `missing` | The event does not run. Synchronize. For a one-time event whose time has passed, its message can also be waiting to run |
+| Disabled in EventBridge | `outdated` | Synchronize. In `list`, a wrong time or destination has this value too |
+| Failed | `failed` | A one-time event ended with an exception. Fix the cause, then send the message back from the dead-letter queue, or run `wp cron event run` |
+| Not supported | `unsupported` | EventBridge has no such cron expression. Change it in the code that schedules the event |
+| No event | `leftover` | A schedule without an event. Synchronizing deletes it |
+
+WP-CLI lists them too. On a multisite, choose the site with `--url`.
+
+```bash
+wp wppack scheduler list
+```
+
+Schedules of messages from your own code are not listed.
+
+## Synchronizing
+
+Synchronizing compares the events of WordPress with the schedules in EventBridge and changes only what differs. Running it again gives the same result ([how](../components/scheduler/eventbridge/operations.md#synchronizing)).
+
+```bash
+wp wppack scheduler sync
+# Success: 3 created, 0 updated, 1 deleted, 12 unchanged, 0 failed.
+```
+
+If a change could not be made, the command ends with exit code 1 and the cause is in the error log.
+
+The hourly synchronization is the WP-Cron event `wppack_scheduler_synchronize`. If that event itself could not be registered, fix the cause and synchronize by hand.
+
+## Schedule your own messages
+
+Get the configured scheduler from the container.
+
+```php
+use WPPack\Component\Kernel\Kernel;
+use WPPack\Component\Scheduler\Message\RecurringMessage;
+use WPPack\Component\Scheduler\Scheduler\SchedulerInterface;
+
+$scheduler = Kernel::getInstance()->getContainer()->get(SchedulerInterface::class);
+$scheduler->schedule('cleanup', RecurringMessage::cron('0 18 * * *', new CleanupMessage()));
+```
+
+Give the handler [`#[AsMessageHandler]`](../components/messenger/README.md) and register it in the container of your plugin or theme. `vendor/bin/consumer` uses the handlers of all active plugins and the theme.
+
+## Switching back
+
+| Goal | How | Schedules in EventBridge |
+|---|---|---|
+| Only one of the two | Turn off WP-Cron or Action Scheduler in the settings | Deleted by the next synchronization |
+| Everything | Deactivate the plugin | Deleted at once |
+| Everything, if the plugin is active for the network | Turn off both in the settings, and deactivate the plugin once every site has synchronized | Deleted by the next synchronization of each site, not by the deactivation |
+
+In each case the events stay in WordPress, which runs them again. The schedules of your own messages stay; delete them if you no longer need them.
+
+## Related documentation
+
+- [Replacing WP-Cron](../components/scheduler/eventbridge/wp-cron.md), [Replacing Action Scheduler](../components/scheduler/eventbridge/action-scheduler.md): behavior after switching
+- [Operations and troubleshooting](../components/scheduler/eventbridge/operations.md): preventing duplicate runs, and what happens when a run fails
+- [Limits](../components/scheduler/eventbridge/README.md#limits)

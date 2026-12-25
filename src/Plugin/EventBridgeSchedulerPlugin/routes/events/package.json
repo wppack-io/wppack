@@ -1,0 +1,8 @@
+{
+  "name": "@wppack/eventbridge-scheduler-plugin-events-route",
+  "private": true,
+  "route": {
+    "path": "/",
+    "page": "wppack-scheduled-events"
+  }
+}

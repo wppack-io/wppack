@@ -77,7 +77,7 @@ Ready-to-use WordPress plugins that combine several components. See the [plugin 
 |---|---|
 | AmazonMailerPlugin | Email delivery through Amazon SES |
 | DebugPlugin | Debug toolbar |
-| EventBridgeSchedulerPlugin | Schedule management with EventBridge (not implemented yet; currently only a package definition) |
+| EventBridgeSchedulerPlugin | Runs WP-Cron and Action Scheduler with EventBridge and Lambda |
 | MonitoringPlugin | Infrastructure monitoring dashboard |
 | OAuthLoginPlugin | OAuth 2.0 / OpenID Connect SSO login |
 | PasskeyLoginPlugin | Passwordless login with WebAuthn / Passkey |

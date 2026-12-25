@@ -90,7 +90,7 @@ wp-admin の UI と dispatch。管理メニュー登録、Settings API、ダッ�
 |---|---|
 | AmazonMailerPlugin | Amazon SES メール送信 |
 | DebugPlugin | デバッグツールバー |
-| EventBridgeSchedulerPlugin | EventBridge によるスケジュール管理（未実装。現在はパッケージ定義のみ） |
+| EventBridgeSchedulerPlugin | WP-Cron と Action Scheduler を EventBridge と Lambda で実行 |
 | MonitoringPlugin | インフラモニタリングダッシュボード |
 | OAuthLoginPlugin | OAuth 2.0 / OpenID Connect SSO ログイン |
 | PasskeyLoginPlugin | WebAuthn / Passkey によるパスワードレスログイン |

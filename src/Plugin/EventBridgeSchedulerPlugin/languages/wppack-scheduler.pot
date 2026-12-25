@@ -1,0 +1,230 @@
+# Copyright (C) 2026 @wppack/eventbridge-scheduler-plugin
+# This file is distributed under the GPL v2 or later license.
+msgid ""
+msgstr ""
+"Project-Id-Version: @wppack/eventbridge-scheduler-plugin 1.0.0\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-scheduler\n"
+"MIME-Version: 1.0\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Plural-Forms: nplurals=2; plural=(n!=1);\n"
+"POT-Creation-Date: 2026-12-25T13:55:41.805Z\n"
+"PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
+"Last-Translator: WPPack <dev@wppack.io>\n"
+"Language-Team: WPPack <dev@wppack.io>\n"
+"X-Generator: @wp-blocks/make-pot 1.6.6\n"
+"Language: en\n"
+"X-Domain: wppack-scheduler\n"
+
+#. Name of the plugin
+#: wppack-scheduler.php
+msgid "@wppack/eventbridge-scheduler-plugin"
+msgstr ""
+
+#. Author of the plugin
+#: wppack-scheduler.php
+msgid "WPPack"
+msgstr ""
+
+#: src/Admin/SchedulerSettingsController.php:59
+msgid "This is not the ARN of an SQS queue."
+msgstr ""
+
+#: src/Admin/SchedulerSettingsController.php:60
+msgid "This is not the ARN of an IAM role."
+msgstr ""
+
+#: src/Admin/SchedulerSettingsController.php:61
+msgid "The schedule group may have up to 50 letters, digits, and the characters _ . -"
+msgstr ""
+
+#: routes/settings/App.jsx:18
+msgid "SQS Queue ARN"
+msgstr ""
+
+#: routes/settings/App.jsx:19
+msgid "The standard queue that triggers the Lambda function. EventBridge is used in its region."
+msgstr ""
+
+#: routes/settings/App.jsx:27
+msgid "IAM Role ARN"
+msgstr ""
+
+#: routes/settings/App.jsx:28
+msgid "The role with which EventBridge sends messages to the queue."
+msgstr ""
+
+#: routes/settings/App.jsx:36
+msgid "Schedule Group"
+msgstr ""
+
+#: routes/settings/App.jsx:37
+msgid "On a multisite, the ID of the site is added to it."
+msgstr ""
+
+#: routes/settings/App.jsx:45 routes/events/App.jsx:83
+msgid "WP-Cron"
+msgstr ""
+
+#: routes/settings/App.jsx:51 routes/events/App.jsx:86
+msgid "Action Scheduler"
+msgstr ""
+
+#: routes/settings/App.jsx:59
+msgid "Amazon EventBridge"
+msgstr ""
+
+#: routes/settings/App.jsx:66
+msgid "Run with EventBridge"
+msgstr ""
+
+#: routes/settings/App.jsx:69
+msgid "WordPress stops running the events that are turned on here. Deploy the Lambda function first."
+msgstr ""
+
+#: routes/settings/App.jsx:95
+msgid "Scheduler Settings"
+msgstr ""
+
+#: routes/events/App.jsx:28
+msgid "Registered"
+msgstr ""
+
+#: routes/events/App.jsx:32
+msgid "Not registered"
+msgstr ""
+
+#: routes/events/App.jsx:36
+msgid "Disabled in EventBridge"
+msgstr ""
+
+#: routes/events/App.jsx:40
+msgid "Not supported"
+msgstr ""
+
+#: routes/events/App.jsx:43
+msgid "Failed"
+msgstr ""
+
+#: routes/events/App.jsx:45
+msgid "No event"
+msgstr ""
+
+#: routes/events/App.jsx:53
+msgid "Hook"
+msgstr ""
+
+#: routes/events/App.jsx:63
+msgid "EventBridge"
+msgstr ""
+
+#: routes/events/App.jsx:80
+msgid "Source"
+msgstr ""
+
+#: routes/events/App.jsx:92
+msgid "Recurrence"
+msgstr ""
+
+#: routes/events/App.jsx:97
+msgid "Once"
+msgstr ""
+
+#: routes/events/App.jsx:101
+msgid "Next Run"
+msgstr ""
+
+#: routes/events/App.jsx:107
+msgid "Arguments"
+msgstr ""
+
+#: routes/events/App.jsx:116
+msgid "Expression"
+msgstr ""
+
+#: routes/events/App.jsx:122
+msgid "Schedule ID"
+msgstr ""
+
+#: routes/events/App.jsx:132
+msgid "Some schedules could not be synchronized."
+msgstr ""
+
+#: routes/events/App.jsx:133
+msgid "The schedules are synchronized."
+msgstr ""
+
+# 1: Number of schedules created. 2: Updated. 3: Deleted. 4: Failed.
+#: routes/events/App.jsx:136
+msgid "Created: %1$d, updated: %2$d, deleted: %3$d, failed: %4$d"
+msgstr ""
+
+#: routes/events/App.jsx:159
+msgid "Failed to load the scheduled events."
+msgstr ""
+
+#: routes/events/App.jsx:177
+msgid "Scheduled Events"
+msgstr ""
+
+#: routes/events/App.jsx:190
+msgid "Failed to synchronize."
+msgstr ""
+
+#: routes/events/App.jsx:192
+msgid "Synchronize"
+msgstr ""
+
+msgid "Failed to load settings."
+msgstr ""
+
+msgid "Settings saved."
+msgstr ""
+
+msgid "Failed to save settings."
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Apply"
+msgstr ""
+
+msgid "Edit"
+msgstr ""
+
+msgid "View"
+msgstr ""
+
+msgid "Move up"
+msgstr ""
+
+msgid "Move down"
+msgstr ""
+
+msgid "Remove"
+msgstr ""
+
+msgid "Add"
+msgstr ""
+
+msgid "Set by an environment variable"
+msgstr ""
+
+msgid "Set in the configuration"
+msgstr ""
+
+msgid "Dismiss"
+msgstr ""
+
+msgid "Saving"
+msgstr ""
+
+msgid "Save"
+msgstr ""
+
+msgid "Scheduler"
+msgstr ""
