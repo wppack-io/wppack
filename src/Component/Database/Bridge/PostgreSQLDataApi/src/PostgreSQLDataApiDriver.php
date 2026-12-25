@@ -20,6 +20,8 @@ use AsyncAws\RdsDataService\ValueObject\Field;
 use AsyncAws\RdsDataService\ValueObject\FieldMemberStringValue;
 use AsyncAws\RdsDataService\ValueObject\SqlParameter;
 use WPPack\Component\Database\Bridge\PostgreSQL\NulByte;
+use WPPack\Component\Database\Bridge\PostgreSQL\NumericText;
+use WPPack\Component\Database\Bridge\PostgreSQL\ParameterTypes;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLPlatform;
 use WPPack\Component\Database\Bridge\PostgreSQL\Translator\PostgreSQLQueryTranslator;
@@ -133,6 +135,10 @@ class PostgreSQLDataApiDriver extends AbstractDriver
      */
     private function buildDataApiRequest(string $sql, array $params): array
     {
+        if (!$this->isReadingTypes) {
+            $params = array_values(NumericText::encodeParameters($sql, $params, $this->parameterTypes));
+        }
+
         $request = $this->buildRequest($sql, $params);
 
         if (preg_match('/^\s*(?:CREATE|ALTER|DROP)\b/i', $sql)) {

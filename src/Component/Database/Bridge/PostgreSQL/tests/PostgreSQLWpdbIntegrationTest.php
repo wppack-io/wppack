@@ -236,4 +236,35 @@ final class PostgreSQLWpdbIntegrationTest extends TestCase
             self::assertSame('a', iterator_to_array($reader->readRows($db, 'wpt_d_export', 10))[0][0]['name']);
         });
     }
+
+    /**
+     * $wpdb and Connection share a driver.
+     */
+    #[Test]
+    public function aStatementSavepointEndsWithItsTransaction(): void
+    {
+        $this->withTables(['s' => 'id int NOT NULL, PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            self::assertInstanceOf(WPPackWpdb::class, $wpdb);
+            $connection = new \WPPack\Component\Database\Connection($wpdb->getWriter());
+            $connection->beginTransaction();
+            $this->execute($wpdb, 'INSERT INTO wpt_d_s VALUES (1)');
+            $connection->commit();
+            $this->execute($wpdb, 'START TRANSACTION');
+            $this->execute($wpdb, 'INSERT INTO wpt_d_s VALUES (2)');
+            $this->execute($wpdb, 'COMMIT');
+            self::assertSame('2', $wpdb->get_var('SELECT COUNT(*) FROM wpt_d_s'));
+        });
+    }
+
+    #[Test]
+    public function aBinaryColumnBecomesTextAndBack(): void
+    {
+        $this->withTables(['c' => 'id int NOT NULL, data blob, PRIMARY KEY (id)'], function (\wpdb $wpdb): void {
+            $wpdb->insert('wpt_d_c', ['id' => 1, 'data' => 'a\\101 日本']);
+            foreach (['longtext', 'longblob'] as $type) {
+                $this->execute($wpdb, "ALTER TABLE wpt_d_c MODIFY data $type");
+                self::assertSame('a\\101 日本', $wpdb->get_var('SELECT data FROM wpt_d_c'));
+            }
+        });
+    }
 }

@@ -14,7 +14,9 @@ declare(strict_types=1);
 namespace WPPack\Component\Database\Bridge\PostgreSQL;
 
 use WPPack\Component\Database\Bridge\PostgreSQL\Translator\PostgreSQLQueryTranslator;
+use WPPack\Component\Database\Bridge\PostgreSQL\Translator\TableInspector;
 use WPPack\Component\Database\Driver\AbstractDriver;
+use WPPack\Component\Database\Driver\MySQLTransactionInterface;
 use WPPack\Component\Database\Exception\ConnectionException;
 use WPPack\Component\Database\Exception\DriverException;
 use WPPack\Component\Database\Platform\PlatformInterface;
@@ -22,7 +24,7 @@ use WPPack\Component\Database\Result;
 use WPPack\Component\Database\Sql\PlaceholderScanner;
 use WPPack\Component\Database\Statement;
 
-class PostgreSQLDriver extends AbstractDriver
+class PostgreSQLDriver extends AbstractDriver implements MySQLTransactionInterface
 {
     /**
      * The column by which a translated INSERT returns the generated ID, or 0
@@ -36,6 +38,8 @@ class PostgreSQLDriver extends AbstractDriver
      * value for LAST_INSERT_ID().
      */
     public const INSERT_ID_SETTING = 'wppack.last_insert_id';
+
+    private const STATEMENT_SAVEPOINT = '_wppack_statement';
 
     private const OID_BOOL = 16;
     private const OID_BYTEA = 17;
@@ -51,9 +55,14 @@ class PostgreSQLDriver extends AbstractDriver
     protected mixed $connection = null;
     protected bool $inTx = false;
     private int $stmtCounter = 0;
+    private ?ParameterTypes $parameterTypes = null;
+    private ?TableInspector $inspector = null;
 
     /** null when the last INSERT did not say, and the session has to be asked. */
     private ?int $generatedId = null;
+
+    /** Whether the savepoint of runAsMySQL() is the latest of the open transaction. */
+    private bool $hasStatementSavepoint = false;
 
     /** Whether LAST_INSERT_ID(expr) has set a value, which an ID generated later replaces. */
     private bool $hasInsertIdSetting = false;
@@ -86,6 +95,18 @@ class PostgreSQLDriver extends AbstractDriver
          */
         protected readonly ?array $searchPath = null,
     ) {}
+
+    /**
+     * A driver with the same settings and a session of its own.
+     */
+    public function __clone()
+    {
+        $this->connection = null;
+        $this->inTx = $this->hasInsertIdSetting = $this->hasStatementSavepoint = false;
+        $this->generatedId = null;
+        $this->parameterTypes = null;
+        $this->inspector = null;
+    }
 
     public function getName(): string
     {
@@ -294,7 +315,7 @@ class PostgreSQLDriver extends AbstractDriver
         }
 
         $this->connection = null;
-        $this->inTx = false;
+        $this->inTx = $this->hasStatementSavepoint = false;
         $this->hasInsertIdSetting = false;
     }
 
@@ -302,16 +323,12 @@ class PostgreSQLDriver extends AbstractDriver
     {
         $this->ensureConnected();
 
-        if ($params === []) {
-            $pgResult = @pg_query($this->connection, $sql);
-        } else {
-            $pgResult = @pg_query_params($this->connection, $this->convertPlaceholders($sql), $this->normalizeParams($params));
-        }
-
+        $pgResult = $this->send($sql, $params);
         if ($pgResult === false) {
             $this->throwQueryError();
         }
         $this->noteInsertIdSetting($sql);
+        $this->noteSavepoints($sql);
 
         return $this->createResult($pgResult);
     }
@@ -320,17 +337,54 @@ class PostgreSQLDriver extends AbstractDriver
     {
         $this->ensureConnected();
 
-        if ($params === []) {
-            $pgResult = @pg_query($this->connection, $sql);
-        } else {
-            $pgResult = @pg_query_params($this->connection, $this->convertPlaceholders($sql), $this->normalizeParams($params));
-        }
-
+        $pgResult = $this->send($sql, $params);
         if ($pgResult === false) {
             $this->throwQueryError();
         }
 
+        if (preg_match('/^\s*(?:CREATE|ALTER|DROP)\b/i', $sql) === 1) {
+            $this->inspector?->forget();
+        }
+
         return $this->completeStatement($sql, $pgResult);
+    }
+
+    /**
+     * @param array<int|string, mixed> $params
+     */
+    private function send(string $sql, array $params): \PgSql\Result|false
+    {
+        $connection = $this->connection;
+        if ($connection === null) {
+            return false;
+        }
+        if ($params === []) {
+            return @pg_query($connection, $sql);
+        }
+
+        $statement = $this->convertPlaceholders($sql);
+        $params = $this->normalizeParams($sql, $params);
+        $result = @pg_query_params($connection, $statement, $params);
+        // MySQL reads a number in any text. That is rare enough to look for it only now.
+        for ($i = \count($params); $result === false && $i > 0; --$i) {
+            $found = preg_match('/invalid input syntax for type (?<type>smallint|integer|bigint|numeric|real|double precision)\b.*parameter \$(?<number>\d+)/s', (string) pg_last_error($connection), $m) === 1;
+            $value = $found ? $params[(int) $m['number'] - 1] ?? null : null;
+            if (!$found || !\is_string($value) || is_numeric($value) || !$this->undoStatement()) {
+                break;
+            }
+            $params[(int) $m['number'] - 1] = NumericText::read($value, $m['type']);
+            $result = @pg_query_params($connection, $statement, $params);
+        }
+
+        return $result;
+    }
+
+    /**
+     * @return bool whether another statement can run after the one that failed
+     */
+    private function undoStatement(): bool
+    {
+        return !$this->inTransaction() || ($this->hasStatementSavepoint && $this->control('ROLLBACK TO SAVEPOINT ' . self::STATEMENT_SAVEPOINT));
     }
 
     /**
@@ -396,12 +450,61 @@ class PostgreSQLDriver extends AbstractDriver
             }
         }
         $this->noteInsertIdSetting($sql);
+        $this->noteSavepoints($sql);
 
         $affected = pg_affected_rows($pgResult);
         $this->assertCommitted($sql, $pgResult);
         pg_free_result($pgResult);
 
         return $affected;
+    }
+
+    /**
+     * PostgreSQL gives up the whole transaction at the first error. A
+     * savepoint before each statement keeps it to that statement, and costs
+     * one round trip.
+     */
+    public function runAsMySQL(string $sql, \Closure $statement): mixed
+    {
+        if (!$this->inTransaction() || preg_match('/^\s*(?:BEGIN|START|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i', $sql) === 1) {
+            return $statement();
+        }
+
+        $savepoint = 'SAVEPOINT ' . self::STATEMENT_SAVEPOINT;
+        $isGuarded = $this->control(($this->hasStatementSavepoint ? 'RELEASE ' . $savepoint . '; ' : '') . $savepoint);
+        $this->hasStatementSavepoint = $isGuarded;
+
+        try {
+            return $statement();
+        } catch (\Throwable $e) {
+            // Of these MySQL undoes the transaction as well
+            if ($isGuarded && $this->inTransaction() && preg_match('/deadlock detected|could not serialize access|\(OC\d{3}\)/', $e->getMessage()) !== 1) {
+                $this->control('ROLLBACK TO ' . $savepoint);
+            }
+
+            throw $e;
+        }
+    }
+
+    /**
+     * @return bool false when the transaction had failed already
+     */
+    private function control(string $sql): bool
+    {
+        $result = $this->connection !== null ? @pg_query($this->connection, $sql) : false;
+        if ($result === false) {
+            return false;
+        }
+        pg_free_result($result);
+
+        return true;
+    }
+
+    private function noteSavepoints(string $sql): void
+    {
+        if ($this->hasStatementSavepoint && (!$this->inTransaction() || preg_match('/^\s*(?:BEGIN|START|SAVEPOINT|RELEASE|ROLLBACK)\b/i', $sql) === 1)) {
+            $this->hasStatementSavepoint = false;
+        }
     }
 
     private function noteInsertIdSetting(string $sql): void
@@ -417,7 +520,7 @@ class PostgreSQLDriver extends AbstractDriver
     private function assertCommitted(string $sql, \PgSql\Result $pgResult): void
     {
         if (pg_result_status($pgResult, \PGSQL_STATUS_STRING) === 'ROLLBACK' && preg_match('/^\s*(?:COMMIT|END)\b/i', $sql)) {
-            $this->inTx = false;
+            $this->inTx = $this->hasStatementSavepoint = false;
 
             throw new DriverException('The transaction was rolled back instead of committed, because an earlier statement in it had failed.');
         }
@@ -435,11 +538,17 @@ class PostgreSQLDriver extends AbstractDriver
      * PG rejects them as out-of-range. Keep this in sync with
      * PostgreSQLQueryTranslator::translateString().
      *
+     * Numbers written as text are what MySQL makes of them ({@see NumericText}).
+     *
      * @param array<int|string, mixed> $params
      * @return array<int|string, mixed>
      */
-    private function normalizeParams(array $params): array
+    private function normalizeParams(string $sql, array $params): array
     {
+        $this->parameterTypes ??= new ParameterTypes($this->columnTypes(...));
+        $params = NumericText::encodeParameters($sql, $params, $this->parameterTypes);
+        $params = BinaryValue::encodeParameters($sql, $params, $this->parameterTypes);
+
         foreach ($params as $key => $value) {
             if (!\is_string($value)) {
                 continue;
@@ -448,6 +557,16 @@ class PostgreSQLDriver extends AbstractDriver
         }
 
         return $params;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function columnTypes(string $table): array
+    {
+        $this->inspector ??= new TableInspector($this);
+
+        return array_map(static fn(array $column): string => $column['type'], $this->inspector->columns($table));
     }
 
     /**
@@ -469,7 +588,7 @@ class PostgreSQLDriver extends AbstractDriver
         if (self::isConnectionLostError($message) || !self::isConnectionAlive($this->connection)) {
             @pg_close($this->connection);
             $this->connection = null;
-            $this->inTx = false;
+            $this->inTx = $this->hasStatementSavepoint = false;
         }
 
         throw new DriverException($message);
@@ -520,12 +639,12 @@ class PostgreSQLDriver extends AbstractDriver
 
         $conn = $this->connection;
 
-        $execute = function (array $params) use ($conn, $stmtName): \PgSql\Result {
+        $execute = function (array $params) use ($conn, $stmtName, $sql): \PgSql\Result {
             if ($this->connection !== $conn) {
                 throw new DriverException('The connection this statement was prepared on is closed. Prepare it again.');
             }
 
-            $pgResult = @pg_execute($conn, $stmtName, $this->normalizeParams($params));
+            $pgResult = @pg_execute($conn, $stmtName, $this->normalizeParams($sql, $params));
 
             if ($pgResult === false) {
                 $this->throwQueryError();
@@ -591,6 +710,7 @@ class PostgreSQLDriver extends AbstractDriver
 
         pg_free_result($result);
         $this->inTx = true;
+        $this->hasStatementSavepoint = false;
     }
 
     protected function doCommit(): void
@@ -603,7 +723,7 @@ class PostgreSQLDriver extends AbstractDriver
             $this->throwQueryError();
         }
 
-        $this->inTx = false;
+        $this->inTx = $this->hasStatementSavepoint = false;
         $this->assertCommitted('COMMIT', $result);
         pg_free_result($result);
     }
@@ -619,7 +739,7 @@ class PostgreSQLDriver extends AbstractDriver
         }
 
         pg_free_result($result);
-        $this->inTx = false;
+        $this->inTx = $this->hasStatementSavepoint = false;
     }
 
     /**

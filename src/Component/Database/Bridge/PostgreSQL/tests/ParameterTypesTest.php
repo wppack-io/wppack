@@ -11,12 +11,12 @@
 
 declare(strict_types=1);
 
-namespace WPPack\Component\Database\Bridge\PostgreSQLDataApi\Tests;
+namespace WPPack\Component\Database\Bridge\PostgreSQL\Tests;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use WPPack\Component\Database\Bridge\PostgreSQLDataApi\ParameterTypes;
+use WPPack\Component\Database\Bridge\PostgreSQL\ParameterTypes;
 
 final class ParameterTypesTest extends TestCase
 {

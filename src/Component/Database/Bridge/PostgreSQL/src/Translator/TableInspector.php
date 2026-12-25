@@ -26,7 +26,7 @@ use WPPack\Component\Database\Driver\DriverInterface;
  * @internal
  *
  * @phpstan-type Column array{type: string, default: ?string, notNull: bool, identity: bool, serial: bool, generated: bool}
- * @phpstan-type Key array{primary: bool, columns: list<string>}
+ * @phpstan-type Key array{primary: bool, columns: list<string>, targets: list<string>}
  */
 final class TableInspector
 {
@@ -39,6 +39,8 @@ final class TableInspector
     public function __construct(
         private readonly ?DriverInterface $driver = null,
         private readonly ?LoggerInterface $logger = null,
+        /** The condition for the unique indexes "i" that ON CONFLICT can use. */
+        private readonly string $usableIndex = 'i.indisvalid',
     ) {}
 
     public function isAvailable(): bool
@@ -108,22 +110,30 @@ final class TableInspector
                 continue;
             }
 
-            $value = match ((string) preg_replace('/\(.*?\)/', '', $column['type'])) {
-                'smallint', 'integer', 'bigint', 'numeric', 'real', 'double precision' => '0',
-                'text', 'character varying', 'character', 'bytea' => "''",
-                'timestamp without time zone', 'timestamp with time zone' => "'0001-01-01 00:00:00'",
-                'date' => "'0001-01-01'",
-                'time without time zone' => "'00:00:00'",
-                'jsonb' => "'null'",
-                'boolean' => "'0'",
-                default => null,
-            };
+            $value = self::zeroOf($column['type']);
             if ($value !== null) {
                 $values[$name] = $value;
             }
         }
 
         return $values;
+    }
+
+    /**
+     * What stands for NULL in a NOT NULL column of a type.
+     */
+    public static function zeroOf(string $type): ?string
+    {
+        return match ((string) preg_replace('/\(.*?\)/', '', $type)) {
+            'smallint', 'integer', 'bigint', 'numeric', 'real', 'double precision' => '0',
+            'text', 'character varying', 'character', 'bytea' => "''",
+            'timestamp without time zone', 'timestamp with time zone' => "'0001-01-01 00:00:00'",
+            'date' => "'0001-01-01'",
+            'time without time zone' => "'00:00:00'",
+            'jsonb' => "'null'",
+            'boolean' => "'0'",
+            default => null,
+        };
     }
 
     public function autoIncrementColumn(string $table): ?string
@@ -138,8 +148,8 @@ final class TableInspector
     }
 
     /**
-     * Unique keys on plain columns, the primary key last. ON CONFLICT takes
-     * only these as its target.
+     * Unique keys, the primary key last. One may be on the hexadecimal form or
+     * the start of a column, where the column itself cannot be a key.
      *
      * @return array<string, Key>
      */
@@ -151,18 +161,23 @@ final class TableInspector
 
         $keys = [];
         foreach ($this->rows(
-            'SELECT c.relname::text AS name, i.indisprimary::int AS is_primary, a.attname::text AS column_name '
+            'SELECT c.relname::text AS name, (i.indisprimary OR c.relname::text = t.relname::text || \'_PRIMARY\')::int AS is_primary, '
+            . 'COALESCE(a.attname::text, substring(pg_get_indexdef(i.indexrelid, k.ord, true) from \'^(?:encode|"left")\\({1,2}"{0,1}([^",)]+)"{0,1}(?:\\)::text){0,1}, \')) AS column_name, '
+            . 'CASE WHEN a.attname IS NULL THEN pg_get_indexdef(i.indexrelid, k.ord, true) END AS expression '
             . 'FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid JOIN pg_class c ON c.oid = i.indexrelid '
             . 'CROSS JOIN LATERAL generate_series(1, i.indnkeyatts::int) AS k(ord) '
-            . 'JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = i.indkey[k.ord - 1] '
-            . 'WHERE t.relname = ? AND pg_table_is_visible(t.oid) AND i.indisunique AND i.indisvalid '
-            . 'AND i.indpred IS NULL AND i.indexprs IS NULL ORDER BY i.indisprimary, c.relname, k.ord',
+            . 'LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = i.indkey[k.ord - 1] '
+            . 'WHERE t.relname = ? AND pg_table_is_visible(t.oid) AND i.indisunique AND (' . $this->usableIndex . ') '
+            . 'AND i.indpred IS NULL ORDER BY i.indisprimary, c.relname, k.ord',
             $table,
         ) as $row) {
             $name = (string) $row['name'];
-            $keys[$name] ??= ['primary' => (bool) (int) $row['is_primary'], 'columns' => []];
+            $keys[$name] ??= ['primary' => (bool) (int) $row['is_primary'], 'columns' => [], 'targets' => []];
             $keys[$name]['columns'][] = (string) $row['column_name'];
+            $keys[$name]['targets'][] = (string) ($row['expression'] ?? '"' . str_replace('"', '""', (string) $row['column_name']) . '"');
         }
+        // Of any other expression than encode(column, 'hex') and left(column, n) the column is not known
+        $keys = array_filter($keys, static fn(array $key): bool => !\in_array('', $key['columns'], true));
 
         return $keys === [] ? [] : $this->uniqueKeys[$table] = $keys;
     }
@@ -239,6 +254,24 @@ final class TableInspector
         }
 
         return (int) $count > $limit;
+    }
+
+    /**
+     * What ON CONFLICT names a unique key by.
+     *
+     * @param list<string> $columns
+     *
+     * @return list<string>
+     */
+    public function conflictTarget(string $table, array $columns): array
+    {
+        foreach ($this->uniqueKeys($table) as $key) {
+            if ($key['columns'] === $columns) {
+                return $key['targets'];
+            }
+        }
+
+        return array_map(static fn(string $column): string => '"' . str_replace('"', '""', $column) . '"', $columns);
     }
 
     /**

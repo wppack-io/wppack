@@ -83,7 +83,7 @@ final class PostgreSQLShowTranslator
         WHEN starts_with(c.relname::text, t.relname::text || '_') THEN substr(c.relname::text, length(t.relname::text) + 2)
         ELSE c.relname::text END AS "Key_name",
         k.ord AS "Seq_in_index",
-        COALESCE(a.attname::text, substring(pg_get_indexdef(i.indexrelid, k.ord, true) from '^"{0,1}left"{0,1}\("{0,1}([^",]+)"{0,1}, [0-9]+\)$')) AS "Column_name",
+        COALESCE(a.attname::text, substring(pg_get_indexdef(i.indexrelid, k.ord, true) from '^encode\("{0,1}([^",]+)"{0,1}, ''hex'''), substring(pg_get_indexdef(i.indexrelid, k.ord, true) from '^"{0,1}left"{0,1}\("{0,1}([^",]+)"{0,1}, [0-9]+\)$')) AS "Column_name",
         'A' AS "Collation", 0 AS "Cardinality",
         substring(pg_get_indexdef(i.indexrelid, k.ord, true) from '^"{0,1}left"{0,1}\(.*, ([0-9]+)\)$') AS "Sub_part",
         NULL AS "Packed", CASE WHEN a.attnotnull THEN '' ELSE 'YES' END AS "Null",
@@ -99,16 +99,25 @@ final class PostgreSQLShowTranslator
 
     private const TABLES = <<<'SQL'
         SELECT table_name::text AS table_name, CASE table_type WHEN 'VIEW' THEN 'VIEW' ELSE 'BASE TABLE' END AS table_type
-        FROM information_schema.tables WHERE table_schema = current_schema()
+        FROM information_schema.tables WHERE table_schema = current_schema() AND table_name <> '_wppack_locks'
         SQL;
+
+    /** @internal */
+    public const PROCESSES = "pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend'";
+
+    /** @internal */
+    public const DATA_LENGTH = 'COALESCE(pg_table_size(c.oid), 0)';
+
+    /** @internal */
+    public const INDEX_LENGTH = 'COALESCE(pg_indexes_size(c.oid), 0)';
 
     private const TABLE_STATUS = <<<'SQL'
         SELECT c.relname::text AS "Name", 'InnoDB' AS "Engine", 10 AS "Version", 'Dynamic' AS "Row_format",
         GREATEST(c.reltuples::bigint, 0) AS "Rows", 0 AS "Avg_row_length",
-        COALESCE(pg_table_size(c.oid), 0) AS "Data_length", 0 AS "Max_data_length", COALESCE(pg_indexes_size(c.oid), 0) AS "Index_length",
+        SQL . ' ' . self::DATA_LENGTH . ' AS "Data_length", 0 AS "Max_data_length", ' . self::INDEX_LENGTH . ' AS "Index_length", ' . <<<'SQL'
         0 AS "Data_free", NULL AS "Auto_increment", NULL AS "Create_time", NULL AS "Update_time", NULL AS "Check_time",
         'utf8mb4_unicode_ci' AS "Collation", NULL AS "Checksum", '' AS "Create_options", COALESCE(obj_description(c.oid, 'pg_class'), '') AS "Comment"
-        FROM pg_class c WHERE c.relkind IN ('r', 'p') AND c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())
+        FROM pg_class c WHERE c.relkind IN ('r', 'p') AND c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema()) AND c.relname <> '_wppack_locks'
         SQL;
 
     /** Views of MySQL's information_schema, by the columns plugins ask for. */
@@ -208,7 +217,7 @@ final class PostgreSQLShowTranslator
             // The collations that tables are said to have.
             'COLLATION_CHARACTER_SET_APPLICABILITY' => "(VALUES ('utf8mb4_unicode_ci'), ('utf8mb4_unicode_520_ci'), ('utf8mb4_general_ci'), ('utf8mb4_0900_ai_ci')) AS source (name)",
             // The connections to this database.
-            'PROCESSLIST' => "pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend'",
+            'PROCESSLIST' => self::PROCESSES,
             'USER_PRIVILEGES' => "(VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('CREATE'), ('DROP'), ('INDEX'), ('ALTER'), ('CREATE TEMPORARY TABLES'), ('LOCK TABLES'), ('CREATE VIEW')) AS source (privilege)",
             default => null,
         };

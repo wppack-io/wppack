@@ -16,6 +16,7 @@ namespace WPPack\Component\Database\Bridge\PostgreSQL\Translator;
 use PhpMyAdmin\SqlParser\Lexer;
 use PhpMyAdmin\SqlParser\Token;
 use PhpMyAdmin\SqlParser\TokenType;
+use WPPack\Component\Database\Bridge\PostgreSQL\NumericText;
 use WPPack\Component\Database\Bridge\PostgreSQL\PostgreSQLDriver;
 use WPPack\Component\Database\Exception\UnsupportedFeatureException;
 use WPPack\Component\Database\Translator\StatementSplitter;
@@ -228,8 +229,22 @@ final class PostgreSQLWriteTranslator
             ));
         }
 
+        $known = preg_match('/=\s*(?:\'\'|""|NULL)\s*(?:,|$)/i', $set) === 1 ? $this->inspector->columns($this->targetName($references)) : [];
         $assignments = array_map(
-            static fn(string $assignment): string => (string) preg_replace("/^(?:$id\s*\.\s*){1,2}($id\s*=)/", '$1', $assignment),
+            function (string $assignment) use ($id, $known): string {
+                $assignment = (string) preg_replace("/^(?:$id\s*\.\s*){1,2}($id\s*=)/", '$1', $assignment);
+
+                if ($known === [] || preg_match("/^($id)\s*=\s*(.+)$/s", $assignment, $m) !== 1) {
+                    return $assignment;
+                }
+                $column = $known[$this->unquote($m[1])] ?? null;
+
+                return $m[1] . ' = ' . match (true) {
+                    // Out of strict mode MySQL stores the zero of the type
+                    strcasecmp(trim($m[2]), 'NULL') === 0 && ($column['notNull'] ?? false) => TableInspector::zeroOf($column['type']) ?? 'NULL',
+                    default => $this->typedLiteral($m[2], $column['type'] ?? ''),
+                };
+            },
             StatementSplitter::list($set),
         );
         $where = $this->rowCondition($references, $clauses);
@@ -416,6 +431,11 @@ final class PostgreSQLWriteTranslator
                 : [$clauses[''], false];
             $body = 'VALUES ' . $this->expressions->translateFragment($implicit === [] ? $rows : $this->extendRows($rows, $implicit));
         } elseif (preg_match('/^(?:SELECT|WITH|\()/i', $body)) {
+            [$body, $updates] = $this->countedRows($table, $names, $body, $updates);
+            $upsert = $updates !== null ? $this->selectUpsert($table, $names, $body, $updates, $implicit) : null;
+            if ($upsert !== null) {
+                return [$upsert];
+            }
             [$query, $isExtended] = $this->selectedAs($body, $names, $known, $implicit);
             $implicit = $isExtended ? $implicit : [];
             $select = $this->expressions->translate($query);
@@ -458,6 +478,54 @@ final class PostgreSQLWriteTranslator
     }
 
     /**
+     * `INSERT INTO t (role, n) SELECT role, 1 FROM users ON DUPLICATE KEY UPDATE n = n + 1`
+     * counts the rows of each role. PostgreSQL updates a row once in a
+     * statement, so they are counted by the SELECT.
+     *
+     * @param list<string> $names
+     *
+     * @return array{string, ?string}
+     */
+    private function countedRows(string $table, array $names, string $select, ?string $updates): array
+    {
+        if ($updates === null || preg_match('/^(' . self::IDENTIFIER . ')\s*=\s*\1\s*\+\s*(\d+)$/', trim($updates, "; \n"), $m) !== 1) {
+            return [$select, $updates];
+        }
+
+        $clauses = StatementSplitter::clauses($select, ['FROM', 'WHERE', 'GROUP BY', 'HAVING', 'ORDER BY', 'LIMIT', 'UNION', 'UNION ALL']);
+        $counter = $this->unquote($m[1]);
+        $key = $this->conflictKey($table, $names, []);
+        $items = StatementSplitter::list((string) preg_replace('/^SELECT\s+/i', '', $clauses['']));
+        $position = array_search($counter, $names, true);
+        if (array_diff(array_keys($clauses), ['', 'FROM', 'WHERE']) !== [] || $position === false || \count($items) !== \count($names)
+            || $key === null || array_diff($names, $key, [$counter]) !== [] || SelectNormalizer::splitAlias($items[$position])[0] !== $m[2]) {
+            return [$select, $updates];
+        }
+
+        $groups = array_diff(range(1, \count($items)), [$position + 1]);
+        $items[$position] = 'SUM(' . $m[2] . ')';
+
+        return [
+            \sprintf('SELECT %s FROM %s%s GROUP BY %s', implode(', ', $items), $clauses['FROM'] ?? '', isset($clauses['WHERE']) ? ' WHERE ' . $clauses['WHERE'] : '', implode(', ', $groups)),
+            \sprintf('%1$s = %1$s + VALUES(%1$s)', $m[1]),
+        ];
+    }
+
+    /**
+     * @param list<string>          $names
+     * @param array<string, string> $implicit
+     */
+    private function selectUpsert(string $table, array $names, string $select, string $updates, array $implicit): ?string
+    {
+        $from = StatementSplitter::clauses($select, ['FROM', 'WHERE', 'GROUP BY', 'HAVING', 'ORDER BY', 'LIMIT', 'UNION', 'UNION ALL'])['FROM'] ?? '';
+        $key = $from !== '' ? $this->conflictKey($table, $names, []) : null;
+
+        return $key !== null
+            ? (new SelectUpsertTranslator($this->expressions, $this->inspector))->translate($table, $names, $select, $updates, array_map(strval(...), array_keys($this->tables($from))), $key, $implicit)
+            : null;
+    }
+
+    /**
      * Gives the literals, placeholders and meta values of INSERT ... SELECT the
      * type of their column, which PostgreSQL only does for VALUES.
      *
@@ -477,12 +545,19 @@ final class PostgreSQLWriteTranslator
         $items = StatementSplitter::list($m[2]);
         foreach ($items as $i => $item) {
             $type = $known[$names[$i] ?? '']['type'] ?? '';
+            [$item] = SelectNormalizer::splitAlias($item);
+            if (\in_array($type, ['bigint', 'integer', 'smallint'], true) && $this->expressions->isCondition(array_values(array_filter((new Lexer($item))->list->tokens, static fn(Token $t): bool => !\in_array($t->type, [TokenType::Whitespace, TokenType::Comment, TokenType::Delimiter], true))))) {
+                $items[$i] = \sprintf('IF(%s, 1, 0)', $item);
+
+                continue;
+            }
             if (!preg_match('/^(?:\?|\'(?:[^\'\\\\]|\\\\.|\'\')*\'|(?:[\w$`]+\.)?[\w$`]+_value`?)$/s', $item)) {
                 continue;
             }
             $items[$i] = match (true) {
                 \in_array($type, ['bigint', 'integer', 'smallint'], true) => \sprintf('CAST(%s AS SIGNED)', $item),
                 str_starts_with($type, 'timestamp') => \sprintf('CAST(%s AS DATETIME)', $item),
+                $type === 'bytea' && $item !== '?' => \sprintf('UNHEX(HEX(%s))', $item),
                 $item === '?' && ($type === 'text' || str_starts_with($type, 'character')) => 'CAST(? AS CHAR)',
                 default => $item,
             };
@@ -506,7 +581,7 @@ final class PostgreSQLWriteTranslator
      */
     private function typedRows(string $rows, array $names, array $known): string
     {
-        if (!preg_match('/\b(?:NULLIF|IFNULL|COALESCE|IF)\s*\(/i', $rows)) {
+        if (!preg_match('/\b(?:NULLIF|IFNULL|COALESCE|IF)\s*\(|[\'"]/i', $rows)) {
             return $rows;
         }
 
@@ -518,6 +593,7 @@ final class PostgreSQLWriteTranslator
             $values = StatementSplitter::list($m[1]);
             foreach ($values as $i => $value) {
                 $type = $known[$names[$i] ?? '']['type'] ?? '';
+                $values[$i] = $value = $this->typedLiteral($value, $type);
                 if (!preg_match('/^(?:NULLIF|IFNULL|COALESCE|IF)\s*\(.*\)$/is', $value)) {
                     continue;
                 }
@@ -531,6 +607,20 @@ final class PostgreSQLWriteTranslator
 
             return '(' . implode(', ', $values) . ')';
         }, StatementSplitter::list($rows)));
+    }
+
+    /**
+     * '' for a number, which MySQL stores as 0.
+     */
+    private function typedLiteral(string $value, string $type): string
+    {
+        if (preg_match('/^([\'"])([^\'"\\\\]*)\1$/', $value, $m) !== 1) {
+            return $value;
+        }
+
+        $number = NumericText::encode($m[2], $type);
+
+        return $number === $m[2] ? $value : $number;
     }
 
     /**
@@ -667,7 +757,8 @@ final class PostgreSQLWriteTranslator
         $assignments = [];
         foreach (StatementSplitter::list($updates) as $update) {
             if (preg_match("/^(?:$id\s*\.\s*)?($id)\s*=\s*(.+)$/s", $update, $m)) {
-                $assignments[$this->unquote($m[1])] = $m[1] . ' = ' . $m[2];
+                $name = $this->unquote($m[1]);
+                $assignments[$name] = $m[1] . ' = ' . $this->typedLiteral($m[2], $this->inspector->columns($table)[$name]['type'] ?? '');
             }
         }
 
@@ -686,7 +777,7 @@ final class PostgreSQLWriteTranslator
 
         return \sprintf(
             ' ON CONFLICT (%s) DO UPDATE SET %s',
-            implode(', ', array_map($this->quote(...), $key)),
+            implode(', ', $this->inspector->conflictTarget($table, $key)),
             $this->expressions->translateAssignments(array_values(array_map(
                 fn(string $assignment): string => $this->updatedValue($assignment, $reference, $columns, $rowAlias),
                 $assignments,
@@ -790,7 +881,7 @@ final class PostgreSQLWriteTranslator
         // Without a change, the row would not count as written.
         $set = $set !== [] ? $set : array_map(fn(string $column): string => \sprintf('%1$s = EXCLUDED.%1$s', $this->quote($column)), $key);
 
-        return \sprintf(' ON CONFLICT (%s) DO UPDATE SET %s', implode(', ', array_map($this->quote(...), $key)), implode(', ', $set));
+        return \sprintf(' ON CONFLICT (%s) DO UPDATE SET %s', implode(', ', $this->inspector->conflictTarget($table, $key)), implode(', ', $set));
     }
 
     /**

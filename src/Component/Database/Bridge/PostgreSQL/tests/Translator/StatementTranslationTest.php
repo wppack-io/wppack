@@ -244,6 +244,13 @@ final class StatementTranslationTest extends TestCase
                 'ALTER TABLE "t" ALTER COLUMN "d" DROP DEFAULT, ALTER COLUMN "d" TYPE VARCHAR(30) USING "d"::VARCHAR(30), ALTER COLUMN "d" SET NOT NULL, ALTER COLUMN "d" SET DEFAULT \'x\'',
             ],
         ];
+        yield 'NOT NULL after DEFAULT' => [
+            "ALTER TABLE t MODIFY a tinyint(1) DEFAULT 1 NOT NULL, MODIFY b varchar(9) DEFAULT 'NOT NULL' NULL",
+            [
+                'ALTER TABLE "t" ALTER COLUMN "a" DROP DEFAULT, ALTER COLUMN "a" TYPE SMALLINT USING "a"::SMALLINT, ALTER COLUMN "a" SET NOT NULL, ALTER COLUMN "a" SET DEFAULT 1, '
+                . 'ALTER COLUMN "b" DROP DEFAULT, ALTER COLUMN "b" TYPE VARCHAR(9) USING "b"::VARCHAR(9), ALTER COLUMN "b" DROP NOT NULL, ALTER COLUMN "b" SET DEFAULT \'NOT NULL\'',
+            ],
+        ];
         yield 'primary key' => [
             'ALTER TABLE t DROP PRIMARY KEY, ADD PRIMARY KEY (a, b)',
             ['ALTER TABLE "t" DROP CONSTRAINT "t_pkey", ADD PRIMARY KEY ("a", "b")'],

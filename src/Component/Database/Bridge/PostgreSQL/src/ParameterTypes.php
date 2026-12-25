@@ -11,7 +11,7 @@
 
 declare(strict_types=1);
 
-namespace WPPack\Component\Database\Bridge\PostgreSQLDataApi;
+namespace WPPack\Component\Database\Bridge\PostgreSQL;
 
 /**
  * Finds the column that each placeholder of a statement is a value of, and

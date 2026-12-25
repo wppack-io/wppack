@@ -22,6 +22,7 @@ use PhpMyAdmin\SqlParser\Statements\CreateStatement;
 use PhpMyAdmin\SqlParser\TokenType;
 use WPPack\Component\Database\Bridge\PostgreSQL\TypeMapper\PostgreSQLTypeMapper;
 use WPPack\Component\Database\Exception\UnsupportedFeatureException;
+use WPPack\Component\Database\Sql\MySQLStringLiteral;
 use WPPack\Component\Database\Translator\StatementSplitter;
 
 /**
@@ -49,6 +50,9 @@ class PostgreSQLSchemaTranslator
 
     /** The current time, as MySQL accepts it for DEFAULT and ON UPDATE. */
     private const NOW = '/^(?:CURRENT_TIMESTAMP|NOW|LOCALTIME|LOCALTIMESTAMP)\s*(?:\(\s*\d*\s*\))?$/i';
+
+    /** The parser takes the NOT NULL of `DEFAULT 1 NOT NULL` for a part of the default. */
+    private const NULLABILITY = '/\s+(NOT\s+)?NULL$/i';
 
     /**
      * @param PostgreSQLQueryTranslator $expressions translates queries and expressions inside the statements
@@ -100,6 +104,10 @@ class PostgreSQLSchemaTranslator
         }
 
         $table = $stmt->name->table;
+        // Its columns may have been renamed since, and there would be none for the indexes
+        if ($stmt->options?->has('IF NOT EXISTS') && !$stmt->options->has('TEMPORARY') && $this->inspector->columns($table) !== []) {
+            return [];
+        }
         $create = 'CREATE ' . ($stmt->options?->has('TEMPORARY') ? 'TEMPORARY ' : '') . 'TABLE ' . ($stmt->options?->has('IF NOT EXISTS') ? 'IF NOT EXISTS ' : '') . $this->quote($table);
 
         if ($stmt->like?->table !== null) {
@@ -117,7 +125,7 @@ class PostgreSQLSchemaTranslator
         $types = [];
         foreach ($fields as $field) {
             if ($field->type !== null && $field->name !== null) {
-                $types[$field->name] = strtoupper((string) $field->type->name);
+                $types[$field->name] = strtoupper((string) $field->type->name) . (isset($field->type->parameters[0]) ? '(' . $field->type->parameters[0] . ')' : '');
             }
         }
 
@@ -133,6 +141,10 @@ class PostgreSQLSchemaTranslator
                 $triggers = [...$triggers, ...$this->updateTrigger($table, $field)];
             } elseif ($field->key === null) {
                 throw $this->unsupported($sql, 'A table constraint could not be parsed.');
+            } elseif ($field->key->type === 'PRIMARY KEY' && $this->isKeyByIndex($field->key, $types)) {
+                $this->checkKeyLength($sql, 'The primary key', \count($field->key->columns));
+                $indexes[] = $this->indexStatement($table, 'PRIMARY', implode(', ', array_map(fn(array $column): string => $this->keyColumn($column, $types), $field->key->columns)), true);
+                $indexedColumns[] = $field->key->columns[0]['name'] ?? null;
             } elseif ($field->key->type === 'PRIMARY KEY') {
                 $this->checkKeyLength($sql, 'The primary key', \count($field->key->columns));
                 $parts[] = \sprintf('PRIMARY KEY (%s)', $this->columnList($field->key));
@@ -145,7 +157,7 @@ class PostgreSQLSchemaTranslator
                 $indexedColumns[] = $field->key->columns[0]['name'] ?? null;
 
                 if ($this->isUnique($field->key)
-                    && !$this->needsPrefixExpression($field->key, $types)
+                    && !$this->needsPrefixExpression($field->key, $this->keyTypes($field->key, $types))
                     && !$this->hasExpression($definitions[$position])) {
                     // Inline, so that it exists before the first INSERT ...
                     // ON CONFLICT; an index of its own is built in the
@@ -290,7 +302,7 @@ class PostgreSQLSchemaTranslator
         if ($this->isAutoIncrement($field)) {
             $parts[] = $this->identity();
         } else {
-            if ($options?->has('NOT NULL')) {
+            if ($this->isNotNull($field)) {
                 $parts[] = 'NOT NULL';
             }
 
@@ -316,6 +328,12 @@ class PostgreSQLSchemaTranslator
         }
 
         return implode(' ', $parts);
+    }
+
+    protected function isNotNull(CreateDefinition $field): bool
+    {
+        return $field->options?->has('NOT NULL')
+            || preg_match(self::NULLABILITY, (string) $this->option($field, 'DEFAULT'), $m) === 1 && isset($m[1]);
     }
 
     protected function isAutoIncrement(CreateDefinition $field): bool
@@ -359,7 +377,8 @@ class PostgreSQLSchemaTranslator
     protected function columnType(CreateDefinition $field): string
     {
         $name = strtoupper((string) $field->type?->name);
-        $parameters = $field->type->parameters ?? [];
+        // MySQL reads DECIMAL(3.2) as DECIMAL(3)
+        $parameters = array_map(static fn(mixed $parameter): string => (string) preg_replace('/^(\d+)\.\d*$/', '$1', (string) $parameter), $field->type->parameters ?? []);
         $type = PostgreSQLTypeMapper::fromMySQLType($name, (bool) $field->type?->options?->has('UNSIGNED'));
 
         if (\in_array($type, ['TIMESTAMP', 'TIME', 'TIMESTAMPTZ'], true)) {
@@ -397,6 +416,8 @@ class PostgreSQLSchemaTranslator
             return null;
         }
 
+        $expression = (string) preg_replace(self::NULLABILITY, '', $expression);
+
         if (preg_match(self::NOW, $expression)) {
             return 'CURRENT_TIMESTAMP';
         }
@@ -414,9 +435,15 @@ class PostgreSQLSchemaTranslator
         }
 
         // MySQL also quotes strings with "; here that is an identifier.
-        // What follows it, as in DEFAULT "1" NOT NULL, may be part of it.
-        if (preg_match('/^"((?:[^"]|"")*)"(.*)$/s', $expression, $m)) {
-            $expression = "'" . str_replace(['""', "'"], ['"', "''"], $m[1]) . "'" . $m[2];
+        if (preg_match('/^"((?:[^"]|"")*)"$/s', $expression, $m)) {
+            $expression = "'" . str_replace(['""', "'"], ['"', "''"], $m[1]) . "'";
+        }
+
+        // BINARY(4) DEFAULT '\0\0\0\0', which MySQL fills up to the length
+        if ($this->columnType($field) === 'BYTEA' && preg_match("/^'.*'$/s", $expression) === 1) {
+            $length = strcasecmp((string) $field->type?->name, 'BINARY') === 0 ? (int) ($field->type->parameters[0] ?? 1) : 0;
+
+            return \sprintf("'\\x%s'::bytea", bin2hex(str_pad(MySQLStringLiteral::decode($expression), $length, "\0")));
         }
 
         return str_replace(
@@ -484,7 +511,7 @@ class PostgreSQLSchemaTranslator
      *
      * @return list<string>
      */
-    private function keyIndex(string $sql, string $table, CreateDefinition $field, string $definition, array $types = []): array
+    protected function keyIndex(string $sql, string $table, CreateDefinition $field, string $definition, array $types = []): array
     {
         $key = $field->key;
 
@@ -495,7 +522,7 @@ class PostgreSQLSchemaTranslator
             return [];
         }
 
-        $types += $this->textColumns($table);
+        $types = $this->keyTypes($key, $types + $this->textColumns($table));
 
         if ($this->hasExpression($definition)) {
             $columns = array_map(
@@ -519,7 +546,7 @@ class PostgreSQLSchemaTranslator
      * @param array{name?: string, length?: int, order?: string} $column
      * @param array<string, string> $types
      */
-    private function keyColumn(array $column, array $types): string
+    protected function keyColumn(array $column, array $types): string
     {
         return $this->isPrefixOfText($column, $types)
             ? \sprintf('left(%s, %d)', $this->quote($column['name'] ?? ''), $column['length'] ?? 0)
@@ -574,12 +601,35 @@ class PostgreSQLSchemaTranslator
     /**
      * @return array<string, string>
      */
-    private function textColumns(string $table): array
+    protected function textColumns(string $table): array
     {
         return array_map(
-            static fn(): string => 'TEXT',
-            array_filter($this->inspector->columns($table), static fn(array $column): bool => $column['type'] === 'text'),
+            static fn(array $column): string => str_replace('CHARACTER VARYING', 'VARCHAR', strtoupper($column['type'])),
+            array_filter($this->inspector->columns($table), static fn(array $column): bool => preg_match('/^(?:text$|bytea$|character varying\()/', $column['type']) === 1),
         );
+    }
+
+    /**
+     * The types that decide whether `a(100)` indexes a part of the column, as
+     * for a TEXT, or all of it.
+     *
+     * @param array<string, string> $types
+     *
+     * @return array<string, string>
+     */
+    protected function keyTypes(Key $key, array $types): array
+    {
+        return $types;
+    }
+
+    /**
+     * Whether the primary key has to be a unique index instead.
+     *
+     * @param array<string, string> $types
+     */
+    protected function isKeyByIndex(Key $key, array $types): bool
+    {
+        return false;
     }
 
     /**
@@ -669,7 +719,8 @@ class PostgreSQLSchemaTranslator
      */
     private function alterTable(string $sql): array
     {
-        if (!preg_match('/^ALTER\s+(?:IGNORE\s+)?TABLE\s+(?:IF\s+EXISTS\s+)?(?:' . self::IDENTIFIER . '\s*\.\s*)?(' . self::IDENTIFIER . ')\s+(.+)$/is', $sql, $m)) {
+        // ALTER TABLE `t`ADD ...: a quoted name needs no space after it
+        if (!preg_match('/^ALTER\s+(?:IGNORE\s+)?TABLE\s+(?:IF\s+EXISTS\s+)?(?:' . self::IDENTIFIER . '\s*\.\s*)?(' . self::IDENTIFIER . ')(?:\s+|(?<=[`"]))(.+)$/is', $sql, $m)) {
             return [$sql];
         }
 
@@ -743,7 +794,7 @@ class PostgreSQLSchemaTranslator
             $field = $this->definition($sql, $m[1]);
 
             return match ($field->key?->type) {
-                'PRIMARY KEY' => $this->addPrimaryKey($sql, $field->key),
+                'PRIMARY KEY' => $this->addPrimaryKey($sql, $table, $field->key),
                 'FOREIGN KEY' => $this->addForeignKey($sql, $table, $field, $field->key),
                 default => [[], $this->keyIndex($sql, $table, $field, $m[1])],
             };
@@ -856,7 +907,7 @@ class PostgreSQLSchemaTranslator
     /**
      * @return array{list<string>, list<string>} as alterClause()
      */
-    protected function addPrimaryKey(string $sql, Key $key): array
+    protected function addPrimaryKey(string $sql, string $table, Key $key): array
     {
         return [[\sprintf('ADD PRIMARY KEY (%s)', $this->columnList($key))], []];
     }
@@ -880,7 +931,7 @@ class PostgreSQLSchemaTranslator
         $definition = $this->columnDefinition($sql, $table, $field);
         $statements = [];
 
-        if ($field->options?->has('NOT NULL') && !$this->isAutoIncrement($field)
+        if ($this->isNotNull($field) && !$this->isAutoIncrement($field)
             && $this->option($field, 'DEFAULT') === null && $this->option($field, 'AS') === null) {
             $implicit = $this->implicitDefault($type);
             if ($implicit !== null) {
@@ -896,6 +947,21 @@ class PostgreSQLSchemaTranslator
     }
 
     /**
+     * The value of a column as another type. A cast writes the bytes of a
+     * binary column in hexadecimal.
+     */
+    protected static function converted(string $column, ?string $from, string $to): string
+    {
+        $isText = static fn(string $type): bool => preg_match('/^(?:text|varchar|char)/i', $type) === 1;
+
+        return match (true) {
+            $from === 'bytea' && $isText($to) => \sprintf("convert_from(%s, 'UTF8')::%s", $column, $to),
+            $from !== null && $isText($from) && strcasecmp($to, 'bytea') === 0 => \sprintf("convert_to(%s::text, 'UTF8')", $column),
+            default => \sprintf('%s::%s', $column, $to),
+        };
+    }
+
+    /**
      * MODIFY and CHANGE restate the whole column, and dbDelta() sends them for
      * columns that only look different. What the column already is, is left
      * out when it can be read: a new type rewrites the table.
@@ -908,7 +974,7 @@ class PostgreSQLSchemaTranslator
         $column = $this->quote($from);
         $type = $this->columnType($field);
         $identity = $this->isAutoIncrement($field);
-        $notNull = $identity || $field->options?->has('NOT NULL') || $field->options?->has('PRIMARY KEY');
+        $notNull = $identity || $this->isNotNull($field) || $field->options?->has('PRIMARY KEY');
         $default = $identity ? null : $this->defaultExpression($sql, $field);
         $default = $default !== null && strtoupper($default) === 'NULL' ? null : $default;
 
@@ -931,7 +997,7 @@ class PostgreSQLSchemaTranslator
                 $actions[] = \sprintf('ALTER COLUMN %s DROP DEFAULT', $column);
                 $defaultChanges = $default !== null;
             }
-            $actions[] = \sprintf('ALTER COLUMN %1$s TYPE %2$s USING %1$s::%2$s', $column, $type);
+            $actions[] = \sprintf('ALTER COLUMN %s TYPE %s USING %s', $column, $type, self::converted($column, $current['type'] ?? null, $type));
         }
 
         if ($current === null || $current['notNull'] !== $notNull) {
@@ -1175,7 +1241,7 @@ class PostgreSQLSchemaTranslator
         return $field;
     }
 
-    private function isUnique(Key $key): bool
+    protected function isUnique(Key $key): bool
     {
         return str_starts_with((string) $key->type, 'UNIQUE');
     }
@@ -1183,7 +1249,7 @@ class PostgreSQLSchemaTranslator
     /**
      * @param array<string, string> $types
      */
-    private function needsPrefixExpression(Key $key, array $types): bool
+    protected function needsPrefixExpression(Key $key, array $types): bool
     {
         foreach ($key->columns as $column) {
             if ($this->isPrefixOfText($column, $types)) {

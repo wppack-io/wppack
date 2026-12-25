@@ -178,6 +178,7 @@ final class PostgreSQLFunctionTranslator
                     '(CASE WHEN PG_TRY_ADVISORY_LOCK(HASHTEXT(%1$s)::bigint) THEN PG_ADVISORY_UNLOCK(HASHTEXT(%1$s)::bigint)::int ELSE 0 END)',
                     $lock,
                 )),
+                'GEOMFROMTEXT', 'POINTFROMTEXT', 'ASTEXT', 'X', 'Y', 'ST_GEOMFROMTEXT', 'ST_POINTFROMTEXT', 'ST_ASTEXT', 'ST_X', 'ST_Y' => $this->point(str_replace('ST_', '', $name), $this->operand($args[0])),
                 default => \in_array($name, self::NUMERIC, true) && $this->isText($args[0]) ? \sprintf('%s(%s)', $name, $this->numeric($args[0])) : null,
             };
 
@@ -234,7 +235,7 @@ final class PostgreSQLFunctionTranslator
             ),
             $name === 'SHA2' && $count === 2 => $this->sha2($args[0], $args[1]),
             $name === 'LOG' && $count === 2 => \sprintf('LOG(%s::numeric, %s::numeric)', $this->operand($args[0]), $this->operand($args[1])),
-            $name === 'REGEXP_REPLACE' && $count === 3 => \sprintf("REGEXP_REPLACE(%s, %s, %s, 'gi')", $sql(0), $sql(1), $sql(2)),
+            $name === 'REGEXP_REPLACE' && $count === 3 => \sprintf("REGEXP_REPLACE(%s, %s, %s, 'gi')", $sql(0), $sql(1), $this->replacement($args[2])),
             $name === 'REGEXP_LIKE' && $count === 2 => \sprintf('(%s ~* %s)', $sql(0), $sql(1)),
             \in_array($name, ['DATE_ADD', 'ADDDATE'], true) && $count === 2 => $this->dateAdd($args[0], '+', $args[1]),
             \in_array($name, ['DATE_SUB', 'SUBDATE'], true) && $count === 2 => $this->dateAdd($args[0], '-', $args[1]),
@@ -267,6 +268,7 @@ final class PostgreSQLFunctionTranslator
             // REPLACE(type, 'a', 1): MySQL replaces with the text of a number.
             $name === 'REPLACE' && $count === 3 && array_filter($args, self::isNumber(...)) !== []
                 => \sprintf('REPLACE(%s::text, %s::text, %s::text)', $this->operand($args[0]), $this->operand($args[1]), $this->operand($args[2])),
+            $name === 'JSON_ARRAY_APPEND' && $count === 3 && trim($sql(1), "'") === '$' => \sprintf('(%s::jsonb || JSONB_BUILD_ARRAY(%s))::text', $this->operand($args[0]), $sql(2)),
             $name === 'JSON_ARRAY' => \sprintf('JSON_BUILD_ARRAY(%s)', implode(', ', array_map($this->expressions->translateTokens(...), $args))),
             $name === 'JSON_OBJECT' => \sprintf('JSON_BUILD_OBJECT(%s)', implode(', ', array_map($this->expressions->translateTokens(...), $args))),
             // The lock is tried once; a timeout that is bound has to be used.
@@ -277,6 +279,23 @@ final class PostgreSQLFunctionTranslator
             ),
             $name === 'GET_LOCK' => \sprintf('PG_TRY_ADVISORY_LOCK(HASHTEXT(%s)::bigint)::int', $this->lockName($args[0])),
             default => null,
+        };
+    }
+
+    /**
+     * Functions of a point, which a column of MySQL's type POINT holds as its
+     * text here: POINT(35.6 139.7). With a column of PostGIS they are its own.
+     */
+    private function point(string $name, string $value): ?string
+    {
+        if ($this->expressions->hasColumnOfType('geometry')) {
+            return null;
+        }
+
+        return match ($name) {
+            'X' => \sprintf("SUBSTRING(%s FROM '\\(([^ ]+) ')::double precision", $value),
+            'Y' => \sprintf("SUBSTRING(%s FROM ' ([^ ]+)\\)')::double precision", $value),
+            default => $value,
         };
     }
 
@@ -732,7 +751,9 @@ final class PostgreSQLFunctionTranslator
      */
     private function bytes(array $tokens): string
     {
-        return \in_array(self::keyword($tokens[0] ?? null), ['UNHEX', 'FROM_BASE64'], true)
+        $tokens = $this->trimTokens($tokens);
+
+        return \in_array(self::keyword($tokens[0] ?? null), ['UNHEX', 'FROM_BASE64', 'X'], true) || (self::isName($tokens) && $this->expressions->columnType($tokens) === 'bytea')
             ? $this->expressions->translateTokens($tokens)
             : \sprintf("CONVERT_TO(%s::text, 'UTF8')", $this->operand($tokens));
     }
@@ -824,10 +845,13 @@ final class PostgreSQLFunctionTranslator
         return \sprintf($format, $sql, $pattern, $type);
     }
 
+    /**
+     * A time in text, which MySQL also reads without separators: 20260105.
+     */
     private function date(string $sql, string $time, string $type): string
     {
         return \sprintf(
-            "SUBSTRING(%s::text FROM '^([0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])%s)')::%s",
+            "SUBSTRING(REGEXP_REPLACE(%s::text, '^([0-9]{4})([0-9]{2})([0-9]{2})(([0-9]{2})([0-9]{2})([0-9]{2})){0,1}$', '\\1-\\2-\\3 \\5:\\6:\\7') FROM '^([0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])%s)')::%s",
             $sql,
             $time,
             $type,
@@ -862,9 +886,11 @@ final class PostgreSQLFunctionTranslator
     /**
      * An operand that is read as a number if it is text.
      *
+     * @internal
+     *
      * @param list<Token> $tokens
      */
-    private function numeric(array $tokens): string
+    public function numeric(array $tokens): string
     {
         return $this->isText($tokens) ? $this->once([$tokens], $this->number(...)) : $this->operand($tokens);
     }
@@ -1041,6 +1067,25 @@ final class PostgreSQLFunctionTranslator
         }
 
         return null;
+    }
+
+    /**
+     * The replacement of REGEXP_REPLACE(): $1 is a group in MySQL, \\1 here.
+     *
+     * @param list<Token> $tokens
+     */
+    private function replacement(array $tokens): string
+    {
+        $tokens = $this->trimTokens($tokens);
+        if (\count($tokens) !== 1 || $tokens[0]->type !== TokenType::String) {
+            return $this->expressions->translateTokens($tokens);
+        }
+
+        return PostgreSQLQueryTranslator::quoteLiteral((string) preg_replace_callback(
+            '/\\\\(.)|\$(\d)/su',
+            static fn(array $m): string => isset($m[2]) ? '\\' . $m[2] : ($m[1] === '\\' ? '\\\\' : $m[1]),
+            MySQLStringLiteral::decode($tokens[0]->token),
+        ));
     }
 
     // ── Choices ──

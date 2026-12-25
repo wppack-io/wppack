@@ -42,7 +42,7 @@ final class SelectNormalizer
         'INTO', 'FOR', 'FOR UPDATE', 'LOCK', 'LOCK IN SHARE MODE', 'PROCEDURE', 'OFFSET',
     ];
 
-    private const REWRITABLE = ['', 'FROM', 'WHERE', 'GROUP BY', 'HAVING', 'ORDER BY', 'LIMIT'];
+    private const REWRITABLE = ['', 'FROM', 'WHERE', 'GROUP BY', 'HAVING', 'ORDER BY', 'LIMIT', 'OFFSET'];
 
     private const AGGREGATES = [
         'COUNT', 'SUM', 'AVG', 'MIN', 'MAX', 'GROUP_CONCAT', 'ANY_VALUE', 'STD', 'STDDEV', 'STDDEV_POP', 'STDDEV_SAMP', 'VARIANCE', 'VAR_POP',
@@ -98,11 +98,32 @@ final class SelectNormalizer
                 return $sql;
             }
 
-            $result .= '(' . $this->normalize(trim($inner)) . ')';
+            $result .= '(' . $this->withNumbers($this->normalize(trim($inner))) . ')';
             $i = $j;
         }
 
         return $result;
+    }
+
+    /**
+     * `SELECT EXISTS (...) AS a`: a condition is a number to the query around
+     * the subquery.
+     */
+    private function withNumbers(string $sql): string
+    {
+        $clauses = StatementSplitter::clauses($sql, self::CLAUSES);
+        if (preg_match('/^SELECT\s+(?!DISTINCT\b)(.+)$/is', $clauses[''], $m) !== 1 || preg_match('/\b(?:EXISTS|IS|IN|LIKE|AND|OR|NOT)\b|[=<>]/i', $m[1]) !== 1) {
+            return $sql;
+        }
+
+        $items = array_map(function (string $item): string {
+            [$expression, $alias] = self::splitAlias($item);
+
+            return $alias !== null && $this->expressions->isCondition($this->tokens($expression)) ? \sprintf('IF(%s, 1, 0) AS %s', $expression, $alias) : $item;
+        }, StatementSplitter::list($m[1]));
+        $list = implode(', ', $items);
+
+        return $items === StatementSplitter::list($m[1]) ? $sql : 'SELECT ' . $list . substr($sql, \strlen($clauses['']));
     }
 
     private function normalizeOne(string $sql): string
@@ -179,10 +200,16 @@ final class SelectNormalizer
         }
 
         if (isset($clauses['ORDER BY'])) {
+            // ORDER BY 'ID' orders by a text, the same for every row. PostgreSQL refuses it.
+            $orders = StatementSplitter::list($clauses['ORDER BY']);
+            $orders = array_filter($orders, static fn(string $order): bool => preg_match("/^'(?:[^'\\\\]++|\\\\.|'')*+'(?:\s+(?:ASC|DESC))?$/is", $order) !== 1);
             $clauses['ORDER BY'] = implode(', ', array_map(
                 fn(string $order): string => $this->order($order, $items, $aliases, $isGrouped ? $groups : null, $tables),
-                StatementSplitter::list($clauses['ORDER BY']),
+                $orders,
             ));
+            if ($orders === []) {
+                unset($clauses['ORDER BY']);
+            }
         }
 
         // GROUP BY a WITH ROLLUP adds a row for all groups, which MySQL puts
@@ -225,7 +252,11 @@ final class SelectNormalizer
         if ($owner !== '') {
             $tables = array_intersect_key($tables, [$owner => true]);
         } elseif (str_contains($from, '(')) {
-            return null;
+            $selected = $this->selectedNames($from);
+
+            return $selected === null || array_diff(array_map(strtolower(...), $selected), $groups) === []
+                ? null
+                : implode(', ', array_map(static fn(string $name): string => \in_array(strtolower($name), $groups, true) ? "`$name`" : "ANY_VALUE(`$name`) AS `$name`", $selected));
         }
 
         $list = [];
@@ -247,6 +278,30 @@ final class SelectNormalizer
     }
 
     /**
+     * The names that the subquery gives its columns, when it is all of FROM.
+     *
+     * @return list<string>|null null when they are not known
+     */
+    private function selectedNames(string $from): ?array
+    {
+        if (preg_match('/^\s*\(\s*(SELECT\b.+)\)\s*(?:AS\s+)?`?[\w$]+`?\s*$/is', $from, $m) !== 1) {
+            return null;
+        }
+
+        $clauses = StatementSplitter::clauses($m[1], self::CLAUSES);
+        $names = [];
+        foreach (StatementSplitter::list((string) preg_replace('/^SELECT\s+(?:(?:DISTINCT|DISTINCTROW|ALL)\s+)?/i', '', $clauses[''])) as $item) {
+            [$expression, $alias] = self::splitAlias($item);
+            if ($alias === null && !$this->isColumn($expression)) {
+                return null;
+            }
+            $names[] = trim($alias ?? $this->lastName($expression), '`\'" ');
+        }
+
+        return array_diff_key($clauses, array_flip(self::REWRITABLE)) === [] && !\in_array('*', $names, true) ? $names : null;
+    }
+
+    /**
      * `SELECT id, a + b AS distance FROM t HAVING distance < 10` filters what
      * has been computed.
      *
@@ -256,14 +311,16 @@ final class SelectNormalizer
     {
         $outer = [
             '' => 'SELECT *',
-            'FROM' => '(' . $this->join(array_diff_key($clauses, ['HAVING' => 0, 'ORDER BY' => 0, 'LIMIT' => 0])) . ') AS `_rows`',
+            'FROM' => '(' . $this->join(array_diff_key($clauses, ['HAVING' => 0, 'ORDER BY' => 0, 'LIMIT' => 0, 'OFFSET' => 0])) . ') AS `_rows`',
             'WHERE' => $this->unqualify($clauses['HAVING']),
         ];
         if (isset($clauses['ORDER BY'])) {
             $outer['ORDER BY'] = $this->unqualify($clauses['ORDER BY']);
         }
-        if (isset($clauses['LIMIT'])) {
-            $outer['LIMIT'] = $clauses['LIMIT'];
+        foreach (['LIMIT', 'OFFSET'] as $keyword) {
+            if (isset($clauses[$keyword])) {
+                $outer[$keyword] = $clauses[$keyword];
+            }
         }
 
         return $this->join($outer);
@@ -452,8 +509,10 @@ final class SelectNormalizer
     {
         $tables = [];
         $id = '(`[^`]+`|[\w$]+)';
+        // A subquery is no table, and what is in it are not those of this query
+        $from = (string) preg_replace('/\(\s*(?:SELECT|WITH)\b(?:[^()]++|(\((?:[^()]++|(?1))*\)))*\)/i', '(SELECT)', (string) preg_replace("/'(?:[^'\\\\]|\\\\.|'')*'/s", "''", $from));
         foreach (preg_split('/,|\b(?:STRAIGHT_)?JOIN\b/i', $from) ?: [] as $reference) {
-            if (preg_match("/^[\\s(]*(?:$id\\s*\\.\\s*)?$id(?:\\s+(?:AS\\s+)?$id)?/i", $reference, $m)) {
+            if (preg_match("/^[\\s(]*(?!SELECT\\))(?:$id\\s*\\.\\s*)?$id(?:\\s+(?:AS\\s+)?$id)?/i", $reference, $m)) {
                 $name = isset($m[3]) && !preg_match('/^(?:ON|USING|LEFT|RIGHT|INNER|CROSS|NATURAL|USE|FORCE|IGNORE)$/i', $m[3]) ? $m[3] : $m[2];
                 $tables[trim($name, '`')] = trim($m[2], '`');
             }

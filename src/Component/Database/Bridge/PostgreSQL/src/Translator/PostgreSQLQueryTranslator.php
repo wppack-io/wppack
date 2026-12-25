@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Database\Bridge\PostgreSQL\Translator;
 
+use PhpMyAdmin\SqlParser\Components\JoinKeyword;
+use PhpMyAdmin\SqlParser\Components\OrderKeyword;
 use PhpMyAdmin\SqlParser\Lexer;
 use PhpMyAdmin\SqlParser\Parser;
 use PhpMyAdmin\SqlParser\Statements\SelectStatement;
@@ -27,6 +29,7 @@ use WPPack\Component\Database\Exception\UnsupportedFeatureException;
 use WPPack\Component\Database\Sql\MySQLStringLiteral;
 use WPPack\Component\Database\Sql\QueryRewriter;
 use WPPack\Component\Database\Translator\LiteralMasker;
+use WPPack\Component\Database\Translator\OptimizerModifier;
 use WPPack\Component\Database\Translator\QueryTranslatorHelpersTrait;
 use WPPack\Component\Database\Translator\QueryTranslatorInterface;
 use WPPack\Component\Database\Translator\RowCounter;
@@ -177,6 +180,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
 
     public function translate(string $sql): array
     {
+        $sql = OptimizerModifier::remove($sql);
         $trimmed = trim($sql);
         $this->statement = $sql;
         $this->tables = null;
@@ -338,11 +342,23 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         $isCount = \count($stmt->expr) === 1 && preg_match('/^COUNT\s*\(/i', (string) $stmt->expr[0]->expr) === 1
             && ($stmt->group ?? []) === [] && $stmt->limit === null && $stmt->union === [];
 
+        // MySQL has NULL before any value, PostgreSQL after it.
+        $orders = $stmt->union === [] ? array_values($stmt->order ?? []) : [];
+        $inOrderBy = false;
+
         $this->isSelectList = true;
         while ($rw->hasMore()) {
             $token = $rw->peek();
             if ($token === null) {
                 break;
+            }
+
+            if ($rw->getDepth() === 0) {
+                $endsOrderBy = $token->type === TokenType::Delimiter || ($token->type === TokenType::Keyword && \in_array($token->keyword, ['LIMIT', 'OFFSET', 'FOR UPDATE', 'FOR', 'LOCK'], true));
+                if ($inOrderBy && ($token->token === ',' || $endsOrderBy)) {
+                    $rw->add($this->nullsOrder(array_shift($orders), $stmt));
+                }
+                $inOrderBy = $token->keyword === 'ORDER BY' || ($inOrderBy && !$endsOrderBy);
             }
 
             if ($this->isSelectList && $rw->getDepth() === 0
@@ -360,6 +376,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
 
             // PostgreSQL refuses to order a lone COUNT(*) by a column.
             if ($isCount && $token->type === TokenType::Keyword && $token->keyword === 'ORDER BY' && $rw->getDepth() === 0) {
+                $inOrderBy = false;
                 break;
             }
 
@@ -369,8 +386,45 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         if ($this->isSelectList) {
             $this->addLabel($rw, $labels[$position] ?? null);
         }
+        if ($inOrderBy) {
+            $rw->add($this->nullsOrder(array_shift($orders), $stmt));
+        }
 
         return $rw->getResult();
+    }
+
+    /**
+     * Where NULL goes in an order that may have one; an index only gives the
+     * order that PostgreSQL has by default.
+     */
+    private function nullsOrder(?OrderKeyword $order, SelectStatement $stmt): string
+    {
+        $expression = (string) $order?->expr?->expr;
+        $name = trim((string) $order?->expr?->column, '`');
+        $isOuterJoined = array_filter($stmt->join ?? [], static fn(JoinKeyword $join): bool => preg_match('/LEFT|RIGHT|FULL/i', (string) $join->type) === 1) !== [];
+
+        $mayBeNull = match (true) {
+            $expression === '' || ctype_digit($expression) || preg_match('/^(?:COUNT|RAND)\s*\(/i', $expression) === 1 => false,
+            str_contains($expression, '_value') => true,
+            // What is computed uses no index of a column
+            $name === '' || $name !== trim((string) preg_replace('/^.*\./', '', $expression), '` ') => $isOuterJoined || preg_match('/\b(?:CAST|CONVERT|NULLIF|STR_TO_DATE|DATE|DATEDIFF|IF|CASE)\b(?!.*\bLIKE\b)/is', $expression) === 1,
+            default => $isOuterJoined && !\in_array(trim((string) $order?->expr?->table, '`'), ['', (string) ($stmt->from[0]->alias ?? $stmt->from[0]->table ?? '')], true)
+                || ($this->inspector->isAvailable() && preg_grep(self::CORE_TABLE, $this->tables(), \PREG_GREP_INVERT) !== [] && $this->isNullable($name)),
+        };
+
+        return $mayBeNull ? (strcasecmp((string) $order?->type?->value, 'DESC') === 0 ? ' NULLS LAST' : ' NULLS FIRST') : '';
+    }
+
+    private function isNullable(string $name): bool
+    {
+        foreach (array_unique($this->tables()) as $table) {
+            $column = array_change_key_case($this->inspector->columns($table))[strtolower($name)] ?? null;
+            if ($column !== null) {
+                return !$column['notNull'];
+            }
+        }
+
+        return false;
     }
 
     private function addLabel(QueryRewriter $rw, ?string $label): void
@@ -637,15 +691,59 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
      */
     private function tables(): array
     {
-        if ($this->tables !== null) {
-            return $this->tables;
+        return $this->tables ??= self::tablesIn($this->statement);
+    }
+
+    /**
+     * @internal
+     */
+    public function hasColumnOfType(string $type): bool
+    {
+        foreach (array_unique($this->tables()) as $table) {
+            if (preg_grep('/^' . $type . '\b/', array_column($this->inspector->columns($table), 'type')) !== []) {
+                return true;
+            }
         }
 
+        return false;
+    }
+
+    /**
+     * The tables an unqualified column may be of. One that is only named
+     * outside of parentheses is of no table of a subquery.
+     *
+     * @return array<string, string>
+     */
+    private function tablesOf(string $column): array
+    {
+        if (preg_match('/\(\s*SELECT\b/i', $this->statement) !== 1) {
+            return $this->tables();
+        }
+
+        $statement = self::withoutStrings($this->statement);
+        $outer = (string) preg_replace('/\((?:[^()]++|(?R))*+\)/', '()', $statement);
+        $name = '/(?<![\w$.`])`?' . preg_quote($column, '/') . '`?(?![\w$`]|\s*\.)/i';
+        $count = preg_match_all($name, $outer);
+
+        return $count > 0 && $count === preg_match_all($name, $statement) ? self::tablesIn($outer) : $this->tables();
+    }
+
+    private static function withoutStrings(string $sql): string
+    {
+        return preg_replace("/'(?:[^'\\\\]++|\\\\.|'')*+'/s", "''", $sql) ?? $sql;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function tablesIn(string $sql): array
+    {
         $id = '(`[^`]+`|[\w$]+)';
+        $table = "(?:$id\\s*\\.\\s*)?$id(?:\\s+(?:AS\\s+)?(?!(?:ON|USING|WHERE|LEFT|RIGHT|INNER|CROSS|JOIN|NATURAL|SET|GROUP|ORDER|HAVING|LIMIT|USE|FORCE|IGNORE|UNION|VALUES|SELECT|AS|STRAIGHT_JOIN)\\b)$id)?";
         $tables = [];
         // Without strings, which may hold a word such as from.
-        $statement = (string) preg_replace("/'(?:[^'\\\\]|\\\\.|'')*'/s", "''", $this->statement);
-        preg_match_all("/\b(?:FROM|JOIN|UPDATE|INTO)\s+(?:$id\s*\.\s*)?$id(?:\s+(?:AS\s+)?$id)?/i", $statement, $matches, \PREG_SET_ORDER | \PREG_OFFSET_CAPTURE);
+        $statement = self::withoutStrings($sql);
+        preg_match_all("/\b(?:FROM|JOIN|UPDATE|INTO)\s+$table/i", $statement, $matches, \PREG_SET_ORDER | \PREG_OFFSET_CAPTURE);
         foreach ($matches as $match) {
             // FROM in EXTRACT(), TRIM() or SUBSTRING(), and UPDATE in ON DUPLICATE KEY UPDATE or FOR UPDATE, are followed by no table.
             $before = substr($statement, 0, $match[0][1]);
@@ -655,16 +753,15 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
 
             $m = array_map(static fn(array $group): string => $group[0], $match);
             $end = $match[0][1] + \strlen($m[0]);
-            $isFrom = strncasecmp($m[0], 'FROM', 4) === 0;
+            $isFrom = preg_match('/^(?:FROM|UPDATE)\b/i', $m[0]) === 1;
             // FROM a AS x, b AS y
             while (true) {
-                $table = trim($m[2], '`');
-                $tables[$table] = $table;
-                $isAlias = isset($m[3]) && !preg_match('/^(?:ON|USING|WHERE|LEFT|RIGHT|INNER|CROSS|JOIN|NATURAL|SET|GROUP|ORDER|HAVING|LIMIT|USE|FORCE|IGNORE|UNION|VALUES|SELECT|AS|STRAIGHT_JOIN)$/i', $m[3]);
-                if ($isAlias) {
-                    $tables[trim($m[3], '`')] = $table;
+                $name = trim($m[2], '`');
+                $tables[$name] = $name;
+                if (isset($m[3])) {
+                    $tables[trim($m[3], '`')] = $name;
                 }
-                if (!$isFrom || (isset($m[3]) && !$isAlias) || preg_match("/\\G\\s*,\\s*(?:$id\\s*\\.\\s*)?$id(?:\\s+(?:AS\\s+)?$id)?/i", $statement, $next, 0, $end) !== 1) {
+                if (!$isFrom || preg_match("/\\G\\s*,\\s*$table/i", $statement, $next, 0, $end) !== 1) {
                     break;
                 }
                 $end += \strlen($next[0]);
@@ -672,7 +769,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             }
         }
 
-        return $this->tables = $tables;
+        return $tables;
     }
 
     /**
@@ -782,6 +879,16 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
     {
         $token = $rw->peek();
         if ($token === null) {
+            return;
+        }
+
+        // X'6162' is binary: PostgreSQL reads bits
+        $hex = strcasecmp($token->token, 'X') === 0 ? $rw->peekNth(2) : null;
+        if ($hex?->type === TokenType::String && $hex->position === $token->position + 1 && preg_match('/^(?:[0-9a-f]{2})*$/i', (string) $hex->value) === 1) {
+            $rw->skip();
+            $rw->skip();
+            $rw->add(\sprintf("DECODE('%s', 'hex')", $hex->value));
+
             return;
         }
 
@@ -1198,7 +1305,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             }
         } while (\in_array($part->token, ['.', '-', '+'], true) || $rw->peek()?->token === '.');
 
-        $rw->add(' NULLIF(' . $this->translateTokens($tokens) . (\count($tokens) === 1 && $tokens[0]->token === '?' ? '::numeric' : '') . ', 0)');
+        $rw->add(' NULLIF(' . $this->functions->numeric($tokens) . (\count($tokens) === 1 && $tokens[0]->token === '?' ? '::numeric' : '') . ', 0)');
     }
 
     /**
@@ -1640,13 +1747,49 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
     {
         $value = $rw->peekNth($offset + 1);
         if ($value?->type !== TokenType::String || $value->value !== '' || \in_array($rw->peekNth($offset + 2)?->token, [...self::ARITHMETIC, '.', '('], true)
-            || preg_match('/^(?:smallint|integer|bigint|numeric|real|double precision)\b/', (string) $this->columnType($name)) !== 1) {
+            || !$this->isNumberColumn($name)) {
             return false;
         }
 
         $operator = (string) $rw->peekNth($offset)?->token;
         $this->takeName($rw, $offset + 1);
         $rw->add(\sprintf('%s %s 0', $this->nameSql($name), $operator));
+
+        return true;
+    }
+
+    /**
+     * @param list<Token> $name
+     */
+    private function isNumberColumn(array $name): bool
+    {
+        return preg_match('/^(?:smallint|integer|bigint|numeric|real|double precision)\b/', (string) $this->columnType($name)) === 1;
+    }
+
+    /**
+     * `ID NOT IN ('')`, whose empty text is 0 as in translateEmptyNumber().
+     *
+     * @param list<Token> $name
+     * @param int         $offset where the list starts, after its parenthesis
+     */
+    private function translateEmptyNumbers(QueryRewriter $rw, array $name, string $in, int $offset): bool
+    {
+        $values = [];
+        for (; ($token = $rw->peekNth($offset)) !== null && $token->token !== ')'; $offset++) {
+            if ($token->type === TokenType::String) {
+                $values[] = $token->value === '' ? '0' : self::quoteLiteral((string) $token->value);
+            } elseif ($token->token === '?') {
+                $values[] = '?';
+            } elseif ($token->token !== ',') {
+                return false;
+            }
+        }
+        if (!\in_array('0', $values, true) || !$this->isNumberColumn($name)) {
+            return false;
+        }
+
+        $this->takeName($rw, $offset);
+        $rw->add(\sprintf('%s %s (%s)', $this->nameSql($name), $in, implode(', ', $values)));
 
         return true;
     }
@@ -1705,11 +1848,13 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             return false;
         }
         // ON rev.order_id = orders.ID, where rev selects meta values.
-        if ($this->mayBeText($left) === $this->mayBeText($right)) {
+        // A plugin's text column may be compared with a number as well.
+        $isLeftText = $this->mayBeText($left) || $this->isTextColumn($left);
+        if ($isLeftText === ($this->mayBeText($right) || $this->isTextColumn($right))) {
             return false;
         }
 
-        [$text, $other] = $this->mayBeText($left) ? [$left, $right] : [$right, $left];
+        [$text, $other] = $isLeftText ? [$left, $right] : [$right, $left];
         $type = $this->isTextColumn($text) ? $this->columnType($other) : null;
         $coerced = $this->functions->readAs($type, $this->nameSql($text));
         if ($coerced === null) {
@@ -1737,8 +1882,8 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
     }
 
     /**
-     * `ID IN (SELECT meta_value ...)`, `meta_value IN (SELECT ID ...)` and
-     * `meta_value IN (1, 2)`.
+     * `ID IN (SELECT meta_value ...)`, `meta_value IN (SELECT ID ...)`,
+     * `meta_value IN (1, 2)`, `ID IN ('')` and `ID = (SELECT meta_value ...)`.
      *
      * @param list<Token> $name
      */
@@ -1747,11 +1892,13 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         $offset = \count($name) + 1;
         $not = $rw->peekNth($offset)?->keyword === 'NOT' ? 'NOT ' : '';
         $offset += $not !== '' ? 1 : 0;
-        if (!\in_array($rw->peekNth($offset)?->keyword, ['IN', 'NOT IN'], true) || $rw->peekNth($offset + 1)?->token !== '(') {
+        $isList = \in_array($rw->peekNth($offset)?->keyword, ['IN', 'NOT IN'], true);
+        $isComparison = \in_array($rw->peekNth($offset)?->token, ['=', '<', '>', '<=', '>=', '<>', '!='], true) && $rw->peekNth($offset + 2)?->keyword === 'SELECT';
+        if ((!$isList && !$isComparison) || $rw->peekNth($offset + 1)?->token !== '(') {
             return false;
         }
 
-        $in = $not . $rw->peekNth($offset)->keyword;
+        $in = $not . (string) $rw->peekNth($offset)?->token;
         $first = $rw->peekNth($offset + 2);
         if ($first?->type === TokenType::Number) {
             if (!$this->isCoerced($name) || !$this->isTextColumn($name)) {
@@ -1763,6 +1910,10 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             return true;
         }
 
+        if ($first?->type === TokenType::String) {
+            return $this->translateEmptyNumbers($rw, $name, $in, $offset + 2);
+        }
+
         if ($first?->keyword !== 'SELECT') {
             return false;
         }
@@ -1771,11 +1922,11 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         $isDistinct = $rw->peekNth($offset)?->keyword === 'DISTINCT';
         $offset += $isDistinct ? 1 : 0;
         $selected = $this->nameAt($rw, $offset);
-        if ($selected === [] || $rw->peekNth($offset + \count($selected))?->keyword !== 'FROM' || self::isMetaName($name) === self::isMetaName($selected)) {
+        if ($selected === [] || $rw->peekNth($offset + \count($selected))?->keyword !== 'FROM' || $this->mayBeText($name) === $this->mayBeText($selected)) {
             return false;
         }
 
-        [$text, $other] = self::isMetaName($name) ? [$name, $selected] : [$selected, $name];
+        [$text, $other] = $this->mayBeText($name) ? [$name, $selected] : [$selected, $name];
         $coerced = $this->functions->readAs($this->isTextColumn($text) ? $this->columnType($other) : null, $this->nameSql($text));
         if ($coerced === null) {
             return false;
@@ -1869,7 +2020,7 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         return implode('', array_map(
             fn(Token $t, int $i): string => match (true) {
                 $i === $last && $column !== null => $this->quoteId($column),
-                $t->token === '.' || ($t->type !== TokenType::Symbol && !preg_match('/[A-Z]/', $t->token) && !\in_array($t->token, self::RESERVED, true)) => $t->token,
+                $t->token === '.' || ($t->type !== TokenType::Symbol && !preg_match('/[A-Z]/', $t->token) && !\in_array(strtolower($t->token), self::RESERVED, true)) => $t->token,
                 default => $this->quoteId(trim($t->token, '`')),
             },
             $name,
@@ -1928,10 +2079,12 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
             $tables = array_intersect_key($tables, [trim($name[\count($name) - 3]->token, '`') => true]);
         } elseif ((!$this->isFilter && preg_match('/\bAS\s+`{0,1}' . preg_quote($column, '/') . '\b/', $this->statement) === 1) || $this->mayBeOfSubquery($column)) {
             return null;
+        } else {
+            $tables = $this->tablesOf($column);
         }
         // As it is in the tables of WordPress, and only there. A plugin's
         // table may have an ID too.
-        if ($core !== null && (preg_grep($core, $tables) === []) === ($column === $lower) && $column !== 'id') {
+        if ($core !== null && (preg_grep($core, $tables) !== []) === (preg_match('/I[DP]$/', $column) === 1) && $column !== 'id') {
             return null;
         }
 
@@ -2038,8 +2191,8 @@ final class PostgreSQLQueryTranslator implements QueryTranslatorInterface
         }
 
         return $rw->peekNth(2)?->token === '.' || $previous?->token === '.' || $previous?->keyword === 'AS' || !\in_array($name, self::KEYWORDS, true)
-            // SELECT start, end: no CASE ends where a value is due.
-            || ($name === 'end' && (\in_array($previous?->token, [',', '('], true) || \in_array($previous?->keyword, ['SELECT', 'DISTINCT', 'BY', 'WHERE', 'AND', 'OR', 'ON', 'SET'], true)));
+            // SELECT start, end: no CASE ends where a value is due, as at the start of a condition.
+            || ($name === 'end' && ($previous === null || \in_array($previous->token, [',', '('], true) || \in_array($previous->keyword, ['SELECT', 'DISTINCT', 'BY', 'WHERE', 'AND', 'OR', 'ON', 'SET'], true)));
     }
 
     private function mayBeOfSubquery(string $column): bool
