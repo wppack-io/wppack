@@ -15,6 +15,7 @@ namespace WPPack\Component\Database\Bridge\AuroraDSQL\Translator;
 
 use PhpMyAdmin\SqlParser\Components\CreateDefinition;
 use PhpMyAdmin\SqlParser\Components\Key;
+use WPPack\Component\Database\Bridge\AuroraDSQL\ColumnTypeChange;
 use WPPack\Component\Database\Bridge\PostgreSQL\Translator\PostgreSQLQueryTranslator;
 use WPPack\Component\Database\Bridge\PostgreSQL\Translator\PostgreSQLSchemaTranslator;
 use WPPack\Component\Database\Bridge\PostgreSQL\Translator\TableInspector;
@@ -44,6 +45,11 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
      * @see https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html
      */
     private const MAX_KEY_COLUMNS = 8;
+
+    /**
+     * What the declared lengths of a key may add up to.
+     */
+    private const MAX_KEY_SIZE = 2000;
 
     /**
      * @param int $identityCache CACHE of AUTO_INCREMENT columns: 1 keeps IDs in
@@ -110,6 +116,80 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
         return str_replace('INDEX IF NOT EXISTS', 'INDEX ASYNC IF NOT EXISTS', parent::indexStatement($table, $key, $columns, $unique));
     }
 
+    /**
+     * A key that would be too large takes no more of its columns than MySQL
+     * does.
+     */
+    protected function keyTypes(Key $key, array $types): array
+    {
+        $size = 0;
+        $prefixes = [];
+        foreach ($key->columns as $column) {
+            $name = $column['name'] ?? '';
+            if (preg_match('/^(?:VAR)?CHAR\((\d+)\)$/', $types[$name] ?? '', $m) === 1) {
+                $size += (int) $m[1];
+                $prefixes[$name] = 'TEXT';
+            }
+        }
+
+        return $size > self::MAX_KEY_SIZE ? $prefixes + $types : $types;
+    }
+
+    /**
+     * DSQL takes no BYTEA in a key, but one of its hexadecimal text.
+     */
+    protected function keyColumn(array $column, array $types): string
+    {
+        $name = $this->quote($column['name'] ?? '');
+
+        return match (true) {
+            !$this->isBinary($column, $types) => parent::keyColumn($column, $types),
+            isset($column['length']) => \sprintf("encode(substring(%s, 1, %d), 'hex')", $name, $column['length']),
+            default => \sprintf("encode(%s, 'hex')", $name),
+        };
+    }
+
+    protected function needsPrefixExpression(Key $key, array $types): bool
+    {
+        return $this->isKeyByIndex($key, $types) || parent::needsPrefixExpression($key, $types);
+    }
+
+    protected function isKeyByIndex(Key $key, array $types): bool
+    {
+        return array_filter($key->columns, fn(array $column): bool => $this->isBinary($column, $types)) !== [];
+    }
+
+    /**
+     * An index that is not unique only makes queries faster, which compare
+     * the column and not its text: it is made without the binary columns.
+     */
+    protected function keyIndex(string $sql, string $table, CreateDefinition $field, string $definition, array $types = []): array
+    {
+        $key = $field->key;
+        $known = $types + $this->textColumns($table);
+        if ($key !== null && !$this->isUnique($key) && $this->isKeyByIndex($key, $known)) {
+            $field = clone $field;
+            $field->key = clone $key;
+            $field->key->name = $key->name ?? $key->columns[0]['name'] ?? null;
+            $field->key->columns = array_values(array_filter($key->columns, fn(array $column): bool => !$this->isBinary($column, $known)));
+
+            if ($field->key->columns === []) {
+                return [];
+            }
+        }
+
+        return parent::keyIndex($sql, $table, $field, $definition, $types);
+    }
+
+    /**
+     * @param array{name?: string, length?: int, type?: string} $column
+     * @param array<string, string>                             $types
+     */
+    private function isBinary(array $column, array $types): bool
+    {
+        return preg_match('/^(?:(?:VAR)?BINARY|(?:TINY|MEDIUM|LONG)?BLOB|BYTEA)\b/', $types[$column['name'] ?? ''] ?? '') === 1;
+    }
+
     protected function checkKeyLength(string $sql, string $key, int $columns): void
     {
         if ($columns > self::MAX_KEY_COLUMNS) {
@@ -159,13 +239,24 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
         ]];
     }
 
-    protected function addPrimaryKey(string $sql, Key $key): array
+    protected function addPrimaryKey(string $sql, string $table, Key $key): array
     {
+        $types = $this->textColumns($table);
+        if ($this->isKeyByIndex($key, $types)) {
+            return [[], [$this->indexStatement($table, 'PRIMARY', implode(', ', array_map(fn(array $column): string => $this->keyColumn($column, $types), $key->columns)), true)]];
+        }
+
         throw $this->unsupported($sql, 'Aurora DSQL cannot add a primary key to an existing table.');
     }
 
     protected function dropPrimaryKey(string $sql, string $table): array
     {
+        // One of binary columns is an index
+        $index = $this->indexName($table, 'PRIMARY');
+        if (isset($this->inspector->uniqueKeys($table)[$index])) {
+            return [[], ['DROP INDEX IF EXISTS ' . $this->quote($index)]];
+        }
+
         throw $this->unsupported($sql, 'Aurora DSQL cannot change the primary key of an existing table.');
     }
 
@@ -205,7 +296,7 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
             $actions[] = \sprintf('ALTER COLUMN %s SET DEFAULT %s', $column, $default);
         }
 
-        $fill = $default ?? ($options?->has('NOT NULL') ? $this->implicitDefault($this->columnType($field)) : null);
+        $fill = $default ?? ($this->isNotNull($field) ? $this->implicitDefault($this->columnType($field)) : null);
         if ($fill !== null) {
             $key = array_map($this->quote(...), $this->inspector->primaryKey($table));
 
@@ -247,7 +338,7 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
      * MODIFY and CHANGE restate the whole column, and dbDelta() sends them for
      * columns that only look different, so what differs is found by reading
      * the column: a rename, a new default and AUTO_INCREMENT are applied, a
-     * new type is refused.
+     * new type moves the values to a new column.
      *
      * @return array{list<string>, list<string>}
      */
@@ -261,8 +352,23 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
             throw $this->unsupported($sql, \sprintf('The column "%s" of "%s" was not found, or could not be read.', $from, $table));
         }
 
-        if ($current['type'] !== $this->canonicalType($type)) {
-            throw $this->unsupported($sql, self::TYPE_CHANGE_GUIDANCE);
+        $typeChanges = $current['type'] !== $this->canonicalType($type);
+        $isKey = $current['identity'] || $this->isAutoIncrement($field) || $field->options?->has('PRIMARY KEY')
+            || \in_array($from, $this->inspector->primaryKey($table), true);
+        $sizes = ['smallint' => 1, 'integer' => 2, 'bigint' => 3];
+        if ($typeChanges && $isKey && ($sizes[$current['type']] ?? 0) > ($sizes[$this->canonicalType($type)] ?? 4)) {
+            // The larger one holds the numbers of the smaller one as well
+            $typeChanges = false;
+        }
+        if ($typeChanges && $isKey) {
+            throw $this->unsupported($sql, 'Aurora DSQL cannot change the type of a primary key or AUTO_INCREMENT column.');
+        }
+
+        if ($typeChanges && $this->inspector->primaryKey($table) === [] && $this->inspector->hasMoreRowsThan($table, self::MAX_CHANGED_ROWS) === true) {
+            throw $this->unsupported($sql, \sprintf(
+                'The table has no primary key and more than %1$d rows, and Aurora DSQL changes at most %1$d in one transaction: the values could not be moved to a column of the new type.',
+                self::MAX_CHANGED_ROWS,
+            ));
         }
 
         if ($this->option($field, 'AS') !== null || $this->option($field, 'CHECK') !== null) {
@@ -273,11 +379,24 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
         $identity = $this->isAutoIncrement($field);
         $actions = $statements = [];
 
-        if ($current['identity'] && !$identity) {
+        if ($typeChanges) {
+            $default = $this->defaultExpression($sql, $field);
+            $statements[] = (new ColumnTypeChange(
+                $table,
+                $from,
+                $type,
+                self::converted($column, $current['type'], $type),
+                $this->inspector->primaryKey($table),
+                $default !== null && strtoupper($default) === 'NULL' ? null : $default,
+                $this->isNotNull($field) ? $this->implicitDefault($type) : null,
+            ))->toStatement();
+        } elseif ($current['identity'] && !$identity) {
             $actions[] = \sprintf('ALTER COLUMN %s DROP IDENTITY', $column);
         }
 
-        if ($identity && !$current['identity']) {
+        if ($typeChanges) {
+            // The new column has its default already
+        } elseif ($identity && !$current['identity']) {
             if (!$current['notNull']) {
                 throw $this->unsupported($sql, 'Aurora DSQL gives AUTO_INCREMENT to NOT NULL columns only, and cannot add NOT NULL to an existing one.');
             }
@@ -292,7 +411,7 @@ final class AuroraDSQLSchemaTranslator extends PostgreSQLSchemaTranslator
             }
 
             // A key column is NOT NULL, as MySQL makes it
-            if ($current['notNull'] && !$field->options?->has('NOT NULL') && !$field->options?->has('PRIMARY KEY')) {
+            if ($current['notNull'] && !$this->isNotNull($field) && !$field->options?->has('PRIMARY KEY')) {
                 $actions[] = \sprintf('ALTER COLUMN %s DROP NOT NULL', $column);
             }
         }

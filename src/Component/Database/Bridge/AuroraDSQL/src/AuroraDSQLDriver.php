@@ -67,6 +67,13 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
     /** Whether transaction() has got as far as COMMIT. */
     private bool $committing = false;
 
+    /** What CONNECTION_ID() returns, as DSQL does not number its sessions; owns the named locks. */
+    private int $connectionId;
+    private ?NamedLocks $locks = null;
+
+    /** Runs the statements of the locks while a transaction is open. */
+    private ?self $lockSession = null;
+
     private ?LoggerInterface $logger;
     private string $currentToken;
     private readonly string $region;
@@ -99,6 +106,7 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
         $this->credentialProvider = $credentialProvider;
         $this->logger = $logger;
         $this->hasStaticToken = $token !== null;
+        $this->connectionId = random_int(1, 2147483647);
 
         $this->currentToken = $token ?? $this->generateToken($endpoint, $region, $username, $tokenDurationSecs, $credentialProvider);
 
@@ -185,7 +193,7 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
 
     public function getQueryTranslator(): QueryTranslatorInterface
     {
-        return new AuroraDSQLQueryTranslator($this, $this->logger, $this->identityCache);
+        return new AuroraDSQLQueryTranslator($this, $this->logger, $this->identityCache, $this->connectionId);
     }
 
     /**
@@ -199,6 +207,7 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
      */
     protected function doExecuteQuery(string $sql, array $params = []): Result
     {
+        [$sql, $params] = $this->withLocks($sql, $params);
         $this->renewAgedConnection();
 
         if ($this->occMaxRetries === 0 || $this->inTransaction()) {
@@ -218,13 +227,61 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
             return $this->executeInBatches(substr($sql, \strlen($marker)));
         }
 
+        $typeChange = ColumnTypeChange::fromStatement($sql);
+        if ($typeChange !== null) {
+            $typeChange->apply($this, $this->executeInBatches(...));
+
+            return 0;
+        }
+
+        [$sql, $params] = $this->withLocks($sql, $params);
+
         $this->renewAgedConnection();
 
         if ($this->occMaxRetries === 0 || $this->inTransaction()) {
             return parent::doExecuteStatement($sql, $params);
         }
 
-        return $this->executeWithOccRetry(fn(): int => parent::doExecuteStatement($sql, $params));
+        try {
+            return $this->executeWithOccRetry(fn(): int => parent::doExecuteStatement($sql, $params));
+        } catch (DriverException $e) {
+            if (!$this->waitForIndexes($sql, $e)) {
+                throw $e;
+            }
+
+            return $this->executeWithOccRetry(fn(): int => parent::doExecuteStatement($sql, $params));
+        }
+    }
+
+    /**
+     * Unique indexes are built in the background, and ON CONFLICT is refused
+     * until they are complete.
+     *
+     * @return bool whether there was one to wait for
+     */
+    private function waitForIndexes(string $sql, DriverException $e): bool
+    {
+        if (preg_match('/no unique or exclusion constraint matching the ON CONFLICT|ON CONFLICT does not support deferrable/', $e->getMessage()) !== 1
+            || preg_match('/\bINSERT\s+INTO\s+(?:"((?:[^"]|"")+)"|(\w+))/i', $sql, $m) !== 1) {
+            return false;
+        }
+
+        $table = $m[1] !== '' ? str_replace('""', '"', $m[1]) : $m[2];
+        $indexes = 'FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid WHERE t.relname = ? AND pg_table_is_visible(t.oid) AND NOT i.indisvalid';
+        $jobs = parent::doExecuteQuery(
+            "SELECT job_id FROM sys.jobs WHERE status <> 'failed' AND object_id IN (SELECT i.indexrelid $indexes)",
+            [$table],
+        )->fetchAllAssociative();
+        foreach ($jobs as $job) {
+            parent::doExecuteQuery(\sprintf('CALL sys.wait_for_job(%s)', $this->quoteStringLiteral((string) $job['job_id'])));
+        }
+
+        // The index is marked as valid a moment after its job
+        for ($i = 0; $jobs !== [] && $i < 50 && parent::doExecuteQuery('SELECT 1 ' . $indexes, [$table])->fetchOne() !== false; ++$i) {
+            usleep(100000);
+        }
+
+        return $jobs !== [];
     }
 
     /**
@@ -281,6 +338,65 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
         $this->renewAgedConnection();
 
         parent::doBeginTransaction();
+    }
+
+    /**
+     * MySQL commits the open transaction before a statement that changes the
+     * schema. DSQL takes one such statement in a transaction, and none along
+     * with changes of rows.
+     */
+    public function runAsMySQL(string $sql, \Closure $statement): mixed
+    {
+        if ($this->inTransaction() && preg_match('/^\s*(?:CREATE|ALTER|DROP|TRUNCATE|RENAME)\b/i', $sql) === 1) {
+            $this->executeStatement('COMMIT');
+        }
+
+        return parent::runAsMySQL($sql, $statement);
+    }
+
+    // ── Named locks ──
+
+    public function __clone()
+    {
+        parent::__clone();
+        $this->connectedAt = null;
+        $this->connectionId = random_int(1, 2147483647);
+        $this->locks = $this->lockSession = null;
+    }
+
+    public function close(): void
+    {
+        try {
+            $this->locks?->releaseAll();
+        } catch (DriverException $e) {
+            $this->logger?->warning(\sprintf('[AuroraDSQL] The locks were not released: %s', $e->getMessage()));
+        }
+        $this->lockSession?->close();
+        $this->lockSession = null;
+
+        parent::close();
+    }
+
+    /**
+     * @param list<mixed> $params
+     *
+     * @return array{string, list<mixed>}
+     */
+    private function withLocks(string $sql, array $params): array
+    {
+        $statement = LockStatement::fromStatement($sql);
+        if ($statement === null) {
+            return [$sql, $params];
+        }
+
+        $this->locks ??= new NamedLocks(function (string $sql, array $params): array {
+            // A lock takes effect at once, and stays when the transaction is undone
+            $session = $this->inTransaction() ? $this->lockSession ??= clone $this : $this;
+
+            return $session->executeQuery($sql, $params)->fetchAllAssociative();
+        }, $this->connectionId);
+
+        return $statement->resolve($this->locks, $params);
     }
 
     // ── Transaction with OCC retry ──
@@ -351,7 +467,8 @@ class AuroraDSQLDriver extends PostgreSQLDriver implements TransactionRetryInter
             && time() - $this->connectedAt >= self::MAX_CONNECTION_AGE_SECS
             && !$this->hasStaticToken
             && !$this->inTransaction()) {
-            $this->close();
+            // The locks are not those of the session, and are kept
+            $this->doClose();
         }
     }
 

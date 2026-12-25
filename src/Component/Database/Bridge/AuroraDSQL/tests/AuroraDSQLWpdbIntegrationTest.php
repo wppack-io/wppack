@@ -132,43 +132,72 @@ final class AuroraDSQLWpdbIntegrationTest extends TestCase
         }
     }
 
-    protected function unsupportedTopics(): array
-    {
-        return ['locks (The Events Calendar, MainWP, Duplicator)'];
-    }
-
     protected function getTestWpdb(): \wpdb
     {
         return $this->testWpdb;
     }
 
     #[Test]
-    public function getLockAndReleaseLock(): void
+    public function aLockIsHeldByOneConnection(): void
     {
-        $this->assertNoLocks("SELECT GET_LOCK('wp_cron_lock', 0)");
-        $this->assertNoLocks("SELECT RELEASE_LOCK('wp_cron_lock')");
+        $wpdb = $this->testWpdb;
+        $other = clone $this->driver;
+        $translator = $other->getQueryTranslator();
+        $ask = static fn(string $sql): mixed => $other->executeQuery($translator->translate($sql)[0])->fetchOne();
+
+        self::assertSame('1', $wpdb->get_var("SELECT IS_FREE_LOCK('job')"));
+        self::assertSame('1', $wpdb->get_var("SELECT GET_LOCK('Job', 0)"));
+        self::assertSame(0, (int) $ask("SELECT GET_LOCK('job', 0)"));
+        self::assertSame(0, (int) $ask("SELECT RELEASE_LOCK('job')"));
+        self::assertSame('1', $wpdb->get_var("SELECT IS_USED_LOCK('job') = CONNECTION_ID()"));
+
+        // Held twice, released twice
+        self::assertSame('1', $wpdb->get_var("SELECT GET_LOCK('job', 0)"));
+        self::assertSame('1', $wpdb->get_var("SELECT RELEASE_LOCK('job')"));
+        self::assertSame(0, (int) $ask("SELECT IS_FREE_LOCK('job')"));
+        self::assertSame('1', $wpdb->get_var("SELECT RELEASE_LOCK('job')"));
+        self::assertNull($wpdb->get_var("SELECT RELEASE_LOCK('job')"));
+
+        // Released with the connection
+        self::assertSame(1, (int) $ask("SELECT GET_LOCK('job', 0)"));
+        self::assertSame('0', $wpdb->get_var("SELECT GET_LOCK('job', 0)"));
+        $other->close();
+        self::assertSame(['a' => '1', 'b' => '1'], $wpdb->get_row("SELECT GET_LOCK('job', 0) AS a, GET_LOCK('two', 0) AS b", ARRAY_A));
+        self::assertSame('2', $wpdb->get_var('SELECT RELEASE_ALL_LOCKS()'));
+        self::assertNotContains('_wppack_locks', $wpdb->get_col('SHOW TABLES'));
     }
 
     #[Test]
-    public function getLockIsReentrant(): void
+    public function aLockOutlivesTheTransactionItIsTakenIn(): void
     {
-        $this->assertNoLocks("SELECT GET_LOCK('reentrant', 0)");
+        $wpdb = $this->testWpdb;
+        $wpdb->query('START TRANSACTION');
+        self::assertSame('1', $wpdb->get_var("SELECT GET_LOCK('tx', 0)"));
+        $wpdb->query('ROLLBACK');
+
+        self::assertSame('0', $wpdb->get_var("SELECT IS_FREE_LOCK('tx')"));
+        self::assertSame('1', $wpdb->get_var("SELECT RELEASE_LOCK('tx')"));
     }
 
     #[Test]
-    public function multipleDistinctLocks(): void
+    public function aSchemaChangeCommitsTheOpenTransaction(): void
     {
-        $this->assertNoLocks("SELECT GET_LOCK('a', 0), GET_LOCK('b', 0)");
-    }
+        $wpdb = $this->testWpdb;
 
-    /**
-     * DSQL has no advisory locks, and a lock that is never held must not look
-     * like one that is.
-     */
-    private function assertNoLocks(string $sql): void
-    {
-        self::assertNull($this->testWpdb->get_var($sql));
-        self::assertStringContainsString('advisory locks', $this->testWpdb->last_error);
+        try {
+            $wpdb->query('START TRANSACTION');
+            $wpdb->insert('wpt_options', ['option_name' => 'before', 'option_value' => '1']);
+            self::assertTrue($wpdb->query('CREATE TABLE wpt_new (id int NOT NULL, PRIMARY KEY (id))'), $wpdb->last_error);
+            self::assertTrue($wpdb->query('CREATE TABLE wpt_new2 (id int NOT NULL, PRIMARY KEY (id))'), $wpdb->last_error);
+            self::assertSame(1, $wpdb->query('INSERT INTO wpt_new (id) VALUES (1)'), $wpdb->last_error);
+            self::assertNotFalse($wpdb->query('COMMIT'), $wpdb->last_error);
+            $wpdb->query('ROLLBACK');
+
+            self::assertSame('1', $wpdb->get_var("SELECT option_value FROM wpt_options WHERE option_name = 'before'"));
+            self::assertSame('1', $wpdb->get_var('SELECT COUNT(*) FROM wpt_new'));
+        } finally {
+            $wpdb->query('DROP TABLE IF EXISTS wpt_new, wpt_new2');
+        }
     }
 
     private function dropTestTables(): void

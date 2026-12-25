@@ -521,8 +521,36 @@ final class AuroraDSQLQueryTranslatorTest extends TestCase
         yield 'CREATE TABLE with columns AS SELECT' => ['CREATE TABLE a (id int) AS SELECT * FROM b'];
         yield 'a definition that is not understood' => ['CREATE TABLE a (id int, NOT A COLUMN (x), PRIMARY KEY (id))'];
         yield 'a generated column on an existing table' => ['ALTER TABLE t ADD d int AS (a * 2)'];
-        yield 'GET_LOCK' => ["SELECT GET_LOCK('a', 1)"];
+        yield 'a lock named by an expression' => ["SELECT GET_LOCK(CONCAT('a', DATABASE()), 1)"];
         yield 'a MySQL function' => ['CREATE FUNCTION f() RETURNS INT RETURN 1'];
+    }
+
+    #[Test]
+    public function aKeyThatWouldBeTooLargeTakesThePrefix(): void
+    {
+        $translator = new AuroraDSQLQueryTranslator();
+
+        self::assertSame(
+            'CREATE INDEX ASYNC IF NOT EXISTS "t_url" ON "t" (left("url", 100))',
+            $translator->translate('CREATE TABLE t (id int NOT NULL, url varchar(2083) NOT NULL, PRIMARY KEY (id), KEY url (url(100)))')[1],
+        );
+        self::assertSame(
+            'CREATE INDEX ASYNC IF NOT EXISTS "t_url" ON "t" ("url")',
+            $translator->translate('CREATE TABLE t (id int NOT NULL, url varchar(2000) NOT NULL, PRIMARY KEY (id), KEY url (url(100)))')[1],
+        );
+    }
+
+    #[Test]
+    public function aKeyOfABinaryColumnIsAnIndexOfItsText(): void
+    {
+        self::assertSame(
+            [
+                'CREATE TABLE "t" ("ip" BYTEA NOT NULL, "day" INTEGER NOT NULL, "n" INTEGER)',
+                'CREATE UNIQUE INDEX ASYNC IF NOT EXISTS "t_PRIMARY" ON "t" (encode("ip", \'hex\'), "day")',
+                'CREATE INDEX ASYNC IF NOT EXISTS "t_day" ON "t" ("day")',
+            ],
+            (new AuroraDSQLQueryTranslator())->translate('CREATE TABLE t (ip binary(16) NOT NULL, day int NOT NULL, n int, PRIMARY KEY (ip, day), KEY ip (ip), KEY day (day, ip))'),
+        );
     }
 
     #[Test]
@@ -574,5 +602,36 @@ final class AuroraDSQLQueryTranslatorTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
 
         new AuroraDSQLQueryTranslator(identityCache: 100);
+    }
+
+    /**
+     * Real clusters refuse pg_table_size() and pg_indexes_size(); the emulator has them.
+     */
+    #[Test]
+    #[DataProvider('tableSizes')]
+    public function tableSizesAreReadWithoutTheFunctionsThatDsqlLacks(string $sql): void
+    {
+        $result = (new AuroraDSQLQueryTranslator())->translate($sql)[0];
+
+        self::assertStringNotContainsString('_size(', $result);
+        self::assertStringContainsString('c.relpages', $result);
+    }
+
+    /**
+     * @return iterable<array{string}>
+     */
+    public static function tableSizes(): iterable
+    {
+        yield ["SHOW TABLE STATUS LIKE 'wp\\_posts'"];
+        yield ["SELECT TABLE_NAME, SUM(DATA_LENGTH + INDEX_LENGTH) AS size FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'postgres' GROUP BY TABLE_NAME"];
+    }
+
+    #[Test]
+    public function addedColumnWithNotNullAfterItsDefaultIsGivenTheDefault(): void
+    {
+        self::assertSame(
+            'ALTER TABLE "t" ADD COLUMN "a" SMALLINT, ALTER COLUMN "a" SET DEFAULT 1',
+            (new AuroraDSQLQueryTranslator())->translate('ALTER TABLE t ADD a tinyint(1) DEFAULT 1 NOT NULL')[0],
+        );
     }
 }

@@ -126,7 +126,52 @@ final class AuroraDSQLSchemaIntegrationTest extends TestCase
         self::assertSame('q', $this->query('SELECT c FROM dsqlt_a')[0]['c']);
 
         $this->expectException(UnsupportedFeatureException::class);
-        $this->execute('ALTER TABLE dsqlt_a MODIFY c varchar(50)');
+        $this->execute('ALTER TABLE dsqlt_a MODIFY id varchar(9) NOT NULL');
+    }
+
+    #[Test]
+    public function aNewTypeKeepsValuesDefaultsAndIndexes(): void
+    {
+        $this->execute("CREATE TABLE dsqlt_a (id bigint AUTO_INCREMENT PRIMARY KEY, a varchar(5) DEFAULT 'q', n varchar(9), b int, UNIQUE KEY a (a), KEY ab (a, b))");
+        $this->execute("INSERT INTO dsqlt_a (a, n, b) SELECT 'v' || g, CASE WHEN g % 2 = 0 THEN g::text END, g FROM generate_series(1, 3500) AS g");
+        $indexes = $this->query('SHOW INDEX FROM dsqlt_a');
+
+        // An index that the same statement adds is kept as well
+        $this->execute("ALTER TABLE dsqlt_a ADD INDEX late (a), MODIFY a text, CHANGE n number bigint NOT NULL DEFAULT 7");
+
+        self::assertSame(['a' => 'longtext', 'number' => 'bigint(20)'], array_intersect_key(array_column($this->query('SHOW COLUMNS FROM dsqlt_a'), 'Type', 'Field'), ['a' => 1, 'number' => 1]));
+        self::assertSame(
+            [['a' => 'v3499', 'number' => '0'], ['a' => 'v3500', 'number' => '3500']],
+            $this->query('SELECT a, number FROM dsqlt_a WHERE b > 3498 ORDER BY b'),
+        );
+        $keys = array_unique(array_column($this->query('SHOW INDEX FROM dsqlt_a'), 'Key_name'));
+        sort($keys);
+        self::assertSame(['PRIMARY', 'a', 'ab', 'late'], $keys);
+        self::assertCount(\count($indexes) + 1, $this->query('SHOW INDEX FROM dsqlt_a'));
+
+        $this->execute("INSERT INTO dsqlt_a (a) VALUES ('longer than five')");
+        self::assertSame([['number' => '7']], $this->query("SELECT number FROM dsqlt_a WHERE a = 'longer than five'"));
+        $this->expectExceptionMessage('duplicate key');
+        $this->execute("INSERT INTO dsqlt_a (a) VALUES ('v1')");
+    }
+
+    #[Test]
+    public function aNewTypeThatDoesNotFitLeavesTheTableAsItWas(): void
+    {
+        $this->execute('CREATE TABLE dsqlt_a (id bigint AUTO_INCREMENT PRIMARY KEY, a varchar(9), c varchar(9), CONSTRAINT c_c CHECK (c <> \'\'))');
+        $this->execute("INSERT INTO dsqlt_a (a, c) VALUES ('x', '1')");
+        $columns = $this->query('SHOW COLUMNS FROM dsqlt_a');
+
+        foreach (['a int' => 'invalid input syntax', 'c text' => 'constraint'] as $definition => $message) {
+            try {
+                $this->execute('ALTER TABLE dsqlt_a MODIFY ' . $definition);
+                self::fail($definition);
+            } catch (DriverException $e) {
+                self::assertStringContainsString($message, $e->getMessage());
+            }
+        }
+
+        self::assertSame($columns, $this->query('SHOW COLUMNS FROM dsqlt_a'));
     }
 
     #[Test]
