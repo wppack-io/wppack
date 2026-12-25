@@ -30,9 +30,10 @@ class HandlerFailedException extends \RuntimeException implements ExceptionInter
         $this->exceptions = $exceptions;
 
         $message = sprintf(
-            'Handling "%s" failed: %d handler(s) threw exceptions.',
+            'Handling "%s" failed: %d handler(s) threw exceptions. %s',
             $envelope->getMessage()::class,
             count($exceptions),
+            implode(' ', array_map(static fn(\Throwable $exception): string => $exception->getMessage(), $exceptions)),
         );
 
         parent::__construct($message, 0, $exceptions[0] ?? null);

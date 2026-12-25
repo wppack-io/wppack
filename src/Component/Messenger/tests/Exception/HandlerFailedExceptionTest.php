@@ -46,7 +46,7 @@ final class HandlerFailedExceptionTest extends TestCase
         $e2 = new \LogicException('Error 2');
         $exception = new HandlerFailedException($envelope, [$e1, $e2]);
 
-        self::assertStringContainsString('2 handler(s) threw exceptions', $exception->getMessage());
+        self::assertStringContainsString('2 handler(s) threw exceptions. Error 1 Error 2', $exception->getMessage());
         self::assertSame($e1, $exception->getPrevious());
         self::assertCount(2, $exception->getExceptions());
     }
