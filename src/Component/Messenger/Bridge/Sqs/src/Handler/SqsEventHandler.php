@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace WPPack\Component\Messenger\Bridge\Sqs\Handler;
 
 use Psr\Log\LoggerInterface;
+use WPPack\Component\Messenger\Exception\NoHandlerForMessageException;
+use WPPack\Component\Messenger\Handler\HandlerLocatorInterface;
 use WPPack\Component\Messenger\MessageBusInterface;
 use WPPack\Component\Messenger\Serializer\SerializerInterface;
 use WPPack\Component\Messenger\Stamp\MultisiteStamp;
@@ -30,10 +32,14 @@ final class SqsEventHandler
 {
     private static bool $booted = false;
 
+    /**
+     * @param HandlerLocatorInterface $handlerLocator only messages that it has a handler for are decoded
+     */
     public function __construct(
         private readonly string $wordpressPath,
         private readonly MessageBusInterface $messageBus,
         private readonly SerializerInterface $serializer,
+        private readonly HandlerLocatorInterface $handlerLocator,
         private readonly ?LoggerInterface $logger = null,
         private readonly JsonEncoder $jsonEncoder = new JsonEncoder(),
     ) {}
@@ -77,10 +83,7 @@ final class SqsEventHandler
      */
     private function processRecord(array $record): void
     {
-        $data = $this->jsonEncoder->decode($record['body'], 'json');
-        $envelope = $this->serializer->decode($data);
-
-        $site = $envelope->last(MultisiteStamp::class)?->blogId;
+        $site = self::siteOf($record['body']);
         if ($site !== null && is_multisite() && $site !== get_current_blog_id()) {
             // Its plugins are not loaded: tasks would be lost without an error
             throw new \RuntimeException(\sprintf(
@@ -89,6 +92,15 @@ final class SqsEventHandler
                 get_current_blog_id(),
             ));
         }
+
+        $data = $this->jsonEncoder->decode($record['body'], 'json');
+        // Before decoding, which makes an object of whatever class is named
+        $class = $data['headers']['type'] ?? null;
+        if (!\is_string($class) || !$this->handlerLocator->handles($class)) {
+            throw new NoHandlerForMessageException(\sprintf('No handler for message "%s".', \is_string($class) ? $class : get_debug_type($class)));
+        }
+
+        $envelope = $this->serializer->decode($data);
 
         $this->messageBus->dispatch($envelope->getMessage(), [...$envelope->all(), new ReceivedStamp('sqs')]);
 

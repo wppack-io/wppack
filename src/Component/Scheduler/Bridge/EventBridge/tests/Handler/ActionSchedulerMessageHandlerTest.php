@@ -28,49 +28,27 @@ final class ActionSchedulerMessageHandlerTest extends TestCase
     }
 
     #[Test]
-    public function invokeCallsDoActionRefArray(): void
+    public function hookOfAMessageDoesNotRunWithoutItsAction(): void
     {
-        $called = false;
-        $receivedArgs = [];
+        if (class_exists(\ActionScheduler::class)) {
+            self::markTestSkipped('This test requires Action Scheduler to NOT be available.');
+        }
 
-        $callback = static function () use (&$called, &$receivedArgs): void {
-            $called = true;
-            $receivedArgs = \func_get_args();
+        $calls = 0;
+        $callback = static function () use (&$calls): void {
+            ++$calls;
         };
-
-        add_action('test_as_handler_hook', $callback, 10, 2);
+        add_action('named_by_message', $callback);
 
         try {
-            $message = new ActionSchedulerMessage(
-                hook: 'test_as_handler_hook',
-                args: ['value1', 'value2'],
-                group: 'test-group',
-                actionId: 0,
-            );
-
-            ($this->handler)($message);
-
-            self::assertTrue($called, 'do_action_ref_array should have called the hook callback');
-            self::assertSame(['value1', 'value2'], $receivedArgs);
+            foreach ([0, 1] as $actionId) {
+                ($this->handler)(new ActionSchedulerMessage('named_by_message', [], '', $actionId));
+            }
         } finally {
-            remove_action('test_as_handler_hook', $callback, 10);
+            remove_action('named_by_message', $callback);
         }
-    }
 
-    #[Test]
-    public function invokeDoesNotFailWithZeroActionId(): void
-    {
-        $message = new ActionSchedulerMessage(
-            hook: 'test_as_handler_noop_hook',
-            args: [],
-            group: '',
-            actionId: 0,
-        );
-
-        // Should not throw
-        ($this->handler)($message);
-
-        self::assertTrue(true);
+        self::assertSame(0, $calls);
     }
 
     #[Test]

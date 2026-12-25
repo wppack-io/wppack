@@ -55,8 +55,9 @@ final class ActionSchedulerMessageHandler
 
     public function __invoke(ActionSchedulerMessage $message): void
     {
-        if ($message->actionId <= 0 || !class_exists(\ActionScheduler::class)) {
-            $this->execute($message);
+        if (!class_exists(\ActionScheduler::class)) {
+            // The action waits in the database for the plugin to be active again
+            $this->logger?->warning('Action Scheduler is not active: action #{actionId} does not run.', ['actionId' => $message->actionId]);
 
             return;
         }
@@ -68,25 +69,32 @@ final class ActionSchedulerMessageHandler
             return;
         }
 
-        $schedule = \ActionScheduler::store()->fetch_action((string) $message->actionId)->get_schedule();
+        $action = \ActionScheduler::store()->fetch_action((string) $message->actionId);
+        $schedule = $action->get_schedule();
 
         if ($schedule->is_recurring()) {
-            $this->runRecurring($message, $schedule);
+            $this->runRecurring($message, $action, $schedule);
         } else {
-            $this->runSingle($message);
+            $this->runSingle($message, $action);
         }
         // @codeCoverageIgnoreEnd
     }
 
-    private function execute(ActionSchedulerMessage $message): void
+    /**
+     * The hook and the arguments are those in the database: a message can only
+     * tell which action is due, not what it does.
+     *
+     * @codeCoverageIgnore — requires Action Scheduler
+     */
+    private function execute(\ActionScheduler_Action $action): void
     {
-        do_action_ref_array($message->hook, array_values($message->args));
+        do_action_ref_array($action->get_hook(), array_values($action->get_args()));
     }
 
     /**
      * @codeCoverageIgnore — requires Action Scheduler
      */
-    private function runSingle(ActionSchedulerMessage $message): void
+    private function runSingle(ActionSchedulerMessage $message, \ActionScheduler_Action $action): void
     {
         $id = $message->actionId;
         $store = \ActionScheduler::store();
@@ -103,7 +111,7 @@ final class ActionSchedulerMessageHandler
         }
 
         try {
-            $this->execute($message);
+            $this->execute($action);
         } catch (\Throwable $e) {
             $this->recordFailure($id, $e, static fn() => $store->mark_failure((string) $id));
 
@@ -127,7 +135,7 @@ final class ActionSchedulerMessageHandler
      *
      * @codeCoverageIgnore — requires Action Scheduler
      */
-    private function runRecurring(ActionSchedulerMessage $message, \ActionScheduler_Schedule $schedule): void
+    private function runRecurring(ActionSchedulerMessage $message, \ActionScheduler_Action $action, \ActionScheduler_Schedule $schedule): void
     {
         $id = $message->actionId;
         // Not a time in the messages of schedules made before it was added
@@ -141,7 +149,7 @@ final class ActionSchedulerMessageHandler
         }
 
         try {
-            $this->execute($message);
+            $this->execute($action);
         } catch (\Throwable $e) {
             $this->recordFailure($id, $e, function () use ($supported, $id, $time): void {
                 if ($supported && $time !== null) {

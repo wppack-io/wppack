@@ -164,11 +164,12 @@ $scheduler->schedule(
 use WPPack\Component\Messenger\Bridge\Sqs\Handler\SqsEventHandler;
 use WPPack\Component\Messenger\Serializer\JsonSerializer;
 
-// $messageBus は、ハンドラーを登録した MessageBusInterface
+// $messageBus は、ハンドラーを登録した MessageBusInterface。$handlers はその HandlerLocator
 return new SqsEventHandler(
     wordpressPath: '/var/task/wordpress',
     messageBus: $messageBus,
     serializer: new JsonSerializer(),
+    handlerLocator: $handlers, // ハンドラーのあるメッセージだけを処理する
 );
 ```
 

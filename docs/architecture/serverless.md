@@ -164,11 +164,12 @@ For configuration and API details, see the [EventBridgeScheduler component](../c
 use WPPack\Component\Messenger\Bridge\Sqs\Handler\SqsEventHandler;
 use WPPack\Component\Messenger\Serializer\JsonSerializer;
 
-// $messageBus is a MessageBusInterface with your handlers registered
+// $messageBus is a MessageBusInterface with your handlers registered, $handlers its HandlerLocator
 return new SqsEventHandler(
     wordpressPath: '/var/task/wordpress',
     messageBus: $messageBus,
     serializer: new JsonSerializer(),
+    handlerLocator: $handlers, // only messages with a handler are processed
 );
 ```
 

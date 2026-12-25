@@ -83,11 +83,12 @@ Receives SQS messages in a Lambda environment, bootstraps WordPress, and runs th
 use WPPack\Component\Messenger\Bridge\Sqs\Handler\SqsEventHandler;
 use WPPack\Component\Messenger\Serializer\JsonSerializer;
 
-// Lambda entry point
+// Lambda entry point; $handlers is the HandlerLocator of the HandleMessageMiddleware of the bus
 return new SqsEventHandler(
     wordpressPath: '/var/task/wordpress',
     messageBus: $messageBus,
     serializer: new JsonSerializer(),
+    handlerLocator: $handlers, // only messages with a handler are processed
     logger: $logger, // Optional
 );
 ```

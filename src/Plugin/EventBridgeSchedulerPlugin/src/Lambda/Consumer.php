@@ -26,10 +26,13 @@ final class Consumer
 {
     public static function create(): SqsEventHandler
     {
+        $messageBus = new KernelMessageBus();
+
         return new SqsEventHandler(
             wordpressPath: self::wordpressPath(),
-            messageBus: new KernelMessageBus(),
+            messageBus: $messageBus,
             serializer: new JsonSerializer(),
+            handlerLocator: $messageBus,
             logger: SchedulerFactory::createLogger(),
         );
     }

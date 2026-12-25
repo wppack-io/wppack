@@ -83,11 +83,12 @@ Lambda 環境で SQS メッセージを受信し、WordPress をブートスト�
 use WPPack\Component\Messenger\Bridge\Sqs\Handler\SqsEventHandler;
 use WPPack\Component\Messenger\Serializer\JsonSerializer;
 
-// Lambda エントリポイント
+// Lambda エントリポイント。$handlers は、バスの HandleMessageMiddleware に渡した HandlerLocator
 return new SqsEventHandler(
     wordpressPath: '/var/task/wordpress',
     messageBus: $messageBus,
     serializer: new JsonSerializer(),
+    handlerLocator: $handlers, // ハンドラーのあるメッセージだけを処理する
     logger: $logger, // オプション
 );
 ```

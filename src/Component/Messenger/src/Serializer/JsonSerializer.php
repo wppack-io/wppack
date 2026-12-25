@@ -68,6 +68,9 @@ final class JsonSerializer implements SerializerInterface
     }
 
     /**
+     * Makes an object of the class that the data names. Check first that it is
+     * one of your messages, as SqsEventHandler does.
+     *
      * @param array<string, mixed> $data
      */
     public function decode(array $data): Envelope
@@ -91,7 +94,8 @@ final class JsonSerializer implements SerializerInterface
 
         $stamps = [];
         foreach ($data['headers']['stamps'] ?? [] as $stampClass => $stampDataList) {
-            if (!class_exists($stampClass)) {
+            // Not every class: the constructors of some have side effects
+            if (!\is_string($stampClass) || !is_subclass_of($stampClass, StampInterface::class)) {
                 continue;
             }
             foreach ($stampDataList as $stampData) {

@@ -69,4 +69,19 @@ final class HandlerLocator implements HandlerLocatorInterface
 
         return $matched;
     }
+
+    public function handles(string $messageClass): bool
+    {
+        if (!class_exists($messageClass)) {
+            return false;
+        }
+
+        foreach (array_keys($this->handlers) as $handled) {
+            if (is_a($messageClass, $handled, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

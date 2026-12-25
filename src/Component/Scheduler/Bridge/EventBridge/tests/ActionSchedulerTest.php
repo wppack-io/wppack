@@ -365,6 +365,22 @@ final class ActionSchedulerTest extends TestCase
     }
 
     #[Test]
+    public function messageCannotChooseTheHookOrItsArguments(): void
+    {
+        $calls = 0;
+        add_action('named_by_message', static function () use (&$calls): void {
+            ++$calls;
+        });
+        $id = as_schedule_single_action(time() + 60, 'as_job', ['stored']);
+
+        ($this->handler)(new ActionSchedulerMessage('named_by_message', ['sent'], '', 0));
+        ($this->handler)(new ActionSchedulerMessage('named_by_message', ['sent'], '', $id));
+
+        self::assertSame(0, $calls);
+        self::assertSame([['stored']], $this->runs);
+    }
+
+    #[Test]
     public function recurringActionStaysPendingAndKeepsItsSchedule(): void
     {
         as_schedule_recurring_action(time() + 60, 900, 'as_job', ['x']);

@@ -196,6 +196,7 @@ return new SqsEventHandler(
     wordpressPath: '/var/task/web/wp',
     messageBus: new MessageBus([new HandleMessageMiddleware($handlers)]),
     serializer: new JsonSerializer(),
+    handlerLocator: $handlers, // only messages with a handler are processed
 );
 ```
 

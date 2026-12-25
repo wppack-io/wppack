@@ -15,27 +15,51 @@ namespace WPPack\Plugin\EventBridgeSchedulerPlugin\Lambda;
 
 use WPPack\Component\Kernel\Kernel;
 use WPPack\Component\Messenger\Envelope;
+use WPPack\Component\Messenger\Handler\HandlerLocator;
+use WPPack\Component\Messenger\Handler\HandlerLocatorInterface;
 use WPPack\Component\Messenger\MessageBusInterface;
 
 /**
- * The message bus of the plugins that are active on the site of the message.
- * It is there once WordPress is loaded, which is after the Lambda function has
- * been set up.
+ * The message bus and the handlers of the plugins that are active on the site
+ * of the message. They are there once WordPress is loaded, which is after the
+ * Lambda function has been set up.
  */
-final class KernelMessageBus implements MessageBusInterface
+final class KernelMessageBus implements MessageBusInterface, HandlerLocatorInterface
 {
     public function dispatch(object $message, array $stamps = []): Envelope
+    {
+        return $this->get(MessageBusInterface::class)->dispatch($message, $stamps);
+    }
+
+    public function getHandlers(object $message): iterable
+    {
+        return $this->get(HandlerLocator::class)->getHandlers($message);
+    }
+
+    public function handles(string $messageClass): bool
+    {
+        return $this->get(HandlerLocator::class)->handles($messageClass);
+    }
+
+    /**
+     * @template T of object
+     *
+     * @param class-string<T> $service
+     *
+     * @return T
+     */
+    private function get(string $service): object
     {
         $kernel = Kernel::getInstance();
         $container = $kernel->isBooted() ? $kernel->getContainer() : null;
 
-        if ($container === null || !$container->has(MessageBusInterface::class)) {
+        if ($container === null || !$container->has($service)) {
             throw new \RuntimeException('There is no message bus: the EventBridge Scheduler plugin is not active on this site, or not configured.');
         }
 
-        /** @var MessageBusInterface $bus */
-        $bus = $container->get(MessageBusInterface::class);
+        /** @var T $instance */
+        $instance = $container->get($service);
 
-        return $bus->dispatch($message, $stamps);
+        return $instance;
     }
 }

@@ -20,7 +20,9 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use WPPack\Component\Messenger\Bridge\Sqs\Handler\SqsEventHandler;
 use WPPack\Component\Messenger\Envelope;
+use WPPack\Component\Messenger\Handler\HandlerLocator;
 use WPPack\Component\Messenger\MessageBusInterface;
+use WPPack\Component\Messenger\Serializer\JsonSerializer;
 use WPPack\Component\Messenger\Serializer\SerializerInterface;
 use WPPack\Component\Messenger\Stamp\MultisiteStamp;
 use WPPack\Component\Messenger\Stamp\ReceivedStamp;
@@ -44,6 +46,30 @@ final class SqsEventHandlerTest extends TestCase
         @rmdir($this->wordpressPath);
     }
 
+    private static function handlers(): HandlerLocator
+    {
+        return new HandlerLocator([\stdClass::class => [static fn() => null]]);
+    }
+
+    #[Test]
+    public function onlyClassesWithAHandlerAreDecoded(): void
+    {
+        $file = $this->wordpressPath . '/wp-load.php';
+        $messageBus = $this->createMock(MessageBusInterface::class);
+        $messageBus->expects(self::once())->method('dispatch')->willReturnCallback(Envelope::wrap(...));
+        $open = ['filename' => $file, 'mode' => 'w'];
+
+        $result = (new SqsEventHandler($this->wordpressPath, $messageBus, new JsonSerializer(), self::handlers()))(['Records' => [
+            // Its constructor would empty the file
+            ['messageId' => 'type', 'body' => json_encode(['headers' => ['type' => \SplFileObject::class], 'body' => json_encode($open)])],
+            ['messageId' => 'none', 'body' => '{"body":"{}"}'],
+            ['messageId' => 'stamp', 'body' => json_encode(['headers' => ['type' => \stdClass::class, 'stamps' => [\SplFileObject::class => [$open]]], 'body' => '{}'])],
+        ]]);
+
+        self::assertSame(['type', 'none'], array_column($result['batchItemFailures'], 'itemIdentifier'));
+        self::assertNotSame('', file_get_contents($file));
+    }
+
     #[Test]
     public function processesMessageSuccessfully(): void
     {
@@ -63,7 +89,7 @@ final class SqsEventHandlerTest extends TestCase
                 return $envelope;
             });
 
-        $handler = new SqsEventHandler($this->wordpressPath, $messageBus, $serializer);
+        $handler = new SqsEventHandler($this->wordpressPath, $messageBus, $serializer, self::handlers());
 
         $result = $handler([
             'Records' => [
@@ -109,13 +135,13 @@ final class SqsEventHandlerTest extends TestCase
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects(self::once())->method('error');
 
-        $handler = new SqsEventHandler($this->wordpressPath, $messageBus, $serializer, $logger);
+        $handler = new SqsEventHandler($this->wordpressPath, $messageBus, $serializer, self::handlers(), $logger);
 
         $result = $handler([
             'Records' => [
-                ['messageId' => 'msg-001', 'body' => '{"headers":{},"body":"{}"}'],
-                ['messageId' => 'msg-002', 'body' => '{"headers":{},"body":"{}"}'],
-                ['messageId' => 'msg-003', 'body' => '{"headers":{},"body":"{}"}'],
+                ['messageId' => 'msg-001', 'body' => '{"headers":{"type":"stdClass"},"body":"{}"}'],
+                ['messageId' => 'msg-002', 'body' => '{"headers":{"type":"stdClass"},"body":"{}"}'],
+                ['messageId' => 'msg-003', 'body' => '{"headers":{"type":"stdClass"},"body":"{}"}'],
             ],
         ]);
 
@@ -130,7 +156,7 @@ final class SqsEventHandlerTest extends TestCase
         $messageBus = $this->createMock(MessageBusInterface::class);
         $messageBus->expects(self::never())->method('dispatch');
 
-        $handler = new SqsEventHandler($this->wordpressPath, $messageBus, $serializer);
+        $handler = new SqsEventHandler($this->wordpressPath, $messageBus, $serializer, self::handlers());
 
         $result = $handler(['Records' => []]);
 
@@ -144,7 +170,7 @@ final class SqsEventHandlerTest extends TestCase
         $messageBus = $this->createMock(MessageBusInterface::class);
         $messageBus->expects(self::never())->method('dispatch');
 
-        $handler = new SqsEventHandler($this->wordpressPath, $messageBus, $serializer);
+        $handler = new SqsEventHandler($this->wordpressPath, $messageBus, $serializer, self::handlers());
 
         $result = $handler([]);
 
@@ -162,7 +188,7 @@ final class SqsEventHandlerTest extends TestCase
         $serializer = $this->createMock(SerializerInterface::class);
         $messageBus = $this->createMock(MessageBusInterface::class);
 
-        $handler = new SqsEventHandler('/nonexistent/path', $messageBus, $serializer);
+        $handler = new SqsEventHandler('/nonexistent/path', $messageBus, $serializer, self::handlers());
 
         try {
             $this->expectException(\RuntimeException::class);
@@ -217,7 +243,7 @@ final class SqsEventHandlerTest extends TestCase
                     return WPPack\Component\Messenger\Envelope::wrap($message, $stamps);
                 }
             };
-            $handler = new WPPack\Component\Messenger\Bridge\Sqs\Handler\SqsEventHandler(__DIR__, $bus, new WPPack\Component\Messenger\Serializer\JsonSerializer());
+            $handler = new WPPack\Component\Messenger\Bridge\Sqs\Handler\SqsEventHandler(__DIR__, $bus, new WPPack\Component\Messenger\Serializer\JsonSerializer(), new WPPack\Component\Messenger\Handler\HandlerLocator([stdClass::class => [static fn() => null]]));
             $result = $handler(['Records' => json_decode($argv[2], true)]);
             echo json_encode([
                 'site' => get_current_blog_id(),
