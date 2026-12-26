@@ -39,6 +39,14 @@ final class LocalStorageAdapterTest extends TestCase
     }
 
     #[Test]
+    public function listContentsStaysInTheRoot(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        iterator_to_array($this->adapter->listContents('../', deep: false), false);
+    }
+
+    #[Test]
     public function getName(): void
     {
         self::assertSame('local', $this->adapter->getName());

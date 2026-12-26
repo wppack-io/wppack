@@ -29,6 +29,7 @@ use AsyncAws\S3\Result\ListObjectsV2Output;
 use AsyncAws\S3\Result\PutObjectOutput;
 use AsyncAws\S3\S3Client;
 use AsyncAws\S3\ValueObject\AwsObject;
+use AsyncAws\S3\ValueObject\Error;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -43,6 +44,20 @@ use WPPack\Component\Storage\Exception\StorageException;
 #[CoversClass(S3PresignedPost::class)]
 final class S3StorageAdapterTest extends TestCase
 {
+    #[Test]
+    public function deleteMultipleReportsWhatS3CouldNotDelete(): void
+    {
+        $s3Client = $this->createMock(S3Client::class);
+        $s3Client->method('deleteObjects')->willReturn(ResultMockFactory::create(DeleteObjectsOutput::class, [
+            'Errors' => [new Error(['Key' => 'a.txt', 'Code' => 'AccessDenied', 'Message' => 'Access Denied'])],
+        ]));
+
+        $this->expectException(StorageException::class);
+        $this->expectExceptionMessage('S3 could not delete 1 object(s), the first being "a.txt": Access Denied');
+
+        (new S3StorageAdapter($s3Client, 'my-bucket'))->deleteMultiple(['a.txt', 'b.txt']);
+    }
+
     #[Test]
     public function getName(): void
     {

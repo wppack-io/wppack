@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Component\Storage\Bridge\Azure;
 
 use AzureOss\Storage\Blob\Exceptions\BlobNotFoundException;
+use AzureOss\Storage\Blob\Exceptions\UnableToGenerateSasException;
 use AzureOss\Storage\Blob\Models\Blob;
 use AzureOss\Storage\Blob\Models\BlobHttpHeaders;
 use AzureOss\Storage\Blob\Models\BlobPrefix;
@@ -147,7 +148,18 @@ final class AzureStorageAdapter extends AbstractStorageAdapter
 
     protected function doCopy(string $source, string $destination): void
     {
-        $sourceUri = $this->client->getBlobUri($this->prefixPath($source));
+        $source = $this->prefixPath($source);
+
+        // Azure reads the source as an anonymous client: a private one needs
+        // a signature, which only an account key can make
+        try {
+            $sourceUri = $this->client->generateSasUri($source, BlobSasBuilder::new()
+                ->setExpiresOn(new \DateTimeImmutable('+1 hour'))
+                ->setPermissions('r'));
+        } catch (UnableToGenerateSasException) {
+            $sourceUri = $this->client->getBlobUri($source);
+        }
+
         $this->client->syncCopyFromUri($this->prefixPath($destination), $sourceUri);
     }
 

@@ -215,10 +215,7 @@ final class LocalStorageAdapter extends AbstractStorageAdapter
 
     protected function doListContents(string $path, bool $deep): iterable
     {
-        $dir = $this->rootDir;
-        if ($path !== '') {
-            $dir .= '/' . rtrim($path, '/');
-        }
+        $dir = rtrim($this->fullPath($path), '/');
 
         if (!is_dir($dir)) {
             return;

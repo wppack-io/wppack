@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Component\Storage\Bridge\Azure\Tests;
 
 use AzureOss\Storage\Blob\Exceptions\BlobNotFoundException;
+use AzureOss\Storage\Blob\Exceptions\UnableToGenerateSasException;
 use AzureOss\Storage\Blob\Models\Blob;
 use AzureOss\Storage\Blob\Models\BlobProperties;
 use AzureOss\Storage\Blob\Models\UploadBlobOptions;
@@ -30,6 +31,19 @@ use WPPack\Component\Storage\Exception\ObjectNotFoundException;
 #[CoversClass(AzureStorageAdapter::class)]
 final class AzureStorageAdapterTest extends TestCase
 {
+    #[Test]
+    public function copyWithoutAnAccountKeyUsesThePlainUri(): void
+    {
+        $sourceUri = new Uri('https://account.blob.core.windows.net/my-container/source.txt');
+
+        $client = $this->createMock(AzureBlobClientInterface::class);
+        $client->method('generateSasUri')->willThrowException(new UnableToGenerateSasException());
+        $client->method('getBlobUri')->willReturn($sourceUri);
+        $client->expects($this->once())->method('syncCopyFromUri')->with('dest.txt', $sourceUri);
+
+        (new AzureStorageAdapter($client))->copy('source.txt', 'dest.txt');
+    }
+
     #[Test]
     public function getName(): void
     {
@@ -170,7 +184,7 @@ final class AzureStorageAdapterTest extends TestCase
         $sourceUri = new Uri('https://account.blob.core.windows.net/my-container/source.txt');
 
         $client = $this->createMock(AzureBlobClientInterface::class);
-        $client->method('getBlobUri')
+        $client->method('generateSasUri')
             ->with('source.txt')
             ->willReturn($sourceUri);
         $client->expects($this->once())
@@ -267,7 +281,7 @@ final class AzureStorageAdapterTest extends TestCase
         $sourceUri = new Uri('https://account.blob.core.windows.net/my-container/source.txt');
 
         $client = $this->createMock(AzureBlobClientInterface::class);
-        $client->method('getBlobUri')
+        $client->method('generateSasUri')
             ->with('source.txt')
             ->willReturn($sourceUri);
         $client->expects($this->once())
@@ -380,7 +394,7 @@ final class AzureStorageAdapterTest extends TestCase
         $sourceUri = new Uri('https://account.blob.core.windows.net/my-container/uploads/source.txt');
 
         $client = $this->createMock(AzureBlobClientInterface::class);
-        $client->method('getBlobUri')
+        $client->method('generateSasUri')
             ->with('uploads/source.txt')
             ->willReturn($sourceUri);
         $client->expects($this->once())

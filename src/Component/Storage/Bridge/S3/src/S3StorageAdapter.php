@@ -243,10 +243,29 @@ final class S3StorageAdapter extends AbstractStorageAdapter
 
         // S3 allows max 1000 objects per request
         foreach (array_chunk($objects, 1000) as $chunk) {
-            $this->s3Client->deleteObjects(new DeleteObjectsRequest([
-                'Bucket' => $this->bucket,
-                'Delete' => new Delete(['Objects' => $chunk]),
-            ]))->resolve();
+            $this->deleteObjects($chunk);
+        }
+    }
+
+    /**
+     * S3 answers 200 also when it could not delete some of the objects.
+     *
+     * @param list<ObjectIdentifier> $objects
+     */
+    private function deleteObjects(array $objects): void
+    {
+        $errors = $this->s3Client->deleteObjects(new DeleteObjectsRequest([
+            'Bucket' => $this->bucket,
+            'Delete' => new Delete(['Objects' => $objects, 'Quiet' => true]),
+        ]))->getErrors();
+
+        if ($errors !== []) {
+            throw new StorageException(\sprintf(
+                'S3 could not delete %d object(s), the first being "%s": %s',
+                \count($errors),
+                $errors[0]->getKey() ?? '',
+                $errors[0]->getMessage() ?? $errors[0]->getCode() ?? 'unknown error',
+            ));
         }
     }
 
@@ -311,19 +330,13 @@ final class S3StorageAdapter extends AbstractStorageAdapter
 
             // S3 allows max 1000 objects per DeleteObjects request
             if (\count($objects) === 1000) {
-                $this->s3Client->deleteObjects(new DeleteObjectsRequest([
-                    'Bucket' => $this->bucket,
-                    'Delete' => new Delete(['Objects' => $objects]),
-                ]))->resolve();
+                $this->deleteObjects($objects);
                 $objects = [];
             }
         }
 
         if ($objects !== []) {
-            $this->s3Client->deleteObjects(new DeleteObjectsRequest([
-                'Bucket' => $this->bucket,
-                'Delete' => new Delete(['Objects' => $objects]),
-            ]))->resolve();
+            $this->deleteObjects($objects);
         }
     }
 
