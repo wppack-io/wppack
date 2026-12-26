@@ -19,6 +19,7 @@ WPPack のコンポーネントを、WordPress の管理画面から設定して
 | オブジェクトキャッシュに Redis を使用する | [RedisCachePlugin](redis-cache-plugin.md) |
 | インフラストラクチャのメトリクスを管理画面に表示する | [MonitoringPlugin](monitoring-plugin.md) |
 | デバッグツールバーを表示する | [DebugPlugin](debug-plugin.md) |
+| AWS Lambda やサブディレクトリーで WordPress を実行する | [MU プラグイン](mu-plugins.md) |
 
 ## インストール
 
