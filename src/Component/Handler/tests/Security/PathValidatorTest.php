@@ -29,6 +29,30 @@ final class PathValidatorTest extends TestCase
     }
 
     #[Test]
+    public function aSiblingWithTheSamePrefixIsOutsideTheWebRoot(): void
+    {
+        $base = realpath(sys_get_temp_dir()) . '/wppack_root_' . uniqid();
+        mkdir($base);
+        mkdir($base . '-backup');
+        touch($base . '-backup/secret.php');
+
+        try {
+            foreach ([true, false] as $checkSymlinks) {
+                try {
+                    (new PathValidator($base, $checkSymlinks))->validateFilePath($base . '-backup/secret.php');
+                    self::fail('Accepted a file outside the web root.');
+                } catch (SecurityException $e) {
+                    self::assertSame('Path outside web root', $e->getMessage());
+                }
+            }
+        } finally {
+            unlink($base . '-backup/secret.php');
+            rmdir($base . '-backup');
+            rmdir($base);
+        }
+    }
+
+    #[Test]
     public function validPath(): void
     {
         $result = $this->validator->validate('/index.php');

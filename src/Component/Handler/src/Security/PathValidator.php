@@ -66,7 +66,7 @@ class PathValidator
             $normalizedPath = $this->normalizePath($filePath);
             $normalizedWebRoot = $this->normalizePath($this->webRoot);
 
-            if (!str_starts_with($normalizedPath, $normalizedWebRoot)) {
+            if (!$this->isWithin($normalizedPath, $normalizedWebRoot)) {
                 throw new SecurityException('Path outside web root');
             }
 
@@ -78,14 +78,14 @@ class PathValidator
         if ($realPath === false) {
             $dir = \dirname($filePath);
             $realDir = realpath($dir);
-            if ($realDir === false || !str_starts_with($realDir, $this->webRoot)) {
+            if ($realDir === false || !$this->isWithin($realDir, $this->webRoot)) {
                 throw new SecurityException('Path outside web root');
             }
 
             return $filePath;
         }
 
-        if (str_starts_with($realPath, $this->webRoot)) {
+        if ($this->isWithin($realPath, $this->webRoot)) {
             return $realPath;
         }
 
@@ -93,7 +93,7 @@ class PathValidator
         // Directory traversal is already blocked by validate().
         $normalized = $this->normalizePath($filePath);
         $normalizedWebRoot = $this->normalizePath($this->webRoot);
-        if (str_starts_with($normalized, $normalizedWebRoot)) {
+        if ($this->isWithin($normalized, $normalizedWebRoot)) {
             return $filePath;
         }
 
@@ -110,6 +110,14 @@ class PathValidator
         }
 
         return false;
+    }
+
+    /**
+     * /var/www-backup is not in /var/www.
+     */
+    private function isWithin(string $path, string $directory): bool
+    {
+        return $path === $directory || str_starts_with($path, rtrim($directory, '/\\') . \DIRECTORY_SEPARATOR);
     }
 
     private function normalizePath(string $path): string
