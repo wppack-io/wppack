@@ -25,7 +25,7 @@ final class WpCliInput implements InputInterface
 
     /**
      * @param list<string>          $args      WP-CLI positional arguments
-     * @param array<string, string> $assocArgs WP-CLI associative arguments
+     * @param array<string, string|bool> $assocArgs WP-CLI associative arguments
      */
     public function __construct(
         InputDefinition $definition,
@@ -88,7 +88,7 @@ final class WpCliInput implements InputInterface
     }
 
     /**
-     * @param array<string, string> $assocArgs
+     * @param array<string, string|bool> $assocArgs
      * @return array<string, string|int|float|bool|null>
      */
     private function resolveOptions(InputDefinition $definition, array $assocArgs): array
@@ -97,7 +97,8 @@ final class WpCliInput implements InputInterface
 
         foreach ($definition->getOptions() as $name => $option) {
             if ($option->isValueNone()) {
-                $resolved[$name] = \array_key_exists($name, $assocArgs);
+                // WP-CLI passes --no-{name} as false
+                $resolved[$name] = ($assocArgs[$name] ?? false) !== false;
             } elseif (\array_key_exists($name, $assocArgs)) {
                 $resolved[$name] = $assocArgs[$name];
             } else {

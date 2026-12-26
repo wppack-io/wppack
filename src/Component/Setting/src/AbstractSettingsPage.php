@@ -231,11 +231,14 @@ abstract class AbstractSettingsPage
     }
 
     /**
-     * @param array<string, mixed> $input
+     * @param mixed $input null when the form had no field to send, such as
+     *                     only unchecked checkboxes
      * @return array<string, mixed>
      */
-    private function sanitizeCallback(array $input): array
+    private function sanitizeCallback(mixed $input): array
     {
+        $input = \is_array($input) ? $input : [];
+
         if ($this->hasSanitizeOverride()) {
             $input = $this->sanitize($input);
         }

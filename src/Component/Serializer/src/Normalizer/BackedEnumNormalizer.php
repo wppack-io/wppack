@@ -43,7 +43,20 @@ final class BackedEnumNormalizer implements NormalizerInterface, DenormalizerInt
             ));
         }
 
-        return $type::from($data);
+        // Forms and query strings send integers as strings
+        if (\is_string($data) && (string) (int) $data === $data && (new \ReflectionEnum($type))->getBackingType()?->getName() === 'int') {
+            $data = (int) $data;
+        }
+
+        try {
+            return $type::from($data);
+        } catch (\TypeError|\ValueError $e) {
+            throw new NotNormalizableValueException(sprintf(
+                'The value of type "%s" is not a case of "%s".',
+                get_debug_type($data),
+                $type,
+            ), previous: $e);
+        }
     }
 
     public function supportsDenormalization(mixed $data, string $type, ?string $format = null, array $context = []): bool

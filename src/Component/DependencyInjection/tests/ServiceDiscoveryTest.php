@@ -22,6 +22,8 @@ use WPPack\Component\DependencyInjection\Tests\Fixtures\AbstractService;
 use WPPack\Component\DependencyInjection\Tests\Fixtures\DependentService;
 use WPPack\Component\DependencyInjection\Tests\Fixtures\LazyService;
 use WPPack\Component\DependencyInjection\Tests\Fixtures\PlainClass;
+use WPPack\Component\DependencyInjection\Tests\Fixtures\PrivateConstructorClass;
+use WPPack\Component\DependencyInjection\Tests\Fixtures\SampleEnum;
 use WPPack\Component\DependencyInjection\Tests\Fixtures\SampleImplementation;
 use WPPack\Component\DependencyInjection\Tests\Fixtures\SampleInterface;
 use WPPack\Component\DependencyInjection\Tests\Fixtures\SimpleService;
@@ -29,6 +31,19 @@ use WPPack\Component\DependencyInjection\Tests\Fixtures\TaggedService;
 
 final class ServiceDiscoveryTest extends TestCase
 {
+    #[Test]
+    public function skipsClassesTheContainerCannotInstantiate(): void
+    {
+        $builder = new ContainerBuilder();
+        (new ServiceDiscovery($builder))->discover(
+            __DIR__ . '/Fixtures',
+            'WPPack\\Component\\DependencyInjection\\Tests\\Fixtures',
+        );
+
+        self::assertFalse($builder->hasDefinition(SampleEnum::class));
+        self::assertFalse($builder->hasDefinition(PrivateConstructorClass::class));
+    }
+
     #[Test]
     public function discoversAllClasses(): void
     {

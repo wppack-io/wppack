@@ -132,6 +132,11 @@ class UploadedFile extends File
      */
     public function wpHandleUpload(array $overrides = []): array
     {
+        // WordPress loads it only in the admin
+        if (!\function_exists('wp_handle_upload')) {
+            require_once ABSPATH . 'wp-admin/includes/file.php';
+        }
+
         $fileArray = $this->toFilesArray();
         $fileArray['size'] ??= 0;
 

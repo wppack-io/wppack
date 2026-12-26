@@ -32,6 +32,25 @@ final class BackedEnumNormalizerTest extends TestCase
     }
 
     #[Test]
+    public function denormalizeIntEnumFromAString(): void
+    {
+        self::assertSame(DummyIntEnum::Low, $this->normalizer->denormalize('1', DummyIntEnum::class));
+    }
+
+    #[Test]
+    public function denormalizeThrowsForAnUnknownValue(): void
+    {
+        foreach (['x', '999', 999, null, []] as $value) {
+            try {
+                $this->normalizer->denormalize($value, DummyIntEnum::class);
+                self::fail('Accepted an unknown value.');
+            } catch (NotNormalizableValueException $e) {
+                self::assertStringContainsString('is not a case of', $e->getMessage());
+            }
+        }
+    }
+
+    #[Test]
     public function normalizeStringEnum(): void
     {
         $result = $this->normalizer->normalize(DummyStatus::Active);

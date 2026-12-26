@@ -71,7 +71,8 @@ final class ServiceDiscovery
     {
         $reflection = new \ReflectionClass($className);
 
-        if ($reflection->isAbstract() || $reflection->isInterface()) {
+        // Abstract classes, enums and classes with a private constructor
+        if (!$reflection->isInstantiable()) {
             return;
         }
 

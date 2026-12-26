@@ -33,6 +33,21 @@ final class PhpRendererTest extends TestCase
     }
 
     #[Test]
+    public function aSectionThatIsNotStoppedIsReported(): void
+    {
+        $level = ob_get_level();
+
+        try {
+            $this->renderer->render('unclosed-section');
+            self::fail('Rendered a template with an open section.');
+        } catch (RenderingException $e) {
+            self::assertStringContainsString('starts a section without stopping it', $e->getMessage());
+        }
+
+        self::assertSame($level, ob_get_level());
+    }
+
+    #[Test]
     public function implementsTemplateRendererInterface(): void
     {
         self::assertInstanceOf(TemplateRendererInterface::class, $this->renderer);

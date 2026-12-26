@@ -24,6 +24,17 @@ use WPPack\Component\Console\Input\WpCliInput;
 final class WpCliInputTest extends TestCase
 {
     #[Test]
+    public function resolvesNegatedFlagOption(): void
+    {
+        $definition = new InputDefinition();
+        $definition->addOption(new InputOption('skip-email', InputOption::VALUE_NONE, 'Skip'));
+
+        // WP-CLI: --skip-email and --no-skip-email
+        self::assertTrue((new WpCliInput($definition, [], ['skip-email' => true]))->getOption('skip-email'));
+        self::assertFalse((new WpCliInput($definition, [], ['skip-email' => false]))->getOption('skip-email'));
+    }
+
+    #[Test]
     public function resolvesPositionalArguments(): void
     {
         $definition = new InputDefinition();

@@ -27,6 +27,16 @@ use WPPack\Component\Templating\TemplateRendererInterface;
 final class AbstractSettingsPageTest extends TestCase
 {
     #[Test]
+    public function aFormWithoutValuesIsSavedAsAnEmptyArray(): void
+    {
+        $page = new SanitizeTestSettingsPage();
+        $page->initSettings();
+
+        // options.php passes null, for example with only unchecked checkboxes
+        self::assertIsArray(get_registered_settings()[$page->optionName]['sanitize_callback'](null));
+    }
+
+    #[Test]
     public function resolvesSlugFromAttribute(): void
     {
         $page = new ConcreteTestSettingsPage();

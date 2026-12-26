@@ -138,12 +138,19 @@ final class PhpRenderer implements TemplateRendererInterface
     {
         $render = static function (string $__file, array $__context, TemplateContext $view): string {
             extract($__context, EXTR_SKIP);
+            $__level = ob_get_level();
             ob_start();
 
             try {
                 include $__file;
+
+                if (ob_get_level() > $__level + 1) {
+                    throw new RenderingException(sprintf('The template "%s" starts a section without stopping it.', $__file));
+                }
             } catch (\Throwable $e) {
-                ob_end_clean();
+                while (ob_get_level() > $__level) {
+                    ob_end_clean();
+                }
 
                 throw $e;
             }
