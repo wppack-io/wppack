@@ -22,6 +22,7 @@ use WPPack\Component\EventDispatcher\EventDispatcher;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Kernel\AbstractPlugin;
 use WPPack\Component\Kernel\Attribute\TextDomain;
+use WPPack\Component\Option\OptionManager;
 use WPPack\Component\Rest\RestRegistry;
 use WPPack\Component\Routing\RouteRegistry;
 use WPPack\Component\Security\Authentication\AuthenticationManager;
@@ -39,7 +40,6 @@ use WPPack\Plugin\OAuthLoginPlugin\DependencyInjection\OAuthLoginPluginServicePr
 class OAuthLoginPlugin extends AbstractPlugin
 {
     private readonly OAuthLoginPluginServiceProvider $serviceProvider;
-    private ?RouteRegistry $router = null;
 
     public function __construct(string $pluginFile)
     {
@@ -107,7 +107,6 @@ class OAuthLoginPlugin extends AbstractPlugin
         // Register routes
         /** @var RouteRegistry $router */
         $router = $container->get(RouteRegistry::class);
-        $this->router = $router;
 
         // Per-provider routes
         foreach ($config->providers as $name => $providerConfig) {
@@ -135,11 +134,21 @@ class OAuthLoginPlugin extends AbstractPlugin
 
     public function onActivate(): void
     {
-        $this->router?->flush();
+        $this->invalidateRewriteRules();
     }
 
     public function onDeactivate(): void
     {
-        $this->router?->invalidate();
+        $this->invalidateRewriteRules();
+    }
+
+    /**
+     * WordPress builds the rules again on the next request. They cannot be
+     * built here: the plugin has no routes yet while it is activated, and
+     * still has them while it is deactivated.
+     */
+    private function invalidateRewriteRules(): void
+    {
+        (new OptionManager())->delete('rewrite_rules');
     }
 }

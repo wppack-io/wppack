@@ -64,57 +64,24 @@ final class OAuthLoginPluginTest extends TestCase
     }
 
     #[Test]
-    public function onActivateFlushesRewriteRules(): void
+    public function onActivateInvalidatesRewriteRules(): void
     {
-        $router = new RouteRegistry(optionManager: new OptionManager());
-
-        $plugin = new OAuthLoginPlugin(__FILE__);
-
-        $reflection = new \ReflectionProperty($plugin, 'router');
-        $reflection->setValue($plugin, $router);
-
-        $plugin->onActivate();
-
-        // After flush, rewrite_rules option should exist (non-false)
-        self::assertNotFalse(get_option('rewrite_rules'));
-    }
-
-    #[Test]
-    public function onDeactivateInvalidatesRewriteRules(): void
-    {
-        // Ensure rewrite_rules option exists first
+        // WordPress activates a plugin that has not booted
         update_option('rewrite_rules', ['dummy' => 'rule']);
 
-        $router = new RouteRegistry(optionManager: new OptionManager());
-
-        $plugin = new OAuthLoginPlugin(__FILE__);
-
-        $reflection = new \ReflectionProperty($plugin, 'router');
-        $reflection->setValue($plugin, $router);
-
-        $plugin->onDeactivate();
+        (new OAuthLoginPlugin(__FILE__))->onActivate();
 
         self::assertFalse(get_option('rewrite_rules'));
     }
 
     #[Test]
-    public function onActivateDoesNothingWhenRouterIsNull(): void
+    public function onDeactivateInvalidatesRewriteRules(): void
     {
-        $plugin = new OAuthLoginPlugin(__FILE__);
+        update_option('rewrite_rules', ['dummy' => 'rule']);
 
-        // Should not throw when router is null (boot() not called)
-        $this->expectNotToPerformAssertions();
-        $plugin->onActivate();
-    }
+        (new OAuthLoginPlugin(__FILE__))->onDeactivate();
 
-    #[Test]
-    public function onDeactivateDoesNothingWhenRouterIsNull(): void
-    {
-        $plugin = new OAuthLoginPlugin(__FILE__);
-
-        // Should not throw when router is null (boot() not called)
-        $this->expectNotToPerformAssertions();
-        $plugin->onDeactivate();
+        self::assertFalse(get_option('rewrite_rules'));
     }
 
     #[Test]
@@ -173,15 +140,16 @@ final class OAuthLoginPluginTest extends TestCase
         $symfonyContainer->set(AdminPageRegistry::class, $adminRegistry);
         $symfonyContainer->set(RestRegistry::class, $restRegistry);
         $symfonyContainer->set(OAuthLoginSettingsController::class, $settingsController);
+        $router = new RouteRegistry();
+        $symfonyContainer->set(RouteRegistry::class, $router);
 
         $container = new Container($symfonyContainer);
 
         $plugin = new OAuthLoginPlugin(__FILE__);
         $plugin->boot($container);
 
-        // No router set when providers is empty
-        $reflection = new \ReflectionProperty($plugin, 'router');
-        self::assertNull($reflection->getValue($plugin));
+        // Nothing to log in with: no routes
+        self::assertSame([], $router->all());
 
         remove_all_actions('admin_menu');
 
@@ -233,9 +201,8 @@ final class OAuthLoginPluginTest extends TestCase
         $plugin = new OAuthLoginPlugin(__FILE__);
         $plugin->boot($container);
 
-        // Router should be set (providers exist)
-        $reflection = new \ReflectionProperty($plugin, 'router');
-        self::assertNotNull($reflection->getValue($plugin));
+        // Providers exist: their logins are handled
+        self::assertNotFalse(has_filter('determine_current_user', [$authManager, 'handleStatelessAuthentication']));
 
         remove_all_actions('admin_menu');
 
@@ -295,8 +262,7 @@ final class OAuthLoginPluginTest extends TestCase
 
         // With ssoOnly=true and one provider, no entry point in container,
         // the foreach skips it → entryPoints empty → else branch → loginForm->register()
-        $reflection = new \ReflectionProperty($plugin, 'router');
-        self::assertNotNull($reflection->getValue($plugin));
+        self::assertNotFalse(has_filter('determine_current_user', [$authManager, 'handleStatelessAuthentication']));
 
         remove_all_actions('admin_menu');
 

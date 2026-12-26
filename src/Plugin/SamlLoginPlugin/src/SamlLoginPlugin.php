@@ -21,6 +21,7 @@ use WPPack\Component\EventDispatcher\DependencyInjection\RegisterEventListenersP
 use WPPack\Component\EventDispatcher\EventDispatcher;
 use WPPack\Component\Kernel\AbstractPlugin;
 use WPPack\Component\Kernel\Attribute\TextDomain;
+use WPPack\Component\Option\OptionManager;
 use WPPack\Component\Rest\RestRegistry;
 use WPPack\Component\Routing\RouteRegistry;
 use WPPack\Component\Security\Authentication\AuthenticationManager;
@@ -37,7 +38,6 @@ use WPPack\Plugin\SamlLoginPlugin\DependencyInjection\SamlLoginPluginServiceProv
 final class SamlLoginPlugin extends AbstractPlugin
 {
     private readonly SamlLoginPluginServiceProvider $serviceProvider;
-    private ?RouteRegistry $router = null;
 
     public function __construct(string $pluginFile)
     {
@@ -80,7 +80,6 @@ final class SamlLoginPlugin extends AbstractPlugin
 
             /** @var RouteRegistry $router */
             $router = $container->get(RouteRegistry::class);
-            $this->router = $router;
             $router->addRoute($config->metadataPath, $container->get(SamlMetadataController::class), name: 'saml_metadata', methods: ['GET']);
             $router->addRoute($config->acsPath, $container->get(SamlAcsController::class), name: 'saml_acs', methods: ['POST']);
             $router->addRoute($config->sloPath, $container->get(SamlSloController::class), name: 'saml_slo');
@@ -114,11 +113,21 @@ final class SamlLoginPlugin extends AbstractPlugin
 
     public function onActivate(): void
     {
-        $this->router?->flush();
+        $this->invalidateRewriteRules();
     }
 
     public function onDeactivate(): void
     {
-        $this->router?->invalidate();
+        $this->invalidateRewriteRules();
+    }
+
+    /**
+     * WordPress builds the rules again on the next request. They cannot be
+     * built here: the plugin has no routes yet while it is activated, and
+     * still has them while it is deactivated.
+     */
+    private function invalidateRewriteRules(): void
+    {
+        (new OptionManager())->delete('rewrite_rules');
     }
 }
