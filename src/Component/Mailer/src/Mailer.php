@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Mailer;
 
+use PHPMailer\PHPMailer\Exception as PhpMailerException;
 use WPPack\Component\Mailer\Exception\TransportException;
 use WPPack\Component\Mailer\Transport\Transport;
 use WPPack\Component\Mailer\Transport\TransportInterface;
@@ -122,8 +123,15 @@ final class Mailer
 
         // 6. Send
         try {
-            $this->phpMailer->send();
+            if (!$this->phpMailer->send()) {
+                throw new TransportException($this->phpMailer->ErrorInfo);
+            }
         } catch (\Throwable $e) {
+            // PhpMailer wraps the exception of the transport for wp_mail()
+            if ($e instanceof PhpMailerException && $e->getPrevious() instanceof TransportException) {
+                $e = $e->getPrevious();
+            }
+
             $errorData = [
                 'to' => array_map(static fn(Address $a): string => $a->toString(), $envelope->getRecipients()),
                 'subject' => $email->getSubject(),

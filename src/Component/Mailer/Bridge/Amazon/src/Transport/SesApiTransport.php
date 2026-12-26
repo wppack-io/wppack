@@ -129,7 +129,7 @@ final class SesApiTransport extends AbstractApiTransport
     {
         $body = [];
 
-        if ($phpMailer->ContentType === PhpMailer::CONTENT_TYPE_TEXT_HTML) {
+        if (self::isHtml($phpMailer)) {
             $body['Html'] = ['Data' => $phpMailer->Body, 'Charset' => $phpMailer->CharSet];
             if (!empty($phpMailer->AltBody)) {
                 $body['Text'] = ['Data' => $phpMailer->AltBody, 'Charset' => $phpMailer->CharSet];

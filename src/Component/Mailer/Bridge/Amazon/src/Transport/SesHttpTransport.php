@@ -33,12 +33,13 @@ final class SesHttpTransport extends AbstractTransport
 
     protected function doSend(PhpMailer $phpMailer): void
     {
-        $mime = $phpMailer->getSentMIMEMessage();
+        $mime = PhpMailer::normalizeBreaks($phpMailer->getSentMIMEMessage(), "\r\n");
 
         // The MIME message has no Bcc header, so SES must be told about
-        // every recipient. Names are taken from the MIME headers.
+        // every recipient. The From address given here replaces the one in the
+        // message, so it needs the name; a long one comes in several lines.
         $request = [
-            'FromEmailAddress' => $phpMailer->From,
+            'FromEmailAddress' => str_replace(["\r", "\n"], '', $phpMailer->addrFormat([$phpMailer->From, $phpMailer->FromName])),
             'Destination' => [
                 'ToAddresses' => self::emails($phpMailer->getToAddresses()),
                 'CcAddresses' => self::emails($phpMailer->getCcAddresses()),

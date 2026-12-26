@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Mailer\Tests;
 
+use PHPMailer\PHPMailer\Exception as PhpMailerException;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Mailer\Exception\TransportException;
@@ -144,7 +145,7 @@ final class PhpMailerTest extends TestCase
     }
 
     #[Test]
-    public function postSendSetsErrorAndRethrowsOnTransportException(): void
+    public function postSendSetsErrorAndThrowsWhatWpMailCatches(): void
     {
         $phpMailer = new PhpMailer(true);
 
@@ -164,8 +165,9 @@ final class PhpMailerTest extends TestCase
 
         try {
             $phpMailer->postSend();
-            self::fail('Expected TransportException was not thrown');
-        } catch (TransportException $e) {
+            self::fail('Expected exception was not thrown');
+        } catch (PhpMailerException $e) {
+            self::assertInstanceOf(TransportException::class, $e->getPrevious());
             self::assertSame('Transport failed', $e->getMessage());
             self::assertStringContainsString('Transport failed', $phpMailer->ErrorInfo);
         }

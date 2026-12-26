@@ -18,7 +18,10 @@ use AsyncAws\Ses\Result\SendEmailResponse;
 use AsyncAws\Ses\SesClient;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\Mailer\Address;
 use WPPack\Component\Mailer\Bridge\Amazon\Transport\SesApiTransport;
+use WPPack\Component\Mailer\Email;
+use WPPack\Component\Mailer\Mailer;
 use WPPack\Component\Mailer\PhpMailer;
 
 final class SesApiTransportTest extends TestCase
@@ -281,5 +284,31 @@ final class SesApiTransportTest extends TestCase
         $phpMailer->CharSet = 'UTF-8';
 
         return $phpMailer;
+    }
+
+    #[Test]
+    public function mailerSendsHtmlAndTextAsSuch(): void
+    {
+        $capturedRequest = null;
+        $sesClient = $this->createMock(SesClient::class);
+        $sesClient->method('sendEmail')
+            ->willReturnCallback(function (SendEmailRequest $request) use (&$capturedRequest) {
+                $capturedRequest = $request;
+                $response = $this->createMock(SendEmailResponse::class);
+                $response->method('getMessageId')->willReturn('id');
+
+                return $response;
+            });
+
+        (new Mailer(new SesApiTransport($sesClient)))->send((new Email())
+            ->from(new Address('from@example.com', '差出人'))
+            ->to('user@example.com')
+            ->subject('Test')
+            ->html('<b>HTML</b>')
+            ->text('Text'));
+
+        $body = $capturedRequest?->getContent()?->getSimple()?->getBody();
+        self::assertSame('<b>HTML</b>', $body?->getHtml()?->getData());
+        self::assertSame('Text', $body->getText()?->getData());
     }
 }

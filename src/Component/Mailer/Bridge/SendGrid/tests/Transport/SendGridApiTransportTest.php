@@ -15,8 +15,11 @@ namespace WPPack\Component\Mailer\Bridge\SendGrid\Tests\Transport;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\Mailer\Address;
 use WPPack\Component\Mailer\Bridge\SendGrid\Transport\SendGridApiTransport;
+use WPPack\Component\Mailer\Email;
 use WPPack\Component\Mailer\Exception\TransportException;
+use WPPack\Component\Mailer\Mailer;
 use WPPack\Component\Mailer\PhpMailer;
 
 final class SendGridApiTransportTest extends TestCase
@@ -299,5 +302,30 @@ final class SendGridApiTransportTest extends TestCase
         $phpMailer->CharSet = 'UTF-8';
 
         return $phpMailer;
+    }
+
+    #[Test]
+    public function mailerSendsHtmlAndTextAsSuch(): void
+    {
+        $this->mockResponse = [
+            'headers' => ['x-message-id' => 'id'],
+            'body' => '{"id":"id"}',
+            'response' => ['code' => 202, 'message' => 'Accepted'],
+            'cookies' => [],
+            'filename' => null,
+        ];
+
+        (new Mailer(new SendGridApiTransport('key')))->send((new Email())
+            ->from(new Address('from@example.com', '差出人'))
+            ->to('user@example.com')
+            ->subject('Test')
+            ->html('<b>HTML</b>')
+            ->text('Text'));
+
+        $payload = json_decode((string) $this->capturedBody, true);
+        self::assertSame([
+            ['type' => 'text/plain', 'value' => 'Text'],
+            ['type' => 'text/html', 'value' => '<b>HTML</b>'],
+        ], $payload['content']);
     }
 }

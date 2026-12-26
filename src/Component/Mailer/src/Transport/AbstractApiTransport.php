@@ -36,6 +36,15 @@ abstract class AbstractApiTransport extends AbstractTransport
     }
 
     /**
+     * With AltBody, PHPMailer has changed the content type of the message to
+     * multipart/alternative by the time it is sent.
+     */
+    protected static function isHtml(PhpMailer $phpMailer): bool
+    {
+        return $phpMailer->ContentType === PhpMailer::CONTENT_TYPE_TEXT_HTML || $phpMailer->alternativeExists();
+    }
+
+    /**
      * Format a PHPMailer address array to "Name <email>" string.
      *
      * @param array{0: string, 1: string} $addr

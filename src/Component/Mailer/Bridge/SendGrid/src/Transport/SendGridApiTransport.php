@@ -134,7 +134,7 @@ final class SendGridApiTransport extends AbstractApiTransport
     {
         $content = [];
 
-        if ($phpMailer->ContentType === PhpMailer::CONTENT_TYPE_TEXT_HTML) {
+        if (self::isHtml($phpMailer)) {
             if (!empty($phpMailer->AltBody)) {
                 $content[] = ['type' => 'text/plain', 'value' => $phpMailer->AltBody];
             }

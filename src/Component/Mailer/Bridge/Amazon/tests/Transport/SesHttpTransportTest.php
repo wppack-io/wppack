@@ -18,7 +18,10 @@ use AsyncAws\Ses\Result\SendEmailResponse;
 use AsyncAws\Ses\SesClient;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\Mailer\Address;
 use WPPack\Component\Mailer\Bridge\Amazon\Transport\SesHttpTransport;
+use WPPack\Component\Mailer\Email;
+use WPPack\Component\Mailer\Mailer;
 use WPPack\Component\Mailer\PhpMailer;
 
 final class SesHttpTransportTest extends TestCase
@@ -168,11 +171,43 @@ final class SesHttpTransportTest extends TestCase
         $phpMailer->send();
 
         self::assertInstanceOf(SendEmailRequest::class, $capturedRequest);
-        self::assertSame('from@example.com', $capturedRequest->getFromEmailAddress());
+        self::assertSame('From <from@example.com>', $capturedRequest->getFromEmailAddress());
         self::assertSame(['to@example.com'], $capturedRequest->getDestination()?->getToAddresses());
         self::assertSame(['cc@example.com'], $capturedRequest->getDestination()->getCcAddresses());
         self::assertSame(['bcc@example.com'], $capturedRequest->getDestination()->getBccAddresses());
         // Nobody else may see who was in Bcc.
         self::assertStringNotContainsString('bcc@example.com', (string) $capturedRequest->getContent()?->getRaw()?->getData());
+    }
+
+    /**
+     * SES replaces the From address of the message with the one in the request.
+     */
+    #[Test]
+    public function mailerSendsTheNameOfTheSender(): void
+    {
+        $capturedRequest = null;
+        $sesClient = $this->createMock(SesClient::class);
+        $sesClient->method('sendEmail')
+            ->willReturnCallback(function (SendEmailRequest $request) use (&$capturedRequest) {
+                $capturedRequest = $request;
+                $response = $this->createMock(SendEmailResponse::class);
+                $response->method('getMessageId')->willReturn('id');
+
+                return $response;
+            });
+
+        (new Mailer(new SesHttpTransport($sesClient)))->send((new Email())
+            ->from(new Address('from@example.com', '差出人'))
+            ->to('user@example.com')
+            ->subject('Test')
+            ->html('<b>HTML</b>')
+            ->text('Text'));
+
+        self::assertNotNull($capturedRequest);
+        self::assertSame('=?utf-8?B?' . base64_encode('差出人') . '?= <from@example.com>', $capturedRequest->getFromEmailAddress());
+
+        $mime = (string) $capturedRequest->getContent()->getRaw()?->getData();
+        self::assertStringContainsString('From: =?utf-8?B?' . base64_encode('差出人') . "?= <from@example.com>\r\n", $mime);
+        self::assertDoesNotMatchRegularExpression('/(?<!\r)\n/', $mime);
     }
 }

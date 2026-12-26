@@ -18,6 +18,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Mailer\Email;
 use WPPack\Component\Mailer\Exception\InvalidArgumentException;
+use WPPack\Component\Mailer\Exception\TransportException;
 use WPPack\Component\Mailer\Mailer;
 use WPPack\Component\Mailer\PhpMailer;
 use WPPack\Component\Mailer\TemplatedEmail;
@@ -151,6 +152,59 @@ final class MailerTest extends TestCase
             self::assertStringContainsString("Subject: {$subject}\r\n", $phpMailer->sentHeaders[$i]);
             self::assertStringNotContainsString('hidden@example.com', $phpMailer->sentHeaders[$i]);
         }
+    }
+
+    #[Test]
+    public function wpMailReturnsFalseWhenTheTransportFails(): void
+    {
+        global $phpmailer;
+        $originalMailer = $phpmailer;
+
+        $transport = new class extends AbstractTransport {
+            public function getName(): string
+            {
+                return 'failing';
+            }
+
+            protected function doSend(PhpMailer $phpMailer): void
+            {
+                throw new \RuntimeException('Connection refused');
+            }
+        };
+
+        $errors = [];
+        $listener = static function (\WP_Error $error) use (&$errors): void {
+            $errors[] = $error->get_error_message();
+        };
+        add_action('wp_mail_failed', $listener);
+
+        try {
+            (new Mailer($transport))->boot();
+            self::assertFalse(wp_mail('user@example.com', 'Test', 'Hello'));
+        } finally {
+            remove_action('wp_mail_failed', $listener);
+            $phpmailer = $originalMailer;
+        }
+
+        self::assertSame(['Connection refused'], $errors);
+    }
+
+    #[Test]
+    public function sendThrowsWhenPhpMailerReportsFailureWithoutException(): void
+    {
+        $mailer = new Mailer(new NullTransport(), new class (false) extends PhpMailer {
+            public function postSend(): bool
+            {
+                $this->setError('Not sent');
+
+                return false;
+            }
+        });
+
+        $this->expectException(TransportException::class);
+        $this->expectExceptionMessage('Not sent');
+
+        $mailer->send((new Email())->from('a@example.com')->to('b@example.com')->subject('Test')->text('Hello'));
     }
 
     #[Test]

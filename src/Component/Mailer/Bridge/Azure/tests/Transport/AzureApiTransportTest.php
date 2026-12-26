@@ -15,8 +15,11 @@ namespace WPPack\Component\Mailer\Bridge\Azure\Tests\Transport;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\Mailer\Address;
 use WPPack\Component\Mailer\Bridge\Azure\Transport\AzureApiTransport;
+use WPPack\Component\Mailer\Email;
 use WPPack\Component\Mailer\Exception\TransportException;
+use WPPack\Component\Mailer\Mailer;
 use WPPack\Component\Mailer\PhpMailer;
 
 final class AzureApiTransportTest extends TestCase
@@ -333,5 +336,28 @@ final class AzureApiTransportTest extends TestCase
         $phpMailer->CharSet = 'UTF-8';
 
         return $phpMailer;
+    }
+
+    #[Test]
+    public function mailerSendsHtmlAndTextAsSuch(): void
+    {
+        $this->mockResponse = [
+            'headers' => ['content-type' => 'application/json'],
+            'body' => '{"id":"id"}',
+            'response' => ['code' => 202, 'message' => 'Accepted'],
+            'cookies' => [],
+            'filename' => null,
+        ];
+
+        (new Mailer(new AzureApiTransport('test', base64_encode('test-key'))))->send((new Email())
+            ->from(new Address('from@example.com', '差出人'))
+            ->to('user@example.com')
+            ->subject('Test')
+            ->html('<b>HTML</b>')
+            ->text('Text'));
+
+        $payload = json_decode((string) $this->capturedBody, true);
+        self::assertSame('<b>HTML</b>', $payload['content']['html'] ?? null);
+        self::assertSame('Text', $payload['content']['plainText']);
     }
 }

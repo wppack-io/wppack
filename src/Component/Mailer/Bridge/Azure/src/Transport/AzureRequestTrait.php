@@ -57,7 +57,7 @@ trait AzureRequestTrait
     {
         $content = ['subject' => $phpMailer->Subject];
 
-        if ($phpMailer->ContentType === PhpMailer::CONTENT_TYPE_TEXT_HTML) {
+        if (self::isHtml($phpMailer)) {
             $content['html'] = $phpMailer->Body;
             if (!empty($phpMailer->AltBody)) {
                 $content['plainText'] = $phpMailer->AltBody;

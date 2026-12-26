@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace WPPack\Component\Mailer;
 
+use PHPMailer\PHPMailer\Exception as PhpMailerException;
 use WPPack\Component\Mailer\Transport\TransportInterface;
 
 // WordPress loads its PHPMailer only in wp_mail(), and SMTP only when it
@@ -63,7 +64,8 @@ class PhpMailer extends \WP_PHPMailer
                 $this->setError($e->getMessage());
                 $this->edebug($e->getMessage());
 
-                throw $e;
+                // The only exception that wp_mail() catches
+                throw $e instanceof PhpMailerException ? $e : new PhpMailerException($e->getMessage(), $e->getCode(), $e);
             }
 
             return true;
