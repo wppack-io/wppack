@@ -83,6 +83,7 @@ All parameters are optional.
 | `all()` | `array<string, RouteEntry>` | All routes |
 | `flush()` | `void` | Regenerate the rewrite rules with `flush_rewrite_rules()` |
 | `invalidate()` | `void` | Delete the stored rewrite rules. WordPress regenerates them when they are next needed. `LogicException` without `optionManager` |
+| `RouteRegistry::invalidateNetwork()` | `void` | Static method that deletes the stored rewrite rules of every site of the network (of the site on a single site) |
 
 ## AbstractController
 

@@ -21,7 +21,6 @@ use WPPack\Component\EventDispatcher\DependencyInjection\RegisterEventListenersP
 use WPPack\Component\EventDispatcher\EventDispatcher;
 use WPPack\Component\Kernel\AbstractPlugin;
 use WPPack\Component\Kernel\Attribute\TextDomain;
-use WPPack\Component\Option\OptionManager;
 use WPPack\Component\Rest\RestRegistry;
 use WPPack\Component\Routing\RouteRegistry;
 use WPPack\Component\Security\Authentication\AuthenticationManager;
@@ -113,21 +112,11 @@ final class SamlLoginPlugin extends AbstractPlugin
 
     public function onActivate(): void
     {
-        $this->invalidateRewriteRules();
+        RouteRegistry::invalidateNetwork();
     }
 
     public function onDeactivate(): void
     {
-        $this->invalidateRewriteRules();
-    }
-
-    /**
-     * WordPress builds the rules again on the next request. They cannot be
-     * built here: the plugin has no routes yet while it is activated, and
-     * still has them while it is deactivated.
-     */
-    private function invalidateRewriteRules(): void
-    {
-        (new OptionManager())->delete('rewrite_rules');
+        RouteRegistry::invalidateNetwork();
     }
 }

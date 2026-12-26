@@ -83,6 +83,7 @@ name: 'product_list'
 | `all()` | `array<string, RouteEntry>` | すべてのルート |
 | `flush()` | `void` | `flush_rewrite_rules()` でリライトルールを再生成 |
 | `invalidate()` | `void` | 保存されたリライトルールを削除。次に必要になったときに WordPress が再生成する。`optionManager` がない場合は `LogicException` |
+| `RouteRegistry::invalidateNetwork()` | `void` | ネットワークのすべてのサイト（シングルサイトではそのサイト）の、保存されたリライトルールを削除する静的メソッド |
 
 ## AbstractController
 

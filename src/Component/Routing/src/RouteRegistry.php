@@ -128,6 +128,27 @@ final class RouteRegistry
         $this->optionManager->delete('rewrite_rules');
     }
 
+    /**
+     * Makes WordPress build the rules of every site of the network again on
+     * its next request, for routes that all sites share. It needs no routes,
+     * so a plugin can call it while it is activated or deactivated.
+     */
+    public static function invalidateNetwork(): void
+    {
+        if (!is_multisite()) {
+            delete_option('rewrite_rules');
+
+            return;
+        }
+
+        /** @var list<int> $blogIds */
+        $blogIds = get_sites(['fields' => 'ids', 'number' => 0, 'network_id' => get_current_network_id()]);
+
+        foreach ($blogIds as $blogId) {
+            delete_blog_option($blogId, 'rewrite_rules');
+        }
+    }
+
     private function setupController(object $controller): void
     {
         if ($controller instanceof AbstractController) {

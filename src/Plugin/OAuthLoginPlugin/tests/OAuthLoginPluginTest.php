@@ -85,6 +85,35 @@ final class OAuthLoginPluginTest extends TestCase
     }
 
     #[Test]
+    public function theRewriteRulesOfTheOtherSitesAreInvalidatedToo(): void
+    {
+        if (!is_multisite()) {
+            self::markTestSkipped('Only a network has other sites.');
+        }
+
+        // A login of the main site is handed over to a route of this one
+        $blogId = (int) wpmu_create_blog('sub-' . uniqid() . '.example.com', '/', 'Sub', 1);
+
+        try {
+            foreach (['onActivate', 'onDeactivate'] as $method) {
+                update_blog_option($blogId, 'rewrite_rules', ['dummy' => 'rule']);
+                (new OAuthLoginPlugin(__FILE__))->{$method}();
+                self::assertFalse(get_blog_option($blogId, 'rewrite_rules'), $method);
+            }
+
+            update_blog_option($blogId, 'rewrite_rules', ['dummy' => 'rule']);
+            $request = new \WP_REST_Request('POST');
+            $request->set_header('Content-Type', 'application/json');
+            $request->set_body('{}');
+            (new OAuthLoginSettingsController(new OAuthLoginConfiguration(providers: []), new Sanitizer()))->saveSettings($request);
+            self::assertFalse(get_blog_option($blogId, 'rewrite_rules'), 'saveSettings');
+        } finally {
+            wp_delete_site($blogId);
+            delete_site_option('wppack_oauth_login');
+        }
+    }
+
+    #[Test]
     public function bootRegistersAdminPageAndRestEndpoint(): void
     {
         set_current_screen('dashboard');

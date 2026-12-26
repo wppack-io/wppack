@@ -15,13 +15,13 @@ namespace WPPack\Plugin\OAuthLoginPlugin\Admin;
 
 use WPPack\Component\Env\Env;
 use WPPack\Component\HttpFoundation\JsonResponse;
-use WPPack\Component\Option\OptionManager;
 use WPPack\Component\Option\SiteOptionManager;
 use WPPack\Component\Rest\AbstractRestController;
 use WPPack\Component\Rest\Attribute\Permission;
 use WPPack\Component\Rest\Attribute\RestRoute;
 use WPPack\Component\Rest\HttpMethod;
 use WPPack\Component\Role\Attribute\IsGranted;
+use WPPack\Component\Routing\RouteRegistry;
 use WPPack\Component\Sanitizer\Sanitizer;
 use WPPack\Component\Security\Bridge\OAuth\Assets\ProviderIcons;
 use WPPack\Component\Security\Bridge\OAuth\Provider\ProviderRegistry;
@@ -43,7 +43,6 @@ final class OAuthLoginSettingsController extends AbstractRestController
         private OAuthLoginConfiguration $configuration,
         private readonly Sanitizer $sanitizer,
         private readonly BlogContextInterface $blogContext = new BlogContext(),
-        private readonly OptionManager $optionManager = new OptionManager(),
         private readonly SiteOptionManager $siteOptions = new SiteOptionManager(),
     ) {}
 
@@ -71,7 +70,7 @@ final class OAuthLoginSettingsController extends AbstractRestController
         $this->persistOptions($params);
 
         // Flush rewrite rules so route changes take effect
-        $this->optionManager->delete('rewrite_rules');
+        RouteRegistry::invalidateNetwork();
 
         // Reload configuration so buildResponse() reflects the persisted options
         $this->configuration = OAuthLoginConfiguration::fromEnvironmentOrOptions();
