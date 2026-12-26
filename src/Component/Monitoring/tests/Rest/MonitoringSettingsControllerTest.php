@@ -99,6 +99,30 @@ final class MonitoringSettingsControllerTest extends TestCase
     // ── listProviders ────────────────────────────────────────────────
 
     #[Test]
+    public function addProviderDoesNotReplaceALockedOne(): void
+    {
+        $response = $this->controller([$this->provider('p1', locked: true)])->addProvider($this->request([
+            'id' => 'p1',
+            'label' => 'Mine',
+            'bridge' => 'cloudwatch',
+        ]));
+
+        self::assertSame(403, $response->statusCode);
+        self::assertFalse($this->options->get(self::OPTION));
+    }
+
+    #[Test]
+    public function addMetricWithoutAnIdIsRefused(): void
+    {
+        $response = $this->controller([$this->provider('p1')])->addMetric($this->request([
+            'providerId' => 'p1',
+            'metric' => ['label' => 'CPU', 'namespace' => 'AWS/RDS', 'metricName' => 'CPUUtilization'],
+        ]));
+
+        self::assertSame(400, $response->statusCode);
+    }
+
+    #[Test]
     public function listProvidersMasksSensitiveFields(): void
     {
         $response = $this->controller([$this->provider('p1')])->listProviders();

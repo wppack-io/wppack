@@ -406,7 +406,10 @@ final class CloudWatchMetricProvider implements MetricProviderInterface
             $config['accessKeySecret'] = $settings->secretAccessKey;
         }
 
-        $key = $config['region'] . ':' . ($settings->accessKeyId !== '' ? $settings->accessKeyId : 'iam');
+        // The secret too: a corrected one must not get the client of the old one
+        $key = $config['region'] . ':' . (isset($config['accessKeyId'])
+            ? hash('sha256', $config['accessKeyId'] . "\0" . $config['accessKeySecret'])
+            : 'iam');
 
         return $this->clients[$key] ??= new CloudWatchClient($config);
     }

@@ -72,6 +72,10 @@ final class MonitoringSettingsController extends AbstractRestController
             return $this->json(['error' => $error], 400);
         }
 
+        if ($this->isLockedProvider((string) $data['id'])) {
+            return $this->json(['error' => 'This provider is locked and cannot be modified.'], 403);
+        }
+
         $this->store->saveProvider($data);
 
         return $this->created(['success' => true]);
@@ -230,6 +234,10 @@ final class MonitoringSettingsController extends AbstractRestController
      */
     private function validateMetricData(array $data): ?string
     {
+        if (!$this->isValidId((string) ($data['id'] ?? ''))) {
+            return 'Metric id is required and must be alphanumeric.';
+        }
+
         $label = (string) ($data['label'] ?? '');
         $namespace = (string) ($data['namespace'] ?? '');
         $metricName = (string) ($data['metricName'] ?? '');
