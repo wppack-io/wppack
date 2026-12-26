@@ -8,7 +8,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-12-26T19:52:54.128Z\n"
+"POT-Creation-Date: 2026-12-26T20:00:50.529Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -43,7 +43,11 @@ msgstr ""
 msgid "Suppression List"
 msgstr ""
 
-#: routes/settings/SuppressionList.jsx:106
+#: routes/settings/SuppressionList.jsx:103
+msgid "No addresses found."
+msgstr ""
+
+#: routes/settings/SuppressionList.jsx:107
 msgid "Addresses that bounced or complained are listed here. To stop sending to them, enable the account-level suppression list of Amazon SES."
 msgstr ""
 

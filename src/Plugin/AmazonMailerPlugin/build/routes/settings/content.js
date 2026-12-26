@@ -53381,7 +53381,8 @@ function SuppressionList({ settings }) {
 		actions,
 		getItemId: ({ email }) => email,
 		paginationInfo,
-		defaultLayouts: { table: {} }
+		defaultLayouts: { table: {} },
+		empty: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: (0, import_i18n.__)("No addresses found.", "wppack-mailer") })
 	}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text$1, {
 		className: "wppack-settings__empty",
 		children: (0, import_i18n.__)("Addresses that bounced or complained are listed here. To stop sending to them, enable the account-level suppression list of Amazon SES.", "wppack-mailer")

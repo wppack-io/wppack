@@ -100,6 +100,7 @@ export function SuppressionList( { settings } ) {
 						getItemId={ ( { email } ) => email }
 						paginationInfo={ paginationInfo }
 						defaultLayouts={ { table: {} } }
+						empty={ <p>{ __( 'No addresses found.', 'wppack-mailer' ) }</p> }
 					/>
 				) : (
 					<Text className="wppack-settings__empty">
