@@ -88,13 +88,30 @@ final class LoggerDataCollector extends AbstractDataCollector
      */
     public function captureDeprecation(string $function, string $replacement, string $version): void
     {
-        $message = sprintf(
+        $this->logDeprecation(sprintf(
             '%s is deprecated since version %s. Use %s instead.',
             $function,
             $version,
             $replacement ?: 'an alternative',
-        );
+        ), $function, $replacement, $version);
+    }
 
+    /**
+     * The hook passes a message where the one of functions passes the
+     * replacement.
+     */
+    public function captureDeprecatedArgument(string $function, string $message, string $version): void
+    {
+        $this->logDeprecation(rtrim(sprintf(
+            '%s was called with an argument that is deprecated since version %s. %s',
+            $function,
+            $version,
+            $message,
+        )), $function, '', $version);
+    }
+
+    private function logDeprecation(string $message, string $function, string $replacement, string $version): void
+    {
         $trace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 5);
         $file = '';
         $line = 0;
@@ -300,7 +317,7 @@ final class LoggerDataCollector extends AbstractDataCollector
     private function registerHooks(): void
     {
         add_action('deprecated_function_run', [$this, 'captureDeprecation'], 10, 3);
-        add_action('deprecated_argument_run', [$this, 'captureDeprecation'], 10, 3);
+        add_action('deprecated_argument_run', [$this, 'captureDeprecatedArgument'], 10, 3);
         add_action('deprecated_hook_run', [$this, 'captureDeprecatedHook'], 10, 4);
         add_action('doing_it_wrong_run', [$this, 'captureDoingItWrong'], 10, 3);
     }

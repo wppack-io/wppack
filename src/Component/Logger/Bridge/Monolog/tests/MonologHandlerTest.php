@@ -83,6 +83,7 @@ final class MonologHandlerTest extends TestCase
             '_line' => 42,
             '_type' => 'deprecation',
             '_error_type' => 'E_DEPRECATED',
+            '_source' => 'error_log',
             'user_id' => 123,
         ]);
 
@@ -93,6 +94,7 @@ final class MonologHandlerTest extends TestCase
         self::assertArrayNotHasKey('_line', $context);
         self::assertArrayNotHasKey('_type', $context);
         self::assertArrayNotHasKey('_error_type', $context);
+        self::assertArrayNotHasKey('_source', $context);
     }
 
     #[Test]

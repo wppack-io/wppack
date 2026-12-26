@@ -303,9 +303,9 @@ final class EventDataCollector extends AbstractDataCollector
         }
 
         // Check theme directory
-        $themeDir = ABSPATH . 'wp-content/themes';
+        $themeDir = WP_CONTENT_DIR . '/themes/';
         if (str_starts_with($fileName, $themeDir)) {
-            $relative = substr($fileName, strlen($themeDir) + 1);
+            $relative = substr($fileName, strlen($themeDir));
             $parts = explode('/', $relative, 2);
             $slug = $parts[0];
 

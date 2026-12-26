@@ -124,7 +124,9 @@ final class MailDataCollector extends AbstractDataCollector
 
         foreach ($this->emails as $email) {
             $masked = $email;
-            $masked['to'] = $this->maskRecipients($email['to']);
+            foreach (['to', 'cc', 'bcc', 'reply_to', 'headers'] as $field) {
+                $masked[$field] = $this->maskEmails($email[$field]);
+            }
             $masked['message'] = mb_substr($email['message'], 0, 2000);
 
             $emails[] = $masked;
@@ -270,26 +272,11 @@ final class MailDataCollector extends AbstractDataCollector
     /**
      * Mask email addresses to protect privacy: t***@example.com format.
      *
-     * @param string|list<string> $recipients
+     * @param string|list<string> $value
      * @return string|list<string>
      */
-    private function maskRecipients(string|array $recipients): string|array
+    private function maskEmails(string|array $value): string|array
     {
-        if (is_array($recipients)) {
-            return array_map($this->maskEmail(...), $recipients);
-        }
-
-        return $this->maskEmail($recipients);
-    }
-
-    private function maskEmail(string $email): string
-    {
-        $atPos = strpos($email, '@');
-
-        if ($atPos === false || $atPos === 0) {
-            return $email;
-        }
-
-        return $email[0] . '***' . substr($email, $atPos);
+        return preg_replace('/([^\s<>,;:"@])[^\s<>,;:"@]*@/', '$1***@', $value) ?? '';
     }
 }

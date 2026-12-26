@@ -197,7 +197,7 @@ final class ThemeDataCollector extends AbstractDataCollector
      */
     private function buildThemeHookAttribution(array $wpFilter): array
     {
-        $themeDir = ABSPATH . 'wp-content/themes';
+        $themeDir = WP_CONTENT_DIR . '/themes/';
 
         $hooks = [];
 

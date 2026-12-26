@@ -27,6 +27,21 @@ final class MailDataCollectorTest extends TestCase
     }
 
     #[Test]
+    public function everyRecipientIsMasked(): void
+    {
+        $this->collector->captureMailAttempt([
+            'to' => 'Alice <alice@example.com>, bob@example.org',
+            'subject' => 'Test',
+            'message' => 'Body',
+            'headers' => '',
+            'attachments' => [],
+        ]);
+        $this->collector->collect();
+
+        self::assertSame('Alice <a***@example.com>, b***@example.org', $this->collector->getData()['emails'][0]['to']);
+    }
+
+    #[Test]
     public function getNameReturnsMail(): void
     {
         self::assertSame('mail', $this->collector->getName());
@@ -253,9 +268,10 @@ final class MailDataCollectorTest extends TestCase
 
         $email = $data['emails'][0];
         self::assertSame('sender@example.com', $email['from']);
-        self::assertSame(['cc1@example.com'], $email['cc']);
-        self::assertSame(['bcc1@example.com'], $email['bcc']);
-        self::assertSame('reply@example.com', $email['reply_to']);
+        self::assertSame(['c***@example.com'], $email['cc']);
+        self::assertSame(['b***@example.com'], $email['bcc']);
+        self::assertStringNotContainsString('bcc1', $email['headers']);
+        self::assertSame('r***@example.com', $email['reply_to']);
         self::assertSame('text/html', $email['content_type']);
         self::assertSame('UTF-8', $email['charset']);
     }
@@ -277,7 +293,7 @@ final class MailDataCollectorTest extends TestCase
 
         $email = $data['emails'][0];
         self::assertSame('sender@example.com', $email['from']);
-        self::assertSame(['cc1@example.com'], $email['cc']);
+        self::assertSame(['c***@example.com'], $email['cc']);
     }
 
     #[Test]

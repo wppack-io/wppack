@@ -558,7 +558,7 @@ final class EventDataCollectorTest extends TestCase
         $collector = new EventDataCollector();
         $method = new \ReflectionMethod($collector, 'attributeFileToComponent');
 
-        $themeDir = ABSPATH . 'wp-content/themes';
+        $themeDir = WP_CONTENT_DIR . '/themes';
         $fakePath = $themeDir . '/twentytwentyfour/functions.php';
 
         $result = $method->invoke($collector, $fakePath, 'theme_func');

@@ -36,9 +36,9 @@ final class WordPressChannelResolver implements ChannelResolverInterface
         }
 
         // Check theme directory
-        $themeDir = \ABSPATH . 'wp-content/themes';
+        $themeDir = \WP_CONTENT_DIR . '/themes/';
         if (str_starts_with($filePath, $themeDir)) {
-            $relative = substr($filePath, strlen($themeDir) + 1);
+            $relative = substr($filePath, strlen($themeDir));
             $parts = explode('/', $relative, 2);
 
             return 'theme:' . $parts[0];

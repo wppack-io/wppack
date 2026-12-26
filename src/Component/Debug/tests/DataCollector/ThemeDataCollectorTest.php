@@ -375,7 +375,7 @@ final class ThemeDataCollectorTest extends TestCase
 
         // Register a hook from the theme directory to ensure buildThemeHookAttribution
         // finds at least one theme hook. We create a temp file inside the themes dir.
-        $themeDir = ABSPATH . 'wp-content/themes';
+        $themeDir = WP_CONTENT_DIR . '/themes';
         $currentTheme = get_stylesheet();
         $themeSubDir = $themeDir . '/' . $currentTheme;
         $fakeFile = $themeSubDir . '/test-coverage-func.php';
@@ -444,7 +444,7 @@ final class ThemeDataCollectorTest extends TestCase
     #[Test]
     public function buildThemeHookAttributionDetectsThemeCallbacks(): void
     {
-        $themeDir = ABSPATH . 'wp-content/themes';
+        $themeDir = WP_CONTENT_DIR . '/themes';
         $testThemeDir = $themeDir . '/test-coverage-theme';
         $testFile = $testThemeDir . '/functions.php';
         $funcName = 'test_theme_attr_func_' . md5(uniqid());
@@ -547,7 +547,7 @@ final class ThemeDataCollectorTest extends TestCase
     #[Test]
     public function buildThemeHookAttributionSortsByListenerCount(): void
     {
-        $themeDir = ABSPATH . 'wp-content/themes';
+        $themeDir = WP_CONTENT_DIR . '/themes';
         $testThemeDir = $themeDir . '/sort-test-theme';
         $testFile = $testThemeDir . '/functions.php';
         $funcName1 = 'test_sort_attr_func1_' . md5(uniqid());

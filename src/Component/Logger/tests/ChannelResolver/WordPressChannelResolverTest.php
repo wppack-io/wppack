@@ -60,7 +60,7 @@ final class WordPressChannelResolverTest extends TestCase
     #[Test]
     public function resolvesThemeDirectory(): void
     {
-        $path = ABSPATH . 'wp-content/themes/twentytwentyfour/functions.php';
+        $path = WP_CONTENT_DIR . '/themes/twentytwentyfour/functions.php';
 
         self::assertSame('theme:twentytwentyfour', $this->resolver->resolve($path));
     }

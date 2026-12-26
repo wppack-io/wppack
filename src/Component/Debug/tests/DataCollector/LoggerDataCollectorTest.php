@@ -39,6 +39,18 @@ final class LoggerDataCollectorTest extends TestCase
     }
 
     #[Test]
+    public function captureDeprecatedArgumentShowsTheMessageOfWordPress(): void
+    {
+        do_action('deprecated_argument_run', 'get_terms', 'Pass an array instead.', '4.5.0');
+
+        $this->collector->collect();
+        $log = $this->collector->getData()['logs'][0];
+
+        self::assertSame('get_terms was called with an argument that is deprecated since version 4.5.0. Pass an array instead.', $log['message']);
+        self::assertSame('', $log['context']['replacement']);
+    }
+
+    #[Test]
     public function getNameReturnsLogger(): void
     {
         self::assertSame('logger', $this->collector->getName());

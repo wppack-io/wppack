@@ -20,6 +20,7 @@ final class MonologHandler implements HandlerInterface
 {
     private const INTERNAL_CONTEXT_KEYS = [
         '_channel' => true,
+        '_source' => true,
         '_file' => true,
         '_line' => true,
         '_type' => true,

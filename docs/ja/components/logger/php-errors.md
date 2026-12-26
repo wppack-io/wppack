@@ -85,7 +85,7 @@ PHP エラーは、次のレベルで記録されます。
 |------|---------|
 | `WP_PLUGIN_DIR/akismet/...` | `plugin:akismet` |
 | `WPMU_PLUGIN_DIR/foo/...` | `plugin:foo` |
-| `ABSPATH/wp-content/themes/twentytwentyfour/...` | `theme:twentytwentyfour` |
+| `WP_CONTENT_DIR/themes/twentytwentyfour/...` | `theme:twentytwentyfour` |
 | `ABSPATH/wp-includes/...`、`ABSPATH/wp-admin/...` | `wordpress` |
 | その他 | `php` |
 
