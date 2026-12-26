@@ -63,7 +63,7 @@ final class ExpressionParser
         }
 
         // Extract prefix.key[:hint]
-        if (!preg_match('/^([a-z]+)\.([a-zA-Z0-9_]+)(?::([a-zA-Z0-9_]+))?\s+(.+)$/s', $expression, $matches)) {
+        if (!preg_match('/^([a-z]+)\.([a-zA-Z0-9_-]+)(?::([a-zA-Z0-9_]+))?\s+(.+)$/s', $expression, $matches)) {
             throw new \InvalidArgumentException(sprintf('Invalid expression syntax: "%s".', $expression));
         }
 

@@ -71,6 +71,11 @@ final class OrderByGroup
         // Multiple clauses — use array format
         $orderby = [];
 
+        // Beside the conditions of an OR, the EXISTS clauses would match more
+        if (strtoupper((string) ($metaQuery['relation'] ?? '')) === 'OR') {
+            $metaQuery = ['relation' => 'AND', $metaQuery];
+        }
+
         foreach ($this->clauses as $clause) {
             if ($clause->prefix === 'meta') {
                 $clauseName = '__wppack_ob_' . $clause->field;

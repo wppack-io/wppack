@@ -15,11 +15,45 @@ namespace WPPack\Component\Query\Tests\Condition;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WPPack\Component\Query\Builder\PostQueryBuilder;
 use WPPack\Component\Query\Condition\OrderByGroup;
 use WPPack\Component\Query\Enum\Order;
 
 final class OrderByGroupTest extends TestCase
 {
+    #[Test]
+    public function aKeyMayContainAHyphen(): void
+    {
+        $args = (new PostQueryBuilder())
+            ->where('meta.unit-price:numeric > :price')
+            ->andWhere('tax.product-cat:slug = :category')
+            ->setParameters(['price' => 10, 'category' => 'news'])
+            ->orderBy('meta.unit-price:numeric')
+            ->toArray();
+
+        self::assertStringContainsString('"key":"unit-price"', (string) json_encode($args));
+        self::assertStringContainsString('"taxonomy":"product-cat"', (string) json_encode($args));
+        self::assertSame('unit-price', $args['meta_key']);
+    }
+
+    #[Test]
+    public function multipleClausesDoNotWidenAnOr(): void
+    {
+        $group = new OrderByGroup();
+        $group->set('m.price', Order::Asc);
+        $group->add('date', Order::Desc);
+
+        $conditions = ['relation' => 'OR', ['key' => 'a', 'value' => '1'], ['key' => 'b', 'value' => '1']];
+        $metaQuery = $conditions;
+        $group->toArgs($metaQuery);
+
+        self::assertSame([
+            'relation' => 'AND',
+            0 => $conditions,
+            '__wppack_ob_price' => ['key' => 'price', 'compare' => 'EXISTS'],
+        ], $metaQuery);
+    }
+
     #[Test]
     public function singleStandardFieldArgs(): void
     {

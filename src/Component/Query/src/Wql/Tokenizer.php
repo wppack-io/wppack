@@ -18,7 +18,7 @@ final class Tokenizer
     /**
      * Prefix pattern: prefix.key[:hint] (e.g., m.price:numeric, t.category)
      */
-    private const PREFIX_PATTERN = '[a-z]+\.[a-zA-Z0-9_]+(?::[a-zA-Z0-9_]+)?';
+    private const PREFIX_PATTERN = '[a-z]+\.[a-zA-Z0-9_-]+(?::[a-zA-Z0-9_]+)?';
 
     /**
      * Tokenize a WQL expression string into a list of tokens.

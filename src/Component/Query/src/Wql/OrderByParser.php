@@ -48,7 +48,7 @@ final class OrderByParser
             throw new \InvalidArgumentException('ORDER BY field cannot be empty.');
         }
 
-        if (!preg_match('/^(?:([a-z]+)\.)?([a-zA-Z0-9_]+)(?::([a-zA-Z0-9_]+))?$/', $field, $matches)) {
+        if (!preg_match('/^(?:([a-z]+)\.)?([a-zA-Z0-9_-]+)(?::([a-zA-Z0-9_]+))?$/', $field, $matches)) {
             throw new \InvalidArgumentException(sprintf('Invalid ORDER BY syntax: "%s".', $field));
         }
 
