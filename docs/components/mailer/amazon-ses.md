@@ -79,7 +79,7 @@ Except with SMTP, a host other than `default` connects to `https://{host}[:port]
 
 ## Bounce and complaint notifications
 
-The [Amazon Mailer plugin](../../plugins/amazon-mailer-plugin.md) receives and handles them. Set `configuration_set` to the name of the configuration set that sends the notifications.
+They are handled with the [Amazon Mailer plugin](../../plugins/amazon-mailer-plugin.md#handling-bouncecomplaint-notifications). Set `configuration_set` to the name of the configuration set that sends the notifications.
 
 ## Classes
 

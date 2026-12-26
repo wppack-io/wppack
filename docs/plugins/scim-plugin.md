@@ -2,127 +2,99 @@
 
 English | [日本語](../ja/plugins/scim-plugin.md)
 
-A plugin that integrates SCIM 2.0 provisioning into WordPress. It uses the `wppack/scim` component and provides configuration through constants, environment variables or the admin, DI container integration and Bearer token authentication.
-
-## Overview
-
-ScimPlugin makes the SCIM 2.0 provisioning of `wppack/scim` available as a WordPress plugin:
-
-- **User provisioning**: Creates, updates, deactivates and deletes users automatically from the IdP
-- **Group management**: Creates, updates and deletes SCIM Groups as WordPress roles
-- **Bearer token authentication**: Stateless API authentication
-- **Configuration**: Through `define()` in `wp-config.php`, environment variables or the admin
-- **Events**: Dispatches provisioning lifecycle events
-- **Multisite support**: Routes are registered on the main site only; role definitions are propagated to every site
-
-## Architecture
-
-### Packages
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
-flowchart BT
-    n1["<b>wppack/scim-plugin</b><br/>WordPress integration (DI, authentication, settings)"]
-    n2["<b>wppack/scim</b><br/>SCIM 2.0 implementation (Controller, Repository, Mapper, Filter, Patch)"]
-    n1 --> n2
-    n3["<b>wppack/security</b><br/>Authentication foundation (AuthenticationManager, StatelessAuthenticatorInterface)"]
-    n2 --> n3
-```
-
-### Layers
-
-```
-src/Plugin/ScimPlugin/
-├── wppack-scim.php                               ← Bootstrap (Kernel::registerPlugin)
-├── src/
-│   ├── ScimPlugin.php                            ← PluginInterface implementation
-│   ├── Admin/
-│   │   ├── ScimSettingsPage.php                  ← Settings page UI (WordPress Components)
-│   │   └── ScimSettingsController.php            ← Settings REST API
-│   ├── Configuration/
-│   │   └── ScimConfiguration.php                 ← Settings VO (constants / environment variables / options)
-│   └── DependencyInjection/
-│       └── ScimPluginServiceProvider.php          ← Service registration
-└── tests/
-```
-
-## Provisioning flow
-
-### User CREATE
-
-```mermaid
-sequenceDiagram
-    participant I as IdP
-    participant A as ScimBearerAuthenticator
-    participant U as UserController
-
-    I->>A: POST /wp-json/scim/v2/Users<br/>Authorization: Bearer {token}<br/>Body: { userName, emails, name, ... }
-    A->>A: Verify the token with hash_equals()
-    A->>A: Create a ServiceToken (token-based authorization)
-    A->>U: create()
-    U->>U: Check that userName and emails are given
-    U->>U: UserAttributeMapper::toWordPress()
-    U->>U: Check for a duplicate externalId
-    U->>U: Check for a duplicate userName
-    U->>U: ScimUserRepository::create()
-    U->>U: Dispatch UserProvisionedEvent
-    U-->>I: HTTP 201 + SCIM User JSON + Location header
-```
-
-### User UPDATE / PATCH
-
-```mermaid
-flowchart TB
-    put["PUT /wp-json/scim/v2/Users/{id}"] --> check["Check userName immutability"]
-    patch["PATCH /wp-json/scim/v2/Users/{id}"] --> check
-    check -->|"PATCH"| apply["Apply the changes with PatchProcessor"] --> map["UserAttributeMapper::toWordPress()"]
-    check -->|"PUT"| map
-    map --> active{"active"}
-    active -->|"false"| off["deactivate()"] --> e1["UserUpdatedEvent<br/>UserDeactivatedEvent"]
-    active -->|"set back to true"| on["reactivate()"] --> e2["UserUpdatedEvent<br/>UserReactivatedEvent"]
-    active -->|"unchanged"| e3["UserUpdatedEvent"]
-```
-
-### Group CRUD
+Lets an IdP such as Microsoft Entra ID, Okta or OneLogin create, update and deactivate WordPress users and groups automatically. The plugin provides the SCIM 2.0 endpoints to register with the IdP.
 
 ```mermaid
 flowchart LR
-    subgraph idp["SCIM Group = WordPress role"]
-        post["POST /scim/v2/Groups"] --> create["create role"]
-        put["PUT /scim/v2/Groups/{id}"] --> update["update role"]
-        patch["PATCH /scim/v2/Groups/{id}"] --> members["add/remove members"]
-        delete["DELETE /scim/v2/Groups/{id}"] --> remove["delete role"]
-    end
-    event["GroupMembershipChangedEvent(added, removed)"]
-    update -->|"when members change"| event
-    members -->|"when members change"| event
+    idp["IdP"] -->|"SCIM 2.0<br/>Bearer token"| api["/wp-json/scim/v2/"]
+    api -->|"Users"| user["WordPress users"]
+    api -->|"Groups"| role["WordPress roles"]
 ```
 
-> **Membership and roles**
->
-> - SCIM group membership is stored as user meta (`_wppack_scim_group_{roleName} = '1'`)
-> - Adding or removing members does not affect WordPress role assignment (metadata only)
-> - To assign roles by membership, write a listener for `GroupMembershipChangedEvent` (`getRoleName()`, `getAdded()`, `getRemoved()`)
-> - Deactivating a user (`active=false`) removes their roles with `set_role('')` on every site they belong to, blocks logins (password, application password, SSO and passkey), destroys their sessions and, on a multisite, sets the `deleted` flag in `wp_users`
-> - Reactivating a user (`active=true`) assigns `SCIM_DEFAULT_ROLE` on the sites they belong to without a role (the roles from before the deactivation do not come back)
+| Goal | Page |
+|---|---|
+| Connect to an IdP | [Setting up](#setting-up) |
+| Look up a setting | [Settings](#settings) |
+| See how deactivation and groups behave | [Behavior of users and groups](#behavior-of-users-and-groups) |
+| Combine with SSO | [With SSO](#with-sso) |
+| Save other attributes as user meta | [Saving other attributes](#saving-other-attributes) |
 
-> **Combining with SSO**
->
-> A user created by SCIM is linked at their first SAML login if the SAML NameID equals their login name (`userName`), even with `SAML_LINK_EXISTING_USERS=never`. OAuth has no such handling, so on an SSO-only site check the provider's `link_existing_users` ([OAuth Login plugin](./oauth-login-plugin.md)).
+## Setting up
 
-## Custom attribute mapping
+PHP 8.2 or later and WordPress 7.2 or later are required. Use HTTPS in production to protect the Bearer token. Set the permalinks to anything but "Plain".
 
-In addition to the default SCIM attribute mapping, custom SCIM attributes can be mapped to WordPress user meta.
+```bash
+composer require wppack/scim-plugin
+```
 
-### Declarative mapping (ScimAttributeMapping)
+### 1. Set the Bearer token
 
-`ScimAttributeMapping` maps a SCIM attribute to a WordPress meta key:
+Activate the plugin and save the token that authenticates the IdP in **Bearer Token** at **Settings > SCIM**. We recommend a random string of at least 64 characters.
+
+You can also use a constant or environment variable. We recommend an environment variable set from a secret management service.
+
+```php
+// wp-config.php
+define('SCIM_BEARER_TOKEN', 'your-secure-random-token');
+```
+
+Until a token is set, the SCIM endpoints are not registered.
+
+### 2. Configure the IdP
+
+Set the SCIM base URL and the token in the admin of the IdP. On a multisite, use the URL of the main site. **SCIM Endpoints** on the settings page shows the URL of each endpoint.
+
+```
+https://example.com/wp-json/scim/v2
+```
+
+| IdP | Where | Field for the URL | Field for the token |
+|---|---|---|---|
+| Microsoft Entra ID | **Provisioning** (choose **Automatic**) of an application created under **Enterprise applications** in the Azure Portal | **Tenant URL** | **Secret Token** |
+| Okta | **Provisioning > Integration** of a SCIM 2.0 app (**Authentication Mode** is **HTTP Header**) | **SCIM connector base URL** | **Authorization** |
+| OneLogin | **Configuration** of a SCIM 2.0 app | **SCIM Base URL** | **SCIM Bearer Token** |
+
+The users that the IdP sends need `userName` and `emails`. `userName` becomes the login name and cannot be changed after creation.
+
+## Settings
+
+Constants take precedence over environment variables, then come the settings in the admin and the defaults. A field that is set as a constant or environment variable cannot be changed in the admin.
+
+| Field in the admin | Constant or environment variable | Default | Meaning |
+|---|---|---|---|
+| Bearer Token | `SCIM_BEARER_TOKEN` | (required) | Token that authenticates the IdP |
+| Auto Provision | `SCIM_AUTO_PROVISION` | `true` | Allow users to be created. With `false`, creation is refused with 403; updates and deactivation still work |
+| Default Role | `SCIM_DEFAULT_ROLE` | `subscriber` | Role assigned on creation and reactivation |
+| Allow Group Management | `SCIM_ALLOW_GROUP_MANAGEMENT` | `true` | Allow groups (roles) to be created, updated and deleted |
+| Allow User Deletion | `SCIM_ALLOW_USER_DELETION` | `false` | Delete the user on DELETE. With `false`, the user is deactivated |
+| Max Results | `SCIM_MAX_RESULTS` | `100` | Maximum number of results in a list (1 to 1000) |
+
+### Multisite
+
+The settings page is in the network admin, and all sites use the same settings. Changing them requires `manage_network_options` in addition to `manage_options`. This prevents the administrator of a site from setting a Bearer token and managing the users of the whole network.
+
+## Behavior of users and groups
+
+- **Deactivation**: when a user is deactivated at the IdP, logins are refused, sessions are destroyed and roles are removed. On a multisite, this applies to every site the user belongs to. See [Deactivating users](../components/scim/resources.md#deactivating-users) for details.
+- **Reactivation**: the default role is assigned on sites where the user has no role. The roles from before the deactivation are not restored.
+- **Groups**: a SCIM group corresponds to a WordPress role. Adding a member to a group does not change the role of the user. To assign roles by membership, create a listener for [`GroupMembershipChangedEvent`](../components/scim/events.md#group-events).
+
+Logins of deactivated users are refused only while the plugin is active and a Bearer token is set.
+
+### With SSO
+
+A user created by SCIM is [linked automatically](saml-login-plugin.md#users-created-by-scim) at the first SAML login if the NameID of SAML equals the login name (`userName`).
+
+OAuth has no such behavior. If you use [SSO only mode](oauth-login-plugin.md#sso-only-mode), check `link_existing_users` of the provider.
+
+### Saving other attributes
+
+To save attributes other than the standard ones as user meta, set the SCIM attributes and their meta keys in `register()` of your own plugin.
 
 ```php
 use WPPack\Component\Scim\Mapping\ScimAttributeMapping;
 use WPPack\Component\Scim\Mapping\UserAttributeMapper;
 
-// Override in a custom ServiceProvider
 $builder->findDefinition(UserAttributeMapper::class)
     ->setArgument('$customMappings', [
         new ScimAttributeMapping('userType', 'user_type'),
@@ -130,193 +102,18 @@ $builder->findDefinition(UserAttributeMapper::class)
     ]);
 ```
 
-Only attributes with a string value are mapped. They are sanitized with `sanitize_text_field()` and saved as user meta. The saved values are also part of the data that PATCH changes are applied to. They are included in SCIM responses.
+For how to specify attributes, and how to convert values with events, see [Mapping custom attributes](../components/scim/attributes.md#mapping-custom-attributes).
 
-Write a nested attribute with a `.` (`name.middleName`), and an attribute of a schema extension after the schema's name and a `:`, as in the example.
+## Internals
 
-### Customizing with events
+The [Scim component](../components/scim/README.md) handles SCIM. The plugin provides the settings page, the authentication by Bearer token, and the registration of the endpoints.
 
-For logic the declarative mapping cannot express, such as conditions or combining values, use an event listener:
+The endpoints are registered on the main site only. Logins of deactivated users are refused on every site.
 
-```php
-use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
-use WPPack\Component\Scim\Event\ScimUserAttributesMappedEvent;
+The settings are stored in the network option `wppack_scim` (in `wp_options` on a single site). The settings page uses `/wppack/v1/scim/settings` (GET, POST) of the REST API. The Bearer token is returned as `********`, and saving `********` keeps the stored value.
 
-final class CustomScimMapper
-{
-    #[AsEventListener]
-    public function __invoke(ScimUserAttributesMappedEvent $event): void
-    {
-        $scim = $event->getScimAttributes();
-        $meta = $event->getMeta();
+## Related documentation
 
-        // Conditional mapping
-        if (isset($scim['title']) && str_contains($scim['title'], 'Manager')) {
-            $meta['is_manager'] = '1';
-        }
-
-        // Nested attribute (Enterprise extension)
-        $department = $scim['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['department'] ?? null;
-        if (is_string($department)) {
-            $meta['department'] = sanitize_text_field($department);
-        }
-
-        $event->setMeta($meta);
-    }
-}
-```
-
-Register the listener class as a service in the DI container. See the [Scim component documentation](../components/scim/README.md#custom-attribute-mapping) for details.
-
-## Dependencies
-
-| Package | Purpose |
-|-----------|------|
-| wppack/scim | SCIM 2.0 core implementation (Controller, Repository, Mapper, Filter) |
-| wppack/security | Authentication foundation (AuthenticationManager, StatelessAuthenticatorInterface) |
-| wppack/dependency-injection | DI container |
-| wppack/event-dispatcher | Event system |
-| wppack/http-foundation | Request/Response abstraction |
-| wppack/kernel | Plugin bootstrap (PluginInterface) |
-| wppack/rest | REST API endpoint registration (RestRegistry) |
-| wppack/site | Multisite support (BlogSwitcher) |
-| wppack/user | User repository (UserRepositoryInterface) |
-
-## Namespace
-
-```
-WPPack\Plugin\ScimPlugin\
-```
-
-## Settings
-
-### Environment variables
-
-Configure the plugin with `define()` in `wp-config.php`. Environment variables (those `getenv()` can read) are supported too. While `SCIM_BEARER_TOKEN` is not set anywhere, the SCIM endpoints are not registered.
-
-Precedence: **constant > environment variable > option (network option on a multisite) > default**
-
-#### Required
-
-| Variable | Description |
-|------|------|
-| `SCIM_BEARER_TOKEN` | Bearer token for SCIM API authentication |
-
-#### Optional
-
-| Variable | Default | Description |
-|------|-----------|------|
-| `SCIM_AUTO_PROVISION` | `true` | Allows SCIM to create users (`false` refuses creation with 403; updates and deactivation still work) |
-| `SCIM_DEFAULT_ROLE` | `subscriber` | Role assigned on creation and reactivation |
-| `SCIM_ALLOW_GROUP_MANAGEMENT` | `true` | Allows SCIM to create, update and delete groups (roles) |
-| `SCIM_ALLOW_USER_DELETION` | `false` | Allows permanent user deletion (false = deactivate only) |
-| `SCIM_MAX_RESULTS` | `100` | Maximum number of results of a list request (1 to 1000) |
-
-### Example
-
-```php
-// wp-config.php
-define('SCIM_BEARER_TOKEN', 'your-secure-random-token');
-define('SCIM_DEFAULT_ROLE', 'subscriber');
-define('SCIM_ALLOW_USER_DELETION', false);
-```
-
-## Endpoints
-
-| Method | Endpoint | Description |
-|---------|--------------|------|
-| GET | `/wp-json/scim/v2/ServiceProviderConfig` | Service provider configuration |
-| GET | `/wp-json/scim/v2/Schemas` | List of schema definitions |
-| GET | `/wp-json/scim/v2/Schemas/{id}` | Get a schema |
-| GET | `/wp-json/scim/v2/ResourceTypes` | List of resource type definitions |
-| GET | `/wp-json/scim/v2/ResourceTypes/{id}` | Get a resource type |
-| GET | `/wp-json/scim/v2/Users` | List users (with filtering and pagination) |
-| POST | `/wp-json/scim/v2/Users` | Create a user |
-| GET | `/wp-json/scim/v2/Users/{id}` | Get a user |
-| PUT | `/wp-json/scim/v2/Users/{id}` | Replace a user |
-| PATCH | `/wp-json/scim/v2/Users/{id}` | Partially update a user |
-| DELETE | `/wp-json/scim/v2/Users/{id}` | Delete a user (deactivates them with `SCIM_ALLOW_USER_DELETION=false`) |
-| GET | `/wp-json/scim/v2/Groups` | List groups |
-| POST | `/wp-json/scim/v2/Groups` | Create a group |
-| GET | `/wp-json/scim/v2/Groups/{id}` | Get a group |
-| PUT | `/wp-json/scim/v2/Groups/{id}` | Replace a group |
-| PATCH | `/wp-json/scim/v2/Groups/{id}` | Partially update a group |
-| DELETE | `/wp-json/scim/v2/Groups/{id}` | Delete a group |
-
-The Bearer token is accepted only on paths that start with `/wp-json/scim/v2`. Use a permalink structure other than "Plain". Creating a user requires `userName` and `emails`, and `userName` cannot be changed afterwards.
-
-## IdP setup guide
-
-### Entra ID (Azure AD)
-
-1. Azure Portal → Enterprise Applications → create a new application
-2. Provisioning → set to Automatic
-3. Enter the following:
-   - Tenant URL: `https://your-site.com/wp-json/scim/v2`
-   - Secret Token: the value of `SCIM_BEARER_TOKEN`
-
-```php
-// wp-config.php
-define('SCIM_BEARER_TOKEN', 'your-azure-provisioning-token');
-```
-
-### Okta
-
-1. Applications → create a SCIM 2.0 application
-2. Provisioning → set the Integration:
-   - SCIM connector base URL: `https://your-site.com/wp-json/scim/v2`
-   - Authentication Mode: HTTP Header
-   - Authorization: the value of `SCIM_BEARER_TOKEN`
-
-```php
-define('SCIM_BEARER_TOKEN', 'your-okta-provisioning-token');
-```
-
-### OneLogin
-
-1. Applications → add a SCIM 2.0 application
-2. Configuration:
-   - SCIM Base URL: `https://your-site.com/wp-json/scim/v2`
-   - SCIM Bearer Token: the value of `SCIM_BEARER_TOKEN`
-
-```php
-define('SCIM_BEARER_TOKEN', 'your-onelogin-provisioning-token');
-```
-
-## Settings page
-
-The plugin provides a settings page in the admin under **Settings > SCIM**. It is built with WordPress Components (`@wordpress/components`) and uses a custom REST API endpoint (`/wppack/v1/scim/settings`).
-
-### Features
-
-- **Bearer token**: Sets the token for SCIM API authentication
-- **Provisioning**: Auto provisioning, default role, group management and user deletion
-- **Maximum results**: The maximum number of results of a list request
-- **Endpoint URLs**: Shows the URL of each SCIM resource (Users, Groups, etc.)
-
-### Security
-
-- Capability check with `#[IsGranted('manage_options')]`. On a multisite, `manage_network_options` is also required
-- The settings are stored in a network option (`get_site_option` / `update_site_option`) and every site uses the same settings. On a multisite, only users with the `manage_network_options` capability (super admins) can change them; site administrators (`manage_options`) cannot. This prevents a site administrator from setting a Bearer token on their own site and provisioning users across the network. The settings page is in the network admin, whether the plugin is activated for the network or per site. On a single site, the settings are stored in `wp_options` and can be changed in the site's admin with `manage_options`.
-- Items set by a PHP constant or environment variable are shown as read-only
-- The Bearer token is masked in API responses (`ScimConfiguration::MASKED_VALUE`)
-- If the masked value is sent back as is, the existing value is kept
-
-### REST API endpoints
-
-| Method | Endpoint | Description |
-|---------|--------------|------|
-| GET | `/wppack/v1/scim/settings` | Gets the current settings |
-| POST | `/wppack/v1/scim/settings` | Saves the settings |
-
-## Security considerations
-
-- **Token management**: Use a random string of sufficient length (64 characters or more recommended) for `SCIM_BEARER_TOKEN`. Injecting it through a secret management service is recommended
-- **SensitiveParameter**: `ScimConfiguration::$bearerToken` is protected from leaking into stack traces with `#[\SensitiveParameter]`
-- **Constant-time comparison**: `hash_equals()` protects against timing attacks
-- **HTTPS required**: The Bearer token is sent in plain text, so require HTTPS in production
-- **Token-based authorization**: The SCIM API uses a `ServiceToken` and authorizes with a minimal capability (`scim_provision`) that does not depend on a WordPress user. It is not given broad capabilities such as `manage_options`
-- **Deletion control**: The default is `SCIM_ALLOW_USER_DELETION=false` (deactivate only). Permanent deletion has to be enabled explicitly
-- **Layered user deactivation**: SCIM meta (`_wppack_scim_active = '0'`) + login block (password, application password, SSO and passkey) + destroyed sessions + roles removed on every site the user belongs to + the `deleted` flag in `wp_users` on a multisite
-- **Scope of the login block**: Logins of a deactivated user are refused only while the plugin is active and `SCIM_BEARER_TOKEN` is set
-- **Multisite**: The SCIM endpoints are registered on the main site only. Logins of a deactivated user are refused on every site. Role definition CRUD is propagated to every site
+- [Users and groups](../components/scim/resources.md): endpoints and their behavior
+- [Attributes](../components/scim/attributes.md): where attributes are stored
+- [Scim reference](../components/scim/reference.md): authentication flow, discovery endpoints, security measures

@@ -79,7 +79,7 @@ SMTP 以外では、ホストに `default` 以外を指定すると、`https://{
 
 ## バウンスと苦情の通知
 
-通知の受信と処理は、[Amazon Mailer プラグイン](../../plugins/amazon-mailer-plugin.md)が行います。`configuration_set` に、通知を設定した Configuration Set の名前を指定します。
+[Amazon Mailer プラグイン](../../plugins/amazon-mailer-plugin.md#バウンス苦情通知の処理)で処理します。`configuration_set` に、通知を設定した Configuration Set の名前を指定します。
 
 ## クラス
 

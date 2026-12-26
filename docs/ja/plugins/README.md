@@ -1,73 +1,70 @@
-# Plugin パッケージ
+# プラグイン
 
 [English](../../plugins/README.md) | 日本語
 
-WordPress プラグインとしてコンポーネントを統合するパッケージ群。各プラグインは対応するコンポーネントパッケージに依存し、WordPress の管理画面・REST API・フック統合を提供します。
+WPPack のコンポーネントを、WordPress の管理画面から設定して使用するためのプラグインです。必要なものだけをインストールできます。
 
-## パッケージ一覧
+## 目的別の案内
 
-| パッケージ | 説明 | 主な依存 |
-|-----------|------|---------|
-| [wppack/eventbridge-scheduler-plugin](./eventbridge-scheduler-plugin.md) | WP-Cron と Action Scheduler を EventBridge と Lambda で実行 | wppack/eventbridge-scheduler, wppack/sqs-messenger |
-| [wppack/s3-storage-plugin](./s3-storage-plugin.md) | S3 ベースのメディアストレージ | wppack/s3-storage, wppack/messenger, wppack/media |
-| [wppack/amazon-mailer-plugin](./amazon-mailer-plugin.md) | Amazon SES メール配信 | wppack/amazon-mailer, wppack/hook |
-| [wppack/debug-plugin](./debug-plugin.md) | デバッグツールバー | wppack/debug, wppack/hook |
-| [wppack/redis-cache-plugin](./redis-cache-plugin.md) | Redis Object Cache | wppack/cache, wppack/redis-cache |
-| [wppack/saml-login-plugin](./saml-login-plugin.md) | SAML 2.0 SSO ログイン | wppack/saml-security, wppack/security |
-| [wppack/scim-plugin](./scim-plugin.md) | SCIM 2.0 プロビジョニング | wppack/scim, wppack/security |
-| [wppack/oauth-login-plugin](./oauth-login-plugin.md) | OAuth 2.0 / OpenID Connect SSO ログイン | wppack/oauth-security, wppack/security |
-| [wppack/passkey-login-plugin](./passkey-login-plugin.md) | WebAuthn/Passkey パスワードレスログイン | wppack/passkey-security, wppack/security |
-| [wppack/monitoring-plugin](./monitoring-plugin.md) | インフラモニタリングダッシュボード | wppack/monitoring（CloudWatch には wppack/cloudwatch-monitoring） |
-| [wppack/role-provisioning-plugin](./role-provisioning-plugin.md) | ルールベースのロール割当・ブログ所属管理 | wppack/admin, wppack/rest, wppack/role, wppack/site |
+| 目的 | プラグイン |
+|---|---|
+| Google、Microsoft Entra ID、GitHub などのアカウントでログインする | [OAuthLoginPlugin](oauth-login-plugin.md) |
+| SAML 2.0 の IdP でログインする | [SamlLoginPlugin](saml-login-plugin.md) |
+| パスキーでログインする | [PasskeyLoginPlugin](passkey-login-plugin.md) |
+| IdP からユーザーとグループを管理する（SCIM） | [ScimPlugin](scim-plugin.md) |
+| ルールに従ってロールを割り当てる | [RoleProvisioningPlugin](role-provisioning-plugin.md) |
+| メディアを Amazon S3 に保存する | [S3StoragePlugin](s3-storage-plugin.md) |
+| Amazon SES でメールを送信する | [AmazonMailerPlugin](amazon-mailer-plugin.md) |
+| WP-Cron と Action Scheduler を Amazon EventBridge で実行する | [EventBridgeSchedulerPlugin](eventbridge-scheduler-plugin.md) |
+| オブジェクトキャッシュに Redis を使用する | [RedisCachePlugin](redis-cache-plugin.md) |
+| インフラストラクチャのメトリクスを管理画面に表示する | [MonitoringPlugin](monitoring-plugin.md) |
+| デバッグツールバーを表示する | [DebugPlugin](debug-plugin.md) |
 
-## 共通パターン
+## インストール
 
-### 名前空間
-
-すべてのプラグインパッケージは `WPPack\Plugin\{Name}\` 名前空間を使用します:
-
-```
-WPPack\Plugin\SamlLoginPlugin\
-WPPack\Plugin\S3StoragePlugin\
-WPPack\Plugin\AmazonMailerPlugin\
-```
-
-### プラグインの構造
-
-各プラグインは共通の構造を持ちます。必要のないディレクトリは置きません:
-
-```
-src/Plugin/{Name}/
-├── wppack-{slug}.php      # ブートストラップ（Kernel::registerPlugin()）
-├── composer.json          # パッケージ定義
-├── README.md              # パッケージ README（英語）
-├── src/
-│   ├── {Name}.php             # プラグインクラス（AbstractPlugin）
-│   ├── Admin/                 # 設定ページと設定用 REST API
-│   ├── Configuration/         # 設定の値オブジェクト
-│   ├── DependencyInjection/   # サービス登録
-│   ├── Handler/               # メッセージハンドラ
-│   └── Message/               # メッセージ定義
-├── routes/                # 設定画面の JavaScript
-├── build/                 # ビルド済みの JavaScript / CSS
-├── languages/             # 翻訳
-└── tests/
-```
-
-### AWS 依存
-
-一部のプラグインは AWS サービスを利用します。`async-aws/*` パッケージには、プラグインまたは対応するコンポーネントが依存します:
-
-- `async-aws/sqs` - Amazon SQS（`wppack/sqs-messenger` の依存）
-- `async-aws/s3` - Amazon S3（`wppack/s3-storage-plugin` と `wppack/s3-storage` の依存）
-- `async-aws/ses` - Amazon SES（`wppack/amazon-mailer` の依存）
-- `async-aws/cloud-watch` - Amazon CloudWatch（`wppack/cloudwatch-monitoring` の依存）
-
-### 環境変数（共通）
+Composer でインストールし、管理画面でプラグインを有効化します。パッケージ名は、`wppack/` に各ページのファイル名を続けたものです。
 
 ```bash
-# AWS 認証情報（AWS を使うプラグイン共通。IAM ロールを使う環境ではキーは不要）
+composer require wppack/s3-storage-plugin
+```
+
+設定は、各プラグインの設定画面、定数、または環境変数で行います。対応する方法は、各ページを参照してください。
+
+## AWS の認証情報
+
+AWS を使用するプラグインは、共通の認証情報を使用できます。IAM ロールを使用する環境では、キーは不要です。
+
+```bash
 AWS_ACCESS_KEY_ID=your-access-key
 AWS_SECRET_ACCESS_KEY=your-secret-key
 AWS_REGION=ap-northeast-1
 ```
+
+AWS の API へのアクセスには、次のパッケージを使用します。プラグインまたは対応するコンポーネントとともにインストールされます。
+
+| パッケージ | サービス | 使用するパッケージ |
+|---|---|---|
+| `async-aws/s3` | Amazon S3 | `wppack/s3-storage-plugin`、`wppack/s3-storage` |
+| `async-aws/ses` | Amazon SES | `wppack/amazon-mailer` |
+| `async-aws/scheduler` | Amazon EventBridge Scheduler | `wppack/eventbridge-scheduler-plugin`、`wppack/eventbridge-scheduler` |
+| `async-aws/sqs` | Amazon SQS | `wppack/sqs-messenger` |
+| `async-aws/cloud-watch` | Amazon CloudWatch | `wppack/cloudwatch-monitoring` |
+
+## プラグインの構成
+
+名前空間は `WPPack\Plugin\{Name}\`、ソースは `src/Plugin/{Name}/` です。各プラグインは共通の構成で、不要なディレクトリは含みません。
+
+| パス | 内容 |
+|---|---|
+| `wppack-{slug}.php` | プラグインのメインファイル。`Kernel::registerPlugin()` で登録する |
+| `src/{Name}.php` | プラグインのクラス（`AbstractPlugin`） |
+| `src/Admin/` | 設定画面と、設定用の REST API |
+| `src/Configuration/` | 設定の値オブジェクト |
+| `src/DependencyInjection/` | サービスの登録 |
+| `src/Message/`、`src/Handler/` | メッセージとハンドラー |
+| `routes/` | 設定画面の JavaScript |
+| `build/` | ビルド済みの JavaScript と CSS |
+| `languages/` | 翻訳 |
+| `tests/` | テスト |
+
+プラグインの作成方法は、[Kernel コンポーネント](../components/kernel/README.md)を参照してください。

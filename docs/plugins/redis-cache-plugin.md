@@ -2,313 +2,132 @@
 
 English | [日本語](../ja/plugins/redis-cache-plugin.md)
 
-A plugin that runs the WordPress object cache on a Redis backend. It manages the installation of the `object-cache.php` drop-in of `wppack/cache` and registers the `ObjectCache` / `CacheManager` services in the DI container. It also supports ElastiCache IAM authentication.
-
-## Overview
-
-RedisCachePlugin is a thin integration layer of `wppack/cache` and `wppack/redis-cache`:
-
-- **Drop-in management**: Installs `object-cache.php` in `wp-content/` when the plugin is activated and removes it when deactivated
-- **Configuration**: Set up the Redis connection with `CACHE_DSN` as a constant or environment variable, or on the settings page
-- **DI service registration**: Registers `ObjectCache`, `CacheManager` and `RedisCacheConfiguration` in the container
-- **ElastiCache IAM authentication**: Enabled by DSN query parameters
-
-## Architecture
-
-### Packages
+Stores the object cache of WordPress in Redis or Valkey. The plugin creates the `object-cache.php` drop-in and provides a settings page.
 
 ```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
-flowchart BT
-    n1["<b>wppack/redis-cache-plugin</b><br/>WordPress integration (drop-in management, configuration, DI)"]
-    n2["<b>wppack/elasticache-auth</b><br/>ElastiCache IAM token generation"]
-    n1 --> n2
-    n3["<b>wppack/redis-cache</b><br/>Redis adapters (RedisAdapterFactory, RedisAdapter)"]
-    n2 --> n3
-    n4["<b>wppack/cache</b><br/>Object cache foundation (ObjectCache, AdapterInterface, drop-in)"]
-    n3 --> n4
+flowchart LR
+    wp["wp_cache_get()<br/>wp_cache_set()"] --> dropin["wp-content/object-cache.php"] --> redis[("Redis / Valkey")]
 ```
 
-### Layers
+| Goal | How |
+|---|---|
+| Set the connection | [**Settings > Cache**](#in-the-admin), or [`CACHE_DSN`](#with-a-constant-or-environment-variable) |
+| Connect to Amazon ElastiCache, or authenticate with IAM | [Connecting to Amazon ElastiCache](../components/cache/redis/elasticache.md) |
+| Set the compression, the maximum TTL and so on | [Drop-in settings](../components/cache/configuration.md) |
+| Use it on a read-only file system such as Lambda | [Installing the drop-in](#installing-the-drop-in) |
+| Turn off the connection temporarily | [`CACHE_ENABLED`](#turning-off-the-connection) |
 
-```
-src/Plugin/RedisCachePlugin/
-├── wppack-redis-cache.php                        ← Bootstrap (Kernel::registerPlugin)
-├── src/
-│   ├── RedisCachePlugin.php                      ← PluginInterface implementation
-│   ├── Admin/
-│   │   ├── RedisCacheSettingsPage.php            ← Settings page
-│   │   └── RedisCacheSettingsController.php      ← Settings REST API
-│   ├── Configuration/
-│   │   └── RedisCacheConfiguration.php           ← Settings VO (CACHE_DSN or the saved settings)
-│   └── DependencyInjection/
-│       └── RedisCachePluginServiceProvider.php    ← Service registration
-└── tests/
-```
+## Setting up
 
-### Object cache flow
+PHP 8.2 or later and WordPress 7.2 or later are required.
 
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
-flowchart TB
-    subgraph start["WordPress startup: wp-content/object-cache.php"]
-        autoload["Composer autoloader"] --> settings["DropInSettings gets the DSN and settings"]
-        settings --> adapter["Adapter::fromDsn($dsn)<br/>→ RedisAdapter (ext-redis) / RelayAdapter / PredisAdapter"]
-        adapter --> cache["new ObjectCache($adapter, $config)"] --> global["$GLOBALS['wp_object_cache'] = $objectCache"]
-    end
-    subgraph ops["Cache operations"]
-        fn["wp_cache_get/set/delete/flush()"] --> oc["ObjectCache->get/set/delete/flush()"] --> ra["RedisAdapter->get/set/delete/flush()"] --> redis[("Redis server")]
-    end
-    global -->|"WordPress cache API"| fn
+### 1. Install
+
+```bash
+composer require wppack/redis-cache-plugin
 ```
 
-When Redis cannot be reached, or there is no DSN, the drop-in raises no error and works as an in-memory cache that lasts only for the request.
+You also need ext-redis, Relay or Predis ([Choosing a client](../components/cache/redis/README.md#choosing-a-client)).
 
-## Dependencies
+Activating the plugin creates `wp-content/object-cache.php` and flushes the cache.
 
-| Package | Purpose |
-|-----------|------|
-| wppack/cache | Object cache foundation (ObjectCache, ObjectCacheConfig, drop-in) |
-| wppack/redis-cache | Redis adapters (RedisAdapterFactory, RedisAdapter) |
-| wppack/elasticache-auth | ElastiCache IAM authentication (ElastiCacheIamTokenGenerator) |
-| wppack/dependency-injection | DI container |
-| wppack/kernel | Plugin bootstrap (PluginInterface) |
-| wppack/hook | WordPress hook integration |
-| wppack/admin, wppack/rest, wppack/role, wppack/site, wppack/http-foundation, wppack/dsn | Settings page and settings REST API |
+### 2. Set the connection
 
-You also need one of ext-redis, ext-relay or `predis/predis`. If several are available, they are chosen in this order.
+Use one of these two ways. Without a connection, or if it fails, no error is shown and the cache only lasts for the request.
 
-To choose DynamoDB, Memcached or APCu on the settings page, you need `wppack/dynamodb-cache`, `wppack/memcached-cache` or `wppack/apcu-cache` respectively.
+#### In the admin
 
-## Namespace
+At **Settings > Cache**, choose a **Provider**, fill in the fields and save.
 
-```
-WPPack\Plugin\RedisCachePlugin\
-```
+| Provider | Required package |
+|---|---|
+| Redis Standalone, Redis Cluster, Redis Sentinel | — |
+| Amazon DynamoDB | `wppack/dynamodb-cache` |
+| Memcached | `wppack/memcached-cache` |
+| APCu | `wppack/apcu-cache` |
+| Direct input of a DSN | The package that supports the DSN |
 
-## Configuration
+After saving, **Test Connection** checks writing to and reading from the cache.
 
-Enable Redis by defining `CACHE_DSN` as a constant or environment variable, or by saving it on the settings page.
+The drop-in reads these settings from the database, so using them adds one query to every request.
+
+#### With a constant or environment variable
 
 ```php
 // wp-config.php
-
-// Required: Redis connection DSN
 define('CACHE_DSN', 'redis://127.0.0.1:6379');
-
-// Optional
-define('CACHE_PREFIX', 'wp:');              // Key prefix (default: 'wp:')
-define('CACHE_MAX_TTL', 86400);             // Maximum TTL (seconds; also applied to entries that never expire)
-define('CACHE_HASH_ALLOPTIONS', true);      // Manage alloptions as a Redis HASH
-define('CACHE_ASYNC_FLUSH', true);           // Use UNLINK instead of DEL
-define('CACHE_COMPRESSION', 'zstd');         // Compression: 'none', 'zstd', 'lz4', 'lzf'
-define('CACHE_REDIS_CLIENT', 'Predis\Client'); // Client: 'Redis', 'RedisCluster', 'Relay\Relay', 'Relay\Cluster', 'Predis\Client' (default: auto-detected)
-define('CACHE_OPTIONS', ['timeout' => 5]);   // Connection options (take precedence over the DSN query parameters)
-define('CACHE_ENABLED', false);              // Disable the drop-in (kill switch)
 ```
 
-`CACHE_REDIS_SERIALIZER` (Serializer on the settings page) can be `igbinary` or `msgpack` if the PHP extension of that name is loaded; otherwise values are stored with PHP `serialize()`. Each value records its format, so the cache does not have to be flushed when you change this.
+For passwords, TLS, Cluster and Sentinel, see [Setting the connection](../components/cache/redis/README.md#setting-the-connection).
 
-### Where settings are read from
+## Settings
 
-The drop-in reads each setting in this order, and the services of the plugin do the same:
+| Field in the admin | Constant or environment variable | Default | Meaning |
+|---|---|---|---|
+| Provider and connection details | `CACHE_DSN` | — | The connection |
+| Key Prefix | `CACHE_PREFIX` | `wp:` | Prefix of the keys |
+| Max TTL | `CACHE_MAX_TTL` | No limit | [Maximum TTL](../components/cache/configuration.md#maximum-ttl) in seconds |
+| Hash Alloptions | `CACHE_HASH_ALLOPTIONS` | `false` | [Hash storage of the autoloaded options](../components/cache/configuration.md#hash-storage-of-alloptions) |
+| Async Flush | `CACHE_ASYNC_FLUSH` | `false` | [Asynchronous deletion](../components/cache/configuration.md#asynchronous-deletion) |
+| Compression | `CACHE_COMPRESSION` | `none` | [Compression](../components/cache/configuration.md#compression) (`zstd`, `lz4`, `lzf`) |
+| Serializer | `CACHE_REDIS_SERIALIZER` | `none` | [Serializer](../components/cache/configuration.md#serializer) (`igbinary`, `msgpack`) |
+| Client Library | `CACHE_REDIS_CLIENT` | Auto-detected | [Class name of the client](../components/cache/redis/reference.md#selecting-the-client) |
+| — | `CACHE_OPTIONS` | — | Connection options (an array, or JSON in an environment variable) |
+| — | `CACHE_ENABLED` | `true` | `false` [turns off the connection](#turning-off-the-connection) |
 
-1. The constant (`define` in `wp-config.php`)
-2. The environment variable of the same name (`CACHE_OPTIONS` as JSON)
-3. The settings saved on the settings page
-
-The settings saved on the settings page are read only when `CACHE_DSN` is neither a constant nor an environment variable. With the DSN given by a constant or environment variable, the settings page is read-only. Other items given by a constant or environment variable cannot be changed on the page either.
-
-The drop-in runs before WordPress can read options, so it reads the saved settings straight from the database. Using saved settings therefore adds one query to every request.
+- Constants take precedence over environment variables, and both over the settings in the admin.
+- If `CACHE_DSN` is set as a constant or environment variable, none of the settings in the admin are used, and they cannot be changed.
+- When the settings in the admin are used, a field that is set as a constant or environment variable cannot be changed there.
 
 ### Multisite
 
-There is one object cache for the whole installation, so the settings are saved as a network option of the main network. The settings page is in the network admin, and changing the settings requires the `manage_network_options` capability. Administrators of a single site cannot change them.
+There is one object cache for the whole installation. The settings page is in the network admin, and changing the settings requires `manage_network_options` in addition to `manage_options`. The settings are stored in a network option of the main network.
 
-Settings saved in per-site options by an earlier version are not read. Save them again on the settings page.
+## Installing the drop-in
 
-### Settings page
+Activating the plugin creates `wp-content/object-cache.php` as a symbolic link to the file of `wppack/cache`, or as a copy where a link cannot be created.
 
-The page is at **Settings > Cache** in the admin. You can save the connection (Redis Standalone / Cluster / Sentinel, with or without TLS, or a DSN entered directly) and the options, and check that it works with "Test Connection". The settings are saved in the `wppack_redis_cache` option.
+It is not created if:
 
-| Method | Endpoint | Description |
-|---------|--------------|------|
-| GET | `/wppack/v1/cache/settings` | Gets the current settings |
-| POST | `/wppack/v1/cache/settings` | Saves the settings |
-| POST | `/wppack/v1/cache/test` | Checks writing to and reading from the cache |
+- `object-cache.php` exists already
+- `wp-content` is not writable
 
-### DSN format
-
-| Scheme | Description |
-|---------|------|
-| `redis://` | Redis (no TLS) |
-| `rediss://` | Redis (TLS) |
-| `valkey://` | Valkey (no TLS) |
-| `valkeys://` | Valkey (TLS) |
-
-```php
-// Password (URL-encode symbols; redis://your-password@... works too)
-define('CACHE_DSN', 'redis://:your-password@127.0.0.1:6379');
-
-// ACL user (Redis 6 or higher)
-define('CACHE_DSN', 'redis://user:your-password@127.0.0.1:6379');
-
-// Database number
-define('CACHE_DSN', 'redis://127.0.0.1:6379/2');
-
-// Cluster
-define('CACHE_DSN', 'redis:?host[node1:6379]&host[node2:6379]&redis_cluster=1');
-
-// Sentinel
-define('CACHE_DSN', 'redis:?host[sentinel1:26379]&host[sentinel2:26379]&redis_sentinel=mymaster');
-```
-
-For the other options, see [Redis Cache Bridge](../components/cache/redis/reference.md#options).
-
-### ElastiCache IAM authentication
-
-Enable IAM authentication with DSN query parameters:
-
-```php
-define('CACHE_DSN', 'rediss://my-cluster.xxxxxx.0001.apne1.cache.amazonaws.com:6379?iam_auth=1&iam_region=ap-northeast-1&iam_user_id=my-user');
-```
-
-How IAM authentication works:
-
-1. `RedisAdapterFactory` detects `iam_auth=1`
-2. It creates an `ElastiCacheIamTokenGenerator`
-3. `createProvider()` creates the credential_provider closure for the cache that the endpoint belongs to
-4. `resolveAuth()` of the adapter gets the user and a token when connecting
-
-- TLS is required (`rediss://` / `valkeys://`)
-- `iam_user_id` is required. ElastiCache requires the user ID and the user name of an IAM user to be the same
-- `iam_region` can be omitted: it is read from the endpoint (`apne1` is `ap-northeast-1`)
-- A new token is created for each connection (a token is valid for 15 minutes)
-- Give the endpoint that AWS shows (`...cache.amazonaws.com`): the token is signed for the name of the cache, which is read from it. Another host name (CNAME) cannot be used
-- It works with replication groups, clusters (`host[...]&redis_cluster=1`) and serverless caches
-- AWS credentials are looked up in the standard order, such as an IAM role or environment variables. An access key can also be given on the settings page or with `iam_access_key` / `iam_secret_key`
-
-## Main classes
-
-### RedisCachePlugin
-
-Implementation of `PluginInterface`. It is registered with `Kernel::registerPlugin()`.
-
-```php
-namespace WPPack\Plugin\RedisCachePlugin;
-
-final class RedisCachePlugin extends AbstractPlugin
-{
-    public function register(ContainerBuilder $builder): void;
-    public function getCompilerPasses(): array;  // RegisterHookSubscribersPass
-    public function boot(Container $container): void;  // Registers the settings page and the settings REST API
-    public function onActivate(): void;          // Installs object-cache.php and flushes the cache
-    public function onDeactivate(): void;        // Flushes the cache and removes object-cache.php (only the one made by WPPack)
-}
-```
-
-### Configuration\RedisCacheConfiguration
-
-Settings VO. It supports PHP constants, environment variables and the saved settings.
-
-```php
-namespace WPPack\Plugin\RedisCachePlugin\Configuration;
-
-final readonly class RedisCacheConfiguration
-{
-    public function __construct(
-        public string $dsn,              // CACHE_DSN (required)
-        public string $prefix = 'wp:',   // CACHE_PREFIX
-        public ?int $maxTtl = null,      // CACHE_MAX_TTL
-        public bool $hashAlloptions = false,  // CACHE_HASH_ALLOPTIONS
-        public bool $asyncFlush = false,      // CACHE_ASYNC_FLUSH
-        public string $compression = 'none',  // CACHE_COMPRESSION
-        public string $serializer = 'none',   // CACHE_REDIS_SERIALIZER
-    );
-
-    public static function fromEnvironment(): self;
-    public static function fromEnvironmentOrOptions(): self;
-    public static function hasConfiguration(): bool;
-    public static function saved(): array;
-}
-```
-
-### DependencyInjection\RedisCachePluginServiceProvider
-
-DI service provider. The services of the settings page are always registered; the following are registered only when a DSN is configured:
-
-| Service | Description |
-|---------|------|
-| `RedisCacheConfiguration` | Reads the settings with the `fromEnvironmentOrOptions()` factory |
-| `ObjectCache` | Factory that returns `$GLOBALS['wp_object_cache']` (already initialized by the drop-in) |
-| `CacheManager` | Wrapper of the WordPress cache API |
-
-## Drop-in management
-
-The `wp-content/object-cache.php` drop-in is required for the Redis backend to work.
-
-### How to install it
-
-#### 1. Activating the plugin (regular environments)
-
-When you activate the plugin in the WordPress admin, `onActivate()` installs `object-cache.php` in `wp-content/`. It creates a symbolic link, or copies the file where a link cannot be created.
-
-- Skipped if a drop-in already exists (the drop-in of another plugin is not overwritten)
-- Silently skipped if `wp-content/` is not writable
-
-#### 2. Installing it in a build step (CI/CD, Lambda, etc.)
-
-On a read-only filesystem such as Lambda or containers, include the drop-in in the deployment artifact:
+On a read-only file system, such as Lambda or a container, include it in the files you deploy.
 
 ```bash
 cp vendor/wppack/cache/drop-in/object-cache.php wp-content/object-cache.php
 ```
 
-### On deactivation (onDeactivate)
+Deactivating the plugin flushes the cache and deletes the drop-in. A file that WPPack did not create, or that is not writable, is not deleted.
 
-1. Checks that `WP_CONTENT_DIR/object-cache.php` exists and is writable
-2. Checks the target if it is a symbolic link, or the `WPPack Object Cache Drop-in` signature in the first 512 bytes if it is a copy
-3. Removes only the drop-in made by WPPack (the drop-ins of other plugins are protected)
-4. Skipped on a read-only filesystem
+## Turning off the connection
 
-### Kill switch (CACHE_ENABLED)
-
-On a read-only filesystem such as Lambda, the drop-in file cannot be deleted when the plugin is deactivated. If the drop-in remains while `CACHE_DSN` is defined, it tries to connect to Redis even though the plugin is inactive.
-
-With `CACHE_ENABLED` set to `false`, the drop-in makes no connection to an external cache and works with the in-memory fallback (`ObjectCache(null)`):
+On a read-only file system, the drop-in stays after the plugin is deactivated and goes on using the connection of `CACHE_DSN`. With `CACHE_ENABLED` set to `false`, it makes no connection, and the cache only lasts for the request.
 
 ```php
 // wp-config.php
 define('CACHE_ENABLED', false);
 ```
 
-- `CACHE_ENABLED` undefined → normal operation (existing behavior is unaffected)
-- `CACHE_ENABLED` = `true` → normal operation
-- `CACHE_ENABLED` = `false` → in-memory fallback (no Redis connection)
+## Internals
 
-## Compression
+If a connection is set, the plugin registers the following services in the DI container.
 
-`CACHE_COMPRESSION` selects the compression algorithm of the data stored in Redis:
+| Service | Content |
+|---|---|
+| `RedisCacheConfiguration` | The current settings, read in the same order as the drop-in |
+| `ObjectCache` | `$GLOBALS['wp_object_cache']`, which the drop-in created |
+| `CacheManager` | [Wrapper of the WordPress cache API](../components/cache/usage.md) |
 
-| Value | Description | Requirement |
-|---|------|------|
-| `none` | No compression (default) | — |
-| `zstd` | Zstandard | zstd support in ext-redis / ext-relay |
-| `lz4` | LZ4 | lz4 support in ext-redis / ext-relay |
-| `lzf` | LZF | lzf support in ext-redis / ext-relay |
+The settings page uses the following REST API. The settings are stored in the option `wppack_redis_cache`.
 
-If the extension does not support the specified algorithm, or if you use Predis, the data is stored uncompressed. No error is raised.
-
-## Hash strategy (alloptions)
-
-With `CACHE_HASH_ALLOPTIONS=true`, the `alloptions` of WordPress (all autoloaded options) are managed as the Redis HASH data type. The caches of `notoptions` and of the network options on multisite are covered as well:
-
-- **Benefit**: Options can be updated one at a time, which improves memory efficiency and write performance
-- **When you turn it off**: Run `wp cache flush`. A HASH that is still in the cache is not used and is not replaced until an autoloaded option is updated. Turning it on needs no flush
-- **Requirement**: The adapter implements `HashableAdapterInterface` (all Redis adapters do)
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/wppack/v1/cache/settings` | Get the settings |
+| POST | `/wppack/v1/cache/settings` | Save the settings |
+| POST | `/wppack/v1/cache/test` | Check writing to and reading from the cache |
 
 ## Related documentation
 
+- [Storing the cache in Redis / Valkey](../components/cache/redis/README.md): connection settings for each deployment
 - [Cache component](../components/cache/README.md)
-- [Redis Cache Bridge](../components/cache/redis/README.md)
-- [ElastiCache authentication](../components/cache/redis/elasticache.md)

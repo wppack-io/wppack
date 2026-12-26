@@ -1,73 +1,70 @@
-# Plugin packages
+# Plugins
 
 English | [日本語](../ja/plugins/README.md)
 
-Packages that integrate the components as WordPress plugins. Each plugin depends on its component packages and provides the integration with the WordPress admin, the REST API and hooks.
+Plugins for using the WPPack components from the WordPress admin. Install only those you need.
 
-## Packages
+## Where to start
 
-| Package | Description | Main dependencies |
-|-----------|------|---------|
-| [wppack/eventbridge-scheduler-plugin](./eventbridge-scheduler-plugin.md) | Runs WP-Cron and Action Scheduler with EventBridge and Lambda | wppack/eventbridge-scheduler, wppack/sqs-messenger |
-| [wppack/s3-storage-plugin](./s3-storage-plugin.md) | S3-based media storage | wppack/s3-storage, wppack/messenger, wppack/media |
-| [wppack/amazon-mailer-plugin](./amazon-mailer-plugin.md) | Mail delivery through Amazon SES | wppack/amazon-mailer, wppack/hook |
-| [wppack/debug-plugin](./debug-plugin.md) | Debug toolbar | wppack/debug, wppack/hook |
-| [wppack/redis-cache-plugin](./redis-cache-plugin.md) | Redis object cache | wppack/cache, wppack/redis-cache |
-| [wppack/saml-login-plugin](./saml-login-plugin.md) | SAML 2.0 SSO login | wppack/saml-security, wppack/security |
-| [wppack/scim-plugin](./scim-plugin.md) | SCIM 2.0 provisioning | wppack/scim, wppack/security |
-| [wppack/oauth-login-plugin](./oauth-login-plugin.md) | OAuth 2.0 / OpenID Connect SSO login | wppack/oauth-security, wppack/security |
-| [wppack/passkey-login-plugin](./passkey-login-plugin.md) | Passwordless login with WebAuthn/passkeys | wppack/passkey-security, wppack/security |
-| [wppack/monitoring-plugin](./monitoring-plugin.md) | Infrastructure monitoring dashboard | wppack/monitoring (wppack/cloudwatch-monitoring for CloudWatch) |
-| [wppack/role-provisioning-plugin](./role-provisioning-plugin.md) | Rule-based role assignment and site membership | wppack/admin, wppack/rest, wppack/role, wppack/site |
+| Goal | Plugin |
+|---|---|
+| Log in with accounts of Google, Microsoft Entra ID, GitHub and others | [OAuthLoginPlugin](oauth-login-plugin.md) |
+| Log in with a SAML 2.0 IdP | [SamlLoginPlugin](saml-login-plugin.md) |
+| Log in with passkeys | [PasskeyLoginPlugin](passkey-login-plugin.md) |
+| Manage users and groups from an IdP (SCIM) | [ScimPlugin](scim-plugin.md) |
+| Assign roles by rules | [RoleProvisioningPlugin](role-provisioning-plugin.md) |
+| Keep media in Amazon S3 | [S3StoragePlugin](s3-storage-plugin.md) |
+| Send email with Amazon SES | [AmazonMailerPlugin](amazon-mailer-plugin.md) |
+| Run WP-Cron and Action Scheduler with Amazon EventBridge | [EventBridgeSchedulerPlugin](eventbridge-scheduler-plugin.md) |
+| Use Redis for the object cache | [RedisCachePlugin](redis-cache-plugin.md) |
+| Show metrics of the infrastructure in the admin | [MonitoringPlugin](monitoring-plugin.md) |
+| Show a debug toolbar | [DebugPlugin](debug-plugin.md) |
 
-## Common patterns
+## Installation
 
-### Namespace
-
-Every plugin package uses the `WPPack\Plugin\{Name}\` namespace:
-
-```
-WPPack\Plugin\SamlLoginPlugin\
-WPPack\Plugin\S3StoragePlugin\
-WPPack\Plugin\AmazonMailerPlugin\
-```
-
-### Plugin structure
-
-The plugins share a structure. Directories a plugin does not need are left out:
-
-```
-src/Plugin/{Name}/
-├── wppack-{slug}.php      # Bootstrap (Kernel::registerPlugin())
-├── composer.json          # Package definition
-├── README.md              # Package README (English)
-├── src/
-│   ├── {Name}.php             # Plugin class (AbstractPlugin)
-│   ├── Admin/                 # Settings page and its REST API
-│   ├── Configuration/         # Settings value objects
-│   ├── DependencyInjection/   # Service registration
-│   ├── Handler/               # Message handlers
-│   └── Message/               # Message definitions
-├── routes/                # JavaScript of the settings page
-├── build/                 # Built JavaScript / CSS
-├── languages/             # Translations
-└── tests/
-```
-
-### AWS dependencies
-
-Some plugins use AWS services. The plugin or its component depends on the `async-aws/*` packages:
-
-- `async-aws/sqs` - Amazon SQS (required by `wppack/sqs-messenger`)
-- `async-aws/s3` - Amazon S3 (required by `wppack/s3-storage-plugin` and `wppack/s3-storage`)
-- `async-aws/ses` - Amazon SES (required by `wppack/amazon-mailer`)
-- `async-aws/cloud-watch` - Amazon CloudWatch (required by `wppack/cloudwatch-monitoring`)
-
-### Environment variables (common)
+Install a plugin with Composer and activate it in the admin. The package name is `wppack/` followed by the file name of its page.
 
 ```bash
-# AWS credentials (shared by the plugins that use AWS; no keys are needed where an IAM role is used)
+composer require wppack/s3-storage-plugin
+```
+
+Plugins are configured on their settings page, with constants or with environment variables. See each page for what it supports.
+
+## AWS credentials
+
+Plugins that use AWS can share the same credentials. Where an IAM role is used, no keys are needed.
+
+```bash
 AWS_ACCESS_KEY_ID=your-access-key
 AWS_SECRET_ACCESS_KEY=your-secret-key
 AWS_REGION=ap-northeast-1
 ```
+
+The following packages access the AWS APIs. They are installed with the plugin or its component.
+
+| Package | Service | Used by |
+|---|---|---|
+| `async-aws/s3` | Amazon S3 | `wppack/s3-storage-plugin`, `wppack/s3-storage` |
+| `async-aws/ses` | Amazon SES | `wppack/amazon-mailer` |
+| `async-aws/scheduler` | Amazon EventBridge Scheduler | `wppack/eventbridge-scheduler-plugin`, `wppack/eventbridge-scheduler` |
+| `async-aws/sqs` | Amazon SQS | `wppack/sqs-messenger` |
+| `async-aws/cloud-watch` | Amazon CloudWatch | `wppack/cloudwatch-monitoring` |
+
+## Structure of a plugin
+
+The namespace is `WPPack\Plugin\{Name}\`, and the source is in `src/Plugin/{Name}/`. The plugins share a structure; directories a plugin does not need are left out.
+
+| Path | Content |
+|---|---|
+| `wppack-{slug}.php` | Main file of the plugin. Registers it with `Kernel::registerPlugin()` |
+| `src/{Name}.php` | Plugin class (`AbstractPlugin`) |
+| `src/Admin/` | Settings page and its REST API |
+| `src/Configuration/` | Value objects of the settings |
+| `src/DependencyInjection/` | Registration of services |
+| `src/Message/`, `src/Handler/` | Messages and handlers |
+| `routes/` | JavaScript of the settings page |
+| `build/` | Built JavaScript and CSS |
+| `languages/` | Translations |
+| `tests/` | Tests |
+
+For how to create a plugin, see the [Kernel component](../components/kernel/README.md).

@@ -2,206 +2,116 @@
 
 English | [日本語](../ja/plugins/monitoring-plugin.md)
 
-A WordPress plugin that provides an infrastructure monitoring dashboard. It fetches and displays metrics from AWS CloudWatch and Cloudflare Analytics.
-
-## Overview
-
-- A dashboard of AWS CloudWatch / Cloudflare Analytics metrics (results are cached for 5 minutes and can be refreshed manually)
-- Automatic detection of AWS services from the settings of the WPPack plugins (auto-discovery)
-- Settings UI based on DataViews / DataForm
-- Easy addition of providers with a template system
-- Metric cards per provider (with sparkline charts)
-- Configurable time range (1h, 3h, 6h, 12h, 1d, 3d, 7d)
-
-## Architecture
-
-### Packages
+Shows metrics from AWS CloudWatch and Cloudflare in the WordPress admin. AWS services are detected automatically from the configuration of the site.
 
 ```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
-flowchart TB
-    subgraph plugin["MonitoringPlugin (wppack/monitoring-plugin)"]
-        direction TB
-        ui["Dashboard UI<br/>(React + WordPress Components)"]
-        sync["Metric Templates (sync)"]
-        di["DI Service Registration"]
-    end
-    subgraph monitoring["Monitoring (wppack/monitoring)"]
-        direction TB
-        registry["MonitoringRegistry<br/>(provider collection)"]
-        collector["MonitoringCollector<br/>(query + cache)"]
-        store["MonitoringStore<br/>(network option persistence)"]
-        rest["REST API Controllers"]
-    end
-    subgraph bridges["Bridges"]
-        direction TB
-        cw["<b>CloudWatchMetricProvider</b><br/>(wppack/cloudwatch-monitoring)<br/>async-aws/cloud-watch<br/>Metric Templates (RDS, Lambda, etc.)<br/>Auto-Discovery (RDS, DSQL, ElastiCache, DynamoDB, SES, S3)"]
-        cf["<b>CloudflareMetricProvider</b><br/>(wppack/cloudflare-monitoring)<br/>Cloudflare GraphQL API<br/>Metric Templates (Zone, WAF)"]
-    end
-    plugin --> monitoring --> bridges
+flowchart LR
+    config["Site configuration<br/>DATABASE_DSN, CACHE_DSN, ..."] -->|"auto-discovery"| providers["Providers<br/>(what to monitor)"]
+    admin["Added from a template"] --> providers
+    providers --> dash["Dashboard"]
+    aws["AWS CloudWatch"] --> dash
+    cf["Cloudflare"] --> dash
 ```
 
-### Layers
+| Goal | How |
+|---|---|
+| See the metrics | [**Monitoring**](#viewing-the-metrics) |
+| Add a monitoring target | Choose a template at [**Monitoring > Settings**](#adding-a-target) |
+| Look up what is detected automatically | [Auto-discovery](#auto-discovery) |
+| Look up the metrics of the templates | [CloudWatch](../components/monitoring/cloudwatch-monitoring.md#templates), [Cloudflare](../components/monitoring/cloudflare-monitoring.md#templates) |
+| Add a monitoring target from code | [Monitoring component](../components/monitoring/README.md#adding-a-target) |
 
-```
-src/Plugin/MonitoringPlugin/
-├── wppack-monitoring.php          # Plugin entry point
-├── src/
-│   ├── MonitoringPlugin.php       # DI container setup
-│   ├── Admin/
-│   │   └── MonitoringDashboardPage.php  # Admin page registration
-│   ├── DependencyInjection/
-│   │   └── MonitoringPluginServiceProvider.php  # Service registration
-│   ├── Rest/
-│   │   └── SyncTemplatesController.php  # Template sync
-│   └── Template/
-│       ├── MetricTemplateRegistry.php  # Template definitions used for the sync
-│       └── MetricTemplate.php     # Template data class
-├── routes/                        # Entry of each screen (dashboard, settings)
-└── ui/                            # React frontend
-    ├── MonitoringPage.jsx         # Shared layout
-    ├── dashboard/                 # Metric display
-    └── settings/                  # Provider management
-```
+## Setting up
 
-## Dependencies
+PHP 8.2 or later and WordPress 7.2 or later are required.
 
-| Package | Purpose |
-|-----------|------|
-| `wppack/monitoring` | Metric collection, cache, REST API |
-| `wppack/cloudwatch-monitoring` | AWS CloudWatch metrics and auto-discovery (install it separately) |
-| `wppack/cloudflare-monitoring` | Cloudflare analytics (install it separately if you use Cloudflare) |
-| `wppack/kernel` | Plugin bootstrap |
-| `wppack/dependency-injection` | DI container |
-| `wppack/hook` | WordPress hook management |
-| `wppack/admin`, `wppack/rest`, `wppack/role`, `wppack/site`, `wppack/http-foundation` | Admin page and REST API |
+### 1. Install
 
-The bridges are not in `require` of `composer.json`, so install them together with the plugin:
+Install the bridges of the services you use as well. They are not dependencies of the plugin.
 
 ```bash
 composer require wppack/monitoring-plugin wppack/cloudwatch-monitoring wppack/cloudflare-monitoring
 ```
 
-Without `wppack/cloudwatch-monitoring`, there are no CloudWatch metrics and no auto-discovery.
+| Package | Feature |
+|---|---|
+| `wppack/cloudwatch-monitoring` | Metrics from AWS CloudWatch, and auto-discovery of AWS services |
+| `wppack/cloudflare-monitoring` | Metrics from Cloudflare |
 
-## Auto-Discovery
+Once the plugin is active, **Monitoring** is in the admin menu. On a multisite, it is in the network admin.
 
-The classes of `wppack/cloudwatch-monitoring` (`WPPack\Component\Monitoring\Bridge\CloudWatch\Discovery\`) detect AWS services from your existing configuration. A detected provider is registered as locked, with "Plugin" as its source, and cannot be edited or deleted.
+### 2. Grant the AWS permission
 
-| Discovery | Detected from | Logic |
-|-----------|--------|-------------|
-| `RdsDiscovery` | `DB_HOST` | Detects hosts of `.rds.amazonaws.com`; `.cluster-` tells Aurora from RDS. PostgreSQL is assumed when the scheme of `DATABASE_DSN` is `pgsql` |
-| `DSQLDiscovery` | `DATABASE_DSN` / `DB_HOST` | Detects Aurora DSQL endpoints (`{id}.dsql.{region}.on.aws`) |
-| `ElastiCacheDiscovery` | `CACHE_DSN` | Assumes ElastiCache when the host contains `.cache.amazonaws.com` |
-| `DynamoDbDiscovery` | `CACHE_DSN` | Detects the table name and region from `dynamodb://{region}/{table}` |
-| `SesDiscovery` | `MAILER_DSN` | Detects SES from the `ses` / `ses+*` schemes |
-| `S3Discovery` | Storage settings | Detects the bucket name and region from the settings of S3StoragePlugin; without them, from `S3_BUCKET` and `S3_REGION` as constants or environment variables |
+Allow `cloudwatch:GetMetricData` for the IAM role or IAM user that is used. For the policy, see [Setting up the IAM policy](../components/monitoring/cloudwatch-monitoring.md#setting-up-the-iam-policy). **AWS IAM Policy** on the settings page shows it too.
 
-`DB_HOST` is read from the constant, and `DATABASE_DSN`, `CACHE_DSN` and `MAILER_DSN` from constants or environment variables. A DSN saved on the settings page of the cache or mail plugin is not used for detection.
+### 3. Create a Cloudflare API token
 
-The region is determined as follows. If you get no metrics, add a provider with the correct region from a template:
+1. Open **My Profile > API Tokens** in the Cloudflare dashboard.
+2. Choose **Create Custom Token**.
+3. Set the [required permissions](../components/monitoring/cloudflare-monitoring.md#creating-an-api-token).
+4. Select **Account Resources** and **Zone Resources**, and create the token.
 
-- SES: The `region` option of the DSN, or the host when it is `email.{region}.amazonaws.com`; otherwise `$_ENV['AWS_DEFAULT_REGION']`, or `us-east-1` without it
-- ElastiCache: The part of the host name just before `.cache.amazonaws.com` (`apne1` is `ap-northeast-1`)
+One token can be used by several providers, for example for a zone and its WAF. **Cloudflare API Token** on the settings page shows the steps too.
 
-## Metric templates
+## Viewing the metrics
 
-Templates make it easy to add providers. Each template has recommended metrics predefined. The templates are provided by `getTemplates()` of each bridge.
+**Monitoring** shows a card per provider, with the values and charts of its metrics. The period can be 1, 3, 6 or 12 hours, or 1, 3 or 7 days.
 
-### AWS CloudWatch
+Results are cached for 5 minutes. To fetch them at once, choose **Refresh**.
 
-| Template | Dimension | Metrics |
-|-------------|---------------|-------------|
-| EC2 | InstanceId | 4 |
-| ECS | ClusterName | 2 |
-| Lambda | FunctionName | 4 |
-| RDS / Aurora | DBInstanceIdentifier | 6 |
-| Aurora Cluster | DBClusterIdentifier | 6 |
-| ElastiCache (Redis) | CacheClusterId | 5 |
-| DynamoDB | TableName | 6 |
-| ALB | LoadBalancer | 7 |
-| CloudFront | DistributionId | 4 |
-| NAT Gateway | NatGatewayId | 5 |
-| S3 | BucketName | 2 |
-| SQS | QueueName | 3 |
-| AWS WAF | WebACL | 3 |
+If `wp_get_environment_type()` is `local`, sample providers and data are shown as well.
 
-The metrics of CloudFront are only in `us-east-1`. Choose that region for the provider.
+## Adding a target
 
-### Cloudflare
+At **Monitoring > Settings**, choose **Add Provider**, choose a template, and enter the ID of the resource and the connection settings. Each template defines the recommended metrics.
 
-| Template | Dimension | Metrics |
-|-------------|---------------|-------------|
-| Cloudflare Zone | ZoneId | 12 |
-| Cloudflare WAF | ZoneId | 4 |
+| Action | Content |
+|---|---|
+| **Add Provider** | Create a provider from a template |
+| **Edit** | Change the name and the connection settings |
+| **Delete** | Delete the provider |
+| **View Details** | Show a provider that was detected automatically |
+| **Sync Templates** | Update the metrics of the added providers to the current templates |
 
-## REST API
+- Without an AWS access key, the [default credentials](../components/monitoring/cloudwatch-monitoring.md#provider-settings), such as an IAM role, are used.
+- The metrics of CloudFront are only stored in `us-east-1`. Set the region to `us-east-1`.
+- With the **Hostname Filter** of Cloudflare, only the data of that host name is fetched. Separate several with commas. Wildcards are not supported.
 
-All endpoints are in the `wppack/v1/monitoring` namespace and require the `manage_options` capability. On multisite, `manage_network_options` is also required. The metrics are those of infrastructure shared by the network, so administrators of a single site can neither see nor change them.
+Added providers are stored in the network option `wppack_monitoring_providers`. On a multisite, the whole network shares them.
 
-On multisite, there is one set of providers for the whole network (network option `wppack_monitoring_providers`), and the dashboard is in the network admin. Providers saved per site by an earlier version are not read; create them again.
+## Auto-discovery
 
-| Method | Path | Description |
-|---------|------|------|
-| GET | `/metrics` | Gets the metric data (period parameter: 1–168 hours) |
-| POST | `/refresh` | Forces a refresh of the metrics (same period parameter as `/metrics`) |
-| GET | `/providers` | Lists the providers |
-| POST | `/providers` | Adds a provider |
-| PUT | `/providers` | Updates a provider (not locked ones) |
-| DELETE | `/providers` | Deletes a provider (not locked ones) |
-| POST | `/providers/metrics` | Adds a metric to a provider (not locked ones) |
-| PUT | `/providers/metrics` | Updates a metric (not locked ones) |
-| DELETE | `/providers/metrics` | Deletes a metric (not locked ones) |
-| POST | `/sync-templates` | Syncs the metric definitions from the templates (locked providers are excluded) |
+With `wppack/cloudwatch-monitoring` installed, AWS services are detected from the following configuration and registered as providers. Their source is shown as "Plugin", and they cannot be edited or deleted.
 
-`period` defaults to 3 hours.
+| Service | Detected from |
+|---|---|
+| RDS, Aurora | The host of `DATABASE_DSN`, or `DB_HOST` if there is no DSN |
+| Aurora DSQL | `DATABASE_DSN` or `DB_HOST` |
+| ElastiCache, DynamoDB | `CACHE_DSN` |
+| SES | `MAILER_DSN` |
+| S3 | The settings of [S3StoragePlugin](s3-storage-plugin.md), or `S3_BUCKET` and `S3_REGION` if there are none |
 
-## Configuration
+For the conditions, see [auto-discovery of the CloudWatch bridge](../components/monitoring/cloudwatch-monitoring.md#auto-discovery).
 
-### IAM policy (AWS CloudWatch)
+`DB_HOST` is read from the constant, the others from constants or environment variables. A DSN saved on the settings page of the cache or mail plugin is not used.
 
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Sid": "WPPackMonitoring",
-      "Effect": "Allow",
-      "Action": "cloudwatch:GetMetricData",
-      "Resource": "*"
-    }
-  ]
-}
-```
+The region comes from the host name or the DSN. For SES and S3, these values are used if it does not:
 
-`cloudwatch:GetMetricData` does not support resource-level restrictions, so Resource must be `"*"`.
+| Service | Region |
+|---|---|
+| SES | The `region` option of the DSN; otherwise that of the host `email.{region}.amazonaws.com`, then `AWS_DEFAULT_REGION`, then `us-east-1` |
+| S3 (from `S3_BUCKET`) | `S3_REGION`; otherwise `AWS_DEFAULT_REGION`, then `us-east-1` |
 
-### Cloudflare API token
+If no metrics can be fetched, add a provider with the correct region from a template.
 
-1. In the Cloudflare dashboard, go to **My Profile → API Tokens**
-2. Select **Create Custom Token**
-3. Set the permissions:
-   - Account — Account Analytics — Read
-   - Zone — Analytics — Read
-4. Select the Account Resources / Zone Resources and create the token
+## Permissions and REST API
 
-One API token can be shared by several providers (Zone analytics, WAF, etc.). Set the Hostname of a provider to limit it to the data of that host name (separate several with commas; wildcards are not supported).
+The dashboard and the REST API require the `manage_options` capability. On a multisite, `manage_network_options` is required too, and the administrators of a site can neither see nor change anything.
 
-## Admin page
-
-The page is under the top-level "Monitoring" menu (position 90) of the WordPress admin.
-
-- **Dashboard** tab: Shows the metric cards
-- **Settings** tab: Provider management with a DataViews table
-  - Add a provider from a template (grouped by AWS CloudWatch / Cloudflare)
-  - Edit with DataForm (credentials, dimensions, metrics)
-  - "Sync Templates" brings the metric definitions of the providers you added in line with the current templates
-  - Automatically detected providers are shown read-only
-
-When `wp_get_environment_type()` is `local`, sample providers with mock data are shown as well.
+For the endpoints, see [Design](../components/monitoring/architecture.md#rest-api).
 
 ## Related documentation
 
 - [Monitoring component](../components/monitoring/README.md)
-- [CloudWatch Monitoring bridge](../components/monitoring/cloudwatch-monitoring.md)
-- [Cloudflare Monitoring bridge](../components/monitoring/cloudflare-monitoring.md)
+- [Specification](../components/monitoring/requirements.md): the fields of providers and metrics, and the admin screens
+- [Design](../components/monitoring/architecture.md): how it works, the packages and directories

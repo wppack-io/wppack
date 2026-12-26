@@ -38,7 +38,7 @@ Metric cards with sparkline graphs, grouped by provider. Results are cached for 
 
 Automatically detects AWS services from existing WPPack plugin configurations:
 
-- **RDS / Aurora** from `DB_HOST` (detects cluster vs instance endpoints)
+- **RDS / Aurora** from `DATABASE_DSN` or `DB_HOST` (detects cluster vs instance endpoints)
 - **Aurora DSQL** from `DATABASE_DSN` or `DB_HOST`
 - **ElastiCache (Redis)** from `CACHE_DSN` (`.cache.amazonaws.com` hosts)
 - **DynamoDB** from `CACHE_DSN` (`dynamodb://` scheme)
@@ -88,7 +88,7 @@ The plugin registers the following services into the container:
 | `MonitoringDashboardPage` | Admin dashboard page (top-level menu, position 90) |
 | `MetricTemplateRegistry` | Metric templates used for the sync |
 | `SyncTemplatesController` | REST controller for syncing provider metrics with templates |
-| `RdsDiscovery` | Auto-discovers RDS/Aurora from `DB_HOST` |
+| `RdsDiscovery` | Auto-discovers RDS/Aurora from `DATABASE_DSN` or `DB_HOST` |
 | `DSQLDiscovery` | Auto-discovers Aurora DSQL from `DATABASE_DSN` or `DB_HOST` |
 | `ElastiCacheDiscovery` | Auto-discovers ElastiCache from `CACHE_DSN` |
 | `DynamoDbDiscovery` | Auto-discovers DynamoDB from `CACHE_DSN` |

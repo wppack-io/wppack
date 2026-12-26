@@ -2,127 +2,99 @@
 
 [English](../../plugins/scim-plugin.md) | 日本語
 
-SCIM 2.0 プロビジョニングを WordPress に統合するプラグイン。`wppack/scim` コンポーネントを利用し、定数・環境変数・管理画面による設定・DI コンテナ統合・Bearer トークン認証を提供する。
-
-## 概要
-
-ScimPlugin は `wppack/scim` の SCIM 2.0 プロビジョニング機能を WordPress プラグインとして使えるようにするパッケージです:
-
-- **ユーザープロビジョニング**: IdP からの自動ユーザー作成・更新・無効化・削除
-- **グループ管理**: SCIM Group を WordPress ロールとして作成・更新・削除
-- **Bearer トークン認証**: ステートレスな API 認証
-- **設定**: `wp-config.php` の `define()`、環境変数、または管理画面で設定
-- **イベント連携**: プロビジョニングライフサイクルイベントの発行
-- **マルチサイト対応**: メインサイトのみでルート登録、全サイトにロール定義を伝播
-
-## アーキテクチャ
-
-### パッケージ構成
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
-flowchart BT
-    n1["<b>wppack/scim-plugin</b><br/>WordPress 統合（DI, 認証, 設定）"]
-    n2["<b>wppack/scim</b><br/>SCIM 2.0 実装（Controller, Repository, Mapper, Filter, Patch）"]
-    n1 --> n2
-    n3["<b>wppack/security</b><br/>認証基盤（AuthenticationManager, StatelessAuthenticatorInterface）"]
-    n2 --> n3
-```
-
-### レイヤー構成
-
-```
-src/Plugin/ScimPlugin/
-├── wppack-scim.php                               ← Bootstrap（Kernel::registerPlugin）
-├── src/
-│   ├── ScimPlugin.php                            ← PluginInterface 実装
-│   ├── Admin/
-│   │   ├── ScimSettingsPage.php                  ← 設定ページ UI（WordPress Components）
-│   │   └── ScimSettingsController.php            ← 設定 REST API
-│   ├── Configuration/
-│   │   └── ScimConfiguration.php                 ← 設定 VO（定数 / 環境変数 / オプション）
-│   └── DependencyInjection/
-│       └── ScimPluginServiceProvider.php          ← サービス登録
-└── tests/
-```
-
-## プロビジョニングフロー
-
-### User CREATE
-
-```mermaid
-sequenceDiagram
-    participant I as IdP
-    participant A as ScimBearerAuthenticator
-    participant U as UserController
-
-    I->>A: POST /wp-json/scim/v2/Users<br/>Authorization: Bearer {token}<br/>Body: { userName, emails, name, ... }
-    A->>A: hash_equals() でトークン検証
-    A->>A: ServiceToken 生成（トークンベース認可）
-    A->>U: create()
-    U->>U: userName と emails の必須チェック
-    U->>U: UserAttributeMapper::toWordPress()
-    U->>U: externalId 重複チェック
-    U->>U: userName 重複チェック
-    U->>U: ScimUserRepository::create()
-    U->>U: UserProvisionedEvent をディスパッチ
-    U-->>I: HTTP 201 + SCIM User JSON + Location ヘッダー
-```
-
-### User UPDATE / PATCH
-
-```mermaid
-flowchart TB
-    put["PUT /wp-json/scim/v2/Users/{id}"] --> check["userName immutability チェック"]
-    patch["PATCH /wp-json/scim/v2/Users/{id}"] --> check
-    check -->|"PATCH"| apply["PatchProcessor で差分適用"] --> map["UserAttributeMapper::toWordPress()"]
-    check -->|"PUT"| map
-    map --> active{"active"}
-    active -->|"false"| off["deactivate()"] --> e1["UserUpdatedEvent<br/>UserDeactivatedEvent"]
-    active -->|"true に戻した場合"| on["reactivate()"] --> e2["UserUpdatedEvent<br/>UserReactivatedEvent"]
-    active -->|"変化なし"| e3["UserUpdatedEvent"]
-```
-
-### Group CRUD
+Microsoft Entra ID、Okta、OneLogin などの IdP から、WordPress のユーザーとグループを自動的に作成、更新、無効化できるようにするプラグインです。IdP に登録する SCIM 2.0 のエンドポイントを提供します。
 
 ```mermaid
 flowchart LR
-    subgraph idp["SCIM Group = WordPress ロール"]
-        post["POST /scim/v2/Groups"] --> create["ロール作成"]
-        put["PUT /scim/v2/Groups/{id}"] --> update["ロール更新"]
-        patch["PATCH /scim/v2/Groups/{id}"] --> members["メンバー追加/削除"]
-        delete["DELETE /scim/v2/Groups/{id}"] --> remove["ロール削除"]
-    end
-    event["GroupMembershipChangedEvent(added, removed)"]
-    update -->|"メンバー変更時"| event
-    members -->|"メンバー変更時"| event
+    idp["IdP"] -->|"SCIM 2.0<br/>Bearer トークン"| api["/wp-json/scim/v2/"]
+    api -->|"Users"| user["WordPress のユーザー"]
+    api -->|"Groups"| role["WordPress のロール"]
 ```
 
-> **メンバーシップとロール操作**
->
-> - SCIM グループメンバーシップはユーザーメタ（`_wppack_scim_group_{roleName} = '1'`）として保存される
-> - メンバー追加・削除は WordPress ロール割り当てに影響しない（メタデータのみ）
-> - メンバーシップに応じてロールを割り当てるには、`GroupMembershipChangedEvent`（`getRoleName()`、`getAdded()`、`getRemoved()`）のリスナーを書く
-> - ユーザー無効化時（`active=false`）は、所属する全サイトで `set_role('')` によるロール剥奪 + ログインブロック（パスワード・アプリケーションパスワード・SSO・パスキー）+ セッションの破棄 + マルチサイトでは `wp_users` の `deleted` フラグの設定
-> - 再有効化時（`active=true`）は、所属するサイトのうちロールのないサイトで `SCIM_DEFAULT_ROLE` を割り当てる（無効化前のロールは戻らない）
+| 目的 | ページ |
+|---|---|
+| IdP と接続する | [セットアップ](#セットアップ) |
+| 設定項目を調べる | [設定項目](#設定項目) |
+| 無効化やグループの動作を確認する | [ユーザーとグループの動作](#ユーザーとグループの動作) |
+| SSO と組み合わせる | [SSO との併用](#sso-との併用) |
+| 独自の属性をユーザーメタに保存する | [独自の属性の保存](#独自の属性の保存) |
 
-> **SSO との組み合わせ**
->
-> SCIM で作ったユーザーは、SAML の NameID がログイン名（`userName`）と同じなら、最初の SAML ログインでそのまま紐付きます（`SAML_LINK_EXISTING_USERS=never` でも）。OAuth ではこの扱いはないので、SSO のみのサイトではプロバイダーの `link_existing_users` を確かめてください（[OAuth Login プラグイン](./oauth-login-plugin.md)）。
+## セットアップ
 
-## カスタム属性マッピング
+PHP 8.2 以降と WordPress 7.2 以降が必要です。Bearer トークンを保護するため、本番環境では HTTPS を使用してください。パーマリンクは「基本」以外に設定します。
 
-デフォルトの SCIM 属性マッピングに加え、カスタム SCIM 属性を WordPress ユーザーメタにマッピングできます。
+```bash
+composer require wppack/scim-plugin
+```
 
-### 宣言的マッピング（ScimAttributeMapping）
+### 1. Bearer トークンを設定する
 
-`ScimAttributeMapping` で、SCIM 属性と WordPress メタキーの対応を定義します:
+プラグインを有効化し、**設定 > SCIM** の **Bearer トークン**に、IdP の認証に使用するトークンを保存します。64 文字以上のランダムな文字列を推奨します。
+
+定数または環境変数でも設定できます。シークレット管理サービスから環境変数に設定することを推奨します。
+
+```php
+// wp-config.php
+define('SCIM_BEARER_TOKEN', 'your-secure-random-token');
+```
+
+トークンを設定するまで、SCIM のエンドポイントは登録されません。
+
+### 2. IdP を設定する
+
+IdP の管理画面で、SCIM のベース URL とトークンを設定します。マルチサイトでは、メインサイトの URL を使用します。設定画面の **SCIM エンドポイント**に、各エンドポイントの URL が表示されます。
+
+```
+https://example.com/wp-json/scim/v2
+```
+
+| IdP | 場所 | URL の項目 | トークンの項目 |
+|---|---|---|---|
+| Microsoft Entra ID | Azure Portal の **Enterprise applications** で作成したアプリケーションの **Provisioning**（**Automatic** を選択） | **Tenant URL** | **Secret Token** |
+| Okta | SCIM 2.0 のアプリの **Provisioning > Integration**（**Authentication Mode** は **HTTP Header**） | **SCIM connector base URL** | **Authorization** |
+| OneLogin | SCIM 2.0 のアプリの **Configuration** | **SCIM Base URL** | **SCIM Bearer Token** |
+
+IdP が送信するユーザーには、`userName` と `emails` が必要です。`userName` はログイン名になり、作成後は変更できません。
+
+## 設定項目
+
+優先順位は、定数、環境変数、管理画面の設定、デフォルトの順です。定数または環境変数で設定した項目は、管理画面では変更できません。
+
+| 管理画面の項目 | 定数・環境変数 | デフォルト | 内容 |
+|---|---|---|---|
+| Bearer トークン | `SCIM_BEARER_TOKEN` | （必須） | IdP の認証に使用するトークン |
+| 自動プロビジョニング | `SCIM_AUTO_PROVISION` | `true` | ユーザーの作成を許可する。`false` の場合、作成は 403 で拒否する。更新と無効化は実行できる |
+| デフォルトロール | `SCIM_DEFAULT_ROLE` | `subscriber` | 作成時と再有効化時に割り当てるロール |
+| グループ管理を許可 | `SCIM_ALLOW_GROUP_MANAGEMENT` | `true` | グループ（ロール）の作成、更新、削除を許可する |
+| ユーザー削除を許可 | `SCIM_ALLOW_USER_DELETION` | `false` | DELETE でユーザーを削除する。`false` の場合は無効化する |
+| 最大件数 | `SCIM_MAX_RESULTS` | `100` | 一覧で返す件数の上限（1〜1000） |
+
+### マルチサイト
+
+設定画面はネットワーク管理画面にあり、すべてのサイトで同じ設定を使用します。変更には `manage_options` 権限に加えて `manage_network_options` 権限が必要です。サイトの管理者が Bearer トークンを設定し、ネットワーク全体のユーザーを管理することを防止するためです。
+
+## ユーザーとグループの動作
+
+- **無効化**: IdP でユーザーを無効化すると、ログインの拒否、セッションの破棄、ロールの削除を行います。マルチサイトでは、ユーザーが所属するすべてのサイトが対象です。詳細は[ユーザーの無効化](../components/scim/resources.md#ユーザーの無効化)を参照してください。
+- **再有効化**: ロールのないサイトで、デフォルトロールを割り当てます。無効化する前のロールには戻りません。
+- **グループ**: SCIM のグループは WordPress のロールに対応します。グループにメンバーを追加しても、ユーザーのロールは変わりません。メンバーシップに応じてロールを割り当てる場合は、[`GroupMembershipChangedEvent`](../components/scim/events.md#グループのイベント) のリスナーを作成します。
+
+無効化したユーザーのログインを拒否するのは、プラグインが有効で、Bearer トークンが設定されている間だけです。
+
+### SSO との併用
+
+SCIM で作成したユーザーは、SAML の NameID がログイン名（`userName`）と一致する場合、最初の SAML ログインで[自動的に紐付けられます](saml-login-plugin.md#scim-で作成したユーザー)。
+
+OAuth にはこの動作はありません。[SSO 専用モード](oauth-login-plugin.md#sso-専用モード)を使用する場合は、プロバイダーの `link_existing_users` を確認してください。
+
+### 独自の属性の保存
+
+標準の属性以外をユーザーメタに保存する場合は、独自のプラグインの `register()` で、SCIM の属性とメタキーの対応を設定します。
 
 ```php
 use WPPack\Component\Scim\Mapping\ScimAttributeMapping;
 use WPPack\Component\Scim\Mapping\UserAttributeMapper;
 
-// カスタム ServiceProvider でオーバーライド
 $builder->findDefinition(UserAttributeMapper::class)
     ->setArgument('$customMappings', [
         new ScimAttributeMapping('userType', 'user_type'),
@@ -130,193 +102,18 @@ $builder->findDefinition(UserAttributeMapper::class)
     ]);
 ```
 
-値が文字列の属性だけを対象とし、`sanitize_text_field()` でサニタイズしてユーザーメタに保存します。保存した値は、PATCH の差分を適用する元のデータにも使います。SCIM レスポンスにも含まれます。
+属性の指定方法と、イベントで値を変換する方法は、[カスタム属性をマッピングする](../components/scim/attributes.md#カスタム属性をマッピングする)を参照してください。
 
-入れ子の属性は `.` で（`name.middleName`）、スキーマ拡張の属性は、例のようにスキーマ名の後に `:` を付けて書きます。
+## 内部構成
 
-### イベントによるカスタマイズ
+SCIM の処理は [Scim コンポーネント](../components/scim/README.md)が行い、プラグインは設定画面、Bearer トークンの認証、エンドポイントの登録を提供します。
 
-条件分岐や値の結合など、宣言的マッピングで対応できない複雑なロジックにはイベントリスナーを使用します:
+エンドポイントは、メインサイトだけに登録します。無効化したユーザーのログインは、すべてのサイトで拒否します。
 
-```php
-use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
-use WPPack\Component\Scim\Event\ScimUserAttributesMappedEvent;
+設定は、ネットワークオプション `wppack_scim`（シングルサイトでは `wp_options`）に保存します。設定画面は、REST API の `/wppack/v1/scim/settings`（GET、POST）を使用します。Bearer トークンは `********` に置き換えて返し、`********` のまま保存した場合は、保存済みの値を維持します。
 
-final class CustomScimMapper
-{
-    #[AsEventListener]
-    public function __invoke(ScimUserAttributesMappedEvent $event): void
-    {
-        $scim = $event->getScimAttributes();
-        $meta = $event->getMeta();
+## 関連ドキュメント
 
-        // 条件付きマッピング
-        if (isset($scim['title']) && str_contains($scim['title'], 'Manager')) {
-            $meta['is_manager'] = '1';
-        }
-
-        // 入れ子の属性（Enterprise 拡張）
-        $department = $scim['urn:ietf:params:scim:schemas:extension:enterprise:2.0:User']['department'] ?? null;
-        if (is_string($department)) {
-            $meta['department'] = sanitize_text_field($department);
-        }
-
-        $event->setMeta($meta);
-    }
-}
-```
-
-リスナーのクラスは DI コンテナにサービスとして登録してください。詳細は [Scim コンポーネントのドキュメント](../components/scim/README.md#カスタム属性マッピング) を参照してください。
-
-## 依存パッケージ
-
-| パッケージ | 用途 |
-|-----------|------|
-| wppack/scim | SCIM 2.0 コア実装（Controller, Repository, Mapper, Filter） |
-| wppack/security | 認証基盤（AuthenticationManager, StatelessAuthenticatorInterface） |
-| wppack/dependency-injection | DI コンテナ |
-| wppack/event-dispatcher | イベントシステム |
-| wppack/http-foundation | Request/Response 抽象化 |
-| wppack/kernel | プラグインブートストラップ（PluginInterface） |
-| wppack/rest | REST API エンドポイント登録（RestRegistry） |
-| wppack/site | マルチサイト対応（BlogSwitcher） |
-| wppack/user | ユーザーリポジトリ（UserRepositoryInterface） |
-
-## 名前空間
-
-```
-WPPack\Plugin\ScimPlugin\
-```
-
-## 設定
-
-### 環境変数
-
-`wp-config.php` で `define()` を使って設定します。環境変数（`getenv()` で読めるもの）にも対応。`SCIM_BEARER_TOKEN` がどこにも設定されていない間は、SCIM のエンドポイントは登録されません。
-
-優先順位: **定数 > 環境変数 > オプション（マルチサイトではネットワークオプション） > デフォルト**
-
-#### 必須
-
-| 変数 | 説明 |
-|------|------|
-| `SCIM_BEARER_TOKEN` | SCIM API 認証用 Bearer トークン |
-
-#### オプション
-
-| 変数 | デフォルト | 説明 |
-|------|-----------|------|
-| `SCIM_AUTO_PROVISION` | `true` | SCIM によるユーザー作成の許可（`false` では作成を 403 で断る。更新と無効化はできる） |
-| `SCIM_DEFAULT_ROLE` | `subscriber` | 作成時と再有効化時に割り当てるロール |
-| `SCIM_ALLOW_GROUP_MANAGEMENT` | `true` | SCIM によるグループ（ロール）の作成・更新・削除の許可 |
-| `SCIM_ALLOW_USER_DELETION` | `false` | 永続的なユーザー削除の許可（false = 無効化のみ） |
-| `SCIM_MAX_RESULTS` | `100` | 一覧リクエストの最大結果数（1〜1000） |
-
-### 設定例
-
-```php
-// wp-config.php
-define('SCIM_BEARER_TOKEN', 'your-secure-random-token');
-define('SCIM_DEFAULT_ROLE', 'subscriber');
-define('SCIM_ALLOW_USER_DELETION', false);
-```
-
-## エンドポイント一覧
-
-| メソッド | エンドポイント | 説明 |
-|---------|--------------|------|
-| GET | `/wp-json/scim/v2/ServiceProviderConfig` | サービスプロバイダー設定 |
-| GET | `/wp-json/scim/v2/Schemas` | スキーマ定義一覧 |
-| GET | `/wp-json/scim/v2/Schemas/{id}` | 個別スキーマ取得 |
-| GET | `/wp-json/scim/v2/ResourceTypes` | リソースタイプ定義一覧 |
-| GET | `/wp-json/scim/v2/ResourceTypes/{id}` | 個別リソースタイプ取得 |
-| GET | `/wp-json/scim/v2/Users` | ユーザー一覧（フィルター・ページネーション対応） |
-| POST | `/wp-json/scim/v2/Users` | ユーザー作成 |
-| GET | `/wp-json/scim/v2/Users/{id}` | ユーザー取得 |
-| PUT | `/wp-json/scim/v2/Users/{id}` | ユーザー置換 |
-| PATCH | `/wp-json/scim/v2/Users/{id}` | ユーザー部分更新 |
-| DELETE | `/wp-json/scim/v2/Users/{id}` | ユーザー削除（`SCIM_ALLOW_USER_DELETION=false` では無効化） |
-| GET | `/wp-json/scim/v2/Groups` | グループ一覧 |
-| POST | `/wp-json/scim/v2/Groups` | グループ作成 |
-| GET | `/wp-json/scim/v2/Groups/{id}` | グループ取得 |
-| PUT | `/wp-json/scim/v2/Groups/{id}` | グループ置換 |
-| PATCH | `/wp-json/scim/v2/Groups/{id}` | グループ部分更新 |
-| DELETE | `/wp-json/scim/v2/Groups/{id}` | グループ削除 |
-
-Bearer トークンは `/wp-json/scim/v2` で始まるパスでだけ受け付けます。パーマリンクを「基本」以外にしてください。ユーザーの作成には `userName` と `emails` が必要で、`userName` は作成後に変更できません。
-
-## IdP 設定ガイド
-
-### Entra ID (Azure AD)
-
-1. Azure Portal → Enterprise Applications → 新しいアプリケーション作成
-2. Provisioning → Automatic に設定
-3. 以下を入力:
-   - Tenant URL: `https://your-site.com/wp-json/scim/v2`
-   - Secret Token: `SCIM_BEARER_TOKEN` に設定した値
-
-```php
-// wp-config.php
-define('SCIM_BEARER_TOKEN', 'your-azure-provisioning-token');
-```
-
-### Okta
-
-1. Applications → SCIM 2.0 アプリを作成
-2. Provisioning → Integration に設定:
-   - SCIM connector base URL: `https://your-site.com/wp-json/scim/v2`
-   - Authentication Mode: HTTP Header
-   - Authorization: `SCIM_BEARER_TOKEN` の値
-
-```php
-define('SCIM_BEARER_TOKEN', 'your-okta-provisioning-token');
-```
-
-### OneLogin
-
-1. Applications → SCIM 2.0 アプリを追加
-2. Configuration:
-   - SCIM Base URL: `https://your-site.com/wp-json/scim/v2`
-   - SCIM Bearer Token: `SCIM_BEARER_TOKEN` の値
-
-```php
-define('SCIM_BEARER_TOKEN', 'your-onelogin-provisioning-token');
-```
-
-## 設定ページ
-
-管理画面の **設定 > SCIM** に設定ページを提供します。WordPress Components（`@wordpress/components`）で構築され、カスタム REST API エンドポイント（`/wppack/v1/scim/settings`）を使用します。
-
-### 機能
-
-- **Bearer トークン設定**: SCIM API 認証用トークンの設定
-- **プロビジョニング設定**: 自動プロビジョニング、デフォルトロール、グループ管理、ユーザー削除の切り替え
-- **最大結果数設定**: 一覧リクエストの最大結果数
-- **エンドポイント URL 表示**: SCIM の各リソース（Users, Groups など）の URL を表示
-
-### セキュリティ
-
-- `#[IsGranted('manage_options')]` による権限チェック。マルチサイトでは加えて `manage_network_options` が必要
-- 設定はネットワークオプション（`get_site_option` / `update_site_option`）に保存し、すべてのサイトで同じ設定を使います。マルチサイトで設定を変更できるのは `manage_network_options` 権限を持つユーザー（スーパー管理者）だけで、サイトの管理者（`manage_options`）は変更できません。サイトの管理者が自分のサイトに Bearer トークンを設定し、ネットワーク全体のユーザーをプロビジョニングすることを防ぐためです。設定画面は、プラグインをネットワークで有効にしたかサイトごとに有効にしたかに関係なく、ネットワーク管理画面に置きます。シングルサイトでは、これまでどおり `wp_options` に保存し、サイトの管理画面から `manage_options` で変更できます。
-- PHP 定数/環境変数で設定されている項目は readonly 表示
-- Bearer トークンは API レスポンスでマスク（`ScimConfiguration::MASKED_VALUE`）
-- マスク値がそのまま送信された場合は既存値を保持
-
-### REST API エンドポイント
-
-| メソッド | エンドポイント | 説明 |
-|---------|--------------|------|
-| GET | `/wppack/v1/scim/settings` | 現在の設定を取得 |
-| POST | `/wppack/v1/scim/settings` | 設定を保存 |
-
-## セキュリティ考慮事項
-
-- **トークン管理**: `SCIM_BEARER_TOKEN` は十分な長さ（64 文字以上推奨）のランダム文字列を使用。シークレット管理サービス経由での注入を推奨
-- **SensitiveParameter**: `ScimConfiguration::$bearerToken` は `#[\SensitiveParameter]` でスタックトレースからの漏洩を防止
-- **定数時間比較**: `hash_equals()` によるタイミング攻撃対策
-- **HTTPS 必須**: Bearer トークンは平文で送信されるため、本番環境では HTTPS を必須化
-- **トークンベース認可**: SCIM API は `ServiceToken` を使用し、WordPress ユーザーに依存しない最小権限（`scim_provision`）で認可。`manage_options` のような広い権限を付与しない
-- **削除制御**: デフォルトで `SCIM_ALLOW_USER_DELETION=false`（無効化のみ）。完全削除は明示的に有効化が必要
-- **ユーザー無効化の多層防御**: SCIM メタ（`_wppack_scim_active = '0'`）+ ログインブロック（パスワード・アプリケーションパスワード・SSO・パスキー）+ セッションの破棄 + 所属する全サイトでのロール剥奪 + マルチサイトでの `wp_users` の `deleted` フラグ
-- **ログインブロックの範囲**: 無効化したユーザーのログインを断るのは、プラグインが有効で `SCIM_BEARER_TOKEN` が設定されている間だけです。
-- **マルチサイト**: SCIM エンドポイントはメインサイトのみで登録。無効化したユーザーのログインは全サイトで断る。ロール定義 CRUD は全サイトに伝播
+- [ユーザーとグループ](../components/scim/resources.md): エンドポイントと動作
+- [属性](../components/scim/attributes.md): 属性の保存先
+- [Scim リファレンス](../components/scim/reference.md): 認証の流れ、ディスカバリーエンドポイント、セキュリティ対策

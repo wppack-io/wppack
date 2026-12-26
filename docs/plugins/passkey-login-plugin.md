@@ -2,276 +2,117 @@
 
 English | [日本語](../ja/plugins/passkey-login-plugin.md)
 
-A plugin that integrates passwordless login with WebAuthn/passkeys into WordPress. It uses the `wppack/passkey-security` component and provides configuration through constants, environment variables or the admin, DI container integration and a REST API.
-
-## Overview
-
-PasskeyLoginPlugin makes the WebAuthn authentication of `wppack/passkey-security` available as a WordPress plugin:
-
-- **Passwordless authentication**: Log in with a passkey, without a password
-- **Conditional UI**: Autofill assistance through `autocomplete="username webauthn"` on the username field
-- **Configuration**: Through `define()` in `wp-config.php`, environment variables or the admin
-- **Device management**: Register, rename and delete passkeys on the user profile screen
-- **Device names from the AAGUID**: The device name is guessed from the AAGUID (iCloud Passkey, Google Password Manager, YubiKey, etc.)
-- **Multisite support**: The main site's domain is used as the RP ID
-
-## Architecture
-
-### Packages
-
-```
-wppack/security              <- Authentication foundation (AuthenticationSession)
-    ^
-wppack/passkey-security      <- WebAuthn implementation (CeremonyManager, CredentialRepository, ...)
-    ^                           + web-auth/webauthn-lib ^5.3
-wppack/passkey-login-plugin  <- WordPress integration (DI, REST API, settings, login form)
-```
-
-### Layers
-
-```
-src/Plugin/PasskeyLoginPlugin/
-├── wppack-passkey-login.php                           <- Bootstrap (Kernel::registerPlugin)
-├── src/
-│   ├── PasskeyLoginPlugin.php                         <- AbstractPlugin implementation
-│   ├── Configuration/
-│   │   └── PasskeyLoginConfiguration.php              <- Settings VO (constants / environment variables / options)
-│   ├── DependencyInjection/
-│   │   └── PasskeyLoginPluginServiceProvider.php      <- Service registration
-│   ├── Admin/
-│   │   ├── PasskeyLoginSettingsPage.php               <- Admin page (React)
-│   │   └── PasskeyLoginSettingsController.php         <- Settings REST API
-│   ├── Profile/
-│   │   └── PasskeyProfileSection.php                  <- User profile screen
-│   ├── LoginForm/
-│   │   └── PasskeyLoginForm.php                       <- Login form integration
-│   ├── Activation/
-│   │   ├── PasskeyActivationPrompt.php                <- Registration prompt on the account activation screen
-│   │   └── PasskeyActivationController.php            <- Registration REST API for the activation screen
-│   └── Migration/
-│       └── PasskeyCredentialTable.php                 <- DB migration
-├── routes/settings/                                   <- Settings page React app
-├── packages/profile/                                  <- Passkey management React app
-└── tests/
-```
-
-### Authentication flow
-
-#### Passkey registration (attestation)
+Lets users log in to WordPress with passkeys (WebAuthn). The plugin adds a **Log in with Passkey** button to the login page, and lets users register and manage passkeys on their profile screen.
 
 ```mermaid
-sequenceDiagram
-    participant A as Authenticator
-    actor B as Browser
-    participant W as WordPress
-
-    B->>B: Click the "Add Passkey" button<br/>(profile screen)
-    B->>W: POST /wppack/v1/passkey/register/options
-    W->>W: CeremonyManager::createRegistrationOptions()
-    W->>W: Store the challenge in a transient
-    W-->>B: Options
-    B->>A: navigator.credentials.create()
-    A->>A: Verify the user by fingerprint/Face ID/PIN
-    A-->>B: Attestation response
-    B->>W: POST /wppack/v1/passkey/register/verify
-    W->>W: RegistrationController::verify()
-    W->>W: Verify, then CredentialRepository::save()
+flowchart LR
+    profile["Profile screen<br/>(register a passkey)"] --> plugin["PasskeyLoginPlugin"]
+    login["Login page<br/>(log in with a passkey)"] --> plugin
+    plugin --> table[("Passkey table")]
 ```
 
-#### Passkey authentication (assertion)
+| Goal | Page |
+|---|---|
+| Set up passkeys | [Setting up](#setting-up) |
+| Look up a setting | [Settings](#settings) |
+| Register and manage passkeys | [Managing passkeys](#managing-passkeys) |
+| Use the same passkey on several sites | [RP ID](#rp-id) |
+| Combine with other ways to log in | [With other ways to log in](#with-other-ways-to-log-in) |
 
-```mermaid
-sequenceDiagram
-    participant A as Authenticator
-    actor B as Browser
-    participant W as WordPress
+## Setting up
 
-    B->>B: Click the "Log in with Passkey" button, or pick<br/>a passkey from the autofill (Conditional UI)
-    B->>W: POST /wppack/v1/passkey/authenticate/options
-    W->>W: CeremonyManager::createAuthenticationOptions()
-    W->>W: Store the challenge in a transient
-    W-->>B: Options
-    B->>A: navigator.credentials.get()
-    A->>A: Verify the user by fingerprint/Face ID/PIN
-    A-->>B: Assertion response
-    B->>W: POST /wppack/v1/passkey/authenticate/verify
-    W->>W: AuthenticationController::verify()
-    W->>B: Verify signature → start session → redirect
+PHP 8.2 or later and WordPress 7.2 or later are required. The site must use HTTPS; `localhost` works over HTTP too.
+
+```bash
+composer require wppack/passkey-login-plugin
 ```
 
-## Dependencies
-
-| Package | Purpose |
-|-----------|------|
-| wppack/passkey-security | WebAuthn authentication (CeremonyManager, CredentialRepository, AaguidResolver) |
-| wppack/security | Authentication foundation (AuthenticationSession) |
-| wppack/kernel | Plugin bootstrap (AbstractPlugin) |
-| wppack/dependency-injection | DI container |
-| wppack/event-dispatcher | Hooks of the login page, the profile and the activation screen (`#[AsEventListener]`) |
-| wppack/rest | REST API endpoint definitions |
-| wppack/database | DB migration (SchemaManager) |
-| wppack/transient | Temporary storage of challenges |
-| web-auth/webauthn-lib | WebAuthn protocol implementation (through passkey-security) |
-
-## Namespace
-
-```
-WPPack\Plugin\PasskeyLoginPlugin\
-```
+Once the plugin is activated, passkeys can be used. Users [register a passkey on their profile screen](#managing-passkeys). Change the settings at **Settings > Passkey Login**.
 
 ## Settings
 
-### Environment variables
+Constants take precedence over environment variables, then come the settings in the admin and the defaults. A field that is set as a constant or environment variable cannot be changed in the admin.
 
-Configure the plugin with `define()` in `wp-config.php`. Environment variables (`$_ENV`, `getenv()`) are supported too. Whatever is not set there can be set in the admin (Settings > Passkey Login).
-
-Precedence: **constant > environment variable > option (network option on a multisite) > default**
-
-| Variable | Default | Description |
-|------|-----------|------|
-| `PASSKEY_ENABLED` | `true` | Enables passkey authentication |
-| `PASSKEY_RP_NAME` | `''` (uses the site name) | Relying Party name (shown in the passkey prompt) |
-| `PASSKEY_RP_ID` | `''` (uses the site domain) | Relying Party ID (domain) |
-| `PASSKEY_ALLOW_SIGNUP` | `false` | Offers new users to register a passkey on the account activation screen of a multisite (`wp-activate.php`) |
-| `PASSKEY_REQUIRE_USER_VERIFICATION` | `preferred` | User verification requirement |
-| `PASSKEY_MAX_CREDENTIALS_PER_USER` | `3` | Maximum number of passkeys per user (1 to 20 in the admin) |
-| `PASSKEY_BUTTON_DISPLAY` | `icon-text` | How the login button is displayed (`icon-text`, `icon-left`, `icon-only`, `text-only`) |
-| `PASSKEY_ALGORITHMS` | `-7,-257` | COSE algorithm IDs accepted at registration (comma-separated) |
-| `PASSKEY_ATTESTATION` | `none` | Attestation conveyance (`none`, `indirect`, `direct`, `enterprise`) |
-| `PASSKEY_AUTHENTICATOR_ATTACHMENT` | `''` (no restriction) | Restricts the type of authenticator (`platform`, `cross-platform`) |
-| `PASSKEY_TIMEOUT` | `60000` | Timeout of the operation in the browser (milliseconds; 1000 to 300000 in the admin) |
-| `PASSKEY_RESIDENT_KEY` | `required` | Resident key requirement (`required`, `preferred`, `discouraged`) |
+| Field in the admin | Constant or environment variable | Default | Meaning |
+|---|---|---|---|
+| Enabled | `PASSKEY_ENABLED` | `true` | Use passkeys |
+| Relying Party Name | `PASSKEY_RP_NAME` | Site name | Name shown in the passkey prompt |
+| Relying Party ID | `PASSKEY_RP_ID` | Domain of the site | [Domain](#rp-id) on which the passkeys work |
+| Button Display | `PASSKEY_BUTTON_DISPLAY` | `icon-text` | Form of the button: `icon-text` (Icon + Text), `icon-left` (Icon Left + Text), `icon-only` (Icon Only), `text-only` (Text Only) |
+| Allow Signup | `PASSKEY_ALLOW_SIGNUP` | `false` | [Offer to register a passkey](#registering-when-an-account-is-activated) on the account activation page of a multisite (`wp-activate.php`) |
+| User Verification | `PASSKEY_REQUIRE_USER_VERIFICATION` | `preferred` | [Verification](#user-verification) by biometrics or a PIN |
+| Max Passkeys per User | `PASSKEY_MAX_CREDENTIALS_PER_USER` | `3` | Number of passkeys a user can register. 1 to 20 in the admin |
+| COSE Algorithms | `PASSKEY_ALGORITHMS` | `-7,-257` | COSE algorithm IDs accepted at registration, separated by commas |
+| Attestation Conveyance | `PASSKEY_ATTESTATION` | `none` | Attestation to request (`none`, `indirect`, `direct`, `enterprise`) |
+| Authenticator Attachment | `PASSKEY_AUTHENTICATOR_ATTACHMENT` | No restriction | Restrict the kind of authenticator (`platform`, `cross-platform`) |
+| Ceremony Timeout | `PASSKEY_TIMEOUT` | `60000` | Timeout for the operation in the browser, in milliseconds. 1000 to 300000 in the admin |
+| Resident Key | `PASSKEY_RESIDENT_KEY` | `required` | Resident key to request (`required`, `preferred`, `discouraged`) |
 
 ### RP ID
 
-The RP ID is the domain that determines where a passkey is valid. If it is not set, the site's domain is used automatically:
+A passkey is bound to the RP ID (domain) with which it was registered and does not work on other domains. A site on a subdomain can use the parent domain.
 
 ```php
-// Set explicitly
+// Set on app.example.com, the passkeys work on all subdomains of example.com
 define('PASSKEY_RP_ID', 'example.com');
-
-// A subdomain can use its parent domain:
-// with PASSKEY_RP_ID='example.com' on app.example.com,
-// passkeys are valid on every subdomain of example.com
 ```
 
 ### User verification
 
-| Value | Description |
-|----|------|
-| `preferred` | Asks for biometrics/PIN where possible (default) |
-| `required` | Requires biometrics/PIN |
-| `discouraged` | Skips biometrics/PIN (for security keys only) |
+| Value | Behavior |
+|---|---|
+| `preferred` (default) | Asks for biometrics or a PIN if possible |
+| `required` | Requires biometrics or a PIN |
+| `discouraged` | Leaves out biometrics and the PIN |
 
-## REST API endpoints
+### Multisite
 
-### Authentication (public)
+The settings page is in the network admin, and all sites use the same settings. Changing them requires `manage_network_options` in addition to `manage_options`. This prevents the administrator of a site from changing the RP ID or other settings and affecting logins of the whole network.
 
-| Method | Path | Description |
-|---------|------|------|
-| `POST` | `/wppack/v1/passkey/authenticate/options` | Generates an authentication challenge |
-| `POST` | `/wppack/v1/passkey/authenticate/verify` | Verifies the assertion response and starts the session |
+The default RP ID is the domain of the main site. Passkeys are shared by the network, and the same passkey works on subdirectory and subdomain subsites. Because of a restriction of WebAuthn, it does not work on a subsite with a domain other than that of the main site.
 
-### Registration (login required)
+## Managing passkeys
 
-| Method | Path | Description |
-|---------|------|------|
-| `POST` | `/wppack/v1/passkey/register/options` | Generates a registration challenge |
-| `POST` | `/wppack/v1/passkey/register/verify` | Verifies the attestation response and saves the credential |
+Under **Passkeys** on their profile screen, users see the list of their passkeys, register one with the **Add Passkey** button, rename them and delete them. The list shows the name, the type (Synced / Device-bound), when the passkey was registered and when it was last used.
 
-### Registration at account activation (activation token required)
+Users can manage only their own passkeys, so the section is not shown on the profile screens of other users.
 
-These routes are registered only when `PASSKEY_ALLOW_SIGNUP` is enabled. The token is issued on the activation screen and can be used once, within 10 minutes.
+The name at registration comes from the identifier of the authenticator (AAGUID). iCloud Passkey, Google Password Manager, Windows Hello, YubiKey, 1Password and Bitwarden are recognized; others are named "Passkey".
 
-| Method | Path | Description |
-|---------|------|------|
-| `POST` | `/wppack/v1/passkey/activate/options` | Generates a registration challenge |
-| `POST` | `/wppack/v1/passkey/activate/verify` | Verifies the attestation response and saves the credential |
+### Registering when an account is activated
 
-### Credential management (login required)
+With **Allow Signup** enabled on a multisite, new users can register a passkey on the account activation page without logging in. The registration uses a token that is valid once, for 10 minutes from when the page is shown.
 
-| Method | Path | Description |
-|---------|------|------|
-| `GET` | `/wppack/v1/passkey/credentials` | Lists your own passkeys |
-| `PUT` | `/wppack/v1/passkey/credentials/{id}` | Renames a passkey |
-| `DELETE` | `/wppack/v1/passkey/credentials/{id}` | Deletes a passkey |
+## Logging in
 
-### Settings (administrators only)
+Choose the **Log in with Passkey** button on the login page, or one of the passkeys suggested in the username field.
 
-| Method | Path | Description |
-|---------|------|------|
-| `GET` | `/wppack/v1/passkey-login/settings` | Gets the settings |
-| `POST` | `/wppack/v1/passkey-login/settings` | Saves the settings |
+The suggestions are shown if the browser supports Conditional UI (`PublicKeyCredential.isConditionalMediationAvailable()`) and a passkey for the site is registered. In other browsers, use the button.
 
-## Managing passkeys (user profile)
+Users marked as spam on a multisite, and users deactivated by [SCIM](scim-plugin.md), cannot log in with a passkey either.
 
-A "Passkeys" section is added to the user profile screen (`/wp-admin/profile.php`):
+### With other ways to log in
 
-- **List of passkeys**: Shows the device name, type (Synced / Device-bound), registration date and last use of the registered passkeys
-- **Register a passkey**: The "Add Passkey" button registers a new passkey (up to `PASSKEY_MAX_CREDENTIALS_PER_USER`)
-- **Rename**: Changes the device name
-- **Delete**: Deletes a passkey you no longer need (with a confirmation dialog)
+- **Two Factor plugin**: users with two-factor authentication can log in with a passkey for which user verification was done. A login with a passkey without user verification is refused.
+- **SSO only mode**: `SAML_SSO_ONLY` and `OAUTH_SSO_ONLY` disable only logging in with a password. To disable passkeys as well, set `PASSKEY_ENABLED` to `false`.
 
-Users can manage only their own passkeys, so the section is not shown on other users' profile screens. It is not shown while passkeys are disabled (`enabled` is false) either.
+## Internals
 
-## Conditional UI
+[passkey-security](../components/security/passkey/README.md) handles passkeys. The plugin provides the settings page, the login form, the profile screen and the table.
 
-The plugin adds the `autocomplete="username webauthn"` attribute to the username field of the login form. The browser then offers passkeys as autofill suggestions, and passkey authentication can start without clicking the button.
+Passkeys are stored in the table `{base_prefix}wppack_passkey_credentials`, shared by the network. The table is created when the plugin starts.
 
-Conditional UI is active under these conditions:
+The settings are stored in the network option `wppack_passkey_login` (in `wp_options` on a single site).
 
-1. The browser supports `PublicKeyCredential.isConditionalMediationAvailable()`
-2. The user has registered a passkey for the site
+In addition to the [REST API](../components/security/passkey/reference.md#rest-api) for registering, logging in with and managing passkeys, the plugin registers these routes.
 
-Browsers without support fall back to modal authentication with the "Log in with Passkey" button.
+| Method | Route | Content |
+|---|---|---|
+| GET, POST | `/wppack/v1/passkey-login/settings` | Gets and saves the settings |
+| POST | `/wppack/v1/passkey/activate/options` | Starts a registration when an account is activated. Only registered if `PASSKEY_ALLOW_SIGNUP` is enabled |
+| POST | `/wppack/v1/passkey/activate/verify` | Completes a registration when an account is activated. As above |
 
-## Multisite support
+## Related documentation
 
-- **Settings**: The settings are stored in a network option (`get_site_option` / `update_site_option`) and every site uses the same settings. On a multisite, only users with the `manage_network_options` capability (super admins) can change them; site administrators (`manage_options`) cannot. This prevents a site administrator from changing the RP ID and other settings from their own site and affecting logins across the network. The settings page is in the network admin, whether the plugin is activated for the network or per site. On a single site, the settings are stored in `wp_options` and can be changed in the site's admin with `manage_options`.
-- **RP ID**: On a multisite, the main site's domain is used as the RP ID. The same passkey therefore works on subsites in subdirectories and on subdomains. It does not work on subsites mapped to a domain other than the main site's, because of WebAuthn's restrictions
-- **Credential table**: The `wp_wppack_passkey_credentials` table uses the base prefix (`$wpdb->base_prefix`) and is shared by the whole network
-
-## Device names from the AAGUID
-
-The device name is guessed from the AAGUID (Authenticator Attestation Globally Unique Identifier). `AaguidResolver` supports these common authenticators:
-
-| AAGUID | Device name |
-|--------|-----------|
-| `fbfc3007-...` | iCloud Passkey |
-| `ea9b8d66-...` | Google Password Manager |
-| `0ea242b4-...` | Windows Hello |
-| `cb69481e-...` | YubiKey 5 NFC |
-| `bada5566-...` | 1Password |
-| `d548826e-...` | Bitwarden |
-
-An unknown AAGUID is shown as "Passkey". Users can change the device name on the profile screen.
-
-## Database
-
-The `wp_wppack_passkey_credentials` table is created automatically when the plugin starts:
-
-| Column | Type | Description |
-|--------|-----|------|
-| `id` | `bigint(20)` | Primary key |
-| `user_id` | `bigint(20)` | WordPress user ID |
-| `credential_id` | `varchar(1024)` | WebAuthn credential ID (Base64URL) |
-| `public_key` | `text` | Public key (Base64) |
-| `counter` | `bigint(20)` | Signature counter |
-| `transports` | `varchar(255)` | Transports (JSON array) |
-| `device_name` | `varchar(255)` | Device name |
-| `aaguid` | `char(36)` | AAGUID |
-| `backup_eligible` | `tinyint(1)` | Backup eligible (synced passkey) |
-| `created_at` | `datetime` | Registration date |
-| `last_used_at` | `datetime` | Last use (UTC) |
-
-## Security considerations
-
-- **Challenge management**: Challenges are stored with the Transient API and expire after 5 minutes (300 seconds). The challenge key is returned in the `options` response and received in the `verify` request
-- **Replay protection**: The challenge is deleted before verification (single use)
-- **Signature counter**: The counter is updated at each authentication and used to detect clones
-- **RP ID binding**: A passkey is bound to the RP ID (domain) and cannot be used on other domains
-- **Resident key**: The default `residentKey: required` asks for a discoverable credential (passkey)
-- **HTTPS required**: Except on `localhost`, neither registration nor authentication works on an HTTP site
-- **Refused logins**: Users marked as spam on a multisite and users deactivated by [SCIM](./scim-plugin.md) cannot log in with a passkey either
-- **Use with the Two Factor plugin**: Users of two-factor authentication log in directly with a passkey that verified them (biometrics/PIN). A passkey without verification is refused
-- **SSO-only sites**: `SAML_SSO_ONLY` / `OAUTH_SSO_ONLY` refuse password logins; they do not turn off the passkey REST API. To rule out passkeys as well, set `PASSKEY_ENABLED` to `false`
+- [Logging in with passkeys](../components/security/passkey/README.md): building passkeys into your own plugin
+- [Passkey reference](../components/security/passkey/reference.md): REST API, security measures

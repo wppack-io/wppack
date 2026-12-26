@@ -2,57 +2,7 @@
 
 [English](../../plugins/saml-login-plugin.md) | 日本語
 
-SAML 2.0 SSO 認証を WordPress に統合するプラグイン。`wppack/saml-security` コンポーネントを利用し、定数・環境変数・管理画面による設定・DI コンテナ統合・ルーティングを提供する。
-
-## 概要
-
-SamlLoginPlugin は `wppack/saml-security` の SAML 認証機能を WordPress プラグインとして使えるようにするパッケージです:
-
-- **SSO 統合**: wp-login.php に SSO ログインボタンを追加、または IdP ログインに置き換え（`SAML_SSO_ONLY`）
-- **設定**: `wp-config.php` の `define()`、環境変数、または管理画面で設定
-- **JIT プロビジョニング**: SAML 属性から WordPress ユーザーを自動作成
-- **アカウントの紐付け**: 既存ユーザーを、ログイン時またはプロフィール画面で SAML アカウントに紐付け
-- **SP メタデータ**: `/saml/metadata` で SP メタデータ XML を自動公開
-- **SLO 対応**: Single Logout（IdP-Initiated / SP-Initiated）
-
-## アーキテクチャ
-
-### パッケージ構成
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
-flowchart BT
-    n1["<b>wppack/saml-login-plugin</b><br/>WordPress 統合（DI, ルーティング, 設定）"]
-    n2["<b>wppack/saml-security</b><br/>SAML 2.0 実装（SamlAuthenticator, SamlEntryPoint, ...）"]
-    n1 --> n2
-    n3["<b>wppack/security</b><br/>認証基盤（AuthenticationManager, AuthenticatorInterface）"]
-    n2 --> n3
-```
-
-### レイヤー構成
-
-```
-src/Plugin/SamlLoginPlugin/
-├── wppack-saml-login.php                        ← Bootstrap（Kernel::registerPlugin）
-├── src/
-│   ├── SamlLoginPlugin.php                      ← PluginInterface 実装
-│   ├── SamlLoginForm.php                        ← ログインフォーム（ボタン、SSO のみのリダイレクト）
-│   ├── SamlAccountLinks.php                     ← プロフィール画面の紐付け・解除
-│   ├── Admin/
-│   │   ├── SamlLoginSettingsPage.php            ← 設定ページ
-│   │   └── SamlLoginSettingsController.php      ← 設定 REST API
-│   ├── Configuration/
-│   │   └── SamlLoginConfiguration.php           ← 設定 VO（定数 / 環境変数 / オプション）
-│   └── DependencyInjection/
-│       └── SamlLoginPluginServiceProvider.php   ← サービス登録
-└── tests/
-```
-
-エンドポイントのコントローラー（`SamlMetadataController`、`SamlAcsController`、`SamlSloController`）は `wppack/saml-security` にあります。
-
-### 認証フロー
-
-#### SP-Initiated SSO
+Okta、Microsoft Entra ID、Google Workspace、Keycloak などの IdP のアカウントで、WordPress に SAML 2.0 でログインできるようにするプラグインです。ログイン画面にボタンを追加するか、ログイン画面を IdP に置き換えます。
 
 ```mermaid
 sequenceDiagram
@@ -60,246 +10,169 @@ sequenceDiagram
     participant W as WordPress
     participant I as IdP
 
-    B->>W: アクセス /wp-login.php
-    W->>I: ログインボタン（SSO のみなら自動）で<br/>SamlEntryPoint が IdP SSO URL へ送る
-    B->>I: 認証（ユーザー名/パスワード入力）
-    I->>W: /saml/acs に SAMLResponse を POST
-    W->>W: SamlAcsController → AuthenticationManager
-    W->>W: SamlAuthenticator::authenticate()
-    W->>W: SamlUserResolver::resolveUser()
-    W->>B: セッション確立、リダイレクト
+    B->>W: ログイン画面のボタンを選択
+    W->>B: IdP へリダイレクト
+    B->>I: ログイン
+    I->>B: 署名付きの Response を返す
+    B->>W: /saml/acs へ POST
+    W->>B: ログインして元のページへ戻る
 ```
 
-#### IdP-Initiated SSO
+| 目的 | ページ |
+|---|---|
+| IdP と接続する | [セットアップ](#セットアップ) |
+| 設定項目を調べる | [設定項目](#設定項目) |
+| 既存ユーザーを IdP のアカウントに紐付ける | [既存ユーザーの紐付け](#既存ユーザーの紐付け) |
+| ユーザーを自動で作成する | [ユーザーの自動作成](#ユーザーの自動作成) |
+| パスワードでのログインを無効にする | [SSO 専用モード](#sso-専用モード) |
+| IdP からもログアウトする | [シングルログアウト](#シングルログアウト) |
+| ロールを割り当てる | [RoleProvisioningPlugin](role-provisioning-plugin.md) |
 
-```mermaid
-sequenceDiagram
-    actor B as ブラウザ
-    participant I as IdP
-    participant W as WordPress
+## セットアップ
 
-    B->>I: IdP ポータルから WordPress アプリをクリック
-    I->>W: /saml/acs に SAMLResponse を POST
-    Note over W: この Response ではログインさせない
-    W->>I: SP-Initiated SSO を始め直す
+PHP 8.2 以降と WordPress 7.2 以降が必要です。本番環境では HTTPS を使用してください。
+
+```bash
+composer require wppack/saml-login-plugin
 ```
 
-#### Single Logout (SLO)
+### 1. IdP に WordPress を登録する
 
-```mermaid
-sequenceDiagram
-    participant I as IdP
-    participant W as SamlSloController
+IdP の管理画面で SAML アプリケーションを作成し、次の値を登録します。マルチサイトでは、メインサイトの URL を使用します。
 
-    I->>W: /saml/slo に SAMLRequest を GET
-    W->>W: receiveLogoutRequest()<br/>Issuer・署名・有効期限を検証（失敗は 400）
-    W->>W: NameID が現在のユーザーのものならログアウト
-    W->>I: LogoutResponse を IdP の SLO URL へ返す<br/>（SLO URL がなければ home_url()）
-```
+| 項目 | 値 |
+|---|---|
+| ACS URL | `https://example.com/saml/acs` |
+| エンティティ ID | `https://example.com`（`home_url()` の値） |
+| SP メタデータ | `https://example.com/saml/metadata`。設定画面の **SP メタデータをダウンロード**でも取得できる |
 
-SP-Initiated SLO では、SAML でログインしたユーザーが WordPress からログアウトすると、`SAML_IDP_SLO_URL` へ LogoutRequest を送ります。`SAML_IDP_SLO_URL` がなければ、WordPress からだけログアウトします。
+SP メタデータは、手順 2 の設定後に取得できます。Okta、Microsoft Entra ID、Google Workspace で登録する場所は、[IdP の設定](../components/security/saml/identity-providers.md)を参照してください。Keycloak では、次のように登録します。
 
-## 依存パッケージ
+1. **Clients** で、種類が SAML のクライアントを作成します。
+2. **Client ID** に `home_url()` の値を指定します。
+3. **Valid Redirect URIs** に `https://example.com/saml/acs` を指定します。
+4. **IDP Initiated SSO URL Name** に任意の名前を指定します。
 
-| パッケージ | 用途 |
-|-----------|------|
-| wppack/saml-security | SAML 2.0 認証（SamlAuthenticator, SamlEntryPoint, SamlLogoutHandler） |
-| wppack/security | 認証基盤（AuthenticationManager, AuthenticatorInterface） |
-| wppack/event-dispatcher | イベントシステム（SamlResponseReceivedEvent） |
-| wppack/dependency-injection | DI コンテナ |
-| wppack/kernel | プラグインブートストラップ（PluginInterface） |
+### 2. IdP の情報を設定する
 
-## 名前空間
-
-```
-WPPack\Plugin\SamlLoginPlugin\
-```
-
-## 設定
-
-### 環境変数
-
-`wp-config.php` で `define()` を使って設定します。環境変数（`$_ENV`, `getenv()`）にも対応。未設定の項目は管理画面（設定 → SAML ログイン）で設定できます。
-
-優先順位: **定数 > 環境変数 > オプション（マルチサイトではネットワークオプション） > デフォルト**
-
-#### 必須
-
-| 変数 | 説明 |
-|------|------|
-| `SAML_IDP_ENTITY_ID` | IdP Entity ID |
-| `SAML_IDP_SSO_URL` | IdP SSO エンドポイント URL |
-| `SAML_IDP_X509_CERT` or `SAML_IDP_X509_CERT_FILE` | IdP 証明書（内容 or ファイルパス）。[X.509 証明書の設定](#x509-証明書の設定)を参照 |
-
-#### オプション
-
-| 変数 | デフォルト | 説明 |
-|------|-----------|------|
-| `SAML_IDP_SLO_URL` | `null` | IdP SLO URL（null = SLO 無効） |
-| `SAML_SP_ENTITY_ID` | `home_url()`（マルチサイトではメインサイト） | SP Entity ID |
-| `SAML_METADATA_PATH` | `/saml/metadata` | SP メタデータのパス |
-| `SAML_ACS_PATH` | `/saml/acs` | ACS のパス |
-| `SAML_SLO_PATH` | `/saml/slo` | SLO のパス |
-| `SAML_SP_NAMEID_FORMAT` | `unspecified` | NameID フォーマット |
-| `SAML_WANT_ASSERTIONS_SIGNED` | `true` | SP メタデータで Assertion の署名を求める（Response か Assertion の署名は常に必須） |
-| `SAML_SSO_ONLY` | `false` | `true` の場合、wp-login.php を IdP ログインに置き換え、パスワードでのログインを断る（[既存ユーザーの紐付け](#既存ユーザーの紐付け)を参照） |
-| `SAML_AUTO_PROVISION` | `false` | JIT プロビジョニング |
-| `SAML_LINK_EXISTING_USERS` | `never` | ログインで既存ユーザーに NameID を結び付ける条件（`never` / `email`） |
-| `SAML_EMAIL_ATTRIBUTE` | `email` | メールアドレス属性名 |
-| `SAML_FIRST_NAME_ATTRIBUTE` | `firstName` | 名属性名 |
-| `SAML_LAST_NAME_ATTRIBUTE` | `lastName` | 姓属性名 |
-| `SAML_DISPLAY_NAME_ATTRIBUTE` | `displayName` | 表示名属性名 |
-
-### X.509 証明書の設定
-
-本番環境ではファイルパス指定を推奨:
+プラグインを有効化し、**設定 > SAML ログイン**で、IdP のエンティティ ID、SSO URL、X.509 証明書を保存します。定数または環境変数でも設定できます。
 
 ```php
-// ファイルパス（推奨）
+// wp-config.php
+define('SAML_IDP_ENTITY_ID', 'http://www.okta.com/exk...');
+define('SAML_IDP_SSO_URL', 'https://your-org.okta.com/app/.../sso/saml');
 define('SAML_IDP_X509_CERT_FILE', '/etc/saml/idp-cert.pem');
-
-// 直接指定
-define('SAML_IDP_X509_CERT', 'MIID...');
 ```
 
-どちらの場合も、PEM（`-----BEGIN CERTIFICATE-----` と `-----END CERTIFICATE-----` の行を含む形式）でも、Base64 の本体だけでも指定できます。環境変数では、改行を `\n` と書けます。複数の証明書が入ったファイルでは、最初の1つを使います。
+| IdP | `SAML_IDP_ENTITY_ID` | `SAML_IDP_SSO_URL` | `SAML_IDP_SLO_URL` |
+|---|---|---|---|
+| Okta | `http://www.okta.com/exk...` | `https://your-org.okta.com/app/.../sso/saml` | — |
+| Microsoft Entra ID | `https://sts.windows.net/{tenant-id}/` | `https://login.microsoftonline.com/{tenant-id}/saml2` | SSO URL と同じ |
+| Google Workspace | `https://accounts.google.com/o/saml2?idpid=...` | `https://accounts.google.com/o/saml2/idp?idpid=...` | — |
+| Keycloak | `https://keycloak.example.com/realms/master` | `https://keycloak.example.com/realms/master/protocol/saml` | SSO URL と同じ |
 
-`SAML_IDP_X509_CERT`（定数・管理画面・環境変数のどれか）が設定されている場合は、`SAML_IDP_X509_CERT_FILE` より優先されます。
+IdP のメタデータ（XML）は、設定画面では取り込めません。コードで値を読み取る場合は、[`IdpMetadataParser`](../components/security/saml/identity-providers.md#idp-メタデータの取り込み) を使用します。
 
-### NameID フォーマット
+### 3. ユーザーを決定する方法を設定する
 
-短縮名が使用可能:
+既定の設定では、ユーザーの自動作成も、既存ユーザーへの紐付けも行いません。[既存ユーザーの紐付け](#既存ユーザーの紐付け)と[ユーザーの自動作成](#ユーザーの自動作成)を参照して設定してください。
+
+## 設定項目
+
+優先順位は、定数、環境変数、管理画面の設定、デフォルトの順です。定数または環境変数で設定した項目は、管理画面では変更できません。
+
+| 管理画面の項目 | 定数・環境変数 | デフォルト | 内容 |
+|---|---|---|---|
+| エンティティ ID（IdP） | `SAML_IDP_ENTITY_ID` | （必須） | IdP のエンティティ ID |
+| SSO URL | `SAML_IDP_SSO_URL` | （必須） | IdP の SSO の URL |
+| X.509 証明書 | `SAML_IDP_X509_CERT` | （必須） | IdP の[証明書](#証明書) |
+| — | `SAML_IDP_X509_CERT_FILE` | — | 証明書のファイルのパス |
+| シングルログアウト URL | `SAML_IDP_SLO_URL` | — | IdP の[シングルログアウト](#シングルログアウト)の URL |
+| エンティティ ID（SP） | `SAML_SP_ENTITY_ID` | `home_url()` | WordPress のエンティティ ID。マルチサイトでは、メインサイトの URL がデフォルトになる |
+| メタデータパス | `SAML_METADATA_PATH` | `/saml/metadata` | SP メタデータのパス |
+| ACS パス | `SAML_ACS_PATH` | `/saml/acs` | Response を受信するパス |
+| SLO パス | `SAML_SLO_PATH` | `/saml/slo` | シングルログアウトのパス |
+| NameID フォーマット | `SAML_SP_NAMEID_FORMAT` | `unspecified` | [NameID の形式](#nameid-の形式) |
+| 署名付きアサーションを要求 | `SAML_WANT_ASSERTIONS_SIGNED` | `true` | SP メタデータで、Assertion の署名を IdP に要求する。Response または Assertion の署名は、この値にかかわらず必須 |
+| ユーザーの自動作成 | `SAML_AUTO_PROVISION` | `false` | [ユーザーの自動作成](#ユーザーの自動作成) |
+| 既存ユーザーとの連携 | `SAML_LINK_EXISTING_USERS` | `never` | [既存ユーザーの紐付け](#既存ユーザーの紐付け)（`never`、`email`） |
+| メール属性 | `SAML_EMAIL_ATTRIBUTE` | `email` | メールアドレスの属性名 |
+| 名属性 | `SAML_FIRST_NAME_ATTRIBUTE` | `firstName` | 名の属性名 |
+| 姓属性 | `SAML_LAST_NAME_ATTRIBUTE` | `lastName` | 姓の属性名 |
+| 表示名属性 | `SAML_DISPLAY_NAME_ATTRIBUTE` | `displayName` | 表示名の属性名 |
+| SSO 専用モード | `SAML_SSO_ONLY` | `false` | [ログイン画面を IdP に置き換える](#sso-専用モード) |
+
+### 証明書
+
+本番環境では、`SAML_IDP_X509_CERT_FILE` でファイルのパスを指定することを推奨します。環境変数に証明書を直接設定する場合は、シークレット管理サービスを使用してください。
+
+- PEM 形式と、その Base64 の本体だけの形式に対応しています。
+- 環境変数では、改行を `\n` と記述できます。
+- ファイルに複数の証明書がある場合は、最初の証明書を使用します。
+- `SAML_IDP_X509_CERT` または管理画面の証明書がある場合は、`SAML_IDP_X509_CERT_FILE` を使用しません。
+
+### NameID の形式
+
+次の短縮名、または完全な URN を指定します。
 
 | 短縮名 | URN |
-|--------|-----|
+|---|---|
 | `emailAddress` | `urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress` |
 | `persistent` | `urn:oasis:names:tc:SAML:2.0:nameid-format:persistent` |
 | `transient` | `urn:oasis:names:tc:SAML:2.0:nameid-format:transient` |
 | `unspecified` | `urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified` |
 
-完全な URN を直接指定することも可能です。
+### 属性名
 
-### マルチサイト
-
-設定はネットワークオプション（`get_site_option` / `update_site_option`）に保存し、すべてのサイトで同じ設定を使います。マルチサイトで設定を変更できるのは `manage_network_options` 権限を持つユーザー（スーパー管理者）だけで、サイトの管理者（`manage_options`）は変更できません。サイトの管理者が自分のサイトに別の IdP を設定し、ネットワークのユーザー（スーパー管理者を含む）としてログインすることを防ぐためです。設定画面は、プラグインをネットワークで有効にしたかサイトごとに有効にしたかに関係なく、ネットワーク管理画面に置きます。シングルサイトでは、これまでどおり `wp_options` に保存し、サイトの管理画面から `manage_options` で変更できます。
-
-ACS・SLO・メタデータの URL は、メインサイトの URL から作ります。IdP にはメインサイトの URL だけを登録します。別ドメインのサブサイトから始めたログインでは、メインサイトの ACS が Response をサブサイトの ACS へ転送します。
-
-## IdP メタデータからの設定
-
-`IdpMetadataParser` を使うと、IdP メタデータ XML から `IdpSettings`（Entity ID、SSO URL、SLO URL、証明書）を読み取れます。詳細は [saml-security のドキュメント](../components/security/saml/identity-providers.md#idp-メタデータの取り込み) を参照してください。
-
-> [!NOTE]
-> 設定画面には IdP メタデータの取り込みはありません。読み取った値を定数か設定画面で設定します。IdP に渡す SP メタデータは、設定画面の「SP メタデータをダウンロード」か `/saml/metadata` で取得できます。
-
-## IdP 設定ガイド
-
-### Keycloak
+IdP の属性名がデフォルトと異なる場合に変更します。Microsoft Entra ID の例です。
 
 ```php
-// wp-config.php
-define('SAML_IDP_ENTITY_ID', 'http://localhost:8081/realms/master');
-define('SAML_IDP_SSO_URL', 'http://localhost:8081/realms/master/protocol/saml');
-define('SAML_IDP_SLO_URL', 'http://localhost:8081/realms/master/protocol/saml');
-define('SAML_IDP_X509_CERT_FILE', '/path/to/keycloak-cert.pem');
-define('SAML_AUTO_PROVISION', true);
-```
-
-Keycloak 管理コンソールで:
-1. Clients → Create → SAML Client
-2. Client ID: `home_url()` と同じ値
-3. Valid Redirect URIs: `https://your-site.com/saml/acs`
-4. IDP Initiated SSO URL Name: 任意の名前
-
-### Okta
-
-```php
-define('SAML_IDP_ENTITY_ID', 'http://www.okta.com/exk...');
-define('SAML_IDP_SSO_URL', 'https://your-org.okta.com/app/.../sso/saml');
-define('SAML_IDP_X509_CERT_FILE', '/path/to/okta-cert.pem');
-```
-
-### Azure AD (Entra ID)
-
-```php
-define('SAML_IDP_ENTITY_ID', 'https://sts.windows.net/{tenant-id}/');
-define('SAML_IDP_SSO_URL', 'https://login.microsoftonline.com/{tenant-id}/saml2');
-define('SAML_IDP_SLO_URL', 'https://login.microsoftonline.com/{tenant-id}/saml2');
-define('SAML_IDP_X509_CERT_FILE', '/path/to/azure-cert.pem');
-```
-
-### Google Workspace
-
-```php
-define('SAML_IDP_ENTITY_ID', 'https://accounts.google.com/o/saml2?idpid=...');
-define('SAML_IDP_SSO_URL', 'https://accounts.google.com/o/saml2/idp?idpid=...');
-define('SAML_IDP_X509_CERT_FILE', '/path/to/google-cert.pem');
-```
-
-## ユーザープロビジョニング
-
-### JIT プロビジョニング
-
-`SAML_AUTO_PROVISION=true` を設定すると、IdP で認証済みの未登録ユーザーを自動作成します:
-
-```php
-define('SAML_AUTO_PROVISION', true);
-```
-
-SAML 属性から以下のユーザー情報が同期されます（新規作成時および既存ユーザーのログイン時）:
-- `email` → `user_email`
-- `firstName` → `first_name`
-- `lastName` → `last_name`
-- `displayName` → `display_name`
-
-新規ユーザーのロールは、ログインを処理するサイトの「新規ユーザーのデフォルト権限グループ」です。SAML 属性に応じてロールを割り当てるには、[ロールプロビジョニングプラグイン](./role-provisioning-plugin.md)を使います。
-
-### 既存ユーザーの紐付け
-
-ログインで既存の WordPress ユーザー（NameID 未保存）に結び付けるかは、`SAML_LINK_EXISTING_USERS`（設定画面の「既存ユーザーとの連携」）で決めます。
-
-| 値 | 動作 |
-|---|---|
-| `never`（既定） | ログインでは結び付けない。IdP から届いたメールアドレスやログイン名が既存ユーザーと一致すると認証エラーになる。ユーザーはログイン後にプロフィールで紐付ける |
-| `email` | メールアドレスが一致すれば結び付ける。ログイン名の一致では結び付けない |
-
-`email` は、IdP がメールアドレスとユーザー名を管理していて、既存ユーザーをまとめて SAML に移行する場合にだけ使ってください。SAML にはメールアドレスの確認済みを示す属性がないため、OAuth の `verified_email` に当たる設定はありません。
-
-```php
-define('SAML_LINK_EXISTING_USERS', 'email');
-```
-
-初回ログインで NameID が保存され、以降は NameID で解決します。別の NameID が保存済みのユーザーは紐付けません。
-
-SCIM（[SCIM プラグイン](./scim-plugin.md)）で作られたユーザーは、NameID がそのログイン名（SCIM の `userName`）と同じなら、`never` でも紐付けます。どちらも IdP の管理者が決める値だからです。メールアドレスが一致するだけでは紐付けません。
-
-> [!WARNING]
-> SSO のみのサイト（`SAML_SSO_ONLY`）で `never` にすると、SSO を入れる前からいたユーザーは最初の SSO ログインで断られます。パスワードでもログインできないため、プロフィールから紐付けることもできません。SSO のみにする前にユーザーに紐付けてもらうか、IdP がメールアドレスとユーザー名を管理しているなら `email` にしてください。SCIM で作られたユーザーも、NameID とログイン名が違う構成（NameID がメールアドレスで、`userName` が別の値など）では同じです。
-
-> [!NOTE]
-> `SAML_SSO_ONLY` を有効にすると、`wp-login.php` への直接の送信、XML-RPC、ほかのプラグインのログインフォームを含め、ユーザー名とメールアドレスのどちらでもパスワードではログインできません。アプリケーションパスワード（REST API と XML-RPC）は使えます。IdP の障害などで入れなくなったときは、`wp-config.php` に `define('SAML_SSO_ONLY', false);` と書くと、設定画面の値より優先され、パスワードでログインできるようになります。復旧したらこの行を消してください。
-
-### ログイン後の紐付け
-
-ログイン中のユーザーは、プロフィール画面（`profile.php`）の「シングルサインオン」で SAML アカウントを紐付け・解除できます。「連携する」で IdP へ進み、認証後に、ログイン中のユーザーへ NameID を保存します。紐付けは開始したブラウザでだけ完了します。HTTPS のサイトが必要です。その SAML アカウントがほかのユーザーに紐付いている場合や、別の SAML アカウントが紐付いている場合は、プロフィールにエラーを表示します。「連携を解除」は保存した NameID を削除します。紐付けではログインし直しません。SSO のみのサイト（`SAML_SSO_ONLY`）では、紐付けがログイン手段になるため、「連携を解除」を表示しません。
-
-#### 属性名のカスタマイズ
-
-IdP の属性名がデフォルト値と異なる場合、定数または環境変数で変更できます:
-
-```php
-// Azure AD (Entra ID) の場合
 define('SAML_EMAIL_ATTRIBUTE', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress');
 define('SAML_FIRST_NAME_ATTRIBUTE', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname');
 define('SAML_LAST_NAME_ATTRIBUTE', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname');
 define('SAML_DISPLAY_NAME_ATTRIBUTE', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name');
 ```
 
-### カスタム属性マッピング
+### マルチサイト
 
-デフォルトの属性マッピングに加え、SAML 属性を WordPress ユーザーメタに保存できます。
+設定画面はネットワーク管理画面にあり、すべてのサイトで同じ設定を使用します。変更には `manage_options` 権限に加えて `manage_network_options` 権限が必要です。サイトの管理者が別の IdP を設定し、ネットワークのほかのユーザーとしてログインすることを防止するためです。
 
-`SamlUserAttributesMappedEvent` のリスナーで、保存するユーザーデータとユーザーメタを変更します。このイベントは、新規作成時と既存ユーザーのログイン時に発行されます。リスナーのクラスは DI コンテナにサービスとして登録してください。値はサニタイズされずに保存されるので、リスナーでサニタイズします:
+IdP に登録するのは、メインサイトの URL だけです。別のドメインのサブサイトから開始したログインでは、メインサイトが Response を[サブサイトへ転送](../components/security/saml/reference.md#マルチサイト)します。
+
+## 既存ユーザーの紐付け
+
+最初のログイン時に、IdP の利用者の識別子（NameID）を WordPress のユーザーに保存します。以降は、NameID でユーザーを決定します。
+
+メールアドレスが一致する既存ユーザーに紐付けるかどうかを、**既存ユーザーとの連携**（`SAML_LINK_EXISTING_USERS`）で設定します。
+
+| 値 | 動作 |
+|---|---|
+| `never`（デフォルト） | 紐付けない。メールアドレスまたはログイン名が既存ユーザーと一致する場合、ログインは失敗する。ユーザーは[プロフィール画面](#プロフィール画面で紐付ける)で紐付ける |
+| `email` | メールアドレスが一致すれば紐付ける。ログイン名の一致では紐付けない |
+
+`email` は、IdP がメールアドレスとユーザー名を管理している場合にだけ指定してください。SAML には、メールアドレスが確認済みかどうかを示す属性がありません。
+
+別の NameID が保存されているユーザーには紐付けません。
+
+### SCIM で作成したユーザー
+
+[ScimPlugin](scim-plugin.md) で作成したユーザーは、ログイン名（SCIM の `userName`）が NameID と一致すれば、`never` でも紐付けます。どちらも IdP の管理者が決定する値であるためです。メールアドレスだけの一致では紐付けません。
+
+### プロフィール画面で紐付ける
+
+ログイン中のユーザーは、プロフィール画面の**シングルサインオン**で、**連携する**または**連携を解除**を選択します。
+
+- **連携する**を選択すると IdP へ移動し、認証後に、ログイン中のユーザーへ NameID を保存します。サイトが HTTPS であることと、同じブラウザで完了することが必要です。
+- ほかのユーザーに紐付いているアカウントを指定した場合と、すでに別のアカウントが紐付いている場合は、エラーを表示します。
+- SSO 専用モードでは、紐付けがログイン手段になるため、**連携を解除**は表示されません。
+
+## ユーザーの自動作成
+
+**ユーザーの自動作成**（`SAML_AUTO_PROVISION`）を有効にすると、IdP で認証した利用者に該当するユーザーがいない場合に作成します。
+
+ロールは、ログインを処理するサイトの「新規ユーザーのデフォルト権限グループ」です。属性に応じて割り当てる場合は、[RoleProvisioningPlugin](role-provisioning-plugin.md) を使用します。
+
+メールアドレス、名、姓、表示名は、作成時と、既存ユーザーのログインのたびに IdP の値で更新します。ほかの属性をユーザーメタに保存する場合は、[`SamlUserAttributesMappedEvent` のリスナー](../components/security/saml/users.md#保存前に変更する)を作成し、独自のプラグインの `register()` でサービスとして登録します。リスナーで追加した値はサニタイズされないため、リスナーでサニタイズしてください。
 
 ```php
 use WPPack\Component\EventDispatcher\Attribute\AsEventListener;
@@ -310,30 +183,58 @@ final class CustomSamlMapper
     #[AsEventListener]
     public function __invoke(SamlUserAttributesMappedEvent $event): void
     {
-        $attrs = $event->getAttributes();
+        $attributes = $event->getAttributes();
         $meta = $event->getUserMeta();
 
-        // 複数属性を結合してメタに保存
-        $dept = $attrs['department'][0] ?? '';
-        $org = $attrs['organization'][0] ?? '';
-        if ($dept !== '' && $org !== '') {
-            $meta['org_department'] = sanitize_text_field($org . ' / ' . $dept);
+        // 複数の属性を結合して保存する
+        $department = $attributes['department'][0] ?? '';
+        $organization = $attributes['organization'][0] ?? '';
+        if ($department !== '' && $organization !== '') {
+            $meta['org_department'] = sanitize_text_field($organization . ' / ' . $department);
             $event->setUserMeta($meta);
         }
     }
 }
 ```
 
-詳細は [saml-security のドキュメント](../components/security/saml/users.md#属性の保存) を参照してください。
+## SSO 専用モード
 
-## セキュリティ考慮事項
+**SSO 専用モード**（`SAML_SSO_ONLY`）を有効にすると、`wp-login.php` を開いたときに IdP へ移動します。パスワードでのログインは、`wp-login.php` への直接の送信、XML-RPC、ほかのプラグインのログインフォームを含めて無効になります。アプリケーションパスワード（REST API と XML-RPC）は使用できます。
 
-- **証明書管理**: 本番では `SAML_IDP_X509_CERT_FILE` でファイルパスを指定。環境変数に証明書を直接格納する場合はシークレット管理サービスを利用
-- **レスポンス検証**: Response または Assertion の署名を常に必須とします。Destination・Recipient が ACS URL、Audience が SP の EntityID、Issuer が IdP の EntityID であること、有効期限内であることを検証します
-- **リプレイ防止**: 同じ Assertion では 1 回しかログインできません。InResponseTo は、この SP が発行した未使用のリクエスト ID である必要があります（ネットワーク全体で共有するサイトトランジェントに保存）
-- **ログイン CSRF 対策**: Response は、そのログインを始めたブラウザでだけ受け付けます（Cookie `wppack_saml_binding`）。HTTPS でないサイトでは Cookie を使えないため結び付けず、この対策は効きません。IdP のアプリ一覧から始めるログイン（IdP 起点）は、届いた Response ではログインさせず、サイトからのログインを始め直します。IdP にログイン済みなら転送が 1 回増えるだけで、そのままログインできます
-- **ログインボタン**: 「Login with SSO」ボタンは `wp-login.php?action=saml_login` を指し、押されたときに IdP への要求を作ります
-- **既存ユーザーの紐付け**: `SAML_LINK_EXISTING_USERS=never`（デフォルト）。メールアドレスの一致だけで既存アカウントにログインさせません。ユーザーはログイン後にプロフィールで紐付けます
-- **SLO**: 署名のない LogoutRequest は拒否します。`SAMLResponse` だけではログアウトしません
-- **NameID バインディング**: ユーザーの NameID を `wp_usermeta` に保存し、NameID の変更によるなりすましを防止
-- **SensitiveParameter**: 証明書は `#[\SensitiveParameter]` 属性でスタックトレースからの漏洩を防止
+> [!WARNING]
+> **既存ユーザーとの連携**が `never` の場合、紐付いていない既存ユーザーはログインできなくなり、プロフィール画面で紐付けることもできません。有効にする前に、ユーザーに紐付けを依頼するか、IdP がメールアドレスとユーザー名を管理している場合は `email` に変更してください。SCIM で作成したユーザーも、NameID とログイン名が異なる場合は同じです。
+
+IdP の障害などでログインできない場合は、`wp-config.php` に次の行を追加すると、パスワードでログインできます。管理画面の設定より優先されます。復旧後に削除してください。
+
+```php
+define('SAML_SSO_ONLY', false);
+```
+
+## シングルログアウト
+
+`SAML_IDP_SLO_URL` を設定すると、SAML でログインしたユーザーが WordPress からログアウトしたときに、IdP からもログアウトします。設定しない場合は、WordPress からだけログアウトします。
+
+IdP でログアウトしたときは、IdP が `/saml/slo` に送信した要求の署名を検証し、WordPress からもログアウトします。IdP に、`https://example.com/saml/slo` をシングルログアウトの URL として登録してください。
+
+## 内部構成
+
+SAML の処理は [saml-security](../components/security/saml/README.md) が行い、プラグインは設定画面、ログインフォームのボタン、プロフィール画面の紐付け、ルートの登録を提供します。
+
+| パス | メソッド | 内容 |
+|---|---|---|
+| `/saml/metadata` | GET | SP メタデータ |
+| `/saml/acs` | POST | Response の受信 |
+| `/saml/slo` | GET | シングルログアウト |
+| `/wp-login.php?action=saml_login` | GET | ログインの開始。ログイン画面のボタンのリンク先 |
+| `/wp-json/wppack/v1/saml-login/settings` | GET、POST | 設定の取得と保存 |
+| `/wp-json/wppack/v1/saml-login/metadata` | GET | SP メタデータのダウンロード |
+
+設定は、ネットワークオプション `wppack_saml_login`（シングルサイトでは `wp_options`）に保存します。
+
+IdP のアプリ一覧から開始したログインでは、受け取った Response を使用せず、[WordPress からログインを開始し直します](../components/security/saml/README.md#idp-のアプリ一覧からログインする)。
+
+## 関連ドキュメント
+
+- [IdP の設定](../components/security/saml/identity-providers.md)
+- [SAML のユーザー](../components/security/saml/users.md): ユーザーの決定方法、属性の保存
+- [SAML リファレンス](../components/security/saml/reference.md): 認証の流れ、イベントとフック、セキュリティ対策

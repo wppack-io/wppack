@@ -2,206 +2,116 @@
 
 [English](../../plugins/monitoring-plugin.md) | 日本語
 
-インフラストラクチャモニタリングダッシュボードを提供する WordPress プラグイン。AWS CloudWatch および Cloudflare Analytics のメトリクスを取得して表示します。
-
-## 概要
-
-- AWS CloudWatch / Cloudflare Analytics のメトリクスを表示するダッシュボード（取得結果は 5 分間キャッシュ。手動で更新可能）
-- WPPack プラグインの設定から AWS サービスを自動検出（Auto-Discovery）
-- DataViews / DataForm ベースの設定 UI
-- テンプレートシステムによるプロバイダの簡単追加
-- プロバイダごとのメトリクスカード（スパークライングラフ付き）
-- 設定可能な時間範囲（1h, 3h, 6h, 12h, 1d, 3d, 7d）
-
-## アーキテクチャ
-
-### パッケージ構成
+AWS CloudWatch と Cloudflare のメトリクスを、WordPress の管理画面に表示するプラグインです。AWS のサービスは、サイトの設定から自動で検出します。
 
 ```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
-flowchart TB
-    subgraph plugin["MonitoringPlugin (wppack/monitoring-plugin)"]
-        direction TB
-        ui["Dashboard UI<br/>(React + WordPress Components)"]
-        sync["Metric Templates (sync)"]
-        di["DI Service Registration"]
-    end
-    subgraph monitoring["Monitoring (wppack/monitoring)"]
-        direction TB
-        registry["MonitoringRegistry<br/>(provider collection)"]
-        collector["MonitoringCollector<br/>(query + cache)"]
-        store["MonitoringStore<br/>(network option persistence)"]
-        rest["REST API Controllers"]
-    end
-    subgraph bridges["Bridges"]
-        direction TB
-        cw["<b>CloudWatchMetricProvider</b><br/>(wppack/cloudwatch-monitoring)<br/>async-aws/cloud-watch<br/>Metric Templates (RDS, Lambda, etc.)<br/>Auto-Discovery (RDS, DSQL, ElastiCache, DynamoDB, SES, S3)"]
-        cf["<b>CloudflareMetricProvider</b><br/>(wppack/cloudflare-monitoring)<br/>Cloudflare GraphQL API<br/>Metric Templates (Zone, WAF)"]
-    end
-    plugin --> monitoring --> bridges
+flowchart LR
+    config["サイトの設定<br/>DATABASE_DSN、CACHE_DSN など"] -->|"自動検出"| providers["プロバイダー<br/>（監視対象の定義）"]
+    admin["テンプレートから追加"] --> providers
+    providers --> dash["ダッシュボード"]
+    aws["AWS CloudWatch"] --> dash
+    cf["Cloudflare"] --> dash
 ```
 
-### レイヤー構成
+| 目的 | 方法 |
+|---|---|
+| メトリクスを表示する | [**モニタリング**](#メトリクスを表示する) |
+| 監視対象を追加する | [**モニタリング > 設定**](#監視対象を追加する)でテンプレートを選択する |
+| 自動検出の条件を調べる | [自動検出](#自動検出) |
+| テンプレートのメトリクスを調べる | [CloudWatch](../components/monitoring/cloudwatch-monitoring.md#テンプレート)、[Cloudflare](../components/monitoring/cloudflare-monitoring.md#テンプレート) |
+| コードから監視対象を追加する | [Monitoring コンポーネント](../components/monitoring/README.md#監視対象を追加する) |
 
-```
-src/Plugin/MonitoringPlugin/
-├── wppack-monitoring.php          # プラグインエントリポイント
-├── src/
-│   ├── MonitoringPlugin.php       # DI コンテナ設定
-│   ├── Admin/
-│   │   └── MonitoringDashboardPage.php  # 管理ページ登録
-│   ├── DependencyInjection/
-│   │   └── MonitoringPluginServiceProvider.php  # サービス登録
-│   ├── Rest/
-│   │   └── SyncTemplatesController.php  # テンプレート同期
-│   └── Template/
-│       ├── MetricTemplateRegistry.php  # 同期に使うテンプレート定義
-│       └── MetricTemplate.php     # テンプレートデータクラス
-├── routes/                        # 画面ごとのエントリ（dashboard, settings）
-└── ui/                            # React フロントエンド
-    ├── MonitoringPage.jsx         # 共通レイアウト
-    ├── dashboard/                 # メトリクス表示
-    └── settings/                  # プロバイダ管理
-```
+## セットアップ
 
-## 依存パッケージ
+PHP 8.2 以降と WordPress 7.2 以降が必要です。
 
-| パッケージ | 用途 |
-|-----------|------|
-| `wppack/monitoring` | メトリクス収集・キャッシュ・REST API |
-| `wppack/cloudwatch-monitoring` | AWS CloudWatch メトリクス取得と自動検出（別に入れる） |
-| `wppack/cloudflare-monitoring` | Cloudflare アナリティクス取得（Cloudflare を使う場合に別に入れる） |
-| `wppack/kernel` | プラグインブートストラップ |
-| `wppack/dependency-injection` | DI コンテナ |
-| `wppack/hook` | WordPress フック管理 |
-| `wppack/admin`, `wppack/rest`, `wppack/role`, `wppack/site`, `wppack/http-foundation` | 管理画面と REST API |
+### 1. インストールする
 
-`composer.json` の `require` にはブリッジが含まれないため、あわせてインストールしてください:
+使用するサービスのブリッジもインストールします。ブリッジは、プラグインの依存パッケージには含まれません。
 
 ```bash
 composer require wppack/monitoring-plugin wppack/cloudwatch-monitoring wppack/cloudflare-monitoring
 ```
 
-`wppack/cloudwatch-monitoring` がないと、CloudWatch のメトリクスと自動検出は使えません。
+| パッケージ | 機能 |
+|---|---|
+| `wppack/cloudwatch-monitoring` | AWS CloudWatch のメトリクスと、AWS のサービスの自動検出 |
+| `wppack/cloudflare-monitoring` | Cloudflare のメトリクス |
 
-## Auto-Discovery
+プラグインを有効化すると、管理画面のメニューに**モニタリング**が追加されます。マルチサイトでは、ネットワーク管理画面に追加されます。
 
-`wppack/cloudwatch-monitoring` のクラス（`WPPack\Component\Monitoring\Bridge\CloudWatch\Discovery\`）が、既存の設定から AWS サービスを自動検出します。検出されたプロバイダは「プラグイン」ソースとして locked 状態で登録され、編集・削除できません。
+### 2. AWS の権限を設定する
 
-| Discovery | 検出元 | 検出ロジック |
-|-----------|--------|-------------|
-| `RdsDiscovery` | `DB_HOST` | `.rds.amazonaws.com` のホストを検出し、`.cluster-` の有無で Aurora と RDS を判別。`DATABASE_DSN` のスキームが `pgsql` なら PostgreSQL とみなす |
-| `DSQLDiscovery` | `DATABASE_DSN` / `DB_HOST` | Aurora DSQL のエンドポイント（`{id}.dsql.{region}.on.aws`）を検出 |
-| `ElastiCacheDiscovery` | `CACHE_DSN` | ホストが `.cache.amazonaws.com` を含めば ElastiCache とみなす |
-| `DynamoDbDiscovery` | `CACHE_DSN` | `dynamodb://{region}/{table}` からテーブル名・リージョンを検出 |
-| `SesDiscovery` | `MAILER_DSN` | `ses` / `ses+*` スキームから SES を検出 |
-| `S3Discovery` | Storage 設定 | S3StoragePlugin の設定からバケット名・リージョンを検出。なければ定数・環境変数の `S3_BUCKET` と `S3_REGION` |
+使用する IAM ロールまたは IAM ユーザーに、`cloudwatch:GetMetricData` を許可します。ポリシーは [IAM ポリシーを設定する](../components/monitoring/cloudwatch-monitoring.md#iam-ポリシーを設定する)を参照してください。設定画面の **AWS IAM ポリシー**にも表示されます。
 
-`DB_HOST` は定数、`DATABASE_DSN`、`CACHE_DSN`、`MAILER_DSN` は定数または環境変数から読みます。キャッシュとメールの設定画面で保存した DSN は検出に使いません。
+### 3. Cloudflare の API トークンを作成する
 
-リージョンは次のように決まります。メトリクスが取れないときは、テンプレートから正しいリージョンのプロバイダを追加してください:
+1. Cloudflare ダッシュボードで **My Profile > API Tokens** を開きます。
+2. **Create Custom Token** を選択します。
+3. [必要な権限](../components/monitoring/cloudflare-monitoring.md#api-トークンを作成する)を設定します。
+4. **Account Resources** と **Zone Resources** を選択し、トークンを作成します。
 
-- SES: DSN の `region` オプション、またはホストが `email.{region}.amazonaws.com` のときはそのリージョン。どちらもなければ `$_ENV['AWS_DEFAULT_REGION']`、それもなければ `us-east-1`
-- ElastiCache: ホスト名の `.cache.amazonaws.com` の直前の部分（`apne1` は `ap-northeast-1`）
+1 つのトークンを、ゾーンと WAF などの複数のプロバイダーで使用できます。手順は、設定画面の **Cloudflare API トークン**にも表示されます。
 
-## メトリクステンプレート
+## メトリクスを表示する
 
-テンプレートを使ってプロバイダを簡単に追加できます。各テンプレートには推奨メトリクスが事前定義されています。テンプレートは各ブリッジの `getTemplates()` が提供します。
+**モニタリング**を開くと、プロバイダーごとのカードに、メトリクスの値とグラフが表示されます。期間は 1、3、6、12 時間、1、3、7 日から選択します。
 
-### AWS CloudWatch
+取得した結果は 5 分間キャッシュされます。すぐに取得する場合は、**更新**を選択します。
 
-| テンプレート | ディメンション | メトリクス数 |
-|-------------|---------------|-------------|
-| EC2 | InstanceId | 4 |
-| ECS | ClusterName | 2 |
-| Lambda | FunctionName | 4 |
-| RDS / Aurora | DBInstanceIdentifier | 6 |
-| Aurora Cluster | DBClusterIdentifier | 6 |
-| ElastiCache (Redis) | CacheClusterId | 5 |
-| DynamoDB | TableName | 6 |
-| ALB | LoadBalancer | 7 |
-| CloudFront | DistributionId | 4 |
-| NAT Gateway | NatGatewayId | 5 |
-| S3 | BucketName | 2 |
-| SQS | QueueName | 3 |
-| AWS WAF | WebACL | 3 |
+`wp_get_environment_type()` が `local` の場合は、サンプルのプロバイダーとデータも表示されます。
 
-CloudFront のメトリクスは `us-east-1` にしかありません。プロバイダーのリージョンに `us-east-1` を選んでください。
+## 監視対象を追加する
 
-### Cloudflare
+**モニタリング > 設定**で **プロバイダーを追加**を選択し、テンプレートを選択して、リソースの ID と接続設定を入力します。テンプレートには、推奨のメトリクスが定義されています。
 
-| テンプレート | ディメンション | メトリクス数 |
-|-------------|---------------|-------------|
-| Cloudflare Zone | ZoneId | 12 |
-| Cloudflare WAF | ZoneId | 4 |
+| 操作 | 内容 |
+|---|---|
+| **プロバイダーを追加** | テンプレートからプロバイダーを作成する |
+| **編集** | 名前と接続設定を変更する |
+| **削除** | プロバイダーを削除する |
+| **詳細を表示** | 自動検出したプロバイダーの内容を表示する |
+| **テンプレート同期** | 追加済みのプロバイダーのメトリクスを、現在のテンプレートに合わせる |
 
-## REST API
+- AWS のアクセスキーを省略した場合は、IAM ロールなどの[標準の認証情報](../components/monitoring/cloudwatch-monitoring.md#プロバイダの設定)を使用します。
+- CloudFront のメトリクスは `us-east-1` にだけ保存されます。リージョンに `us-east-1` を指定してください。
+- Cloudflare の**ホスト名フィルター**を指定すると、そのホスト名のデータだけを取得します。複数の場合はカンマで区切ります。ワイルドカードは使用できません。
 
-すべてのエンドポイントは `wppack/v1/monitoring` 名前空間で、`manage_options` 権限が必要です。マルチサイトでは `manage_network_options` も必要です。メトリクスはネットワークで共有するインフラのものなので、サイトの管理者は見ることも変更することもできません。
+追加したプロバイダーは、ネットワークオプション `wppack_monitoring_providers` に保存されます。マルチサイトでは、ネットワーク全体で共有します。
 
-マルチサイトでは、プロバイダの設定はネットワーク全体で 1 つ（ネットワークオプション `wppack_monitoring_providers`）で、ダッシュボードはネットワーク管理画面に置かれます。以前の版でサイトごとに保存したプロバイダは読まれないため、作り直してください。
+## 自動検出
 
-| メソッド | パス | 説明 |
-|---------|------|------|
-| GET | `/metrics` | メトリクスデータ取得（period パラメータ: 1–168 時間） |
-| POST | `/refresh` | メトリクスの強制更新（period パラメータは `/metrics` と同じ） |
-| GET | `/providers` | プロバイダ一覧取得 |
-| POST | `/providers` | プロバイダ追加 |
-| PUT | `/providers` | プロバイダ更新（locked 不可） |
-| DELETE | `/providers` | プロバイダ削除（locked 不可） |
-| POST | `/providers/metrics` | プロバイダへのメトリクス追加（locked 不可） |
-| PUT | `/providers/metrics` | メトリクス更新（locked 不可） |
-| DELETE | `/providers/metrics` | メトリクス削除（locked 不可） |
-| POST | `/sync-templates` | テンプレートからメトリクス定義を同期（locked のプロバイダは対象外） |
+`wppack/cloudwatch-monitoring` をインストールすると、次の設定から AWS のサービスを検出し、プロバイダーとして登録します。検出したプロバイダーのソースは「プラグイン」と表示され、編集と削除はできません。
 
-`period` を省略すると 3 時間です。
+| サービス | 検出元 |
+|---|---|
+| RDS、Aurora | `DATABASE_DSN` のホスト。DSN がない場合は `DB_HOST` |
+| Aurora DSQL | `DATABASE_DSN` または `DB_HOST` |
+| ElastiCache、DynamoDB | `CACHE_DSN` |
+| SES | `MAILER_DSN` |
+| S3 | [S3StoragePlugin](s3-storage-plugin.md) の設定。ない場合は `S3_BUCKET` と `S3_REGION` |
 
-## 設定
+検出の条件は、[CloudWatch ブリッジの自動検出](../components/monitoring/cloudwatch-monitoring.md#自動検出)を参照してください。
 
-### IAM ポリシー（AWS CloudWatch）
+`DB_HOST` は定数、それ以外は定数または環境変数から取得します。キャッシュとメールの設定画面で保存した DSN は、検出に使用しません。
 
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Sid": "WPPackMonitoring",
-      "Effect": "Allow",
-      "Action": "cloudwatch:GetMetricData",
-      "Resource": "*"
-    }
-  ]
-}
-```
+リージョンは、ホスト名または DSN から決まります。SES と S3 で決まらない場合は次の値を使用します。
 
-`cloudwatch:GetMetricData` はリソースレベルの制限をサポートしないため、Resource は `"*"` にする必要があります。
+| サービス | リージョン |
+|---|---|
+| SES | DSN の `region` オプション。ない場合は、ホスト `email.{region}.amazonaws.com` のリージョン、`AWS_DEFAULT_REGION`、`us-east-1` の順 |
+| S3（`S3_BUCKET` の場合） | `S3_REGION`。ない場合は `AWS_DEFAULT_REGION`、`us-east-1` の順 |
 
-### Cloudflare API トークン
+メトリクスを取得できない場合は、正しいリージョンのプロバイダーをテンプレートから追加してください。
 
-1. Cloudflare ダッシュボードで **My Profile → API Tokens** に移動
-2. **Create Custom Token** を選択
-3. 権限を設定:
-   - Account — Account Analytics — Read
-   - Zone — Analytics — Read
-4. Account Resources / Zone Resources を選択してトークンを作成
+## 権限と REST API
 
-1つの API トークンを複数のプロバイダ（Zone アナリティクス、WAF 等）で共有できます。プロバイダの Hostname を指定すると、そのホスト名のデータだけに絞れます（カンマ区切りで複数指定可、ワイルドカード不可）。
+ダッシュボードと REST API には `manage_options` 権限が必要です。マルチサイトでは `manage_network_options` 権限も必要で、サイトの管理者は表示も変更もできません。
 
-## 管理画面
-
-WordPress 管理画面のトップレベルメニュー「Monitoring」（position 90）からアクセスできます。
-
-- **Dashboard** タブ: メトリクスカードの表示
-- **Settings** タブ: DataViews テーブルによるプロバイダ管理
-  - テンプレートからプロバイダを追加（AWS CloudWatch / Cloudflare でグループ化）
-  - DataForm による編集（認証情報、ディメンション、メトリクス）
-  - 「Sync Templates」で、追加済みプロバイダのメトリクス定義を今のテンプレートに合わせる
-  - 自動検出されたプロバイダは読み取り専用表示
-
-`wp_get_environment_type()` が `local` のときは、サンプルのプロバイダとモックデータも表示されます。
+エンドポイントは[設計](../components/monitoring/architecture.md#rest-api)を参照してください。
 
 ## 関連ドキュメント
 
 - [Monitoring コンポーネント](../components/monitoring/README.md)
-- [CloudWatch Monitoring ブリッジ](../components/monitoring/cloudwatch-monitoring.md)
-- [Cloudflare Monitoring ブリッジ](../components/monitoring/cloudflare-monitoring.md)
+- [仕様](../components/monitoring/requirements.md): プロバイダとメトリクスの項目、管理画面の構成
+- [設計](../components/monitoring/architecture.md): 処理の流れ、パッケージとディレクトリの構成
