@@ -29,7 +29,7 @@ Attributes for the hooks of navigation menus (display, menu items and menu manag
 
 ## Notes
 
-To register menu locations, use `#[AfterSetupThemeAction]`, one of the [lifecycle attributes](README.md#lifecycle). `wp_nav_menu_item_custom_fields` passes the ID of the menu item as a numeric string.
+To register menu locations, use `#[InitAction]`, one of the [lifecycle attributes](README.md#lifecycle). Subscribers registered by the DI container are added after the `after_setup_theme` hook. `wp_nav_menu_item_custom_fields` passes the ID of the menu item as a numeric string.
 
 ## Example
 

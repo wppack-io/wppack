@@ -29,7 +29,7 @@
 
 ## 使用上の補足
 
-メニューの位置を登録するには、[ライフサイクルのアトリビュート](README.md#ライフサイクル)の `#[AfterSetupThemeAction]` を使用します。`wp_nav_menu_item_custom_fields` は、メニュー項目の ID を数値文字列で渡します。
+メニューの位置を登録するには、[ライフサイクルのアトリビュート](README.md#ライフサイクル)の `#[InitAction]` を使用します。DI コンテナで登録するサブスクライバーは、`after_setup_theme` フックより後に登録されます。`wp_nav_menu_item_custom_fields` は、メニュー項目の ID を数値文字列で渡します。
 
 ## 例
 
