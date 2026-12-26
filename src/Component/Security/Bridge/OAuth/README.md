@@ -44,7 +44,7 @@ composer require wppack/oauth-security
 
 ## Documentation
 
-For detailed documentation, see [docs/components/security/oauth-security.md](../../../../../docs/components/security/oauth-security.md).
+For detailed documentation, see [docs/components/security/oauth/README.md](../../../../../docs/components/security/oauth/README.md).
 
 ## Third-party Notices
 

@@ -162,7 +162,7 @@ $redirector = new CrossSiteRedirector(
 
 ## Documentation
 
-See [docs/components/security/saml-security.md](../../../../../docs/components/security/saml-security.md) for full documentation.
+See [docs/components/security/saml/README.md](../../../../../docs/components/security/saml/README.md) for full documentation.
 
 ## Resources
 

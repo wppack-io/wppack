@@ -808,7 +808,7 @@ SAML には検証済みを示す情報がないため、SAML のデフォルト�
 
 **CrossSiteRedirector**（マルチサイト SSO）は、ネットワーク内のサイトのドメインと `allowedHosts` に指定したホストにだけリダイレクトします。HTTPS のサイトから HTTP へは送りません。OAuth では、HMAC 署名付きで 120 秒だけ有効な使い捨てトークンを渡し、ログインを始めたブラウザから届いたことも確かめます。SAML では、受け取った Response を転送先の ACS に渡し、転送先で改めて検証します。
 
-> 詳細: [OAuth Security](../components/security/oauth-security.md) / [SAML Security](../components/security/saml-security.md)
+> 詳細: [OAuth Security](../components/security/oauth/README.md) / [SAML Security](../components/security/saml/README.md)
 
 ### ⚠ 開発者の責任
 

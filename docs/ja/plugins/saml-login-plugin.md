@@ -187,7 +187,7 @@ ACS・SLO・メタデータの URL は、メインサイトの URL から作り�
 
 ## IdP メタデータからの設定
 
-`IdpMetadataParser` を使うと、IdP メタデータ XML から `IdpSettings`（Entity ID、SSO URL、SLO URL、証明書）を読み取れます。詳細は [saml-security のドキュメント](../components/security/saml-security.md#idp-メタデータの取り込み) を参照してください。
+`IdpMetadataParser` を使うと、IdP メタデータ XML から `IdpSettings`（Entity ID、SSO URL、SLO URL、証明書）を読み取れます。詳細は [saml-security のドキュメント](../components/security/saml/identity-providers.md#idp-メタデータの取り込み) を参照してください。
 
 > [!NOTE]
 > 設定画面には IdP メタデータの取り込みはありません。読み取った値を定数か設定画面で設定します。IdP に渡す SP メタデータは、設定画面の「SP メタデータをダウンロード」か `/saml/metadata` で取得できます。
@@ -324,7 +324,7 @@ final class CustomSamlMapper
 }
 ```
 
-詳細は [saml-security のドキュメント](../components/security/saml-security.md#属性マッピングのカスタマイズ) を参照してください。
+詳細は [saml-security のドキュメント](../components/security/saml/users.md#属性の保存) を参照してください。
 
 ## セキュリティ考慮事項
 

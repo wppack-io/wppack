@@ -122,9 +122,9 @@ Who can touch what, and where: users, capabilities, authentication providers, CS
 | [User](./user/) | `wppack/user` | User management for WordPress |
 | [Role](./role/) | `wppack/role` | User role management for WordPress |
 | [Security](./security/) | `wppack/security` | Authentication and authorization framework for WordPress |
-| [SamlSecurity](./security/saml-security.md) | `wppack/saml-security` | SAML 2.0 SP authentication for WPPack Security |
-| [OAuthSecurity](./security/oauth-security.md) | `wppack/oauth-security` | OAuth 2.0 / OpenID Connect authentication for WPPack Security |
-| [PasskeySecurity](./security/passkey-security.md) | `wppack/passkey-security` | WebAuthn/Passkey authentication bridge for WPPack Security |
+| [SamlSecurity](./security/saml/) | `wppack/saml-security` | SAML 2.0 SP authentication for WPPack Security |
+| [OAuthSecurity](./security/oauth/) | `wppack/oauth-security` | OAuth 2.0 / OpenID Connect authentication for WPPack Security |
+| [PasskeySecurity](./security/passkey/) | `wppack/passkey-security` | WebAuthn/Passkey authentication bridge for WPPack Security |
 | [Nonce](./nonce/) | `wppack/nonce` | CSRF token management for WordPress |
 | [Scim](./scim/) | `wppack/scim` | SCIM 2.0 provisioning for WordPress |
 | [Site](./site/) | `wppack/site` | Multisite management for WordPress (blog switching, context, site queries) |

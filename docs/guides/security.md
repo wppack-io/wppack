@@ -808,7 +808,7 @@ Signatures, InResponseTo and the rest are always validated, whatever the setting
 
 **CrossSiteRedirector** (multisite SSO) redirects only to the domains of sites in the network and to the hosts given in `allowedHosts`. It never sends from an HTTPS site to HTTP. For OAuth, it passes a single-use token with an HMAC signature that is valid for 120 seconds, and also checks that it comes from the browser that started the login. For SAML, it passes the received Response to the ACS of the target site, which validates it again.
 
-> Details: [OAuth Security](../components/security/oauth-security.md) / [SAML Security](../components/security/saml-security.md)
+> Details: [OAuth Security](../components/security/oauth/README.md) / [SAML Security](../components/security/saml/README.md)
 
 ### ⚠ Developer Responsibilities
 

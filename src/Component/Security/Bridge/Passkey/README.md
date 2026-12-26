@@ -1,6 +1,6 @@
 # wppack/passkey-security
 
-WebAuthn/Passkey authentication bridge for WPPack Security. Implements `AuthenticatorInterface` for passwordless login using FIDO2/WebAuthn passkeys.
+WebAuthn/Passkey authentication bridge for WPPack Security. Provides REST controllers for passwordless login using FIDO2/WebAuthn passkeys.
 
 ## Installation
 
@@ -27,7 +27,7 @@ For a ready-made login, install `wppack/passkey-login-plugin`. This package does
 
 ## Documentation
 
-See [docs/components/security/passkey-security.md](../../../../../docs/components/security/passkey-security.md) for full documentation.
+See [docs/components/security/passkey/README.md](../../../../../docs/components/security/passkey/README.md) for full documentation.
 
 ## License
 

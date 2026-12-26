@@ -131,9 +131,9 @@ menus / blocks / feeds)。
 | [User](./user/) | `wppack/user` | ユーザー管理 |
 | [Role](./role/) | `wppack/role` | ロール・権限管理 |
 | [Security](./security/) | `wppack/security` | 認証・認可フレームワーク |
-| [SamlSecurity](./security/saml-security.md) | `wppack/saml-security` | SAML 2.0 SP 認証ブリッジ |
-| [OAuthSecurity](./security/oauth-security.md) | `wppack/oauth-security` | OAuth 2.0 / OpenID Connect 認証ブリッジ |
-| [PasskeySecurity](./security/passkey-security.md) | `wppack/passkey-security` | WebAuthn/Passkey 認証ブリッジ |
+| [SamlSecurity](./security/saml/) | `wppack/saml-security` | SAML 2.0 SP 認証ブリッジ |
+| [OAuthSecurity](./security/oauth/) | `wppack/oauth-security` | OAuth 2.0 / OpenID Connect 認証ブリッジ |
+| [PasskeySecurity](./security/passkey/) | `wppack/passkey-security` | WebAuthn/Passkey 認証ブリッジ |
 | [Nonce](./nonce/) | `wppack/nonce` | CSRF トークン管理 |
 | [Scim](./scim/) | `wppack/scim` | SCIM 2.0 プロビジョニング |
 | [Site](./site/) | `wppack/site` | マルチサイト管理（ブログ切替・コンテキスト・サイト照会） |

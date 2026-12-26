@@ -127,7 +127,7 @@ Attributes omitted from a PUT keep the value saved in WordPress. To clear an opt
 
 All user input is processed with the WordPress sanitization functions (`sanitize_user`, `sanitize_email`, `sanitize_text_field`, `esc_url_raw`).
 
-A user created by SCIM gets the user meta `_wppack_provisioned` (`WPPack\Component\Security\Authentication\ProvisionedUser::META_KEY`) with the value `'1'`. A SAML login whose NameID equals the login name of this user (`userName`) is linked to the user even when the settings do not link existing users ([SAML Security](../security/saml-security.md)).
+A user created by SCIM gets the user meta `_wppack_provisioned` (`WPPack\Component\Security\Authentication\ProvisionedUser::META_KEY`) with the value `'1'`. A SAML login whose NameID equals the login name of this user (`userName`) is linked to the user even when the settings do not link existing users ([SAML Security](../security/saml/users.md#users-created-by-scim)).
 
 ### Custom attribute mapping
 
