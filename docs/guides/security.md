@@ -679,7 +679,7 @@ $headers->add('X-Custom', "value\r\nBcc: attacker@evil.com");
 
 **TLS by default** — `smtp://` uses port 587 (STARTTLS) and `smtps://` uses port 465 (SSL/TLS) by default.
 
-> Details: [Mailer security guide](../components/mailer/security.md)
+> Details: [Building and sending emails](../components/mailer/email.md), [Mailer configuration](../components/mailer/configuration.md)
 
 ### ⚠ Developer Responsibilities
 

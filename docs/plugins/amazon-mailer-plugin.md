@@ -420,4 +420,4 @@ The settings page is at **Settings > Mail** in the admin. On multisite, there is
 ## Related documentation
 
 - [Mailer component](../components/mailer/README.md)
-- [AmazonMailer component](../components/mailer/amazon-mailer.md)
+- [Sending with Amazon SES](../components/mailer/amazon-ses.md)

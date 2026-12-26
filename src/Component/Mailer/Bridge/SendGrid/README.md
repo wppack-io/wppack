@@ -40,7 +40,7 @@ No external SDK required. API calls are made via `wppack/http-client`.
 
 ## Documentation
 
-For details, see [docs/components/mailer/sendgrid-mailer.md](../../../../../docs/components/mailer/sendgrid-mailer.md).
+For details, see [docs/components/mailer/sendgrid.md](../../../../../docs/components/mailer/sendgrid.md).
 
 ## Resources
 

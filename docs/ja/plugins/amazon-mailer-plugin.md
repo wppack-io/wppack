@@ -420,4 +420,4 @@ $builder->register(CustomBounceHandler::class)
 ## 関連ドキュメント
 
 - [Mailer コンポーネント](../components/mailer/README.md)
-- [AmazonMailer コンポーネント](../components/mailer/amazon-mailer.md)
+- [Amazon SES で送信する](../components/mailer/amazon-ses.md)

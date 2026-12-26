@@ -36,7 +36,7 @@ Pass the DSN to the mailer: `new Mailer(MAILER_DSN)`.
 
 ## Documentation
 
-For details, see [docs/components/mailer/amazon-mailer.md](../../../../../docs/components/mailer/amazon-mailer.md).
+For details, see [docs/components/mailer/amazon-ses.md](../../../../../docs/components/mailer/amazon-ses.md).
 
 ## Resources
 

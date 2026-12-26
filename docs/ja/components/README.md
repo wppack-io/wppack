@@ -71,9 +71,9 @@ WP ランタイムの下地。Kernel / DI / Hook / Events のブートストラ�
 | [Scheduler](./scheduler/) | `wppack/scheduler` | Trigger ベースのタスクスケジューラー（WP-Cron の scheduled 置換） |
 | [EventBridgeScheduler](./scheduler/eventbridge/README.md) | `wppack/eventbridge-scheduler` | EventBridge スケジューラーブリッジ |
 | [Mailer](./mailer/) | `wppack/mailer` | メール送信抽象化（`wp_mail` 置換）、TransportInterface |
-| [AmazonMailer](./mailer/amazon-mailer.md) | `wppack/amazon-mailer` | SES トランスポート実装 |
-| [AzureMailer](./mailer/azure-mailer.md) | `wppack/azure-mailer` | Azure Communication Services トランスポート実装 |
-| [SendGridMailer](./mailer/sendgrid-mailer.md) | `wppack/sendgrid-mailer` | SendGrid トランスポート実装 |
+| [AmazonMailer](./mailer/amazon-ses.md) | `wppack/amazon-mailer` | SES トランスポート実装 |
+| [AzureMailer](./mailer/azure.md) | `wppack/azure-mailer` | Azure Communication Services トランスポート実装 |
+| [SendGridMailer](./mailer/sendgrid.md) | `wppack/sendgrid-mailer` | SendGrid トランスポート実装 |
 
 ## 2. Data (データ)
 

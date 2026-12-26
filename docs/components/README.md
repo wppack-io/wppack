@@ -65,9 +65,9 @@ The base of the WordPress runtime: bootstrapping (Kernel / DI / Hook / Events), 
 | [Scheduler](./scheduler/) | `wppack/scheduler` | Task scheduler with recurring and one-time message support for WordPress |
 | [EventBridgeScheduler](./scheduler/eventbridge/README.md) | `wppack/eventbridge-scheduler` | Amazon EventBridge Scheduler backend for WPPack Scheduler |
 | [Mailer](./mailer/) | `wppack/mailer` | Email abstraction with TransportInterface for WordPress |
-| [AmazonMailer](./mailer/amazon-mailer.md) | `wppack/amazon-mailer` | Amazon SES transport for WPPack Mailer |
-| [AzureMailer](./mailer/azure-mailer.md) | `wppack/azure-mailer` | Azure Communication Services Email transport for WPPack Mailer |
-| [SendGridMailer](./mailer/sendgrid-mailer.md) | `wppack/sendgrid-mailer` | SendGrid transport for WPPack Mailer |
+| [AmazonMailer](./mailer/amazon-ses.md) | `wppack/amazon-mailer` | Amazon SES transport for WPPack Mailer |
+| [AzureMailer](./mailer/azure.md) | `wppack/azure-mailer` | Azure Communication Services Email transport for WPPack Mailer |
+| [SendGridMailer](./mailer/sendgrid.md) | `wppack/sendgrid-mailer` | SendGrid transport for WPPack Mailer |
 
 ## 2. Data
 
