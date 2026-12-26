@@ -39,6 +39,40 @@ final class RoleManagerTest extends TestCase
     }
 
     #[Test]
+    public function capabilitiesARoleAlreadyHadAreNotOurs(): void
+    {
+        add_role('shop_role', 'Shop', ['read' => true, 'sell' => true]);
+
+        try {
+            $this->manager->addDefinition(new RoleDefinition('shop_role', 'Shop', ['read', 'refund']));
+            $this->manager->synchronize();
+            self::assertSame(['shop_role' => ['refund']], get_option('wppack_managed_roles'));
+
+            // The definition is dropped: the role of the other plugin stays
+            (new RoleManager())->synchronize();
+            self::assertSame(['read' => true, 'sell' => true], get_role('shop_role')?->capabilities);
+        } finally {
+            remove_role('shop_role');
+        }
+    }
+
+    #[Test]
+    public function aDroppedDefinitionOfABuiltInRoleTakesItsCapabilitiesAlong(): void
+    {
+        $before = get_role('editor')?->capabilities;
+
+        $this->manager->addDefinition(new RoleDefinition('editor', 'Editor', ['edit_posts', 'manage_shop']));
+        $this->manager->synchronize();
+        self::assertTrue(get_role('editor')?->has_cap('manage_shop'));
+
+        (new RoleManager())->synchronize();
+        self::assertSame($before, get_role('editor')?->capabilities);
+
+        // tearDown() removes the roles of the definitions
+        $this->manager = new RoleManager();
+    }
+
+    #[Test]
     public function addDefinitionStoresDefinition(): void
     {
         $definition = new RoleDefinition('test_role', 'Test Role', ['read']);

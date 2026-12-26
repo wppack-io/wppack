@@ -72,14 +72,18 @@ final class RoleManager
     public function synchronize(): void
     {
         $previousState = $this->loadManagedState();
+        $state = [];
 
         // Phase 1: Apply current definitions (add/update)
         foreach ($this->definitions as $definition) {
             $existing = $this->roleProvider->find($definition->name);
+            $previousCaps = $previousState[$definition->name] ?? [];
+            $addedCaps = [];
 
             if ($existing === null) {
                 $capabilities = array_fill_keys($definition->capabilities, true);
                 $this->roleProvider->add($definition->name, $definition->label, $capabilities);
+                $addedCaps = $definition->capabilities;
             } else {
                 // Update label if it differs
                 if ($existing['name'] !== $definition->label) {
@@ -90,28 +94,50 @@ final class RoleManager
                 foreach ($definition->capabilities as $cap) {
                     if (!isset($existing['capabilities'][$cap]) || !$existing['capabilities'][$cap]) {
                         $this->roleProvider->addCapability($definition->name, $cap);
+                        $addedCaps[] = $cap;
                     }
                 }
             }
 
             // Phase 2: Remove orphan capabilities (managed by us before, not in current definition)
-            $previousCaps = $previousState[$definition->name] ?? [];
             $orphanCaps = array_diff($previousCaps, $definition->capabilities);
 
             foreach ($orphanCaps as $cap) {
                 $this->roleProvider->removeCapability($definition->name, $cap);
             }
+
+            // Not the capabilities the role had without us
+            $state[$definition->name] = array_values(array_unique([
+                ...array_intersect($previousCaps, $definition->capabilities),
+                ...$addedCaps,
+            ]));
         }
 
         // Phase 3: Remove orphan roles (managed by us before, not in current definitions)
-        foreach (array_keys($previousState) as $roleName) {
-            if (!isset($this->definitions[$roleName]) && !\in_array($roleName, self::BUILTIN_ROLES, true)) {
+        foreach ($previousState as $roleName => $managedCaps) {
+            $existing = $this->roleProvider->find($roleName);
+
+            if (isset($this->definitions[$roleName]) || $existing === null) {
+                continue;
+            }
+
+            // A role with other capabilities is WordPress's or another
+            // plugin's: only ours are removed
+            $isOurs = array_diff_key(array_filter($existing['capabilities']), array_flip($managedCaps)) === [];
+
+            if ($isOurs && !\in_array($roleName, self::BUILTIN_ROLES, true)) {
                 $this->roleProvider->remove($roleName);
+
+                continue;
+            }
+
+            foreach ($managedCaps as $cap) {
+                $this->roleProvider->removeCapability($roleName, $cap);
             }
         }
 
         // Phase 4: Save current state
-        $this->saveManagedState();
+        update_option(self::MANAGED_STATE_OPTION, $state, false);
     }
 
     public function unregister(string $roleName): void
@@ -135,15 +161,6 @@ final class RoleManager
     private function loadManagedState(): array
     {
         return get_option(self::MANAGED_STATE_OPTION, []);
-    }
-
-    private function saveManagedState(): void
-    {
-        $state = [];
-        foreach ($this->definitions as $definition) {
-            $state[$definition->name] = $definition->capabilities;
-        }
-        update_option(self::MANAGED_STATE_OPTION, $state, false);
     }
 
     private function removeManagedRole(string $roleName): void

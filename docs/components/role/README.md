@@ -72,9 +72,9 @@ Passing a class without `#[AsRole]` to `add()` throws a `LogicException`.
 | Changed display name | Display name updated |
 | Capability missing from the role | Added |
 | Capability removed from the definition | Removed |
-| Role removed from the definitions | Removed (the built-in WordPress roles `administrator`, `editor`, `author`, `contributor` and `subscriber` are not removed) |
+| Role removed from the definitions | Removed. From a built-in WordPress role, or a role that has other capabilities left, only the capabilities added by `RoleManager` are removed |
 
-Only roles and capabilities that `RoleManager` managed at the last synchronization are removed. Roles and capabilities added by other plugins or administrators are not changed. The definitions of the last synchronization are stored in the `wppack_managed_roles` option.
+Only roles and capabilities that `RoleManager` added are removed. Capabilities a role already had, and roles and capabilities added by other plugins or administrators, are not changed. The added capabilities are recorded in the `wppack_managed_roles` option.
 
 > [!IMPORTANT]
 > Call `synchronize()` on plugin activation or from an admin action, not on every request. A definition that is not registered is treated as removed. Add all role definitions before calling it.
