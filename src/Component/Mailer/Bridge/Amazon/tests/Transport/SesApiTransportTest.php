@@ -154,7 +154,10 @@ final class SesApiTransportTest extends TestCase
 
         $transport->send($phpMailer);
 
-        self::assertNotNull($capturedRequest);
+        $attachment = $capturedRequest?->getContent()?->getSimple()?->getAttachments()[0] ?? null;
+        self::assertNotNull($attachment);
+        self::assertSame('test.txt', $attachment->getFileName());
+        self::assertSame('BASE64', $attachment->getContentTransferEncoding());
         self::assertSame('<msg-att>', $phpMailer->getLastMessageID());
     }
 

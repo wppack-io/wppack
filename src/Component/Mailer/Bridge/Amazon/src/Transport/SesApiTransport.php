@@ -142,7 +142,7 @@ final class SesApiTransport extends AbstractApiTransport
     }
 
     /**
-     * @return list<array{RawContent: string, FileName: string, ContentType?: string, ContentDisposition?: string, ContentId?: string}>
+     * @return list<array{RawContent: string, FileName: string, ContentType?: string, ContentDisposition?: string, ContentTransferEncoding: string, ContentId?: string}>
      */
     private function buildAttachments(PhpMailer $phpMailer): array
     {
@@ -160,6 +160,8 @@ final class SesApiTransport extends AbstractApiTransport
                 'FileName' => $att[2],
                 'ContentType' => $att[4],
                 'ContentDisposition' => strtoupper($att[6]),
+                // The default is SEVEN_BIT, which breaks binary files
+                'ContentTransferEncoding' => 'BASE64',
             ];
 
             if (!empty($att[7])) {
