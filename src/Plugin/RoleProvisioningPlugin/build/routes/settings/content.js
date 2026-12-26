@@ -41,10 +41,10 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 }) : target, mod));
 
 // routes/settings/style.css
-if (typeof document !== "undefined" && !document.head.querySelector("style[data-wp-hash='e0dd9b8093']")) {
+if (typeof document !== "undefined" && !document.head.querySelector("style[data-wp-hash='fc0e2c4120']")) {
 	const style = document.createElement("style");
-	style.setAttribute("data-wp-hash", "e0dd9b8093");
-	style.appendChild(document.createTextNode(".wppack-role-provisioning__condition{flex:1;min-width:0}"));
+	style.setAttribute("data-wp-hash", "fc0e2c4120");
+	style.appendChild(document.createTextNode(".wppack-role-provisioning__condition{flex:1;min-width:0}.wppack-role-provisioning__cell{overflow-wrap:break-word;white-space:normal}"));
 	document.head.appendChild(style);
 }
 
@@ -53416,6 +53416,12 @@ function describeCondition({ field, operator, value }, operators) {
 	return operator === "exists" ? `${field} ${label}` : (0, import_i18n.sprintf)((0, import_i18n.__)("%1$s %2$s “%3$s”", "wppack-role-provisioning"), field, label, value);
 }
 /**
+* Describes the sites of a rule by their names.
+*/
+function describeSites({ blogIds }, sites) {
+	return blogIds?.length ? sites.filter(({ id }) => blogIds.includes(id)).map(({ name }) => name).join(", ") : (0, import_i18n.__)("Site of registration or login", "wppack-role-provisioning");
+}
+/**
 * Creates the `Edit` of the list of rules.
 *
 * @param {Object}   options
@@ -53474,6 +53480,7 @@ function createRulesControl({ roles, sites }) {
 				id: "conditions",
 				label: (0, import_i18n.__)("Conditions", "wppack-role-provisioning"),
 				render: ({ item }) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Stack, {
+					className: "wppack-role-provisioning__cell",
 					direction: "column",
 					gap: "xs",
 					children: item.conditions.map((condition, index) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: describeCondition(condition, operators) }, index))
@@ -53482,7 +53489,10 @@ function createRulesControl({ roles, sites }) {
 			...sites.length > 0 ? [{
 				id: "blogIds",
 				label: (0, import_i18n.__)("Sites", "wppack-role-provisioning"),
-				getValue: ({ item }) => item.blogIds?.length ? sites.filter(({ id }) => item.blogIds.includes(id)).map(({ name }) => name).join(", ") : (0, import_i18n.__)("All", "wppack-role-provisioning")
+				render: ({ item }) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: "wppack-role-provisioning__cell",
+					children: describeSites(item, sites)
+				})
 			}] : []
 		],
 		createItem: () => ({

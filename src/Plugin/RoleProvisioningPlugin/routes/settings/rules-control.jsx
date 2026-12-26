@@ -25,6 +25,18 @@ function describeCondition( { field, operator, value }, operators ) {
 }
 
 /**
+ * Describes the sites of a rule by their names.
+ */
+function describeSites( { blogIds }, sites ) {
+	return blogIds?.length
+		? sites
+				.filter( ( { id } ) => blogIds.includes( id ) )
+				.map( ( { name } ) => name )
+				.join( ', ' )
+		: __( 'Site of registration or login', 'wppack-role-provisioning' );
+}
+
+/**
  * Creates the `Edit` of the list of rules.
  *
  * @param {Object}   options
@@ -109,7 +121,11 @@ export function createRulesControl( { roles, sites } ) {
 				id: 'conditions',
 				label: __( 'Conditions', 'wppack-role-provisioning' ),
 				render: ( { item } ) => (
-					<Stack direction="column" gap="xs">
+					<Stack
+						className="wppack-role-provisioning__cell"
+						direction="column"
+						gap="xs"
+					>
 						{ item.conditions.map( ( condition, index ) => (
 							<span key={ index }>
 								{ describeCondition( condition, operators ) }
@@ -123,15 +139,11 @@ export function createRulesControl( { roles, sites } ) {
 						{
 							id: 'blogIds',
 							label: __( 'Sites', 'wppack-role-provisioning' ),
-							getValue: ( { item } ) =>
-								item.blogIds?.length
-									? sites
-											.filter( ( { id } ) =>
-												item.blogIds.includes( id )
-											)
-											.map( ( { name } ) => name )
-											.join( ', ' )
-									: __( 'All', 'wppack-role-provisioning' ),
+							render: ( { item } ) => (
+								<div className="wppack-role-provisioning__cell">
+									{ describeSites( item, sites ) }
+								</div>
+							),
 						},
 				  ]
 				: [] ),

@@ -8,7 +8,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-12-15T08:24:43.068Z\n"
+"POT-Creation-Date: 2026-12-26T13:36:25.635Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -31,40 +31,40 @@ msgstr ""
 msgid "%1$s %2$s “%3$s”"
 msgstr ""
 
-#: routes/settings/rules-control.jsx:44 routes/settings/rules-control.jsx:110
+#: routes/settings/rules-control.jsx:36
+msgid "Site of registration or login"
+msgstr ""
+
+#: routes/settings/rules-control.jsx:56 routes/settings/rules-control.jsx:122
 msgid "Conditions"
 msgstr ""
 
-#: routes/settings/rules-control.jsx:53
+#: routes/settings/rules-control.jsx:65
 msgid "Every condition needs a field and a value."
 msgstr ""
 
-#: routes/settings/rules-control.jsx:61 routes/settings/rules-control.jsx:105
+#: routes/settings/rules-control.jsx:73 routes/settings/rules-control.jsx:117
 msgid "Role"
 msgstr ""
 
-#: routes/settings/rules-control.jsx:62
+#: routes/settings/rules-control.jsx:74
 msgid "Role name or {{meta.<key>.<path>}} template"
 msgstr ""
 
-#: routes/settings/rules-control.jsx:72 routes/settings/rules-control.jsx:125
+#: routes/settings/rules-control.jsx:84 routes/settings/rules-control.jsx:141
 msgid "Sites"
 msgstr ""
 
-#: routes/settings/rules-control.jsx:73
+#: routes/settings/rules-control.jsx:85
 msgid "Leave empty for the site where the user registers or logs in."
 msgstr ""
 
-#: routes/settings/rules-control.jsx:96
+#: routes/settings/rules-control.jsx:108
 msgid "Add Rule"
 msgstr ""
 
-#: routes/settings/rules-control.jsx:97
+#: routes/settings/rules-control.jsx:109
 msgid "No rule yet. Users keep the default role."
-msgstr ""
-
-#: routes/settings/rules-control.jsx:134
-msgid "All"
 msgstr ""
 
 #: routes/settings/operators.js:6

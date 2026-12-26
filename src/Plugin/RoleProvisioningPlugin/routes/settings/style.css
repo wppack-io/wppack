@@ -2,3 +2,9 @@
 	flex: 1;
 	min-width: 0;
 }
+
+/* Cells do not wrap by default, which hides the end of the row. */
+.wppack-role-provisioning__cell {
+	overflow-wrap: break-word;
+	white-space: normal;
+}

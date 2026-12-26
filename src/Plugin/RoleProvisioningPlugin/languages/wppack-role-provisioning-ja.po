@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: @wppack/role-provisioning-plugin 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-role-provisioning\n"
-"POT-Creation-Date: 2026-12-15T08:24:43.068Z\n"
+"POT-Creation-Date: 2026-12-26T13:36:25.635Z\n"
 "PO-Revision-Date: 2026-04-08 00:00+0900\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -24,6 +24,9 @@ msgstr ""
 
 msgid "%1$s %2$s “%3$s”"
 msgstr "%1$s %2$s「%3$s」"
+
+msgid "Site of registration or login"
+msgstr "登録・ログインしたサイト"
 
 msgid "Conditions"
 msgstr "条件"
@@ -48,9 +51,6 @@ msgstr "ルールを追加"
 
 msgid "No rule yet. Users keep the default role."
 msgstr "ルールがありません。ユーザーはデフォルトのロールのままです。"
-
-msgid "All"
-msgstr "すべて"
 
 msgid "Equals"
 msgstr "一致する"
