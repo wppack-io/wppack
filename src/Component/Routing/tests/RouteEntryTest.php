@@ -57,6 +57,17 @@ final class RouteEntryTest extends TestCase
     // ──────────────────────────────────────────────────────────────
 
     #[Test]
+    public function aGroupInARequirementDoesNotShiftTheNextParameters(): void
+    {
+        $regex = RouteEntry::compilePath('/{type}/{slug}', ['type' => '(news|blog)[(]?\(?(?:x)?']);
+
+        self::assertSame('^(?P<type>(?:news|blog)[(]?\(?(?:x)?)/(?P<slug>[^/]+)/?$', $regex);
+        self::assertSame(1, preg_match('#' . $regex . '#', 'news/hello', $matches));
+        self::assertSame('index.php?type=$matches[1]&slug=$matches[2]', RouteEntry::buildQueryFromPath('/{type}/{slug}'));
+        self::assertSame('hello', $matches[2]);
+    }
+
+    #[Test]
     public function compilePathWithSingleParam(): void
     {
         $regex = RouteEntry::compilePath('/products/{product_slug}');

@@ -160,11 +160,21 @@ final class RouteEntry
 
         $regex = $path;
         foreach ($params as $param) {
-            $pattern = $requirements[$param] ?? '[^/]+';
+            $pattern = self::withoutCapturingGroups($requirements[$param] ?? '[^/]+');
             $regex = str_replace('{' . $param . '}', '(?P<' . $param . '>' . $pattern . ')', $regex);
         }
 
         return '^' . $regex . '/?$';
+    }
+
+    /**
+     * The query counts one group per parameter: a group in a requirement,
+     * such as (news|blog), would shift the ones after it.
+     */
+    private static function withoutCapturingGroups(string $pattern): string
+    {
+        // Escaped characters and character classes stay as they are
+        return preg_replace('/(?:\\\\.|\[\^?\]?(?:\\\\.|[^\]\\\\])*\])(*SKIP)(*FAIL)|\((?![?*])/s', '(?:', $pattern) ?? $pattern;
     }
 
     /**
@@ -366,15 +376,16 @@ final class RouteEntry
      */
     private function handleRedirect(RedirectResponse $response): void
     {
+        if ($response->safe && wp_validate_redirect($response->url, '') === '') {
+            throw new HttpException(
+                \sprintf('Redirect to an untrusted external URL was blocked: %s', $response->url),
+                403,
+            );
+        }
+
+        // Only now: they include Location
         $this->sendHeaders($response);
         if ($response->safe) {
-            $validated = wp_validate_redirect($response->url, '');
-            if ($validated === '') {
-                throw new HttpException(
-                    \sprintf('Redirect to an untrusted external URL was blocked: %s', $response->url),
-                    403,
-                );
-            }
             wp_safe_redirect($response->url, $response->statusCode);
         } else {
             wp_redirect($response->url, $response->statusCode);
