@@ -9,7 +9,12 @@
 	width: 100%;
 }
 
-.wppack-settings__collection .dataviews-view-table__cell-content-wrapper {
+/*
+ * Cells do not wrap and are at least 15ch wide by default, which moves the end of the
+ * row below the sticky actions. `tbody` outweighs those rules.
+ */
+.wppack-settings__collection .dataviews-view-table tbody .dataviews-view-table__cell-content-wrapper {
+	min-width: 10ch;
 	white-space: normal;
 	overflow-wrap: anywhere;
 }

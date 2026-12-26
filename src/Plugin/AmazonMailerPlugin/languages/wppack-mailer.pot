@@ -8,7 +8,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-12-22T05:15:03.271Z\n"
+"POT-Creation-Date: 2026-12-26T19:52:54.128Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -52,23 +52,23 @@ msgid "Provider"
 msgstr ""
 
 # %s: Email address.
-#: routes/settings/App.jsx:42
+#: routes/settings/App.jsx:45
 msgid "Test email sent to %s."
 msgstr ""
 
-#: routes/settings/App.jsx:48 routes/settings/App.jsx:94
+#: routes/settings/App.jsx:51 routes/settings/App.jsx:97
 msgid "Failed to send test email."
 msgstr ""
 
-#: routes/settings/App.jsx:70
+#: routes/settings/App.jsx:73
 msgid "Transport"
 msgstr ""
 
-#: routes/settings/App.jsx:84
+#: routes/settings/App.jsx:87
 msgid "Mail Settings"
 msgstr ""
 
-#: routes/settings/App.jsx:97
+#: routes/settings/App.jsx:100
 msgid "Send Test Email"
 msgstr ""
 
@@ -121,4 +121,79 @@ msgid "Save"
 msgstr ""
 
 msgid "Mail"
+msgstr ""
+
+msgid "Amazon SES (API)"
+msgstr ""
+
+msgid "Access Key ID"
+msgstr ""
+
+msgid "Leave empty to use IAM role"
+msgstr ""
+
+msgid "Secret Access Key"
+msgstr ""
+
+msgid "Region"
+msgstr ""
+
+msgid "Configuration Set"
+msgstr ""
+
+msgid "Amazon SES (HTTP)"
+msgstr ""
+
+msgid "Amazon SES (SMTP)"
+msgstr ""
+
+msgid "SMTP Username"
+msgstr ""
+
+msgid "SMTP Password"
+msgstr ""
+
+msgid "Azure Communication Services"
+msgstr ""
+
+msgid "Resource Name"
+msgstr ""
+
+msgid "Access Key"
+msgstr ""
+
+msgid "SendGrid (API)"
+msgstr ""
+
+msgid "API Key"
+msgstr ""
+
+msgid "SendGrid (SMTP)"
+msgstr ""
+
+msgid "SMTP"
+msgstr ""
+
+msgid "Host"
+msgstr ""
+
+msgid "Port"
+msgstr ""
+
+msgid "Username"
+msgstr ""
+
+msgid "Password"
+msgstr ""
+
+msgid "PHP mail()"
+msgstr ""
+
+msgid "DSN (Direct Input)"
+msgstr ""
+
+msgid "DSN"
+msgstr ""
+
+msgid "e.g., ses+api://KEY:SECRET@default?region=us-east-1"
 msgstr ""

@@ -121,11 +121,7 @@ export function createRulesControl( { roles, sites } ) {
 				id: 'conditions',
 				label: __( 'Conditions', 'wppack-role-provisioning' ),
 				render: ( { item } ) => (
-					<Stack
-						className="wppack-role-provisioning__cell"
-						direction="column"
-						gap="xs"
-					>
+					<Stack direction="column" gap="xs">
 						{ item.conditions.map( ( condition, index ) => (
 							<span key={ index }>
 								{ describeCondition( condition, operators ) }
@@ -139,11 +135,7 @@ export function createRulesControl( { roles, sites } ) {
 						{
 							id: 'blogIds',
 							label: __( 'Sites', 'wppack-role-provisioning' ),
-							render: ( { item } ) => (
-								<div className="wppack-role-provisioning__cell">
-									{ describeSites( item, sites ) }
-								</div>
-							),
+							getValue: ( { item } ) => describeSites( item, sites ),
 						},
 				  ]
 				: [] ),

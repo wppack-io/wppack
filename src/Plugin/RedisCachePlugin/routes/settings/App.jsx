@@ -39,7 +39,10 @@ const getProviderFields = ( { definitions, readonly }, provider ) => [
 		label: __( 'Provider', 'wppack-cache' ),
 		type: 'text',
 		Edit: 'select',
-		elements: definitionElements( definitions, [ 'apcu', 'dsn' ] ),
+		elements: definitionElements( definitions, {
+			textDomain: TEXT_DOMAIN,
+			last: [ 'apcu', 'dsn' ],
+		} ),
 		isValid: { required: true },
 	},
 	...definitionFields( definitions[ provider ]?.fields ?? [], {

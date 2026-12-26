@@ -8,7 +8,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-12-15T08:24:14.977Z\n"
+"POT-Creation-Date: 2026-12-26T19:52:59.037Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -26,7 +26,7 @@ msgstr ""
 msgid "WPPack"
 msgstr ""
 
-#: src/Profile/PasskeyProfileSection.php:97
+#: src/Profile/PasskeyProfileSection.php:108
 msgid "Passkeys"
 msgstr ""
 
@@ -46,40 +46,40 @@ msgstr ""
 msgid "Passkey authentication failed."
 msgstr ""
 
-#: src/LoginForm/PasskeyLoginForm.php:250
+#: src/LoginForm/PasskeyLoginForm.php:256
 msgid "Passkey authentication failed. Please try again."
 msgstr ""
 
-#: src/Activation/PasskeyActivationPrompt.php:93
+#: src/Activation/PasskeyActivationPrompt.php:97
 msgid "Passkey registered! You can now log in with your passkey."
 msgstr ""
 
-#: src/Activation/PasskeyActivationPrompt.php:94
+#: src/Activation/PasskeyActivationPrompt.php:98
 msgid "Passkey registration failed. You can add a passkey later from your profile."
 msgstr ""
 
-#: src/Activation/PasskeyActivationPrompt.php:95
+#: src/Activation/PasskeyActivationPrompt.php:99
 msgid "You can add a passkey later from your profile."
 msgstr ""
 
-#: src/Activation/PasskeyActivationPrompt.php:96
+#: src/Activation/PasskeyActivationPrompt.php:100
 msgid "Log in"
 msgstr ""
 
-#: src/Activation/PasskeyActivationPrompt.php:99
+#: src/Activation/PasskeyActivationPrompt.php:103
 #: packages/profile/src/App.jsx:312
 msgid "Add Passkey"
 msgstr ""
 
-#: src/Activation/PasskeyActivationPrompt.php:100
+#: src/Activation/PasskeyActivationPrompt.php:104
 msgid "Skip"
 msgstr ""
 
-#: src/Activation/PasskeyActivationPrompt.php:101
+#: src/Activation/PasskeyActivationPrompt.php:105
 msgid "Passkey"
 msgstr ""
 
-#: src/Activation/PasskeyActivationPrompt.php:102
+#: src/Activation/PasskeyActivationPrompt.php:106
 msgid "Add a passkey to sign in quickly and securely next time."
 msgstr ""
 

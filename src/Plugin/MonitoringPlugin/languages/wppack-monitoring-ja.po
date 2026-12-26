@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-monitoring\n"
-"POT-Creation-Date: 2026-12-22T10:50:33.508Z\n"
+"POT-Creation-Date: 2026-12-26T19:52:56.651Z\n"
 "Language: ja\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -97,6 +97,9 @@ msgstr "テンプレート同期"
 
 msgid "Add Provider"
 msgstr "プロバイダーを追加"
+
+msgid "No providers found."
+msgstr "プロバイダーがありません。"
 
 msgid "Template"
 msgstr "テンプレート"

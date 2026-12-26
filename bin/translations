@@ -15,9 +15,9 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 # makepot only finds literal text domains. The shared package receives its
-# text domain from the plugin; the names of the admin pages and the texts of the
-# monitoring bridges are declared in PHP and translated later. All three are
-# collected here.
+# text domain from the plugin; the names of the admin pages, the texts of the
+# monitoring bridges and the fields of the providers are declared in PHP and
+# translated later. All of them are collected here.
 (cd "$shared/src" && xgettext -L JavaScript --from-code=UTF-8 \
   -k -k__:1 -k_n:1,2 -k_x:1,2c --add-comments=translators --no-location \
   -o "$tmp/settings.pot" ./*.js ./*.jsx)
@@ -72,6 +72,35 @@ bridge_texts() {
   '
 }
 
+definition_texts() { # definition_texts <settings controller>
+  echo "$pot_header"
+
+  # The factories declare most definitions, the controller adds that of the DSN.
+  php -r '
+    require "vendor/autoload.php";
+
+    $source = file_get_contents($argv[1]);
+    preg_match("/^namespace (.+);/m", $source, $namespace);
+    $controller = new ReflectionClass($namespace[1] . "\\" . basename($argv[1], ".php"));
+
+    $texts = [];
+    foreach ($controller->getConstant("FACTORIES") as $factory) {
+        foreach ($factory::definitions() as $definition) {
+            $texts[] = $definition->label;
+            foreach ($definition->fields as $field) {
+                array_push($texts, $field->label, $field->help);
+            }
+        }
+    }
+
+    preg_match_all("/\x27(?:label|help)\x27 => \x27([^\x27]+)\x27/", $source, $matches);
+
+    foreach (array_unique(array_filter([...$texts, ...$matches[1]])) as $text) {
+        echo "\nmsgid ", json_encode($text, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\nmsgstr \"\"\n";
+    }
+  ' "$1"
+}
+
 update() { # update <plugin directory>
   local pot sources=("$tmp/settings.pot" "$tmp/pages.pot")
   pot=$(echo "$1"/languages/*.pot)
@@ -84,6 +113,13 @@ update() { # update <plugin directory>
   if [ "$(basename "$1")" = MonitoringPlugin ]; then
     bridge_texts >"$tmp/bridges.pot"
     sources+=("$tmp/bridges.pot")
+  fi
+
+  local controller
+  controller=$(grep -ls 'const FACTORIES' "$1"/src/Admin/*SettingsController.php || true)
+  if [ -n "$controller" ]; then
+    definition_texts "$controller" >"$tmp/definitions.pot"
+    sources+=("$tmp/definitions.pot")
   fi
 
   msgcat --use-first --no-wrap -o "$pot" "$pot" "${sources[@]}"

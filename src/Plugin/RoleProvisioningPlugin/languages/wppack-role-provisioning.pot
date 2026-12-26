@@ -8,7 +8,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-12-26T13:36:25.635Z\n"
+"POT-Creation-Date: 2026-12-26T19:53:01.421Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -51,7 +51,7 @@ msgstr ""
 msgid "Role name or {{meta.<key>.<path>}} template"
 msgstr ""
 
-#: routes/settings/rules-control.jsx:84 routes/settings/rules-control.jsx:141
+#: routes/settings/rules-control.jsx:84 routes/settings/rules-control.jsx:137
 msgid "Sites"
 msgstr ""
 

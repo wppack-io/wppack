@@ -8,7 +8,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-12-15T08:25:09.021Z\n"
+"POT-Creation-Date: 2026-12-26T19:53:02.344Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -26,69 +26,101 @@ msgstr ""
 msgid "WPPack"
 msgstr ""
 
-#: routes/settings/storage-control.jsx:34
-#: routes/settings/storage-control.jsx:108
+#: routes/settings/storage-control.jsx:35
+#: routes/settings/storage-control.jsx:112
 msgid "Provider"
 msgstr ""
 
-#: routes/settings/storage-control.jsx:56
+#: routes/settings/storage-control.jsx:60
 msgid "This storage already exists."
 msgstr ""
 
-#: routes/settings/storage-control.jsx:68
-#: routes/settings/storage-control.jsx:122
+#: routes/settings/storage-control.jsx:72
+#: routes/settings/storage-control.jsx:129
 msgid "CDN URL"
 msgstr ""
 
-#: routes/settings/storage-control.jsx:69
+#: routes/settings/storage-control.jsx:73
 msgid "CDN base URL for public file access."
 msgstr ""
 
-#: routes/settings/storage-control.jsx:95
+#: routes/settings/storage-control.jsx:99
 msgid "Add Storage"
 msgstr ""
 
-#: routes/settings/storage-control.jsx:96
+#: routes/settings/storage-control.jsx:100
 msgid "No storage yet. Media is kept on this server."
 msgstr ""
 
-#: routes/settings/storage-control.jsx:103
+#: routes/settings/storage-control.jsx:107
 msgid "Name"
 msgstr ""
 
-#: routes/settings/storage-control.jsx:114
+#: routes/settings/storage-control.jsx:121
 msgid "Use"
 msgstr ""
 
-#: routes/settings/storage-control.jsx:118
+#: routes/settings/storage-control.jsx:125
 msgid "Primary"
 msgstr ""
 
-#: routes/settings/storage-control.jsx:136
+#: routes/settings/storage-control.jsx:143
 msgid "Make primary"
 msgstr ""
 
-#: routes/settings/App.jsx:20 routes/settings/App.jsx:38
+#: routes/settings/App.jsx:30 routes/settings/App.jsx:83
 msgid "Storages"
 msgstr ""
 
-#: routes/settings/App.jsx:25
+#: routes/settings/App.jsx:35
 msgid "Uploads Path"
 msgstr ""
 
-#: routes/settings/App.jsx:26
+#: routes/settings/App.jsx:36
 msgid "Path prefix for uploaded files (e.g. wp-content/uploads)."
 msgstr ""
 
-#: routes/settings/App.jsx:41
+#: routes/settings/App.jsx:44
+msgid "Require Malware Scan"
+msgstr ""
+
+#: routes/settings/App.jsx:45
+msgid "Publish a direct upload only after Amazon GuardDuty Malware Protection for S3 has scanned it clean. Protect the bucket with a malware protection plan that tags objects first."
+msgstr ""
+
+#: routes/settings/App.jsx:54
+msgid "Infected Files"
+msgstr ""
+
+#: routes/settings/App.jsx:59
+msgid "Move to quarantine"
+msgstr ""
+
+#: routes/settings/App.jsx:61
+msgid "Delete"
+msgstr ""
+
+#: routes/settings/App.jsx:67
+msgid "Quarantine Prefix"
+msgstr ""
+
+#: routes/settings/App.jsx:68
+msgid "Key prefix, from the bucket root and outside the uploads path, that infected files are moved under."
+msgstr ""
+
+#: routes/settings/App.jsx:86
 msgid "The primary storage is used for WordPress media uploads."
 msgstr ""
 
-#: routes/settings/App.jsx:47
+#: routes/settings/App.jsx:92
 msgid "Uploads"
 msgstr ""
 
-#: routes/settings/App.jsx:74
+#: routes/settings/App.jsx:97
+msgid "Malware Scan"
+msgstr ""
+
+#: routes/settings/App.jsx:127
 msgid "Storage Settings"
 msgstr ""
 
@@ -146,34 +178,26 @@ msgstr ""
 msgid "Storage"
 msgstr ""
 
-#: routes/settings/App.jsx
-msgid "Require Malware Scan"
+msgid "Amazon S3"
 msgstr ""
 
-#: routes/settings/App.jsx
-msgid "Publish a direct upload only after Amazon GuardDuty Malware Protection for S3 has scanned it clean. Protect the bucket with a malware protection plan that tags objects first."
+msgid "Bucket"
 msgstr ""
 
-#: routes/settings/App.jsx
-msgid "Infected Files"
+msgid "Region"
 msgstr ""
 
-#: routes/settings/App.jsx
-msgid "Move to quarantine"
+msgid "Access Key ID"
 msgstr ""
 
-#: routes/settings/App.jsx
-msgid "Delete"
+msgid "Leave empty to use IAM role"
 msgstr ""
 
-#: routes/settings/App.jsx
-msgid "Quarantine Prefix"
+msgid "Secret Access Key"
 msgstr ""
 
-#: routes/settings/App.jsx
-msgid "Key prefix, from the bucket root and outside the uploads path, that infected files are moved under."
+msgid "Endpoint"
 msgstr ""
 
-#: routes/settings/App.jsx
-msgid "Malware Scan"
+msgid "Custom endpoint for MinIO, R2, LocalStack"
 msgstr ""

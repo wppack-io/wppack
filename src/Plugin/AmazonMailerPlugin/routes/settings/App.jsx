@@ -24,7 +24,10 @@ const getFields = ( { definitions, readonly }, provider ) => [
 		label: __( 'Provider', 'wppack-mailer' ),
 		type: 'text',
 		Edit: 'select',
-		elements: definitionElements( definitions, [ 'smtp', 'native', 'dsn' ] ),
+		elements: definitionElements( definitions, {
+			textDomain: TEXT_DOMAIN,
+			last: [ 'smtp', 'native', 'dsn' ],
+		} ),
 		isValid: { required: true },
 	},
 	...definitionFields( definitions[ provider ]?.fields ?? [], {

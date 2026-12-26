@@ -1,3 +1,4 @@
+import { __ } from '@wordpress/i18n';
 import { secretControl } from './secret-control';
 
 const TYPES = {
@@ -5,6 +6,18 @@ const TYPES = {
 	number: { type: 'integer' },
 	textarea: { type: 'text', Edit: { control: 'textarea', rows: 3 } },
 };
+
+/**
+ * Translates a text of a definition. bin/translations collects those texts
+ * from the PHP side, as no tool can find them here.
+ *
+ * @param {?string} text       English text.
+ * @param {string}  textDomain Text domain of the plugin.
+ * @return {?string} The translation, if there is one.
+ */
+export const translateDefinition = ( text, textDomain ) =>
+	// eslint-disable-next-line @wordpress/i18n-no-variables, @wordpress/i18n-text-domain
+	text && __( text, textDomain );
 
 /**
  * `name` shows a field while the boolean field `name` is on, `!name` while
@@ -38,8 +51,8 @@ export function definitionFields(
 
 		return {
 			id: `${ parent }.${ name }`,
-			label,
-			description: help || undefined,
+			label: translateDefinition( label, textDomain ),
+			description: translateDefinition( help, textDomain ) || undefined,
 			type: 'text',
 			...TYPES[ definition.type ],
 			...( definition.type === 'password' && {
@@ -66,16 +79,22 @@ export function definitionFields(
  * ones at the end. A select shows its first element while nothing is
  * selected, so an empty one comes first.
  *
- * @param {Object}   definitions Definitions keyed by scheme.
- * @param {string[]} last        Schemes to list last, in this order.
+ * @param {Object}   definitions        Definitions keyed by scheme.
+ * @param {Object}   options
+ * @param {string}   options.textDomain Text domain of the plugin.
+ * @param {string[]} options.last       Schemes to list last, in this order.
  * @return {Object[]} DataForm elements.
  */
-export function definitionElements( definitions, last = [] ) {
+export function definitionElements( definitions, { textDomain, last = [] } ) {
 	const rank = ( { scheme } ) => last.indexOf( scheme );
 
 	return [
 		{ value: '', label: '—' },
 		...Object.values( definitions )
+			.map( ( { scheme, label } ) => ( {
+				scheme,
+				label: translateDefinition( label, textDomain ),
+			} ) )
 			.sort(
 				( a, b ) =>
 					rank( a ) - rank( b ) || a.label.localeCompare( b.label )

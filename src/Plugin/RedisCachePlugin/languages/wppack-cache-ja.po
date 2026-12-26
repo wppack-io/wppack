@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: @wppack/redis-cache-plugin 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-cache\n"
-"POT-Creation-Date: 2026-12-15T08:24:28.721Z\n"
+"POT-Creation-Date: 2026-12-26T19:53:00.347Z\n"
 "PO-Revision-Date: 2026-03-31 10:20+0900\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: Japanese <dev@wppack.io>\n"
@@ -144,3 +144,96 @@ msgstr "保存"
 
 msgid "Cache"
 msgstr "キャッシュ"
+
+msgid "Redis Standalone"
+msgstr "Redis Standalone"
+
+msgid "Host"
+msgstr "ホスト"
+
+msgid "Port"
+msgstr "ポート"
+
+msgid "Password"
+msgstr "パスワード"
+
+msgid "Database"
+msgstr "データベース"
+
+msgid "Redis Standalone (TLS)"
+msgstr "Redis Standalone (TLS)"
+
+msgid "Use IAM Authentication"
+msgstr "IAM 認証を使用"
+
+msgid "For Amazon ElastiCache / Valkey with IAM-based access control"
+msgstr "IAM でアクセスを制御する Amazon ElastiCache / Valkey で使用します。"
+
+msgid "Access Key ID"
+msgstr "アクセスキー ID"
+
+msgid "Leave empty to use IAM role"
+msgstr "IAM ロールを使用する場合は空のままにします。"
+
+msgid "Secret Access Key"
+msgstr "シークレットアクセスキー"
+
+msgid "ElastiCache User ID"
+msgstr "ElastiCache のユーザー ID"
+
+msgid "The user ID defined in ElastiCache user management"
+msgstr "ElastiCache のユーザー管理で定義したユーザー ID です。"
+
+msgid "Redis Cluster"
+msgstr "Redis Cluster"
+
+msgid "Nodes"
+msgstr "ノード"
+
+msgid "One host:port per line"
+msgstr "1行に1つずつ、ホスト:ポートの形式で入力します。"
+
+msgid "Redis Cluster (TLS)"
+msgstr "Redis Cluster (TLS)"
+
+msgid "Redis Sentinel"
+msgstr "Redis Sentinel"
+
+msgid "Sentinel Nodes"
+msgstr "Sentinel ノード"
+
+msgid "Master Name"
+msgstr "マスター名"
+
+msgid "Amazon DynamoDB"
+msgstr "Amazon DynamoDB"
+
+msgid "Region"
+msgstr "リージョン"
+
+msgid "Table Name"
+msgstr "テーブル名"
+
+msgid "Endpoint"
+msgstr "エンドポイント"
+
+msgid "Custom endpoint URL (optional)"
+msgstr "独自のエンドポイントの URL（任意）"
+
+msgid "Memcached"
+msgstr "Memcached"
+
+msgid "Username"
+msgstr "ユーザー名"
+
+msgid "APCu"
+msgstr "APCu"
+
+msgid "DSN (Direct Input)"
+msgstr "DSN（直接入力）"
+
+msgid "DSN"
+msgstr "DSN"
+
+msgid "e.g., redis://password@127.0.0.1:6379"
+msgstr "例: redis://password@127.0.0.1:6379"

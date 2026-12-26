@@ -52556,6 +52556,15 @@ const TYPES = {
 	}
 };
 /**
+* Translates a text of a definition. bin/translations collects those texts
+* from the PHP side, as no tool can find them here.
+*
+* @param {?string} text       English text.
+* @param {string}  textDomain Text domain of the plugin.
+* @return {?string} The translation, if there is one.
+*/
+const translateDefinition = (text, textDomain) => text && (0, import_i18n.__)(text, textDomain);
+/**
 * `name` shows a field while the boolean field `name` is on, `!name` while
 * it is off.
 */
@@ -52580,8 +52589,8 @@ function definitionFields(definitions, { textDomain, parent = "fields", isDisabl
 		const { name, label, help, options, required, conditional } = definition;
 		return {
 			id: `${parent}.${name}`,
-			label,
-			description: help || void 0,
+			label: translateDefinition(label, textDomain),
+			description: translateDefinition(help, textDomain) || void 0,
 			type: "text",
 			...TYPES[definition.type],
 			...definition.type === "password" && { Edit: secretControl(textDomain) },
@@ -52602,16 +52611,21 @@ function definitionFields(definitions, { textDomain, parent = "fields", isDisabl
 * ones at the end. A select shows its first element while nothing is
 * selected, so an empty one comes first.
 *
-* @param {Object}   definitions Definitions keyed by scheme.
-* @param {string[]} last        Schemes to list last, in this order.
+* @param {Object}   definitions        Definitions keyed by scheme.
+* @param {Object}   options
+* @param {string}   options.textDomain Text domain of the plugin.
+* @param {string[]} options.last       Schemes to list last, in this order.
 * @return {Object[]} DataForm elements.
 */
-function definitionElements(definitions, last = []) {
+function definitionElements(definitions, { textDomain, last = [] }) {
 	const rank = ({ scheme }) => last.indexOf(scheme);
 	return [{
 		value: "",
 		label: "—"
-	}, ...Object.values(definitions).sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label)).map(({ scheme, label }) => ({
+	}, ...Object.values(definitions).map(({ scheme, label }) => ({
+		scheme,
+		label: translateDefinition(label, textDomain)
+	})).sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label)).map(({ scheme, label }) => ({
 		value: scheme,
 		label
 	}))];
@@ -52681,10 +52695,10 @@ function lockFields(fields, locked, textDomain) {
 }
 
 // ../../Component/Admin/packages/settings/src/style.css
-if (typeof document !== "undefined" && !document.head.querySelector("style[data-wp-hash='b6cd8d7810']")) {
+if (typeof document !== "undefined" && !document.head.querySelector("style[data-wp-hash='0a8ca0e304']")) {
 	const style = document.createElement("style");
-	style.setAttribute("data-wp-hash", "b6cd8d7810");
-	style.appendChild(document.createTextNode(".wppack-settings{margin-inline:auto;max-width:720px;width:100%}.wppack-settings__collection{width:100%}.wppack-settings__collection .dataviews-view-table__cell-content-wrapper{overflow-wrap:anywhere;white-space:normal}.wppack-settings__empty{color:var(--wpds-color-foreground-content-neutral-weak,#707070)}.wppack-settings__secret-action{flex-shrink:0;white-space:nowrap}.wppack-settings__notices{inset-block-start:0;position:sticky;z-index:1}.wppack-settings__notices:empty{display:none}"));
+	style.setAttribute("data-wp-hash", "0a8ca0e304");
+	style.appendChild(document.createTextNode(".wppack-settings{margin-inline:auto;max-width:720px;width:100%}.wppack-settings__collection{width:100%}.wppack-settings__collection .dataviews-view-table tbody .dataviews-view-table__cell-content-wrapper{min-width:10ch;overflow-wrap:anywhere;white-space:normal}.wppack-settings__empty{color:var(--wpds-color-foreground-content-neutral-weak,#707070)}.wppack-settings__secret-action{flex-shrink:0;white-space:nowrap}.wppack-settings__notices{inset-block-start:0;position:sticky;z-index:1}.wppack-settings__notices:empty{display:none}"));
 	document.head.appendChild(style);
 }
 
@@ -53420,7 +53434,10 @@ function createStorageControl(definitions) {
 			id: "provider",
 			label: (0, import_i18n.__)("Provider", "wppack-storage"),
 			type: "text",
-			elements: definitionElements(definitions, ["local"]),
+			elements: definitionElements(definitions, {
+				textDomain: TEXT_DOMAIN$1,
+				last: ["local"]
+			}),
 			isValid: { required: true },
 			isDisabled: !isNew
 		},
@@ -53478,7 +53495,7 @@ function createStorageControl(definitions) {
 			{
 				id: "provider",
 				label: (0, import_i18n.__)("Provider", "wppack-storage"),
-				getValue: ({ item }) => definitions[item.provider]?.label ?? item.provider
+				getValue: ({ item }) => translateDefinition(definitions[item.provider]?.label, TEXT_DOMAIN$1) ?? item.provider
 			},
 			{
 				id: "isPrimary",

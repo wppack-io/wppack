@@ -41,10 +41,10 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 }) : target, mod));
 
 // routes/settings/style.css
-if (typeof document !== "undefined" && !document.head.querySelector("style[data-wp-hash='fc0e2c4120']")) {
+if (typeof document !== "undefined" && !document.head.querySelector("style[data-wp-hash='e0dd9b8093']")) {
 	const style = document.createElement("style");
-	style.setAttribute("data-wp-hash", "fc0e2c4120");
-	style.appendChild(document.createTextNode(".wppack-role-provisioning__condition{flex:1;min-width:0}.wppack-role-provisioning__cell{overflow-wrap:break-word;white-space:normal}"));
+	style.setAttribute("data-wp-hash", "e0dd9b8093");
+	style.appendChild(document.createTextNode(".wppack-role-provisioning__condition{flex:1;min-width:0}"));
 	document.head.appendChild(style);
 }
 
@@ -52506,10 +52506,10 @@ function lockFields(fields, locked, textDomain) {
 }
 
 // ../../Component/Admin/packages/settings/src/style.css
-if (typeof document !== "undefined" && !document.head.querySelector("style[data-wp-hash='b6cd8d7810']")) {
+if (typeof document !== "undefined" && !document.head.querySelector("style[data-wp-hash='0a8ca0e304']")) {
 	const style = document.createElement("style");
-	style.setAttribute("data-wp-hash", "b6cd8d7810");
-	style.appendChild(document.createTextNode(".wppack-settings{margin-inline:auto;max-width:720px;width:100%}.wppack-settings__collection{width:100%}.wppack-settings__collection .dataviews-view-table__cell-content-wrapper{overflow-wrap:anywhere;white-space:normal}.wppack-settings__empty{color:var(--wpds-color-foreground-content-neutral-weak,#707070)}.wppack-settings__secret-action{flex-shrink:0;white-space:nowrap}.wppack-settings__notices{inset-block-start:0;position:sticky;z-index:1}.wppack-settings__notices:empty{display:none}"));
+	style.setAttribute("data-wp-hash", "0a8ca0e304");
+	style.appendChild(document.createTextNode(".wppack-settings{margin-inline:auto;max-width:720px;width:100%}.wppack-settings__collection{width:100%}.wppack-settings__collection .dataviews-view-table tbody .dataviews-view-table__cell-content-wrapper{min-width:10ch;overflow-wrap:anywhere;white-space:normal}.wppack-settings__empty{color:var(--wpds-color-foreground-content-neutral-weak,#707070)}.wppack-settings__secret-action{flex-shrink:0;white-space:nowrap}.wppack-settings__notices{inset-block-start:0;position:sticky;z-index:1}.wppack-settings__notices:empty{display:none}"));
 	document.head.appendChild(style);
 }
 
@@ -53480,7 +53480,6 @@ function createRulesControl({ roles, sites }) {
 				id: "conditions",
 				label: (0, import_i18n.__)("Conditions", "wppack-role-provisioning"),
 				render: ({ item }) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Stack, {
-					className: "wppack-role-provisioning__cell",
 					direction: "column",
 					gap: "xs",
 					children: item.conditions.map((condition, index) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: describeCondition(condition, operators) }, index))
@@ -53489,10 +53488,7 @@ function createRulesControl({ roles, sites }) {
 			...sites.length > 0 ? [{
 				id: "blogIds",
 				label: (0, import_i18n.__)("Sites", "wppack-role-provisioning"),
-				render: ({ item }) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "wppack-role-provisioning__cell",
-					children: describeSites(item, sites)
-				})
+				getValue: ({ item }) => describeSites(item, sites)
 			}] : []
 		],
 		createItem: () => ({

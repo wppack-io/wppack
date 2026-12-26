@@ -8,7 +8,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-12-22T10:50:33.508Z\n"
+"POT-Creation-Date: 2026-12-26T19:52:56.651Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -135,8 +135,12 @@ msgstr ""
 msgid "Sync Templates"
 msgstr ""
 
-#: ui/settings/Settings.jsx:302 ui/settings/Settings.jsx:322
+#: ui/settings/Settings.jsx:302 ui/settings/Settings.jsx:323
 msgid "Add Provider"
+msgstr ""
+
+#: ui/settings/Settings.jsx:318
+msgid "No providers found."
 msgstr ""
 
 #: ui/settings/ProviderForm.jsx:15

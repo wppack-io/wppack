@@ -7,6 +7,7 @@ import {
 	definitionElements,
 	definitionFields,
 	resetProviderFields,
+	translateDefinition,
 } from '@wppack/settings';
 
 const TEXT_DOMAIN = 'wppack-storage';
@@ -33,7 +34,10 @@ export function createStorageControl( definitions ) {
 			id: 'provider',
 			label: __( 'Provider', 'wppack-storage' ),
 			type: 'text',
-			elements: definitionElements( definitions, [ 'local' ] ),
+			elements: definitionElements( definitions, {
+				textDomain: TEXT_DOMAIN,
+				last: [ 'local' ],
+			} ),
 			isValid: { required: true },
 			isDisabled: ! isNew,
 		},
@@ -107,7 +111,10 @@ export function createStorageControl( definitions ) {
 				id: 'provider',
 				label: __( 'Provider', 'wppack-storage' ),
 				getValue: ( { item } ) =>
-					definitions[ item.provider ]?.label ?? item.provider,
+					translateDefinition(
+						definitions[ item.provider ]?.label,
+						TEXT_DOMAIN
+					) ?? item.provider,
 			},
 			{
 				id: 'isPrimary',

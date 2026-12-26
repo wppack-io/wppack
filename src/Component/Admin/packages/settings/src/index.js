@@ -4,6 +4,7 @@ export {
 	definitionElements,
 	definitionFields,
 	resetProviderFields,
+	translateDefinition,
 } from './definition-fields';
 export { fieldValues, lockedFields } from './locked-fields';
 export { mergeEdits } from './merge-edits';

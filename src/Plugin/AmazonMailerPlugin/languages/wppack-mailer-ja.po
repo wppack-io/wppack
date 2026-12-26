@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: @wppack/amazon-mailer-plugin 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-mailer\n"
-"POT-Creation-Date: 2026-12-22T05:15:03.271Z\n"
+"POT-Creation-Date: 2026-12-26T19:52:54.128Z\n"
 "PO-Revision-Date: 2026-03-30 17:47+0900\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: Japanese <dev@wppack.io>\n"
@@ -108,3 +108,78 @@ msgstr "保存"
 
 msgid "Mail"
 msgstr "メール"
+
+msgid "Amazon SES (API)"
+msgstr "Amazon SES (API)"
+
+msgid "Access Key ID"
+msgstr "アクセスキー ID"
+
+msgid "Leave empty to use IAM role"
+msgstr "IAM ロールを使用する場合は空のままにします。"
+
+msgid "Secret Access Key"
+msgstr "シークレットアクセスキー"
+
+msgid "Region"
+msgstr "リージョン"
+
+msgid "Configuration Set"
+msgstr "設定セット"
+
+msgid "Amazon SES (HTTP)"
+msgstr "Amazon SES (HTTP)"
+
+msgid "Amazon SES (SMTP)"
+msgstr "Amazon SES (SMTP)"
+
+msgid "SMTP Username"
+msgstr "SMTP ユーザー名"
+
+msgid "SMTP Password"
+msgstr "SMTP パスワード"
+
+msgid "Azure Communication Services"
+msgstr "Azure Communication Services"
+
+msgid "Resource Name"
+msgstr "リソース名"
+
+msgid "Access Key"
+msgstr "アクセスキー"
+
+msgid "SendGrid (API)"
+msgstr "SendGrid (API)"
+
+msgid "API Key"
+msgstr "API キー"
+
+msgid "SendGrid (SMTP)"
+msgstr "SendGrid (SMTP)"
+
+msgid "SMTP"
+msgstr "SMTP"
+
+msgid "Host"
+msgstr "ホスト"
+
+msgid "Port"
+msgstr "ポート"
+
+msgid "Username"
+msgstr "ユーザー名"
+
+msgid "Password"
+msgstr "パスワード"
+
+msgid "PHP mail()"
+msgstr "PHP mail()"
+
+msgid "DSN (Direct Input)"
+msgstr "DSN（直接入力）"
+
+msgid "DSN"
+msgstr "DSN"
+
+msgid "e.g., ses+api://KEY:SECRET@default?region=us-east-1"
+msgstr "例: ses+api://KEY:SECRET@default?region=us-east-1"

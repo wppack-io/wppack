@@ -8,7 +8,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-12-21T23:30:47.748Z\n"
+"POT-Creation-Date: 2026-12-26T19:52:58.183Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -27,11 +27,11 @@ msgid "WPPack"
 msgstr ""
 
 # %s: Name of a provider.
-#: src/OAuthLoginForm.php:120 routes/settings/login-button.jsx:41
+#: src/OAuthLoginForm.php:121 routes/settings/login-button.jsx:41
 msgid "Login with %s"
 msgstr ""
 
-#: src/OAuthLoginForm.php:180
+#: src/OAuthLoginForm.php:181
 msgid "or"
 msgstr ""
 
@@ -127,94 +127,94 @@ msgstr ""
 msgid "Restrict to Google Workspace domain."
 msgstr ""
 
-#: routes/settings/providers-control.jsx:106
-#: routes/settings/providers-control.jsx:315
+#: routes/settings/providers-control.jsx:107
+#: routes/settings/providers-control.jsx:316
 msgid "Type"
 msgstr ""
 
-#: routes/settings/providers-control.jsx:115
-#: routes/settings/providers-control.jsx:321
+#: routes/settings/providers-control.jsx:116
+#: routes/settings/providers-control.jsx:322
 msgid "Name"
 msgstr ""
 
-#: routes/settings/providers-control.jsx:116
+#: routes/settings/providers-control.jsx:117
 msgid "Provider identifier used in URLs. It cannot be changed later."
 msgstr ""
 
-#: routes/settings/providers-control.jsx:126
+#: routes/settings/providers-control.jsx:127
 msgid "Another provider has this name."
 msgstr ""
 
-#: routes/settings/providers-control.jsx:136
+#: routes/settings/providers-control.jsx:137
 msgid "Callback URL"
 msgstr ""
 
-#: routes/settings/providers-control.jsx:137
+#: routes/settings/providers-control.jsx:138
 msgid "Register this URL with the provider."
 msgstr ""
 
-#: routes/settings/providers-control.jsx:148
+#: routes/settings/providers-control.jsx:149
 msgid "Client ID"
 msgstr ""
 
-#: routes/settings/providers-control.jsx:154
+#: routes/settings/providers-control.jsx:155
 msgid "Client Secret"
 msgstr ""
 
-#: routes/settings/providers-control.jsx:168
+#: routes/settings/providers-control.jsx:169
 msgid "Scopes"
 msgstr ""
 
-#: routes/settings/providers-control.jsx:169
+#: routes/settings/providers-control.jsx:170
 msgid "Space-separated. Leave empty for defaults."
 msgstr ""
 
-#: routes/settings/providers-control.jsx:178 routes/settings/App.jsx:59
+#: routes/settings/providers-control.jsx:179 routes/settings/App.jsx:59
 msgid "Auto-create Users"
 msgstr ""
 
-#: routes/settings/providers-control.jsx:184
+#: routes/settings/providers-control.jsx:185
 msgid "Link Existing Users by Email"
 msgstr ""
 
-#: routes/settings/providers-control.jsx:185
+#: routes/settings/providers-control.jsx:186
 msgid "When a login matches a WordPress user by email who has not linked this provider. Users can always link an account from their profile. With SSO only, users who existed before SSO (or were created by SCIM) cannot log in until they do: choose \"Always\" for a provider whose addresses your organisation controls (Entra ID with your tenant ID sends no verified flag)."
 msgstr ""
 
-#: routes/settings/providers-control.jsx:193
+#: routes/settings/providers-control.jsx:194
 msgid "Only when the provider verified the email"
 msgstr ""
 
-#: routes/settings/providers-control.jsx:200
+#: routes/settings/providers-control.jsx:201
 msgid "Always (the provider controls the addresses)"
 msgstr ""
 
-#: routes/settings/providers-control.jsx:207
+#: routes/settings/providers-control.jsx:208
 msgid "Never (link from the profile)"
 msgstr ""
 
-#: routes/settings/providers-control.jsx:218
-#: routes/settings/providers-control.jsx:301
+#: routes/settings/providers-control.jsx:219
+#: routes/settings/providers-control.jsx:302
 msgid "Label"
 msgstr ""
 
-#: routes/settings/providers-control.jsx:225
+#: routes/settings/providers-control.jsx:226
 msgid "Button Style"
 msgstr ""
 
-#: routes/settings/providers-control.jsx:241
+#: routes/settings/providers-control.jsx:242
 msgid "Login Button Preview"
 msgstr ""
 
-#: routes/settings/providers-control.jsx:292
+#: routes/settings/providers-control.jsx:293
 msgid "Add Provider"
 msgstr ""
 
-#: routes/settings/providers-control.jsx:293
+#: routes/settings/providers-control.jsx:294
 msgid "No provider yet. Add one to let users log in with it."
 msgstr ""
 
-#: routes/settings/providers-control.jsx:327
+#: routes/settings/providers-control.jsx:328
 msgid "Set in the configuration"
 msgstr ""
 

@@ -208,6 +208,9 @@ export default function App() {
 					getItemId={ ( { id } ) => id }
 					paginationInfo={ paginationInfo }
 					defaultLayouts={ { table: {} } }
+					empty={
+						<p>{ __( 'No scheduled events found.', 'wppack-scheduler' ) }</p>
+					}
 				/>
 			</Stack>
 		</Page>

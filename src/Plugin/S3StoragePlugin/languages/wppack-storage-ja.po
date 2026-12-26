@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: @wppack/s3-storage-plugin 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-storage\n"
-"POT-Creation-Date: 2026-12-15T08:25:09.021Z\n"
+"POT-Creation-Date: 2026-12-26T19:53:02.344Z\n"
 "PO-Revision-Date: 2026-03-31 13:20+0900\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: Japanese <dev@wppack.io>\n"
@@ -64,11 +64,35 @@ msgstr "アップロードパス"
 msgid "Path prefix for uploaded files (e.g. wp-content/uploads)."
 msgstr "アップロードしたファイルのパスの接頭辞（例: wp-content/uploads）。"
 
+msgid "Require Malware Scan"
+msgstr "マルウェアスキャンを必須にする"
+
+msgid "Publish a direct upload only after Amazon GuardDuty Malware Protection for S3 has scanned it clean. Protect the bucket with a malware protection plan that tags objects first."
+msgstr "ブラウザ直接アップロードのファイルを、Amazon GuardDuty Malware Protection for S3 のスキャンで脅威が見つからなかった後にだけ公開します。先にオブジェクトへタグを付けるマルウェア保護プランでバケットを保護してください。"
+
+msgid "Infected Files"
+msgstr "感染ファイル"
+
+msgid "Move to quarantine"
+msgstr "隔離先へ移動"
+
+msgid "Delete"
+msgstr "削除"
+
+msgid "Quarantine Prefix"
+msgstr "隔離先プレフィックス"
+
+msgid "Key prefix, from the bucket root and outside the uploads path, that infected files are moved under."
+msgstr "感染ファイルの移動先となるキーのプレフィックス。バケットのルートからのパスで、アップロードパスの外を指定します。"
+
 msgid "The primary storage is used for WordPress media uploads."
 msgstr "WordPress のメディアはプライマリのストレージにアップロードされます。"
 
 msgid "Uploads"
 msgstr "アップロード"
+
+msgid "Malware Scan"
+msgstr "マルウェアスキャン"
 
 msgid "Storage Settings"
 msgstr "ストレージ設定"
@@ -127,26 +151,26 @@ msgstr "保存"
 msgid "Storage"
 msgstr "ストレージ"
 
-msgid "Require Malware Scan"
-msgstr "マルウェアスキャンを必須にする"
+msgid "Amazon S3"
+msgstr "Amazon S3"
 
-msgid "Publish a direct upload only after Amazon GuardDuty Malware Protection for S3 has scanned it clean. Protect the bucket with a malware protection plan that tags objects first."
-msgstr "ブラウザ直接アップロードのファイルを、Amazon GuardDuty Malware Protection for S3 のスキャンで脅威が見つからなかった後にだけ公開します。先にオブジェクトへタグを付けるマルウェア保護プランでバケットを保護してください。"
+msgid "Bucket"
+msgstr "バケット"
 
-msgid "Infected Files"
-msgstr "感染ファイル"
+msgid "Region"
+msgstr "リージョン"
 
-msgid "Move to quarantine"
-msgstr "隔離先へ移動"
+msgid "Access Key ID"
+msgstr "アクセスキー ID"
 
-msgid "Delete"
-msgstr "削除"
+msgid "Leave empty to use IAM role"
+msgstr "IAM ロールを使用する場合は空のままにします。"
 
-msgid "Quarantine Prefix"
-msgstr "隔離先プレフィックス"
+msgid "Secret Access Key"
+msgstr "シークレットアクセスキー"
 
-msgid "Key prefix, from the bucket root and outside the uploads path, that infected files are moved under."
-msgstr "感染ファイルの移動先となるキーのプレフィックス。バケットのルートからのパスで、アップロードパスの外を指定します。"
+msgid "Endpoint"
+msgstr "エンドポイント"
 
-msgid "Malware Scan"
-msgstr "マルウェアスキャン"
+msgid "Custom endpoint for MinIO, R2, LocalStack"
+msgstr "MinIO、R2、LocalStack などを使用する場合のエンドポイントです。"

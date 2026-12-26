@@ -315,6 +315,7 @@ export function Settings() {
 					isLoading={ isLoading }
 					paginationInfo={ paginationInfo }
 					defaultLayouts={ { table: true } }
+					empty={ <p>{ __( 'No providers found.', 'wppack-monitoring' ) }</p> }
 				/>
 			</div>
 			{ isAdding && (

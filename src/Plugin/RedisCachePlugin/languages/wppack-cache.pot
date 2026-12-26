@@ -8,7 +8,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-12-15T08:24:28.721Z\n"
+"POT-Creation-Date: 2026-12-26T19:53:00.347Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -30,88 +30,88 @@ msgstr ""
 msgid "Provider"
 msgstr ""
 
-#: routes/settings/App.jsx:52
+#: routes/settings/App.jsx:55
 msgid "Available for Amazon ElastiCache and MemoryDB endpoints."
 msgstr ""
 
 # %s: Name of a PHP extension or library.
-#: routes/settings/App.jsx:71
+#: routes/settings/App.jsx:74
 msgid "%s (not installed)"
 msgstr ""
 
-#: routes/settings/App.jsx:79
+#: routes/settings/App.jsx:82
 msgid "Key Prefix"
 msgstr ""
 
-#: routes/settings/App.jsx:84
+#: routes/settings/App.jsx:87
 msgid "Max TTL"
 msgstr ""
 
-#: routes/settings/App.jsx:85
+#: routes/settings/App.jsx:88
 msgid "Longest time in seconds an entry is kept. Leave empty for no limit."
 msgstr ""
 
-#: routes/settings/App.jsx:94
+#: routes/settings/App.jsx:97
 msgid "Hash Alloptions"
 msgstr ""
 
-#: routes/settings/App.jsx:95
+#: routes/settings/App.jsx:98
 msgid "Store the autoloaded options as a hash, so that a change writes a single option."
 msgstr ""
 
-#: routes/settings/App.jsx:104
+#: routes/settings/App.jsx:107
 msgid "Async Flush"
 msgstr ""
 
-#: routes/settings/App.jsx:105
+#: routes/settings/App.jsx:108
 msgid "Let the server free the memory in the background."
 msgstr ""
 
-#: routes/settings/App.jsx:114
+#: routes/settings/App.jsx:117
 msgid "Compression"
 msgstr ""
 
-#: routes/settings/App.jsx:117
+#: routes/settings/App.jsx:120
 msgid "None"
 msgstr ""
 
-#: routes/settings/App.jsx:125
+#: routes/settings/App.jsx:128
 msgid "Serializer"
 msgstr ""
 
-#: routes/settings/App.jsx:128
+#: routes/settings/App.jsx:131
 msgid "PHP (default)"
 msgstr ""
 
-#: routes/settings/App.jsx:135
+#: routes/settings/App.jsx:138
 msgid "Client Library"
 msgstr ""
 
-#: routes/settings/App.jsx:138
+#: routes/settings/App.jsx:141
 msgid "Auto-detect"
 msgstr ""
 
-#: routes/settings/App.jsx:161
+#: routes/settings/App.jsx:164
 msgid "Connection"
 msgstr ""
 
-#: routes/settings/App.jsx:165
+#: routes/settings/App.jsx:168
 msgid "Options"
 msgstr ""
 
-#: routes/settings/App.jsx:180
+#: routes/settings/App.jsx:183
 msgid "Connection test passed."
 msgstr ""
 
-#: routes/settings/App.jsx:184 routes/settings/App.jsx:228
+#: routes/settings/App.jsx:187 routes/settings/App.jsx:231
 msgid "Connection test failed."
 msgstr ""
 
-#: routes/settings/App.jsx:218
+#: routes/settings/App.jsx:221
 msgid "Cache Settings"
 msgstr ""
 
-#: routes/settings/App.jsx:231
+#: routes/settings/App.jsx:234
 msgid "Test Connection"
 msgstr ""
 
@@ -167,4 +167,97 @@ msgid "Save"
 msgstr ""
 
 msgid "Cache"
+msgstr ""
+
+msgid "Redis Standalone"
+msgstr ""
+
+msgid "Host"
+msgstr ""
+
+msgid "Port"
+msgstr ""
+
+msgid "Password"
+msgstr ""
+
+msgid "Database"
+msgstr ""
+
+msgid "Redis Standalone (TLS)"
+msgstr ""
+
+msgid "Use IAM Authentication"
+msgstr ""
+
+msgid "For Amazon ElastiCache / Valkey with IAM-based access control"
+msgstr ""
+
+msgid "Access Key ID"
+msgstr ""
+
+msgid "Leave empty to use IAM role"
+msgstr ""
+
+msgid "Secret Access Key"
+msgstr ""
+
+msgid "ElastiCache User ID"
+msgstr ""
+
+msgid "The user ID defined in ElastiCache user management"
+msgstr ""
+
+msgid "Redis Cluster"
+msgstr ""
+
+msgid "Nodes"
+msgstr ""
+
+msgid "One host:port per line"
+msgstr ""
+
+msgid "Redis Cluster (TLS)"
+msgstr ""
+
+msgid "Redis Sentinel"
+msgstr ""
+
+msgid "Sentinel Nodes"
+msgstr ""
+
+msgid "Master Name"
+msgstr ""
+
+msgid "Amazon DynamoDB"
+msgstr ""
+
+msgid "Region"
+msgstr ""
+
+msgid "Table Name"
+msgstr ""
+
+msgid "Endpoint"
+msgstr ""
+
+msgid "Custom endpoint URL (optional)"
+msgstr ""
+
+msgid "Memcached"
+msgstr ""
+
+msgid "Username"
+msgstr ""
+
+msgid "APCu"
+msgstr ""
+
+msgid "DSN (Direct Input)"
+msgstr ""
+
+msgid "DSN"
+msgstr ""
+
+msgid "e.g., redis://password@127.0.0.1:6379"
 msgstr ""
