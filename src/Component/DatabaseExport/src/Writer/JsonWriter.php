@@ -73,17 +73,17 @@ final class JsonWriter implements ExportWriterInterface
                 $value = $row[$column->name] ?? null;
 
                 if ($value === null) {
-                    $values[] = null;
+                    $values[] = 'null';
                 } elseif ($column->isBinary) {
-                    $values[] = base64_encode((string) $value);
+                    $values[] = $this->encode(base64_encode((string) $value));
                 } elseif ($column->isNumeric) {
-                    $values[] = is_int($value) || is_float($value) ? $value : (int) $value;
+                    $values[] = $this->encodeNumber($value);
                 } else {
-                    $values[] = (string) $value;
+                    $values[] = $this->encode((string) $value);
                 }
             }
 
-            fwrite($stream, json_encode($values, \JSON_UNESCAPED_UNICODE | \JSON_THROW_ON_ERROR));
+            fwrite($stream, '[' . implode(',', $values) . ']');
         }
     }
 
@@ -95,5 +95,26 @@ final class JsonWriter implements ExportWriterInterface
     public function end($stream): void
     {
         fwrite($stream, '}}');
+    }
+
+    /**
+     * Drivers return decimals and large integers as strings. Their digits are
+     * written unchanged: int and float cannot hold all of them.
+     */
+    private function encodeNumber(mixed $value): string
+    {
+        if (!\is_string($value)) {
+            return $this->encode($value);
+        }
+
+        // JSON has no leading zeros (ZEROFILL columns)
+        $number = (string) preg_replace('/^(-?)0+(?=\d)/', '$1', $value);
+
+        return preg_match('/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/D', $number) === 1 ? $number : $this->encode($value);
+    }
+
+    private function encode(mixed $value): string
+    {
+        return json_encode($value, \JSON_UNESCAPED_UNICODE | \JSON_THROW_ON_ERROR);
     }
 }

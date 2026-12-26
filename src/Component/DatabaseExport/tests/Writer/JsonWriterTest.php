@@ -129,6 +129,22 @@ final class JsonWriterTest extends TestCase
     }
 
     #[Test]
+    public function keepsEveryDigitOfANumber(): void
+    {
+        $schema = $this->createSchema('t', [new ColumnSchema(name: 'n', type: 'decimal(30,10)', isNumeric: true)]);
+        $values = ['19.99', '-0.50', '18446744073709551615', '1.5e-7', '00042', '0', 7, 2.5, null, 'NaN'];
+
+        $this->writer->beginTable($this->stream, $schema);
+        $this->writer->writeRows($this->stream, $schema, array_map(static fn(mixed $value): array => ['n' => $value], $values));
+        $this->writer->endTable($this->stream, $schema);
+
+        self::assertStringEndsWith(
+            '"rows":[[19.99],[-0.50],[18446744073709551615],[1.5e-7],[42],[0],[7],[2.5],[null],["NaN"]]}',
+            $this->getOutput(),
+        );
+    }
+
+    #[Test]
     public function handlesEmptyTable(): void
     {
         $config = new ExportConfiguration();

@@ -57,6 +57,8 @@ Writes MySQL-compatible SQL.
 {"tables":{"wp_posts":{"columns":["ID","post_title"],"rows":[[1,"Hello World"]]}}}
 ```
 
+Numbers are written with the digits read from the database. To read large integers or decimals back, use a JSON parser that keeps their precision.
+
 ### CsvWriter
 
 For each table, a line with the table name, a line with the column names, and the rows. `NULL` is an empty field.
