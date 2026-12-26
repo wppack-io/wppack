@@ -66,8 +66,8 @@ WP ランタイムの下地。Kernel / DI / Hook / Events のブートストラ�
 
 | コンポーネント | パッケージ | 説明 |
 |---------------|-----------|------|
-| [Messenger](./messenger/) | `wppack/messenger` | トランスポート非依存のメッセージバス（WP-Cron の async 置換） |
-| [SqsMessenger](./messenger/sqs-messenger.md) | `wppack/sqs-messenger` | Amazon SQS トランスポート |
+| [Messenger](./messenger/) | `wppack/messenger` | トランスポート非依存のメッセージバス |
+| [SqsMessenger](./messenger/sqs.md) | `wppack/sqs-messenger` | Amazon SQS トランスポート |
 | [Scheduler](./scheduler/) | `wppack/scheduler` | Trigger ベースのタスクスケジューラー（WP-Cron の scheduled 置換） |
 | [EventBridgeScheduler](./scheduler/eventbridge/README.md) | `wppack/eventbridge-scheduler` | EventBridge スケジューラーブリッジ |
 | [Mailer](./mailer/) | `wppack/mailer` | メール送信抽象化（`wp_mail` 置換）、TransportInterface |

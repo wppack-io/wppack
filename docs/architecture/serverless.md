@@ -173,7 +173,7 @@ return new SqsEventHandler(
 );
 ```
 
-`SqsEventHandler` loads WordPress as the site of the message, turns each record back into a message, and dispatches it to `$messageBus`. It returns `batchItemFailures`, so if you enable `ReportBatchItemFailures` on the event source mapping, only failed messages are retried. Set the [batch size to 1](../components/messenger/sqs-messenger.md#multisite-support).
+`SqsEventHandler` loads WordPress as the site of the message, turns each record back into a message, and dispatches it to `$messageBus`. It returns `batchItemFailures`, so if you enable `ReportBatchItemFailures` on the event source mapping, only failed messages are retried. Set the [batch size to 1](../components/messenger/sqs.md#multisite).
 
 `SqsEventHandler` can process only messages in the WPPack format, as created by `SqsTransport` and the EventBridge bridge. S3, GuardDuty, and SES notifications arrive in AWS formats, so receive them with a dedicated queue and function, convert them into messages with `S3EventNormalizer` or `SesNotificationNormalizer`, and then dispatch them.
 

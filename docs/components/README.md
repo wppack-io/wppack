@@ -61,7 +61,7 @@ The base of the WordPress runtime: bootstrapping (Kernel / DI / Hook / Events), 
 | Component | Package | Description |
 |-----------|---------|-------------|
 | [Messenger](./messenger/) | `wppack/messenger` | Transport-agnostic messaging bus for WordPress |
-| [SqsMessenger](./messenger/sqs-messenger.md) | `wppack/sqs-messenger` | Amazon SQS transport for WPPack Messenger |
+| [SqsMessenger](./messenger/sqs.md) | `wppack/sqs-messenger` | Amazon SQS transport for WPPack Messenger |
 | [Scheduler](./scheduler/) | `wppack/scheduler` | Task scheduler with recurring and one-time message support for WordPress |
 | [EventBridgeScheduler](./scheduler/eventbridge/README.md) | `wppack/eventbridge-scheduler` | Amazon EventBridge Scheduler backend for WPPack Scheduler |
 | [Mailer](./mailer/) | `wppack/mailer` | Email abstraction with TransportInterface for WordPress |

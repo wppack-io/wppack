@@ -58,7 +58,7 @@ The handler supports SQS partial batch failure reporting, returning failed messa
 
 ## Documentation
 
-For details, see [docs/components/messenger/sqs-messenger.md](../../../../../docs/components/messenger/sqs-messenger.md).
+For details, see [docs/components/messenger/sqs.md](../../../../../docs/components/messenger/sqs.md).
 
 ## Resources
 
