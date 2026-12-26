@@ -1,16 +1,28 @@
-# Monitoring component
+# Monitoring
 
 English | [日本語](../../ja/components/monitoring/README.md)
 
-A provider-agnostic foundation for infrastructure monitoring. It offers metric collection, caching and a REST API, and fetches metrics from external services through pluggable bridges.
+A component that fetches metrics from AWS CloudWatch and Cloudflare and provides them through a REST API. [MonitoringPlugin](../../plugins/monitoring-plugin.md) provides the dashboard in the admin.
 
-## Packages
+```mermaid
+flowchart LR
+    providers["Providers<br/>(what to monitor)"] --> collector["MonitoringCollector"]
+    collector --> bridge["Bridges"]
+    bridge --> cw["AWS CloudWatch"]
+    bridge --> cf["Cloudflare"]
+    collector --> rest["REST API"] --> dash["Dashboard"]
+```
 
-| Package | Description |
-|-----------|------|
-| `wppack/monitoring` | Core component (Registry, Collector, Store, REST API) |
-| `wppack/cloudwatch-monitoring` | AWS CloudWatch bridge |
-| `wppack/cloudflare-monitoring` | Cloudflare Analytics bridge |
+## Where to start
+
+| Goal | Page |
+|---|---|
+| Show metrics on a dashboard in the admin | [MonitoringPlugin](../../plugins/monitoring-plugin.md) |
+| Add a monitoring target from code | [Adding a target](#adding-a-target) on this page |
+| Monitor AWS services, or set up the IAM policy | [CloudWatch](cloudwatch-monitoring.md) |
+| Monitor a Cloudflare zone or WAF, or set up the API token | [Cloudflare](cloudflare-monitoring.md) |
+| Look up the fields of providers and metrics, or the admin screens | [Specification](requirements.md) |
+| Support another service, use the REST API, or look up how it works | [Design](architecture.md) |
 
 ## Installation
 
@@ -18,102 +30,76 @@ A provider-agnostic foundation for infrastructure monitoring. It offers metric c
 composer require wppack/monitoring wppack/cloudwatch-monitoring wppack/cloudflare-monitoring
 ```
 
-You can leave out the bridges you do not use. [MonitoringPlugin](../../plugins/monitoring-plugin.md) provides the admin dashboard.
+You can leave out the bridges you do not use.
 
-## Documentation
+## Registering in the DI container
 
-- [Architecture](./architecture.md) — core interfaces, data flow, package structure
-- [Requirements](./requirements.md) — data model, metric catalog, UI requirements and implementation status
-- [CloudWatch bridge](./cloudwatch-monitoring.md) — AWS CloudWatch GetMetricData integration
-- [Cloudflare bridge](./cloudflare-monitoring.md) — Cloudflare GraphQL Analytics integration
-
-## Architecture overview
-
-```mermaid
-flowchart TB
-    provider["MonitoringProviderInterface<br/>Discovers providers (auto-discovery, network option)"]
-    registry["MonitoringRegistry<br/>Collects all providers"]
-    collector["MonitoringCollector<br/>Fetches metrics through the bridges and caches them"]
-    metric["MetricProviderInterface<br/>Bridge contract"]
-    provider --> registry --> collector --> metric
-    metric --> cw["CloudWatchMetricProvider<br/>(wppack/cloudwatch-monitoring)"]
-    metric --> cf["CloudflareMetricProvider<br/>(wppack/cloudflare-monitoring)"]
-    metric --> mock["MockMetricProvider<br/>(built in, when the environment type is local)"]
-```
-
-## Core interfaces
-
-### MetricProviderInterface
-
-The bridge contract for fetching metrics from an external service.
+`MonitoringServiceProvider` registers the installed bridges automatically. `CloudWatchServiceProvider` registers the [auto-discovery of AWS resources](cloudwatch-monitoring.md#auto-discovery).
 
 ```php
-interface MetricProviderInterface
+use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\Monitoring\Bridge\CloudWatch\DependencyInjection\CloudWatchServiceProvider;
+use WPPack\Component\Monitoring\DependencyInjection\MonitoringServiceProvider;
+use WPPack\Component\Monitoring\DependencyInjection\RegisterMetricBridgesPass;
+use WPPack\Component\Monitoring\DependencyInjection\RegisterMetricProvidersPass;
+
+$builder = new ContainerBuilder();
+$builder->addServiceProvider(new MonitoringServiceProvider(cacheTtl: 300));
+$builder->addServiceProvider(new CloudWatchServiceProvider());
+$builder->addCompilerPass(new RegisterMetricProvidersPass());
+$builder->addCompilerPass(new RegisterMetricBridgesPass());
+```
+
+To register the endpoints of the REST API, also add `RegisterRestControllersPass` of the Rest component.
+
+## Adding a target
+
+A monitored target together with its connection settings is called a **provider**. Define providers and their metrics in a class that implements `MonitoringProviderInterface`. The following example monitors the number of messages waiting in an Amazon SQS queue.
+
+```php
+use WPPack\Component\Monitoring\Bridge\CloudWatch\AwsProviderSettings;
+use WPPack\Component\Monitoring\MetricDefinition;
+use WPPack\Component\Monitoring\MonitoringProvider;
+use WPPack\Component\Monitoring\MonitoringProviderInterface;
+
+final class QueueMonitoringProvider implements MonitoringProviderInterface
 {
-    public function getName(): string;
-    public function isAvailable(): bool;
-    public function getLabel(): string;
-
-    /** Fields of the settings form. The id starts with 'settings.', for example 'settings.region'.
-     *  A field is required unless it has 'required' => false */
-    public function getFormFields(): array;
-
-    /** Templates for adding a provider */
-    public function getTemplates(): array;
-
-    /** @return array<string, string> dimension name => display name */
-    public function getDimensionLabels(): array;
-
-    /** @return array<string, string> */
-    public function getDefaultSettings(): array;
-
-    /** @return array{buttonLabel: string, title: string, content: list<array<string, mixed>>}|null */
-    public function getSetupGuide(): ?array;
-
-    /** @param array<string, mixed> $settings */
-    public function validateSettings(array $settings): bool;
-
-    /** @return list<MetricResult> */
-    public function query(MonitoringProvider $provider, MetricTimeRange $range): array;
-
-    /** @return class-string<ProviderSettings> */
-    public function getSettingsClass(): string;
+    public function getProviders(): array
+    {
+        return [
+            new MonitoringProvider(
+                id: 'order-queue',
+                label: 'Order Queue',
+                bridge: 'cloudwatch',
+                settings: new AwsProviderSettings(region: 'ap-northeast-1'),
+                metrics: [
+                    new MetricDefinition(
+                        id: 'order-queue.depth',
+                        label: 'Queue Depth',
+                        namespace: 'AWS/SQS',
+                        metricName: 'ApproximateNumberOfMessagesVisible',
+                        dimensions: ['QueueName' => 'orders'],
+                        locked: true,
+                    ),
+                ],
+                locked: true,
+            ),
+        ];
+    }
 }
 ```
 
-### CollectableMetricProviderInterface
-
-The contract for bridges that collect and store metrics themselves.
+Register the class as a service and add the `monitoring.provider` tag.
 
 ```php
-interface CollectableMetricProviderInterface extends MetricProviderInterface
-{
-    public function collect(MonitoringProvider $provider): void;
-    public function getCollectInterval(): int;
-}
+use WPPack\Component\Monitoring\DependencyInjection\RegisterMetricProvidersPass;
+
+$builder->register('app.queue_monitoring', QueueMonitoringProvider::class)
+    ->addTag(RegisterMetricProvidersPass::TAG);
 ```
 
-`MonitoringCollector::runCollectors()` calls `collect()`. No bundled bridge implements this interface, and nothing runs `runCollectors()` periodically, so call it yourself, for example from WP-Cron, if you use it.
+With `locked` set to `true`, the provider cannot be changed in the admin or through the REST API.
 
-### MonitoringProviderInterface
+## Local development
 
-The interface that discovers and supplies the configuration of monitoring providers.
-
-```php
-interface MonitoringProviderInterface
-{
-    /** @return list<MonitoringProvider> */
-    public function getProviders(): array;
-}
-```
-
-## Data model
-
-| Class | Description |
-|-------|------|
-| `MonitoringProvider` | Provider definition (id, label, bridge, settings, metrics, locked, templateId) |
-| `ProviderSettings` | Base class of the connection settings. The fields are in the subclass of each bridge (`AwsProviderSettings`, `CloudflareProviderSettings`) |
-| `MetricDefinition` | Metric specification (id, label, description, namespace, metricName, unit, stat, dimensions, periodSeconds, locked) |
-| `MetricTimeRange` | Query time range (start, end, periodSeconds) |
-| `MetricResult` | Query result (sourceId, label, unit, group, datapoints, fetchedAt, error) |
-| `MetricPoint` | Single data point (timestamp, value, stat) |
+If `wp_get_environment_type()` is `local`, sample providers (`MockCloudWatchMonitoringProvider`, `MockCloudflareMonitoringProvider`) are registered together with `MockMetricProvider`, which returns sample data. The value is always the same for the same metric and time. The bridge names are `mock-aws` and `mock-cloudflare`.

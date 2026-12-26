@@ -1,155 +1,139 @@
-# Monitoring コンポーネント + ブリッジ + Plugin 設計
+# Monitoring の設計
 
 [English](../../../components/monitoring/architecture.md) | 日本語
 
-## Context
+メトリクスの取得の流れ、ブリッジの作成方法、REST API を説明します。導入方法は [Monitoring](README.md) を参照してください。
 
-WPPack のインフラモニタリング機能は、CloudWatch や Cloudflare からメトリクスを取得し、統一ダッシュボードに表示します。メトリクスの取得は Component とブリッジが担当し、何を表示するかはプロバイダの定義（自動検出またはユーザーの登録）で決まります。
+## 構成
 
-## アーキテクチャ概要
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 700}}}%%
+flowchart TB
+    discovery["CloudWatch ブリッジの Discovery クラス<br/>（自動検出）"] --> registry["MonitoringRegistry"]
+    store["MonitoringStore<br/>（管理画面で追加したプロバイダ）"] --> registry
+    own["独自の MonitoringProviderInterface"] --> registry
+    registry --> collector["MonitoringCollector"]
+    collector --> bridges["ブリッジ（MetricProviderInterface）"]
+    collector --> rest["REST API"] --> dash["ダッシュボード"]
+```
+
+| パッケージ | 役割 | 依存パッケージ |
+|---|---|---|
+| `wppack/monitoring` | インターフェース、プロバイダの管理、メトリクスの取得、REST API | `wppack/dsn`、`wppack/option`、`wppack/site`。キャッシュには `wppack/transient` も必要 |
+| `wppack/cloudwatch-monitoring` | CloudWatch からの取得、AWS リソースの自動検出 | `wppack/monitoring`、`wppack/dsn`、`wppack/env`、`async-aws/cloud-watch` |
+| `wppack/cloudflare-monitoring` | Cloudflare からの取得 | `wppack/monitoring` |
+| `wppack/monitoring-plugin` | 管理画面、テンプレートの同期 | — |
+
+RedisCachePlugin などのプラグインは、メトリクスを登録しません。CloudWatch ブリッジが、これらのプラグインの設定（`CACHE_DSN`、`MAILER_DSN` など）を参照します。
+
+## メトリクスの取得
+
+メトリクスは外部サービスに保存されているため、表示時に取得してキャッシュします。WP-Cron は不要です。
 
 ```mermaid
 flowchart TB
-    discovery["Discovery クラス<br/>（CloudWatch ブリッジ）"] --> provider["MonitoringProvider"]
-    store["MonitoringStore<br/>（ユーザーが登録）"] --> provider
-    own["独自の<br/>MonitoringProviderInterface"] --> provider
-    provider --> registry["MonitoringRegistry"] --> collector["MonitoringCollector"]
-    collector --- cw["CloudWatch ブリッジ"]
-    collector --- cf["Cloudflare ブリッジ"]
-    collector --- cache["TransientManager（キャッシュ）"]
-    collector --> rest["REST API"] --> dash["React Dashboard"]
+    rest["REST API"] --> query["MonitoringCollector::query()"] --> hit{"キャッシュがあるか"}
+    hit -->|"ある"| ret["キャッシュを返す"]
+    hit -->|"ない"| bridge["各プロバイダのブリッジの query()"] --> save["トランジェントに 5 分間保存する"]
 ```
 
-### 責務分離
+- `MonitoringProvider::$bridge` に指定した名前のブリッジが存在しない場合と、ブリッジの `isAvailable()` が `false` の場合は、そのプロバイダの取得を行いません。
+- 1 つのプロバイダで例外が発生しても、ほかのプロバイダの取得は続行します。失敗したプロバイダのメトリクスは、`error` を設定した `MetricResult` になります。
 
-| レイヤー | 責務 |
+### キャッシュ
+
+保存時間は `MonitoringServiceProvider` の `cacheTtl`（デフォルト: 300 秒）で指定します。オブジェクトキャッシュのドロップインがある場合、トランジェントはオブジェクトキャッシュに保存されます。
+
+すべてのプロバイダの結果は、期間ごとに 1 つのキャッシュとして保存されます。追加したプロバイダの値は、キャッシュの期限が切れるか、`POST /refresh` で更新するまで表示されません。失敗した結果も同じ時間だけ保存されます。
+
+## ほかのサービスに対応する
+
+`MetricProviderInterface` を実装したクラスを、`monitoring.bridge` タグを付けて登録します。タグの `name` 属性が、`MonitoringProvider::$bridge` に指定する名前になります。
+
+```php
+interface MetricProviderInterface
+{
+    public function getName(): string;
+    public function isAvailable(): bool;
+    public function getLabel(): string;
+
+    /** 設定フォームの項目。id は 'settings.region' のように 'settings.' で始める。
+     *  'required' => false を指定しない項目は必須になる */
+    public function getFormFields(): array;
+
+    /** プロバイダを追加するときのテンプレート */
+    public function getTemplates(): array;
+
+    /** @return array<string, string> ディメンション名 => 表示名 */
+    public function getDimensionLabels(): array;
+
+    /** @return array<string, string> */
+    public function getDefaultSettings(): array;
+
+    /** @return array{buttonLabel: string, title: string, content: list<array<string, mixed>>}|null */
+    public function getSetupGuide(): ?array;
+
+    /** @param array<string, mixed> $settings */
+    public function validateSettings(array $settings): bool;
+
+    /** @return list<MetricResult> */
+    public function query(MonitoringProvider $provider, MetricTimeRange $range): array;
+
+    /** @return class-string<ProviderSettings> */
+    public function getSettingsClass(): string;
+}
+```
+
+取得に使用する値オブジェクトは次のとおりです。`MonitoringProvider` と `MetricDefinition` の項目は[仕様](requirements.md#データモデル)を参照してください。
+
+| クラス | 項目 |
 |---|---|
-| **Monitoring コンポーネント** | インターフェース定義、Registry、Collector、Store、REST API |
-| **CloudWatch ブリッジ** | `MetricProviderInterface` の AWS CloudWatch 実装、AWS リソースの自動検出 |
-| **Cloudflare ブリッジ** | `MetricProviderInterface` の Cloudflare GraphQL Analytics 実装 |
-| **MonitoringPlugin** | ダッシュボードと設定の管理画面、テンプレートの同期 |
+| `MetricTimeRange` | `start`、`end`、`periodSeconds`（デフォルト: 300） |
+| `MetricResult` | `sourceId`（メトリクスの ID）、`label`、`unit`、`group`（プロバイダの ID）、`datapoints`、`fetchedAt`、`error` |
+| `MetricPoint` | `timestamp`、`value`、`stat`（デフォルト: `Average`） |
+| `ProviderSettings` | 接続設定の基底クラス。項目は、ブリッジごとの派生クラスで定義する |
 
-RedisCachePlugin などの各 Plugin は、メトリクスを自分では登録しません。それらの設定（`CACHE_DSN`、`MAILER_DSN` など）を CloudWatch ブリッジの Discovery クラスが読み取ります。
+### メトリクスを保存していないサービスの場合
 
-## コアインターフェース
-
-### `MetricProviderInterface`（ブリッジが実装）
-
-2種類のブリッジを区別します:
-
-- **Query 型**（CloudWatch、Cloudflare）: 外部にメトリクスが蓄積済み。表示時にオンデマンドで問い合わせる
-- **Collect 型**（自前収集が必要な場合）: 定期的にデータを収集・蓄積する。`CollectableMetricProviderInterface` を実装する
-
-メソッドの一覧は [Monitoring コンポーネント](./README.md) を参照してください。取得の中心は次のメソッドです:
+定期的にデータを収集して保存するブリッジは、`CollectableMetricProviderInterface` を実装します。`collect()` で収集して保存し、`query()` で保存済みのデータを返します。
 
 ```php
-/** @return list<MetricResult> */
-public function query(MonitoringProvider $provider, MetricTimeRange $range): array;
-```
-
-同梱のブリッジは Query 型だけです。
-
-### `MonitoringProviderInterface`（表示対象の定義元が実装）
-
-```php
-interface MonitoringProviderInterface
+interface CollectableMetricProviderInterface extends MetricProviderInterface
 {
-    /** @return list<MonitoringProvider> */
-    public function getProviders(): array;
+    public function collect(MonitoringProvider $provider): void;
+    public function getCollectInterval(): int;
 }
 ```
 
-### 値オブジェクト
+`MonitoringCollector::runCollectors()` が `collect()` を呼び出します。`runCollectors()` を定期的に実行する処理は実装されておらず、`getCollectInterval()` の値も使用されません。使用する場合は、WP-Cron などから `runCollectors()` を呼び出してください。同梱のブリッジには、このインターフェースを実装したものはありません。
 
-```php
-// 問い合わせ期間
-final readonly class MetricTimeRange
-{
-    public \DateTimeImmutable $start;
-    public \DateTimeImmutable $end;
-    public int $periodSeconds;          // デフォルト: 300
-}
+## REST API
 
-// 監視対象と、その接続設定
-final readonly class MonitoringProvider
-{
-    public string $id;                  // 'redis'
-    public string $label;               // 'ElastiCache Redis'
-    public string $bridge;              // 'cloudwatch'
-    public ProviderSettings $settings;  // AwsProviderSettings など
-    /** @var list<MetricDefinition> */
-    public array $metrics;
-    public bool $locked;                // true なら設定画面で編集・削除できない
-    public ?string $templateId;         // 作成に使ったテンプレート
-}
+名前空間は `wppack/v1/monitoring` です。すべてのエンドポイントで `manage_options` 権限が必要です。マルチサイトでは `manage_network_options` 権限も必要です。
 
-// 何を取得するかの宣言
-final readonly class MetricDefinition
-{
-    public string $id;                  // 'redis.cache_hits'
-    public string $label;               // 'Cache Hits'
-    public string $description;
-    public string $namespace;           // 'AWS/ElastiCache'
-    public string $metricName;          // 'CacheHits'
-    public string $unit;                // デフォルト: 'Count'
-    public string $stat;                // デフォルト: 'Average'
-    /** @var array<string, string> */
-    public array $dimensions;           // ['CacheClusterId' => '...']
-    public int $periodSeconds;          // デフォルト: 300
-    public bool $locked;
-}
+| メソッド | パス | 説明 |
+|---|---|---|
+| GET | `/metrics` | メトリクスを取得する。`force_refresh=1` を指定すると、キャッシュを使用しない |
+| POST | `/refresh` | キャッシュを使用せずにメトリクスを取得する |
+| GET / POST / PUT / DELETE | `/providers` | プロバイダを取得、追加、変更、削除する |
+| POST / PUT / DELETE | `/providers/metrics` | プロバイダのメトリクスを追加、変更、削除する |
+| POST | `/sync-templates` | テンプレートの内容をプロバイダに反映する（MonitoringPlugin が提供） |
 
-// 取得結果
-final readonly class MetricResult
-{
-    public string $sourceId;            // MetricDefinition::$id
-    public string $label;
-    public string $unit;
-    public string $group;               // MonitoringProvider::$id
-    /** @var list<MetricPoint> */
-    public array $datapoints;
-    public ?\DateTimeImmutable $fetchedAt;
-    public ?string $error;
-}
+- `/metrics` と `/refresh` には、期間を時間数で `period` に指定できます（1〜168、デフォルト: 3）。
+- 機密の設定（`ProviderSettings::sensitiveFields()`）は、`/metrics` の応答には含まれません。`/providers` の応答では `********` になります。`********` のまま送信すると、保存済みの値が維持されます。
+- `locked` のプロバイダを変更または削除するリクエストには 403 を返します。
 
-final readonly class MetricPoint
-{
-    public \DateTimeImmutable $timestamp;
-    public float $value;
-    public string $stat;                // デフォルト: 'Average'
-}
-```
+## DI タグ
 
-## データフロー
+| タグ | 定数 | 対象 |
+|---|---|---|
+| `monitoring.provider` | `RegisterMetricProvidersPass::TAG` | `MonitoringProviderInterface` を実装したサービス |
+| `monitoring.bridge` | `RegisterMetricBridgesPass::TAG` | `MetricProviderInterface` を実装したサービス |
+| `rest.controller` | — | REST コントローラー |
 
-### Query 型（CloudWatch、Cloudflare — 外部にデータ蓄積済み）
+## ディレクトリ構成
 
-```mermaid
-flowchart TB
-    dash["Dashboard"] --> rest["REST API"] --> query["MonitoringCollector::query()"] --> hit{"Transient キャッシュヒット?"}
-    hit -->|"はい"| ret["そのまま返す"]
-    hit -->|"キャッシュ切れ"| bridge["各プロバイダのブリッジの query()"] --> save["Transient に保存（5分 TTL）"]
-```
-
-WP-Cron は不要です。外部サービスがメトリクスを蓄積しているため、表示時にオンデマンドで取得し、キャッシュします。
-
-ブリッジが見つからないプロバイダと、`isAvailable()` が `false` のブリッジはスキップします。1 つのプロバイダの取得が例外で失敗しても、ほかのプロバイダの取得は続けます。失敗したプロバイダのメトリクスは `error` 付きの `MetricResult` になります。
-
-### Collect 型（自前収集が必要なブリッジ）
-
-```mermaid
-flowchart LR
-    run["MonitoringCollector::runCollectors()"] --> collect["CollectableMetricProviderInterface::collect()"] --> data[("ブリッジが蓄積したデータ")]
-    dash["Dashboard"] --> rest["REST API"] --> query["MonitoringCollector::query()"]
-    data -->|"蓄積済みデータから返す"| query
-```
-
-> [!NOTE]
-> WP-Cron への登録は実装されていません。`runCollectors()` を呼ぶコードはなく、`getCollectInterval()` の値も使われません。Collect 型のブリッジを作る場合は、自分で定期実行してください。
-
-## パッケージ構造
-
-### Monitoring コンポーネント: `src/Component/Monitoring/`
+### Monitoring コンポーネント
 
 ```
 src/Component/Monitoring/
@@ -164,8 +148,8 @@ src/Component/Monitoring/
 │   ├── MetricResult.php
 │   ├── MetricPoint.php
 │   ├── MonitoringRegistry.php
-│   ├── MonitoringCollector.php          ← query + collect 両フロー統括
-│   ├── MonitoringStore.php              ← ユーザーが登録したプロバイダの保存
+│   ├── MonitoringCollector.php          ← メトリクスの取得と収集
+│   ├── MonitoringStore.php              ← 管理画面で追加したプロバイダの保存
 │   ├── MockMetricProvider.php           ← ローカル開発用のブリッジ
 │   ├── DependencyInjection/
 │   │   ├── MonitoringServiceProvider.php
@@ -179,7 +163,7 @@ src/Component/Monitoring/
 └── README.md
 ```
 
-### CloudWatch ブリッジ: `src/Component/Monitoring/Bridge/CloudWatch/`
+### CloudWatch ブリッジ
 
 ```
 Bridge/CloudWatch/
@@ -201,9 +185,7 @@ Bridge/CloudWatch/
 └── README.md
 ```
 
-依存: `wppack/monitoring` + `wppack/dsn` + `async-aws/cloud-watch`
-
-### Cloudflare ブリッジ: `src/Component/Monitoring/Bridge/Cloudflare/`
+### Cloudflare ブリッジ
 
 ```
 Bridge/Cloudflare/
@@ -216,9 +198,7 @@ Bridge/Cloudflare/
 └── README.md
 ```
 
-依存: `wppack/monitoring`
-
-### MonitoringPlugin: `src/Plugin/MonitoringPlugin/`
+### MonitoringPlugin
 
 ```
 src/Plugin/MonitoringPlugin/
@@ -239,124 +219,3 @@ src/Plugin/MonitoringPlugin/
 ├── package.json
 └── wppack-monitoring.php
 ```
-
-## DI 統合
-
-`MonitoringServiceProvider` は、インストールされているブリッジを自動で登録します。Discovery クラスは `CloudWatchServiceProvider` で別に登録します:
-
-```php
-use WPPack\Component\DependencyInjection\ContainerBuilder;
-use WPPack\Component\Monitoring\Bridge\CloudWatch\DependencyInjection\CloudWatchServiceProvider;
-use WPPack\Component\Monitoring\DependencyInjection\MonitoringServiceProvider;
-use WPPack\Component\Monitoring\DependencyInjection\RegisterMetricBridgesPass;
-use WPPack\Component\Monitoring\DependencyInjection\RegisterMetricProvidersPass;
-
-$builder = new ContainerBuilder();
-$builder->addServiceProvider(new MonitoringServiceProvider(cacheTtl: 300));
-$builder->addServiceProvider(new CloudWatchServiceProvider());
-$builder->addCompilerPass(new RegisterMetricProvidersPass());
-$builder->addCompilerPass(new RegisterMetricBridgesPass());
-```
-
-| タグ | 定数 | 対象 |
-|---|---|---|
-| `monitoring.provider` | `RegisterMetricProvidersPass::TAG` | `MonitoringProviderInterface` を実装するサービス。`MonitoringRegistry` に登録される |
-| `monitoring.bridge` | `RegisterMetricBridgesPass::TAG` | `MetricProviderInterface` を実装するサービス。タグの `name` 属性が `MonitoringProvider::$bridge` に対応する |
-
-REST コントローラーには `rest.controller` タグが付きます。エンドポイントを登録するには、Rest コンポーネントの `RegisterRestControllersPass` も追加してください。
-
-### プロバイダを自分のプラグインから登録する
-
-```php
-use WPPack\Component\Monitoring\Bridge\CloudWatch\AwsProviderSettings;
-use WPPack\Component\Monitoring\MetricDefinition;
-use WPPack\Component\Monitoring\MonitoringProvider;
-use WPPack\Component\Monitoring\MonitoringProviderInterface;
-
-final class QueueMonitoringProvider implements MonitoringProviderInterface
-{
-    public function getProviders(): array
-    {
-        return [
-            new MonitoringProvider(
-                id: 'order-queue',
-                label: 'Order Queue',
-                bridge: 'cloudwatch',
-                settings: new AwsProviderSettings(region: 'ap-northeast-1'),
-                metrics: [
-                    new MetricDefinition(
-                        id: 'order-queue.depth',
-                        label: 'Queue Depth',
-                        namespace: 'AWS/SQS',
-                        metricName: 'ApproximateNumberOfMessagesVisible',
-                        dimensions: ['QueueName' => 'orders'],
-                        locked: true,
-                    ),
-                ],
-                locked: true,
-            ),
-        ];
-    }
-}
-```
-
-サービスとして登録し、タグを付けます:
-
-```php
-use WPPack\Component\Monitoring\DependencyInjection\RegisterMetricProvidersPass;
-
-$builder->register('app.queue_monitoring', QueueMonitoringProvider::class)
-    ->addTag(RegisterMetricProvidersPass::TAG);
-```
-
-## REST API
-
-名前空間は `wppack/v1/monitoring` です。すべて `manage_options` 権限が必要で、マルチサイトでは `manage_network_options` も必要です。
-
-| メソッド | パス | コントローラー |
-|---|---|---|
-| GET | `/metrics` | `MonitoringController` |
-| POST | `/refresh` | `MonitoringController` |
-| GET / POST / PUT / DELETE | `/providers` | `MonitoringSettingsController` |
-| POST / PUT / DELETE | `/providers/metrics` | `MonitoringSettingsController` |
-| POST | `/sync-templates` | `SyncTemplatesController`（MonitoringPlugin） |
-
-`/metrics` と `/refresh` は `period`（時間数。1–168、デフォルト: 3）を受け取ります。`/metrics` に `force_refresh=1` を付けるとキャッシュを使いません。
-
-`/metrics` のレスポンスには機密の設定項目（`sensitiveFields()`）が含まれません。`/providers` では `********` にマスクされ、マスクされた値をそのまま送り返すと保存済みの値を保ちます。
-
-## 複数サービスへの対応
-
-`MonitoringProvider::$bridge` の文字列でブリッジを指定します。その名前のブリッジがなければ、プロバイダの取得はスキップされます。
-
-新しいサービスへの対応は、`MetricProviderInterface` を実装するクラスを作り、`monitoring.bridge` タグを付けて登録するだけです。コアの変更は不要です。同梱のブリッジは CloudWatch と Cloudflare で、Datadog などのブリッジは実装されていません。
-
-## キャッシュ戦略
-
-`TransientManager` で 5 分間（`MonitoringServiceProvider` の `cacheTtl`）キャッシュします。キャッシュのキーは期間だけで決まり、すべてのプロバイダの結果を 1 つにまとめて保存します。そのため、追加したプロバイダの値は、手動で更新するかキャッシュが切れるまで表示されません。失敗した結果も同じ時間キャッシュされます。REST `POST /refresh` で手動リフレッシュできます。
-
-オブジェクトキャッシュのドロップイン（Redis など）があれば、Transient は自動的にそこに保存されます。
-
-## ローカル開発
-
-`wp_get_environment_type()` が `local` のときは、サンプルのプロバイダ（`MockCloudWatchMonitoringProvider`、`MockCloudflareMonitoringProvider`）と、メトリクスと時刻が同じなら同じ値になるサンプルデータを返す `MockMetricProvider` が登録されます。ブリッジ名は `mock-aws` と `mock-cloudflare` です。
-
-## ダッシュボード
-
-- 管理画面のトップレベルメニュー「Monitoring」に React で描画。マルチサイトではネットワーク管理画面に表示
-- プロバイダごとのカードにメトリクスカードを並べる
-- スパークラインチャート + 現在値表示。クリックすると詳細（グラフと表）を表示
-- 期間の選択と手動リフレッシュボタン
-
-## 実装状況
-
-| 項目 | 状況 |
-|---|---|
-| コアコントラクト（値オブジェクト、インターフェース、Registry、Collector、REST API） | 実装済み |
-| CloudWatch ブリッジ（`async-aws/cloud-watch` + `GetMetricData` バッチ） | 実装済み |
-| Cloudflare ブリッジ | 実装済み |
-| AWS リソースの自動検出 | 実装済み（各 Plugin ではなく CloudWatch ブリッジの Discovery クラス） |
-| React Dashboard UI（メトリクスカード、スパークライン） | 実装済み |
-| Collect 型の定期実行（WP-Cron） | 未実装（インターフェースと `runCollectors()` のみ） |
-| WP Dashboard Widget で概要タイル表示 | 未実装 |
-| Datadog などほかのサービスのブリッジ | 未実装 |

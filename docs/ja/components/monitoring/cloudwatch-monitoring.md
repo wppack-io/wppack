@@ -1,37 +1,18 @@
-# CloudWatch Monitoring ブリッジ
+# Monitoring の CloudWatch ブリッジ
 
 [English](../../../components/monitoring/cloudwatch-monitoring.md) | 日本語
 
-AWS CloudWatch GetMetricData API を使用してメトリクスを取得する `MetricProviderInterface` 実装。
+AWS CloudWatch の `GetMetricData` API からメトリクスを取得します。サイトの設定から AWS リソースを自動検出することもできます。ブリッジ名は `cloudwatch` です。監視対象の追加方法は [Monitoring](README.md) を参照してください。
 
-## パッケージ情報
-
-| 項目 | 値 |
-|------|-----|
-| パッケージ | `wppack/cloudwatch-monitoring` |
-| ブリッジ名 | `cloudwatch` |
-| 依存 | `wppack/monitoring`, `wppack/dsn`, `async-aws/cloud-watch` |
+## インストール
 
 ```bash
 composer require wppack/cloudwatch-monitoring
 ```
 
-## 概要
+## IAM ポリシーを設定する
 
-`CloudWatchMetricProvider` は AWS CloudWatch の `GetMetricData` API を呼び出し、メトリクスデータを `MetricResult` オブジェクトとして返します。プロバイダごとの認証情報（Access Key / Secret Key）に対応し、どちらかが空なら AsyncAws の標準の認証情報（環境変数、共有設定ファイル、IAM ロールなど）を使います。クライアントはリージョンとアクセスキーの組ごとにキャッシュします。
-
-## 適応的な期間解像度
-
-時間範囲に応じてデータポイントの粒度の下限が決まります。実際の Period は、この下限とメトリクス定義の `periodSeconds`（デフォルト: 300）の大きい方です。
-
-| 時間範囲 | Period の下限 |
-|---------|--------|
-| ≤6 時間 | 60 秒（1 分） |
-| ≤1 日 | 300 秒（5 分） |
-| ≤3 日 | 900 秒（15 分） |
-| >3 日 | 3600 秒（1 時間） |
-
-## IAM ポリシー
+使用する認証情報に、次の権限が必要です。
 
 ```json
 {
@@ -46,30 +27,44 @@ composer require wppack/cloudwatch-monitoring
 }
 ```
 
-`cloudwatch:GetMetricData` はリソースレベルの制限をサポートしないため、Resource は `"*"` にする必要があります。
+`cloudwatch:GetMetricData` はリソース単位の制限に対応していないため、`Resource` には `"*"` を指定します。
 
-## プロバイダ設定
+## プロバイダの設定
 
-| フィールド | 型 | 説明 |
-|-----------|-----|------|
-| `region` | string | AWS リージョン（空なら `us-east-1`。`AWS_DEFAULT_REGION` は参照しない） |
-| `accessKeyId` | string (sensitive) | AWS アクセスキー（省略時は標準の認証情報） |
-| `secretAccessKey` | string (sensitive) | AWS シークレットキー（省略時は標準の認証情報） |
+`AwsProviderSettings` の項目です。
 
-## メトリクス定義
+| 項目 | 必須 | 説明 |
+|---|---|---|
+| `region` | 管理画面では必須 | AWS リージョン。空の場合は `us-east-1`。`AWS_DEFAULT_REGION` は参照しない |
+| `accessKeyId` | 任意 | IAM のアクセスキー |
+| `secretAccessKey` | 任意 | IAM のシークレットキー |
 
-| フィールド | 説明 |
-|-----------|------|
-| `namespace` | CloudWatch 名前空間（例: `AWS/RDS`, `AWS/EC2`） |
-| `metricName` | メトリクス名 |
-| `dimensions` | ディメンション Key-Value ペア |
-| `periodSeconds` | データポイント期間（デフォルト: 300。時間範囲に応じた下限より小さければ下限を使う） |
-| `unit` | 単位（`Count`, `Percent`, `Bytes` など）。空でなければ GetMetricData の `Unit` に渡し、その単位で記録されたデータだけを取得する |
-| `stat` | 統計タイプ（Sum, Average, Maximum, Minimum など） |
+アクセスキーとシークレットキーのどちらかが空の場合は、AsyncAws の標準の認証情報（環境変数、共有設定ファイル、IAM ロールなど）を使用します。
+
+## 自動検出
+
+`CloudWatchServiceProvider` は、サイトの設定から AWS リソースを検出し、`locked` のプロバイダを登録します。リソースが見つからない場合は、何も登録しません。
+
+| クラス（`Discovery\`） | プロバイダ ID | 検出元 |
+|---|---|---|
+| `RdsDiscovery` | `rds` | `DATABASE_DSN` のホスト。DSN がない場合は定数 `DB_HOST`。ホストが `.rds.amazonaws.com` の場合に検出する。`.cluster-` を含む場合は Aurora |
+| `DSQLDiscovery` | `dsql` | `DATABASE_DSN`（`dsql://`）または定数 `DB_HOST` が `{id}.dsql.{region}.on.aws` |
+| `ElastiCacheDiscovery` | `redis` | `CACHE_DSN` のホストが `.cache.amazonaws.com` を含む |
+| `DynamoDbDiscovery` | `dynamodb` | `CACHE_DSN` が `dynamodb://{region}/{table}`。テーブル名を省略した場合は `cache` |
+| `SesDiscovery` | `ses` | `MAILER_DSN` のスキームが `ses` または `ses+*` |
+| `S3Discovery` | `s3` | S3StoragePlugin の設定。ない場合は `S3_BUCKET` と `S3_REGION` |
+
+`DB_HOST` 以外は、定数または環境変数から取得します。検出したプロバイダのメトリクスは次のとおりです。
+
+| プロバイダ ID | メトリクス |
+|---|---|
+| `rds`、`redis`、`ses` | [メトリクスの内容](#メトリクスの内容) |
+| `dsql` | `ReadDPU`, `WriteDPU`, `ComputeDPU`, `TotalDPU` |
+| `dynamodb`、`s3` | 同名の[テンプレート](#テンプレート)と同じ |
 
 ## テンプレート
 
-`getTemplates()` が返すテンプレートです。MonitoringPlugin の設定画面でプロバイダを追加するときに使います。
+MonitoringPlugin の設定画面で、プロバイダの追加時に選択できます。
 
 | ID | ラベル | 名前空間 | ディメンション | メトリクス |
 |----|--------|---------|---------------|-----------|
@@ -87,19 +82,70 @@ composer require wppack/cloudwatch-monitoring
 | `sqs` | SQS | `AWS/SQS` | `QueueName` | `NumberOfMessagesSent`, `ApproximateNumberOfMessagesVisible`, `ApproximateAgeOfOldestMessage` |
 | `aws-waf` | AWS WAF | `AWS/WAFV2` | `WebACL`, `Rule` | `AllowedRequests`, `BlockedRequests`, `CountedRequests` |
 
-CloudFront のディメンション `Region` は常に `Global` で、メトリクスは `us-east-1` にしかありません。プロバイダーのリージョンに `us-east-1` を選ばないと、データは表示されません。S3 の `BucketSizeBytes` は `StorageType` に `StandardStorage` を使うため、S3 標準ストレージクラスのオブジェクトのサイズです。`NumberOfObjects` は `AllStorageTypes` を使います。S3 の自動検出も同じ値を使います。
+- CloudFront のメトリクスは `us-east-1` にだけ保存されます。プロバイダのリージョンに `us-east-1` を指定しないと、データは表示されません。ディメンションの `Region` は常に `Global` です。
+- S3 の `BucketSizeBytes` は、`StorageType` に `StandardStorage` を使用します。値は、S3 標準ストレージクラスのオブジェクトのサイズです。`NumberOfObjects` は `AllStorageTypes` を使用します。自動検出でも同じ値を使用します。
 
-## 自動検出（Auto-Discovery）
+## メトリクスの内容
 
-`CloudWatchServiceProvider`（`WPPack\Component\Monitoring\Bridge\CloudWatch\DependencyInjection`）は、サイトの設定から AWS リソースを見つけてプロバイダを登録する次のクラスを登録します。見つけたプロバイダは `locked: true` です。
+### ElastiCache（Redis）
 
-| クラス（`Discovery\`） | プロバイダ ID | 検出元 |
-|----------------------|--------------|--------|
-| `RdsDiscovery` | `rds` | 定数 `DB_HOST` が `.rds.amazonaws.com` のホスト。`.cluster-` を含めば Aurora |
-| `DSQLDiscovery` | `dsql` | `DATABASE_DSN`（`dsql://`。定数または環境変数）または定数 `DB_HOST` が `{id}.dsql.{region}.on.aws` |
-| `ElastiCacheDiscovery` | `redis` | `CACHE_DSN`（定数または環境変数）のホストが `.cache.amazonaws.com` を含む |
-| `DynamoDbDiscovery` | `dynamodb` | `CACHE_DSN` が `dynamodb://{region}/{table}`（テーブル名の省略時は `cache`） |
-| `SesDiscovery` | `ses` | `MAILER_DSN`（定数または環境変数）のスキームが `ses` または `ses+*` |
-| `S3Discovery` | `s3` | S3StoragePlugin の設定。なければ `S3_BUCKET` と `S3_REGION`（定数または環境変数） |
+名前空間は `AWS/ElastiCache`、ディメンションは `CacheClusterId` です。
 
-詳しくは [MonitoringPlugin](../../plugins/monitoring-plugin.md) を参照してください。
+| メトリクス | 統計 | 単位 | 説明 |
+|---|---|---|---|
+| `CacheHits` | Sum | Count | 成功したキャッシュ参照の数 |
+| `CacheMisses` | Sum | Count | 失敗したキャッシュ参照の数 |
+| `CurrConnections` | Average | Count | クライアント接続数 |
+| `EngineCPUUtilization` | Average | Percent | エンジンスレッドの CPU 使用率 |
+| `DatabaseMemoryUsagePercentage` | Average | Percent | メモリ使用率 |
+
+### SES
+
+名前空間は `AWS/SES` です。アカウント単位のメトリクスのため、ディメンションはありません。自動検出だけに対応しており、テンプレートはありません。
+
+| メトリクス | 統計 | 単位 | 説明 |
+|---|---|---|---|
+| `Send` | Sum | Count | 送信したメール |
+| `Delivery` | Sum | Count | 配信に成功したメール |
+| `Bounce` | Sum | Count | ハードバウンスとソフトバウンス |
+| `Complaint` | Sum | Count | 迷惑メールの報告 |
+| `Reject` | Sum | Count | 拒否された送信 |
+
+### RDS と Aurora
+
+名前空間は `AWS/RDS` です。ディメンションは、RDS では `DBInstanceIdentifier`、Aurora のクラスターでは `DBClusterIdentifier` です。
+
+| メトリクス | 統計 | 単位 | 説明 |
+|---|---|---|---|
+| `CPUUtilization` | Average | Percent | CPU 使用率 |
+| `DatabaseConnections` | Average | Count | アクティブな接続数 |
+| `FreeableMemory` | Average | Bytes | 利用可能な RAM |
+| `FreeStorageSpace` | Average | Bytes | 利用可能なストレージ |
+| `ReadIOPS` | Average | Count/Second | 読み取り I/O |
+| `WriteIOPS` | Average | Count/Second | 書き込み I/O |
+| `ServerlessDatabaseCapacity` | Average | Count | Aurora Serverless の ACU（Aurora のみ） |
+| `ACUUtilization` | Average | Percent | Aurora Serverless の ACU 使用率（Aurora のみ） |
+| `AuroraReplicaLag` | Average | Milliseconds | レプリカ遅延（Aurora PostgreSQL の自動検出のみ） |
+| `MaximumUsedTransactionIDs` | Maximum | Count | 使用済みトランザクション ID の最大値（Aurora PostgreSQL の自動検出のみ） |
+
+## メトリクスの定義
+
+コードからプロバイダを追加する場合は、`MetricDefinition` に次の値を指定します。
+
+| 項目 | 説明 |
+|---|---|
+| `namespace` | CloudWatch の名前空間（例: `AWS/RDS`、`AWS/EC2`） |
+| `metricName` | メトリクス名 |
+| `dimensions` | ディメンションの名前と値 |
+| `periodSeconds` | データポイントの間隔（デフォルト: 300） |
+| `unit` | 単位（`Count`、`Percent`、`Bytes` など）。空でない場合は、その単位で記録されたデータだけを取得する |
+| `stat` | 統計の種類（`Sum`、`Average`、`Maximum`、`Minimum` など） |
+
+データポイントの間隔には、期間に応じた下限があります。`periodSeconds` が下限より小さい場合は、下限を使用します。
+
+| 時間範囲 | 間隔の下限 |
+|---------|--------|
+| ≤6 時間 | 60 秒（1 分） |
+| ≤1 日 | 300 秒（5 分） |
+| ≤3 日 | 900 秒（15 分） |
+| >3 日 | 3600 秒（1 時間） |

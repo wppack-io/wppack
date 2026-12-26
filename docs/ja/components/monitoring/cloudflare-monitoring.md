@@ -1,36 +1,52 @@
-# Cloudflare Monitoring ブリッジ
+# Monitoring の Cloudflare ブリッジ
 
 [English](../../../components/monitoring/cloudflare-monitoring.md) | 日本語
 
-Cloudflare GraphQL Analytics API を使用してメトリクスを取得する `MetricProviderInterface` 実装。
+Cloudflare GraphQL Analytics API から、Zone のアクセス状況と WAF イベントのメトリクスを取得します。ブリッジ名は `cloudflare` です。監視対象の追加方法は [Monitoring](README.md) を参照してください。
 
-## パッケージ情報
-
-| 項目 | 値 |
-|------|-----|
-| パッケージ | `wppack/cloudflare-monitoring` |
-| ブリッジ名 | `cloudflare` |
-| 依存 | `wppack/monitoring` |
+## インストール
 
 ```bash
 composer require wppack/cloudflare-monitoring
 ```
 
-外部 Cloudflare SDK 不要。WordPress の `wp_remote_post()` を使用して API を呼び出します。
+API は `wp_remote_post()` で呼び出すため、Cloudflare の SDK は不要です。
 
-## 概要
+## API トークンを作成する
 
-`CloudflareMetricProvider` は Cloudflare の GraphQL Analytics API を呼び出し、Zone アナリティクスと WAF イベントのメトリクスを取得します。設定されたメトリクスに応じて動的に GraphQL クエリを構築し、必要なフィールドのみをリクエストします。
+Cloudflare の API トークンには、次の権限が必要です。1 つのトークンを複数のプロバイダで使用できます。
 
-## サポートメトリクス
+| 対象 | 権限 |
+|---|---|
+| Account | Account Analytics — Read |
+| Zone | Analytics — Read |
 
-### Zone Analytics（CDN メトリクス）
+## プロバイダの設定
+
+`CloudflareProviderSettings` の項目です。
+
+| 項目 | 必須 | 説明 |
+|---|---|---|
+| `apiToken` | 必須 | API トークン。空の場合は取得しない |
+| `hostname` | 任意 | 取得するホスト名。複数の場合はカンマで区切る。ワイルドカードは使用できない。空の場合は、すべてのホスト名を対象にする |
+
+## メトリクス
+
+`MetricDefinition` には、次の値を指定します。
+
+| 項目 | 説明 |
+|---|---|
+| `metricName` | 次の表のメトリクス名。表にない名前は、Zone Analytics の `sum` のフィールド名として問い合わせる |
+| `dimensions['ZoneId']` | Cloudflare の Zone ID。プロバイダの中で最初に見つかった値を使用するため、1 つのプロバイダで取得できるのは 1 つの Zone |
+| `stat` | 結果に付ける統計の種類。問い合わせの内容には影響しない |
+
+### Zone Analytics
 
 | メトリクス | 説明 |
 |-----------|------|
 | `requests` | HTTP リクエスト合計 |
 | `cachedRequests` | キャッシュから配信されたリクエスト |
-| `cacheRate` | キャッシュ率（cachedRequests / requests × 100、自動計算） |
+| `cacheRate` | キャッシュ率（`cachedRequests` / `requests` × 100） |
 | `bandwidth` | データ転送合計 |
 | `cachedBandwidth` | キャッシュから配信されたデータ転送 |
 | `threats` | ブロックされた脅威 |
@@ -47,11 +63,18 @@ composer require wppack/cloudflare-monitoring
 | `wafChallenged` | JS チャレンジが発行されたリクエスト |
 | `wafManagedChallenge` | マネージドチャレンジが発行されたリクエスト |
 
-表にない `metricName` は、Zone Analytics の `sum` のフィールド名としてそのまま問い合わせます。
+## テンプレート
 
-## 適応的な時間解像度
+MonitoringPlugin の設定画面で、プロバイダの追加時に選択できます。
 
-時間範囲に応じてデータセットと粒度を選びます。
+| ID | ラベル | ディメンション | メトリクス |
+|----|--------|---------------|-----------|
+| `cloudflare-zone` | Cloudflare Zone | `ZoneId` | 上記の Zone Analytics の 12 個 |
+| `cloudflare-waf` | Cloudflare WAF | `ZoneId` | 上記の WAF イベントの 4 個 |
+
+## データポイントの間隔
+
+期間に応じて、使用するデータセットと間隔が変わります。
 
 | 時間範囲 | Zone Analytics | WAF イベント |
 |---------|----------------|-------------|
@@ -60,45 +83,14 @@ composer require wppack/cloudflare-monitoring
 | ≤24 時間 | 1 時間（`httpRequests1hGroups`） | 15 分 |
 | >24 時間 | 1 時間（`httpRequests1hGroups`） | 1 時間 |
 
-WAF イベントは常に `firewallEventsAdaptiveGroups` から取得します。
-
-長時間範囲（>3 日）は 3 日ごとのチャンクに分割して処理し、API タイムアウトを防ぎます。
-
-## API トークン設定
-
-Cloudflare API トークンに以下の権限が必要です:
-
-- **Account** — Account Analytics — Read
-- **Zone** — Analytics — Read
-
-1つのトークンを複数のプロバイダ（Zone アナリティクス、WAF 等）で共有できます。
-
-## プロバイダ設定
-
-| フィールド | 型 | 説明 |
-|-----------|-----|------|
-| `apiToken` | string (sensitive) | Cloudflare API トークン。空なら取得しない |
-| `hostname` | string | このホスト名のデータだけに絞る。カンマ区切りで複数指定可、ワイルドカード不可。空ならすべてのホスト名 |
-
-## メトリクス定義
-
-| フィールド | 説明 |
-|-----------|------|
-| `metricName` | メトリクス名（上記サポートメトリクスの ID） |
-| `dimensions['ZoneId']` | Cloudflare Zone ID |
-| `stat` | 統計タイプ。結果に付けるだけで、問い合わせの内容は変わらない |
-
-`ZoneId` はプロバイダのメトリクスのうち最初に見つかったものを使います。1つのプロバイダで取得できるのは 1 つの Zone です。
-
-## テンプレート
-
-`getTemplates()` が返すテンプレートです。MonitoringPlugin の設定画面でプロバイダを追加するときに使います。
-
-| ID | ラベル | ディメンション | メトリクス |
-|----|--------|---------------|-----------|
-| `cloudflare-zone` | Cloudflare Zone | `ZoneId` | 上記の Zone Analytics の 12 個 |
-| `cloudflare-waf` | Cloudflare WAF | `ZoneId` | 上記の WAF イベントの 4 個 |
+WAF イベントは、常に `firewallEventsAdaptiveGroups` から取得します。3 日を超える期間は、API のタイムアウトを防ぐため、3 日ごとに分割して取得します。
 
 ## エラー
 
-API の呼び出しに失敗すると `query()` は `\RuntimeException` を投げます。`MonitoringCollector` がこれを受け、各メトリクスの `MetricResult::$error` にメッセージを入れます。
+API の呼び出しに失敗すると、`query()` は `\RuntimeException` をスローします。`MonitoringCollector` は、各メトリクスの `MetricResult::$error` に次のメッセージを設定します。
+
+| 原因 | メッセージ |
+|---|---|
+| Cloudflare の API がエラーを返した | `Cloudflare API error` で始まる、例外のメッセージ |
+| サーバーに接続できない | `Connection failed. Check network.` |
+| それ以外 | `Metric query failed. Check provider configuration.` |

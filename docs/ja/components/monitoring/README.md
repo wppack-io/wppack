@@ -1,16 +1,28 @@
-# Monitoring コンポーネント
+# Monitoring
 
 [English](../../../components/monitoring/README.md) | 日本語
 
-プロバイダ非依存のインフラモニタリング基盤。メトリクス収集・キャッシュ・REST API を提供し、プラガブルなブリッジを通じて外部サービスからメトリクスを取得します。
+AWS CloudWatch や Cloudflare のメトリクスを取得し、REST API で提供するコンポーネントです。管理画面のダッシュボードは [MonitoringPlugin](../../plugins/monitoring-plugin.md) が提供します。
 
-## パッケージ構成
+```mermaid
+flowchart LR
+    providers["プロバイダ<br/>（監視対象の定義）"] --> collector["MonitoringCollector"]
+    collector --> bridge["ブリッジ"]
+    bridge --> cw["AWS CloudWatch"]
+    bridge --> cf["Cloudflare"]
+    collector --> rest["REST API"] --> dash["ダッシュボード"]
+```
 
-| パッケージ | 説明 |
-|-----------|------|
-| `wppack/monitoring` | コアコンポーネント（Registry, Collector, Store, REST API） |
-| `wppack/cloudwatch-monitoring` | AWS CloudWatch ブリッジ |
-| `wppack/cloudflare-monitoring` | Cloudflare Analytics ブリッジ |
+## 目的別の案内
+
+| 目的 | ページ |
+|---|---|
+| 管理画面のダッシュボードでメトリクスを表示する | [MonitoringPlugin](../../plugins/monitoring-plugin.md) |
+| コードから監視対象を追加する | このページの[監視対象を追加する](#監視対象を追加する) |
+| AWS のサービスを監視する、IAM ポリシーを設定する | [CloudWatch](cloudwatch-monitoring.md) |
+| Cloudflare の Zone と WAF を監視する、API トークンを設定する | [Cloudflare](cloudflare-monitoring.md) |
+| プロバイダとメトリクスの項目、管理画面の構成を調べる | [仕様](requirements.md) |
+| ほかのサービスに対応する、REST API を使用する、処理の流れを調べる | [設計](architecture.md) |
 
 ## インストール
 
@@ -18,102 +30,76 @@
 composer require wppack/monitoring wppack/cloudwatch-monitoring wppack/cloudflare-monitoring
 ```
 
-使わないブリッジは省略できます。管理画面のダッシュボードは [MonitoringPlugin](../../plugins/monitoring-plugin.md) が提供します。
+使用しないブリッジは省略できます。
 
-## ドキュメント
+## DI コンテナに登録する
 
-- [アーキテクチャ設計](./architecture.md) — コアインターフェース、データフロー、パッケージ構造
-- [要件定義](./requirements.md) — データモデル、メトリクスカタログ、UI 要件と実装状況
-- [CloudWatch ブリッジ](./cloudwatch-monitoring.md) — AWS CloudWatch GetMetricData 連携
-- [Cloudflare ブリッジ](./cloudflare-monitoring.md) — Cloudflare GraphQL Analytics 連携
-
-## アーキテクチャ概要
-
-```mermaid
-flowchart TB
-    provider["MonitoringProviderInterface<br/>プロバイダ検出（Auto-Discovery, ネットワークオプション）"]
-    registry["MonitoringRegistry<br/>全プロバイダ収集"]
-    collector["MonitoringCollector<br/>ブリッジ経由でメトリクス取得・キャッシュ"]
-    metric["MetricProviderInterface<br/>ブリッジ契約"]
-    provider --> registry --> collector --> metric
-    metric --> cw["CloudWatchMetricProvider<br/>(wppack/cloudwatch-monitoring)"]
-    metric --> cf["CloudflareMetricProvider<br/>(wppack/cloudflare-monitoring)"]
-    metric --> mock["MockMetricProvider<br/>（組み込み、環境タイプが local のとき）"]
-```
-
-## コアインターフェース
-
-### MetricProviderInterface
-
-外部サービスからメトリクスを取得するブリッジ契約。
+`MonitoringServiceProvider` は、インストールされているブリッジを自動で登録します。`CloudWatchServiceProvider` は、[AWS リソースの自動検出](cloudwatch-monitoring.md#自動検出)を登録します。
 
 ```php
-interface MetricProviderInterface
+use WPPack\Component\DependencyInjection\ContainerBuilder;
+use WPPack\Component\Monitoring\Bridge\CloudWatch\DependencyInjection\CloudWatchServiceProvider;
+use WPPack\Component\Monitoring\DependencyInjection\MonitoringServiceProvider;
+use WPPack\Component\Monitoring\DependencyInjection\RegisterMetricBridgesPass;
+use WPPack\Component\Monitoring\DependencyInjection\RegisterMetricProvidersPass;
+
+$builder = new ContainerBuilder();
+$builder->addServiceProvider(new MonitoringServiceProvider(cacheTtl: 300));
+$builder->addServiceProvider(new CloudWatchServiceProvider());
+$builder->addCompilerPass(new RegisterMetricProvidersPass());
+$builder->addCompilerPass(new RegisterMetricBridgesPass());
+```
+
+REST API のエンドポイントを登録するには、Rest コンポーネントの `RegisterRestControllersPass` も追加します。
+
+## 監視対象を追加する
+
+監視対象と、その接続設定を**プロバイダ**と呼びます。`MonitoringProviderInterface` を実装したクラスで、プロバイダとメトリクスを定義します。次の例は、Amazon SQS のキューに残っているメッセージ数を監視します。
+
+```php
+use WPPack\Component\Monitoring\Bridge\CloudWatch\AwsProviderSettings;
+use WPPack\Component\Monitoring\MetricDefinition;
+use WPPack\Component\Monitoring\MonitoringProvider;
+use WPPack\Component\Monitoring\MonitoringProviderInterface;
+
+final class QueueMonitoringProvider implements MonitoringProviderInterface
 {
-    public function getName(): string;
-    public function isAvailable(): bool;
-    public function getLabel(): string;
-
-    /** 設定フォームの項目。id は 'settings.region' のように 'settings.' で始める。
-     *  'required' => false を指定しない項目は必須になる */
-    public function getFormFields(): array;
-
-    /** プロバイダを追加するときのテンプレート */
-    public function getTemplates(): array;
-
-    /** @return array<string, string> ディメンション名 => 表示名 */
-    public function getDimensionLabels(): array;
-
-    /** @return array<string, string> */
-    public function getDefaultSettings(): array;
-
-    /** @return array{buttonLabel: string, title: string, content: list<array<string, mixed>>}|null */
-    public function getSetupGuide(): ?array;
-
-    /** @param array<string, mixed> $settings */
-    public function validateSettings(array $settings): bool;
-
-    /** @return list<MetricResult> */
-    public function query(MonitoringProvider $provider, MetricTimeRange $range): array;
-
-    /** @return class-string<ProviderSettings> */
-    public function getSettingsClass(): string;
+    public function getProviders(): array
+    {
+        return [
+            new MonitoringProvider(
+                id: 'order-queue',
+                label: 'Order Queue',
+                bridge: 'cloudwatch',
+                settings: new AwsProviderSettings(region: 'ap-northeast-1'),
+                metrics: [
+                    new MetricDefinition(
+                        id: 'order-queue.depth',
+                        label: 'Queue Depth',
+                        namespace: 'AWS/SQS',
+                        metricName: 'ApproximateNumberOfMessagesVisible',
+                        dimensions: ['QueueName' => 'orders'],
+                        locked: true,
+                    ),
+                ],
+                locked: true,
+            ),
+        ];
+    }
 }
 ```
 
-### CollectableMetricProviderInterface
-
-自分でメトリクスを収集・蓄積するブリッジの契約。
+クラスをサービスとして登録し、`monitoring.provider` タグを付けます。
 
 ```php
-interface CollectableMetricProviderInterface extends MetricProviderInterface
-{
-    public function collect(MonitoringProvider $provider): void;
-    public function getCollectInterval(): int;
-}
+use WPPack\Component\Monitoring\DependencyInjection\RegisterMetricProvidersPass;
+
+$builder->register('app.queue_monitoring', QueueMonitoringProvider::class)
+    ->addTag(RegisterMetricProvidersPass::TAG);
 ```
 
-`MonitoringCollector::runCollectors()` が `collect()` を呼びます。このインターフェースを実装するブリッジは同梱されておらず、`runCollectors()` を定期実行する仕組みもないため、使う場合は WP-Cron などから自分で呼んでください。
+`locked` を `true` にすると、管理画面と REST API で変更できなくなります。
 
-### MonitoringProviderInterface
+## ローカル環境で確認する
 
-モニタリングプロバイダの設定を検出・提供するインターフェース。
-
-```php
-interface MonitoringProviderInterface
-{
-    /** @return list<MonitoringProvider> */
-    public function getProviders(): array;
-}
-```
-
-## データモデル
-
-| クラス | 説明 |
-|-------|------|
-| `MonitoringProvider` | プロバイダ定義（id, label, bridge, settings, metrics, locked, templateId） |
-| `ProviderSettings` | 接続設定の基底クラス。項目はブリッジごとのサブクラス（`AwsProviderSettings`, `CloudflareProviderSettings`）が持つ |
-| `MetricDefinition` | メトリクス仕様（id, label, description, namespace, metricName, unit, stat, dimensions, periodSeconds, locked） |
-| `MetricTimeRange` | クエリ時間範囲（start, end, periodSeconds） |
-| `MetricResult` | クエリ結果（sourceId, label, unit, group, datapoints, fetchedAt, error） |
-| `MetricPoint` | 単一データポイント（timestamp, value, stat） |
+`wp_get_environment_type()` が `local` の場合は、サンプルのプロバイダ（`MockCloudWatchMonitoringProvider`、`MockCloudflareMonitoringProvider`）と、サンプルデータを返す `MockMetricProvider` が登録されます。同じメトリクスと時刻には、常に同じ値を返します。ブリッジ名は `mock-aws` と `mock-cloudflare` です。

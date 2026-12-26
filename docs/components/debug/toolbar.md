@@ -1,284 +1,19 @@
-# Toolbar and panel renderers
+# Debug toolbar
 
 English | [日本語](../../ja/components/debug/toolbar.md)
 
-## Overview
-
-The toolbar of the Debug component generates HTML with the following pipeline:
+How to add your own panel to the toolbar, and how the panels are organized. See [Debug](README.md) for how to show the toolbar.
 
 ```mermaid
 flowchart LR
-    n1["DataCollector"]
-    n2["Profile"]
-    n1 --> n2
-    n3["PanelRenderer"]
-    n2 --> n3
-    n4["ToolbarRenderer"]
-    n3 --> n4
-    n5["HTML"]
-    n4 --> n5
+    collector["DataCollector<br/>collects the data"] --> profile["Profile<br/>holds the data"]
+    profile --> panel["PanelRenderer<br/>creates the HTML of a panel"]
+    panel --> toolbar["ToolbarRenderer<br/>outputs the whole toolbar"]
 ```
-
-1. **DataCollector** collects data while the request is handled
-2. **Profile** holds the data of the collectors
-3. **PanelRenderer** turns the data of each collector into an indicator and panel HTML
-4. **ToolbarRenderer** combines all panels and draws the indicator bar and the sidebar
-
-## ToolbarRenderer
-
-`ToolbarRenderer` manages the layout of the whole toolbar.
-
-### Indicator bar
-
-The bar is fixed to the bottom of the page and shows the indicators in this order:
-
-```
-plugin → theme → performance → request → router → rest → ajax → http_client →
-wp_error → stopwatch → memory → database → cache → event → security → logger → container →
-asset → widget → shortcode → admin → mail → scheduler → translation → feed → dump
-```
-
-- WordPress icon on the far left (link to the WordPress panel)
-- Environment indicator on the far right (shows the PHP version and server)
-- Custom collectors that are not listed above are added at the end automatically
-
-### Sidebar
-
-The sidebar opens when an indicator is clicked, and arranges the panels in these groups:
-
-| Group | Panels |
-|---------|--------|
-| WordPress | `wordpress`, `plugin`, `theme` |
-| Performance | `performance` |
-| Request & Routing | `request`, `router`, `rest`, `ajax`, `http_client`, `wp_error` |
-| Performance Metrics | `stopwatch`, `memory`, `database`, `cache` |
-| Events & Security | `event`, `security`, `logger`, `container` |
-| Content | `asset`, `widget`, `shortcode`, `admin` |
-| Communication | `mail`, `scheduler`, `translation`, `feed` |
-| Environment | `environment` |
-| Debug | `dump` |
-
-Dividers separate the groups. The panels of custom collectors are added at the end, outside the groups.
-
-### Default panel
-
-The panel that is selected first is `wordpress` if it is available, otherwise `performance`.
-
-### GenericPanelRenderer
-
-Collectors without a dedicated panel renderer use `GenericPanelRenderer` as a fallback. It shows the collected data as a generic key / value table.
-
-## RendererInterface
-
-The interface that every panel renderer implements:
-
-```php
-interface RendererInterface
-{
-    public function getName(): string;
-    public function isEnabled(): bool;
-    public function renderPanel(): string;
-    public function renderIndicator(): string;
-}
-```
-
-| Method | Description |
-|---------|------|
-| `getName()` | Name of the panel (use the same value as `getName()` of the matching collector) |
-| `isEnabled()` | Whether the panel is shown (the default in `AbstractPanelRenderer` is `true`) |
-| `renderPanel()` | Returns the panel HTML shown in the sidebar |
-| `renderIndicator()` | Returns the button HTML shown in the indicator bar |
-
-## AbstractPanelRenderer
-
-Abstract base class for panel renderers. It implements the methods of `RendererInterface` other than `getName()` and `renderPanel()`. The base class itself does not implement `RendererInterface`, so a class that you pass to `ToolbarRenderer` is declared with `extends AbstractPanelRenderer implements RendererInterface`.
-
-### Rendering the indicator
-
-The default implementation of `renderIndicator()` creates the indicator button from `getLabel()`, `getIndicatorValue()` and `getIndicatorColor()` of the matching collector. It returns an empty string if there is no collector.
-
-`ToolbarRenderer` calls `renderIndicator()` of a panel renderer only for the names in the order of the indicator bar above, and for `wordpress` and `environment`. The indicators of other custom collectors are drawn in the standard form from the label, value and color of the collector.
-
-#### Indicator colors
-
-`AbstractPanelRenderer::getIndicatorColors()` returns the color definitions.
-
-| Color key | Use |
-|-------|------|
-| `green` | Normal |
-| `yellow` | Warning |
-| `red` | Error / abnormal |
-| `default` | Neutral (no color) |
-
-Each color is a pair of `bg` (background) and `fg` (text) that refers to CSS custom properties such as `var(--wpd-green)`.
-
-### Formatter methods
-
-`getFormatters()` returns a `TemplateFormatters`. All methods except `value()` return plain text, so escape the result when you embed it in HTML.
-
-| Method | Description |
-|---------|------|
-| `ms(float $ms)` | Formats milliseconds as a string (for example `"123.4 ms"`, `"1.23 s"`) |
-| `bytes(int $bytes)` | Formats bytes as a string (for example `"12.5 MB"`) |
-| `msCard(float $ms)` | Returns a `[value, unit]` array (for performance cards) |
-| `bytesCard(int $bytes)` | Returns a `[value, unit]` array (for performance cards) |
-| `relativeTime(float $absoluteTimestamp, float $requestTimeFloat)` | Time relative to the start of the request (for example `"+123 ms"`). Pass `$this->requestTimeFloat` |
-| `percentage(float $value)` | Percentage (for example `"82.3%"`) |
-| `methodColor(string $method)` | Badge color key for an HTTP method |
-| `statusColor(int $statusCode)` | CSS class of the text color for an HTTP status |
-| `paramType(mixed $value)` | Short form of the type of a value (for example `"string(7)"`) |
-| `paramValue(mixed $value, int $maxLength = 80)` | Short form of a value. Long values are truncated |
-| `value(mixed $value)` | Formats any value as HTML (already escaped) |
-
-### Partial templates
-
-`getPhpRenderer()` returns a `PhpRenderer` (Templating component) that reads from `templates/` of the Debug component. Its `render()` method can draw these partial templates:
-
-| Template | Variables | Description |
-|------------|------|------|
-| `toolbar/partials/badge` | `label`, `color` | Color badge (`green` / `yellow` / `red` / `primary` / `purple` / `gray` / `rust`) |
-| `toolbar/partials/table-row` | `key`, `value`, `valueClass` (optional) | Row of a key / value table. `value` is output as HTML without escaping |
-| `toolbar/partials/key-value-section` | `title`, `items`, `fmt` | Key / value section with a title |
-| `toolbar/partials/perf-card` | `label`, `value`, `unit`, `sub` | Performance card (large number). `value` and `sub` are output as HTML without escaping |
-| `toolbar/partials/progress-bar` | `percentage`, `barColor`, `textClass`, `label` | Inline progress bar |
-| `toolbar/partials/timeline-row` | `entry`, `color`, `totalTime`, `fmt`, `unmeasuredMs`, `unmeasuredPct` | Timeline bar row |
-| `toolbar/partials/asset-tables` | `styleHandles`, `scriptHandles`, `allStyles`, `allScripts`, `fmt` | Tables of scripts / styles |
-
-Pass the return value of `getFormatters()` as `fmt`.
-
-### Data access
-
-```php
-// Get the collector data of this panel (getName() is the default)
-$data = $this->getCollectorData();
-
-// Get the data of another collector
-$data = $this->getCollectorData('collector_name');
-```
-
-This gets the collector data safely from the `Profile` that DI injected into the constructor. It returns an empty array if the collector does not exist.
-
-## `#[AsPanelRenderer]` attribute
-
-```php
-#[\Attribute(\Attribute::TARGET_CLASS)]
-final class AsPanelRenderer
-{
-    public function __construct(
-        public readonly string $name,
-        public readonly int $priority = 0,
-    ) {}
-}
-```
-
-- `name` — name of the panel (use the same value as `getName()`)
-- `priority` — registration order (higher values are registered first). `RegisterPanelRenderersPass` sorts in descending order and injects the renderers into `ToolbarRenderer`
-
-## Built-in panel renderers
-
-| Panel renderer | Name | Collector | Description |
-|----------------|------|--------------|------|
-| `RequestPanelRenderer` | request | RequestDataCollector | Request / response details |
-| `DatabasePanelRenderer` | database | DatabaseDataCollector | Query list, totals per caller, duplicate / slow analysis |
-| `StopwatchPanelRenderer` | stopwatch | StopwatchDataCollector | Total time, event list |
-| `MemoryPanelRenderer` | memory | MemoryDataCollector | Memory snapshots |
-| `CachePanelRenderer` | cache | CacheDataCollector | Hit rate, transients |
-| `RouterPanelRenderer` | router | RouterDataCollector | Routing, template |
-| `HttpClientPanelRenderer` | http_client | HttpClientDataCollector | Outgoing HTTP requests |
-| `EventPanelRenderer` | event | EventDataCollector | Hook firings, listeners |
-| `SecurityPanelRenderer` | security | SecurityDataCollector | User, roles, capabilities |
-| `LoggerPanelRenderer` | logger | LoggerDataCollector | Log messages |
-| `WpErrorPanelRenderer` | wp_error | WpErrorDataCollector | Contents and origin of `WP_Error` objects |
-| `MailPanelRenderer` | mail | MailDataCollector | Sent emails |
-| `TranslationPanelRenderer` | translation | TranslationDataCollector | Translations, missing translations |
-| `DumpPanelRenderer` | dump | DumpDataCollector | Variable dumps |
-| `WordPressPanelRenderer` | wordpress | WordPressDataCollector | Combines WP + Plugin + Theme |
-| `PluginPanelRenderer` | plugin | PluginDataCollector | Plugin list |
-| `ThemePanelRenderer` | theme | ThemeDataCollector | Theme information |
-| `AdminPanelRenderer` | admin | AdminDataCollector | Admin screen |
-| `RestPanelRenderer` | rest | RestDataCollector | REST API endpoints |
-| `AjaxPanelRenderer` | ajax | AjaxDataCollector | AJAX requests |
-| `AssetPanelRenderer` | asset | AssetDataCollector | Scripts / styles |
-| `WidgetPanelRenderer` | widget | WidgetDataCollector | Widgets |
-| `ShortcodePanelRenderer` | shortcode | ShortcodeDataCollector | Shortcodes |
-| `ContainerPanelRenderer` | container | ContainerDataCollector | DI container |
-| `SchedulerPanelRenderer` | scheduler | SchedulerDataCollector | Scheduled tasks |
-| `FeedPanelRenderer` | feed | FeedDataCollector | Feeds |
-| `EnvironmentPanelRenderer` | environment | EnvironmentDataCollector | Environment information (far right of the toolbar) |
-| `DebugBarPanelRenderer` | debug_bar_panel | DebugBarPanelAdapter | Debug Bar panel extensions (shown only when there are panels) |
-| `PerformancePanelRenderer` | performance | *(several)* | Combines time, memory, queries, cache, HTTP, hooks and more |
-| `GenericPanelRenderer` | generic | *(any)* | Fallback for collectors without a dedicated renderer |
-
-## Special panels
-
-### PerformancePanelRenderer
-
-A summary panel without a collector of its own. It combines the data of collectors such as Stopwatch, Memory, Database, Cache, HTTP Client, Event and Mail, and shows overview cards, a breakdown of the time and a timeline.
-
-The indicator shows the total time. It is red if the total time is 1000ms or more, memory usage is 90% or more, or there is a slow query. It is yellow at 200ms or more, and default otherwise.
-
-### EnvironmentPanelRenderer
-
-A special indicator on the far right of the toolbar that shows the PHP version and the runtime (Lambda / ECS / K8s) or web server name. The tooltip also shows the WordPress version, the environment type (`local` / `development` / `staging`) and the memory limit.
-
-### WordPressPanelRenderer
-
-Combines the data of `WordPressDataCollector`, `PluginDataCollector` and `ThemeDataCollector` to show the whole WordPress environment in one panel.
 
 ## Creating a custom panel renderer
 
-### Step 1: Create a DataCollector
-
-```php
-namespace App\Debug;
-
-use WPPack\Component\Debug\Attribute\AsDataCollector;
-use WPPack\Component\Debug\DataCollector\AbstractDataCollector;
-
-#[AsDataCollector(name: 'api_calls', priority: 40)]
-final class ApiCallsDataCollector extends AbstractDataCollector
-{
-    /** @var list<array{url: string, time: float, status: int}> */
-    private array $calls = [];
-
-    public function getName(): string
-    {
-        return 'api_calls';
-    }
-
-    public function trackCall(string $url, float $time, int $status): void
-    {
-        $this->calls[] = compact('url', 'time', 'status');
-    }
-
-    public function collect(): void
-    {
-        $this->data = [
-            'calls' => $this->calls,
-            'total_count' => count($this->calls),
-            'total_time' => array_sum(array_column($this->calls, 'time')),
-        ];
-    }
-
-    public function getIndicatorValue(): string
-    {
-        return (string) ($this->data['total_count'] ?? 0);
-    }
-
-    public function getIndicatorColor(): string
-    {
-        $count = $this->data['total_count'] ?? 0;
-
-        return match (true) {
-            $count < 5 => 'green',
-            $count < 15 => 'yellow',
-            default => 'red',
-        };
-    }
-}
-```
-
-### Step 2: Create a PanelRenderer
+A panel renderer turns the data of a [data collector](collectors.md) into HTML. The following example shows the data of the `ApiCallsDataCollector` from [Creating a custom collector](collectors.md#creating-a-custom-collector).
 
 ```php
 namespace App\Debug;
@@ -336,7 +71,7 @@ final class ApiCallsPanelRenderer extends AbstractPanelRenderer implements Rende
 
 `ToolbarRenderer` wraps the return value of `renderPanel()` in a `.wpd-panel-content` element. This class is used to switch between panels, so do not use it inside a panel.
 
-### Step 3: Register with DI
+Register the collector and the renderer in the DI container. The renderer receives `Profile`, so it needs `autowire()`.
 
 ```php
 use App\Debug\ApiCallsDataCollector;
@@ -358,18 +93,178 @@ $builder->addCompilerPass(new RegisterDataCollectorsPass());
 $builder->addCompilerPass(new RegisterPanelRenderersPass());
 ```
 
-## DI integration
+### AsPanelRenderer
 
-### RegisterPanelRenderersPass
+| Argument | Type | Default | Description |
+|---|---|---|---|
+| `name` | `string` | (required) | Panel name. Use the same value as `getName()` |
+| `priority` | `int` | `0` | Registration order. Renderers with higher values are registered first |
 
-A compiler pass that finds services that have the `#[AsPanelRenderer]` attribute or the `debug.panel_renderer` tag, and injects them into `ToolbarRenderer` in priority order.
+### RendererInterface
+
+The interface that every panel renderer implements. `AbstractPanelRenderer` implements everything except `getName()` and `renderPanel()`. `AbstractPanelRenderer` itself does not implement `RendererInterface`, so declare your class with `extends AbstractPanelRenderer implements RendererInterface`.
+
+| Method | Description |
+|---|---|
+| `getName(): string` | Returns the panel name. Use the same value as `getName()` of the matching collector |
+| `isEnabled(): bool` | Returns whether the panel is shown (the default in `AbstractPanelRenderer` is `true`) |
+| `renderPanel(): string` | Returns the HTML of the panel shown in the sidebar |
+| `renderIndicator(): string` | Returns the HTML of the button in the indicator bar. `AbstractPanelRenderer` creates it from the label, value and color of the collector. It returns an empty string if there is no collector |
+
+`ToolbarRenderer` calls `renderIndicator()` only for the built-in names listed in [Indicator bar](#indicator-bar). For panels with your own names, it shows the standard form with the label, value and color of the collector.
+
+## Methods for panels
+
+`AbstractPanelRenderer` has methods that help to create the HTML of a panel.
+
+### Data of a collector
 
 ```php
-use WPPack\Component\Debug\DependencyInjection\DebugServiceProvider;
-use WPPack\Component\Debug\DependencyInjection\RegisterDataCollectorsPass;
-use WPPack\Component\Debug\DependencyInjection\RegisterPanelRenderersPass;
+// Get the collector data of this panel (getName() is the default)
+$data = $this->getCollectorData();
 
-$builder->addServiceProvider(new DebugServiceProvider());
-$builder->addCompilerPass(new RegisterDataCollectorsPass());
-$builder->addCompilerPass(new RegisterPanelRenderersPass());
+// Get the data of another collector
+$data = $this->getCollectorData('collector_name');
 ```
+
+It returns an empty array if the collector does not exist.
+
+### Formatting values
+
+`getFormatters()` returns a `TemplateFormatters`. All methods except `value()` return plain text, so escape the result when you output it as HTML.
+
+| Method | Description |
+|---------|------|
+| `ms(float $ms)` | Formats milliseconds as a string (for example `"123.4 ms"`, `"1.23 s"`) |
+| `bytes(int $bytes)` | Formats bytes as a string (for example `"12.5 MB"`) |
+| `msCard(float $ms)` | Returns a `[value, unit]` array (used with `perf-card`) |
+| `bytesCard(int $bytes)` | Returns a `[value, unit]` array (used with `perf-card`) |
+| `relativeTime(float $absoluteTimestamp, float $requestTimeFloat)` | Time relative to the start of the request (for example `"+123 ms"`). Pass `$this->requestTimeFloat` |
+| `percentage(float $value)` | Percentage (for example `"82.3%"`) |
+| `methodColor(string $method)` | Badge color key for an HTTP method |
+| `statusColor(int $statusCode)` | CSS class of the text color for an HTTP status |
+| `paramType(mixed $value)` | Short form of the type of a value (for example `"string(7)"`) |
+| `paramValue(mixed $value, int $maxLength = 80)` | Short form of a value. Long values are truncated |
+| `value(mixed $value)` | Formats any value as HTML (already escaped) |
+
+### Partial templates
+
+`render()` of the `PhpRenderer` returned by `getPhpRenderer()` outputs the following templates. Pass the return value of `getFormatters()` as `fmt`.
+
+| Template | Variables | Description |
+|------------|------|------|
+| `toolbar/partials/badge` | `label`, `color` | Color badge (`green` / `yellow` / `red` / `primary` / `purple` / `gray` / `rust`) |
+| `toolbar/partials/table-row` | `key`, `value`, `valueClass` (optional) | Row of a key / value table. `value` is output as HTML without escaping |
+| `toolbar/partials/key-value-section` | `title`, `items`, `fmt` | Key / value section with a title |
+| `toolbar/partials/perf-card` | `label`, `value`, `unit`, `sub` | Performance card (large number). `value` and `sub` are output as HTML without escaping |
+| `toolbar/partials/progress-bar` | `percentage`, `barColor`, `textClass`, `label` | Inline progress bar |
+| `toolbar/partials/timeline-row` | `entry`, `color`, `totalTime`, `fmt`, `unmeasuredMs`, `unmeasuredPct` | Timeline bar row |
+| `toolbar/partials/asset-tables` | `styleHandles`, `scriptHandles`, `allStyles`, `allScripts`, `fmt` | Tables of scripts / styles |
+
+### Colors
+
+`AbstractPanelRenderer::getIndicatorColors()` returns `bg` (background) and `fg` (text) for each color. The values are CSS custom properties such as `var(--wpd-green)`.
+
+| Color | Use |
+|-------|------|
+| `green` | Normal |
+| `yellow` | Warning |
+| `red` | Error / abnormal |
+| `default` | Neutral (no color) |
+
+## Showing Debug Bar extensions
+
+Panels of extensions made for the Debug Bar plugin can be shown in the toolbar. `DebugBarPanelAdapter` gets the panels from the `debug_bar_panels` filter and combines the output of `title()` and `render()` in one panel. The output of `render()` passes through `wp_kses_post()`.
+
+```php
+add_filter('debug_bar_panels', function (array $panels): array {
+    $panels[] = new My_Debug_Bar_Panel('My Panel'); // A class that extends Debug_Bar_Panel
+
+    return $panels;
+});
+```
+
+The Debug Bar plugin is not needed. Compatible `Debug_Bar` and `Debug_Bar_Panel` classes are bundled and are defined if there are no classes with those names. Nothing is shown if there are no panels.
+
+## Layout
+
+### Indicator bar
+
+The bar is fixed to the bottom of the page and shows the indicators in the following order. `wordpress` is on the far left and `environment` on the far right. Your own collectors are added at the end.
+
+```
+plugin → theme → performance → request → router → rest → ajax → http_client →
+wp_error → stopwatch → memory → database → cache → event → security → logger → container →
+asset → widget → shortcode → admin → mail → scheduler → translation → feed → dump
+```
+
+### Sidebar
+
+It opens when an indicator is selected. The panels are divided into the following groups. The panels of your own collectors are added after the groups.
+
+| Group | Panels |
+|---------|--------|
+| WordPress | `wordpress`, `plugin`, `theme` |
+| Performance | `performance` |
+| Request & Routing | `request`, `router`, `rest`, `ajax`, `http_client`, `wp_error` |
+| Performance Metrics | `stopwatch`, `memory`, `database`, `cache` |
+| Events & Security | `event`, `security`, `logger`, `container` |
+| Content | `asset`, `widget`, `shortcode`, `admin` |
+| Communication | `mail`, `scheduler`, `translation`, `feed` |
+| Environment | `environment` |
+| Debug | `dump` |
+
+The panel shown first is `wordpress`, or `performance` if it is not available.
+
+### Styles
+
+The CSS is limited to `#wppack-debug`, and the `z-index` is 99999. The colors are CSS custom properties defined in `CssTheme::cssVariables()`.
+
+## Built-in panel renderers
+
+| Panel renderer | Name | Collector | Description |
+|----------------|------|--------------|------|
+| `RequestPanelRenderer` | request | RequestDataCollector | Request / response details |
+| `DatabasePanelRenderer` | database | DatabaseDataCollector | Query list, totals per caller, duplicate / slow analysis |
+| `StopwatchPanelRenderer` | stopwatch | StopwatchDataCollector | Total time, event list |
+| `MemoryPanelRenderer` | memory | MemoryDataCollector | Memory snapshots |
+| `CachePanelRenderer` | cache | CacheDataCollector | Hit rate, transients |
+| `RouterPanelRenderer` | router | RouterDataCollector | Routing, template |
+| `HttpClientPanelRenderer` | http_client | HttpClientDataCollector | Outgoing HTTP requests |
+| `EventPanelRenderer` | event | EventDataCollector | Hook firings, listeners |
+| `SecurityPanelRenderer` | security | SecurityDataCollector | User, roles, capabilities |
+| `LoggerPanelRenderer` | logger | LoggerDataCollector | Log messages |
+| `WpErrorPanelRenderer` | wp_error | WpErrorDataCollector | Contents and origin of `WP_Error` objects |
+| `MailPanelRenderer` | mail | MailDataCollector | Sent emails |
+| `TranslationPanelRenderer` | translation | TranslationDataCollector | Translations, missing translations |
+| `DumpPanelRenderer` | dump | DumpDataCollector | Variable dumps |
+| `WordPressPanelRenderer` | wordpress | WordPressDataCollector | Combines WP + Plugin + Theme |
+| `PluginPanelRenderer` | plugin | PluginDataCollector | Plugin list |
+| `ThemePanelRenderer` | theme | ThemeDataCollector | Theme information |
+| `AdminPanelRenderer` | admin | AdminDataCollector | Admin screen |
+| `RestPanelRenderer` | rest | RestDataCollector | REST API endpoints |
+| `AjaxPanelRenderer` | ajax | AjaxDataCollector | AJAX requests |
+| `AssetPanelRenderer` | asset | AssetDataCollector | Scripts / styles |
+| `WidgetPanelRenderer` | widget | WidgetDataCollector | Widgets |
+| `ShortcodePanelRenderer` | shortcode | ShortcodeDataCollector | Shortcodes |
+| `ContainerPanelRenderer` | container | ContainerDataCollector | DI container |
+| `SchedulerPanelRenderer` | scheduler | SchedulerDataCollector | Scheduled tasks |
+| `FeedPanelRenderer` | feed | FeedDataCollector | Feeds |
+| `EnvironmentPanelRenderer` | environment | EnvironmentDataCollector | Environment information (far right of the toolbar) |
+| `DebugBarPanelRenderer` | debug_bar_panel | DebugBarPanelAdapter | Debug Bar panel extensions (shown only when there are panels) |
+| `PerformancePanelRenderer` | performance | *(several)* | Combines time, memory, queries, cache, HTTP, hooks and more |
+| `GenericPanelRenderer` | generic | *(any)* | Fallback for collectors without a dedicated renderer |
+
+### Panels that use several collectors
+
+- **`PerformancePanelRenderer`**: shows an overview, a breakdown of the time and a timeline from the data of Stopwatch, Memory, Database, Cache, HTTP Client, Event, Mail and others. The indicator shows the total time.
+- **`EnvironmentPanelRenderer`**: the indicator shows the PHP version and the name of the runtime (Lambda, ECS, K8s) or web server. The tooltip also shows the WordPress version, the environment type and the memory limit.
+- **`WordPressPanelRenderer`**: shows the data of WordPress, the plugins and the theme in one panel.
+
+The indicator color of `PerformancePanelRenderer` depends on the following conditions.
+
+| Color | Condition |
+|---|---|
+| `red` | The total time is 1000 milliseconds or more, memory usage is 90% or more, or there is a slow query |
+| `yellow` | The total time is 200 milliseconds or more |
+| `default` | Otherwise |

@@ -2,7 +2,7 @@
 
 English | [日本語](../../ja/components/stopwatch/README.md)
 
-A stopwatch component that measures the execution time of code. It starts and stops named timers and collects the timing data.
+A component that measures the execution time and memory usage of code. You start and stop named timers and get the results as events.
 
 ## Installation
 
@@ -10,7 +10,9 @@ A stopwatch component that measures the execution time of code. It starts and st
 composer require wppack/stopwatch
 ```
 
-## Basic usage
+PHP 8.2 or later is required.
+
+## Measuring code
 
 ```php
 use WPPack\Component\Stopwatch\Stopwatch;
@@ -30,9 +32,9 @@ echo $event->memory;   // bytes (memory_get_usage when stopped)
 echo $event->category; // 'app'
 ```
 
-## Running several timers at once
+## Measuring several operations
 
-Several timers can run at the same time:
+Several timers can run at the same time.
 
 ```php
 $stopwatch->start('db_query', 'database');
@@ -45,50 +47,34 @@ $stopwatch->stop('template');
 $events = $stopwatch->getEvents();
 ```
 
-## Integration with the Debug component
+## Showing the results in the debug toolbar
 
-The `StopwatchDataCollector` of `wppack/debug` collects the completed events of the injected `Stopwatch`, and shows them in the Stopwatch panel and the Performance panel of the debug toolbar. With a DI container, inject the `Stopwatch` service of the container and measure with it. Events of a `Stopwatch` that you created with `new` are not shown.
+The `StopwatchDataCollector` of `wppack/debug` collects the completed events of the injected `Stopwatch`, and shows them in the Stopwatch panel and the Performance panel of the debug toolbar. With a DI container, inject the `Stopwatch` service of the container and measure with it. Events of another `Stopwatch` that you created with `new` are not shown.
 
-`Profiler` measures the execution time of a closure.
+The `Profiler` of the same package measures the execution time of a closure. See [Debug](../debug/README.md#measuring-a-closure) for how to use it.
 
-```php
-use WPPack\Component\Stopwatch\Stopwatch;
-use WPPack\Component\Debug\Profiler\Profiler;
-
-$stopwatch = new Stopwatch();
-$profiler = new Profiler($stopwatch);
-
-// profile() measures the execution time of the callback
-$result = $profiler->profile('my_operation', function () {
-    // work
-    return 'done';
-}, 'app');
-```
-
-## API reference
+## Reference
 
 ### Stopwatch
 
 | Method | Description |
-|---------|------|
-| `start(string $name, string $category = 'default'): void` | Starts a named timer. A running timer with the same name starts over |
+|---|---|
+| `start(string $name, string $category = 'default'): void` | Starts a timer. A running timer with the same name starts over |
 | `stop(string $name): StopwatchEvent` | Stops a timer and returns the event. Throws `\LogicException` if it was not started |
-| `isStarted(string $name): bool` | Checks whether a timer is running |
-| `getEvent(string $name): StopwatchEvent` | Gets a completed event. Throws `\LogicException` if there is none |
-| `getEvents(): array<string, StopwatchEvent>` | Gets all completed events, keyed by timer name. If the same name is measured again, only the last result remains |
-| `reset(): void` | Clears all timers and events |
+| `isStarted(string $name): bool` | Returns whether a timer is running |
+| `getEvent(string $name): StopwatchEvent` | Returns a completed event. Throws `\LogicException` if there is none |
+| `getEvents(): array<string, StopwatchEvent>` | Returns all completed events, keyed by timer name. If a name is measured more than once, only the last result is included |
+| `reset(): void` | Removes all timers and events |
 
-### StopwatchEvent (readonly)
+### StopwatchEvent
+
+All properties are `readonly`.
 
 | Property | Type | Description |
-|-----------|------|------|
+|---|---|---|
 | `name` | `string` | Timer name |
-| `category` | `string` | Category label |
+| `category` | `string` | Category |
 | `duration` | `float` | Execution time (milliseconds) |
 | `memory` | `int` | Memory usage when stopped (bytes) |
-| `startTime` | `float` | Start time (milliseconds, based on hrtime) |
-| `endTime` | `float` | End time (milliseconds, based on hrtime) |
-
-## Requirements
-
-- PHP 8.2+
+| `startTime` | `float` | Start time (milliseconds, from `hrtime()`) |
+| `endTime` | `float` | End time (milliseconds, from `hrtime()`) |

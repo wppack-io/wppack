@@ -1,36 +1,52 @@
-# Cloudflare Monitoring bridge
+# Monitoring: Cloudflare bridge
 
 English | [日本語](../../ja/components/monitoring/cloudflare-monitoring.md)
 
-An implementation of `MetricProviderInterface` that fetches metrics with the Cloudflare GraphQL Analytics API.
+Fetches the traffic of a zone and the metrics of WAF events from the Cloudflare GraphQL Analytics API. The bridge name is `cloudflare`. See [Monitoring](README.md) for how to add targets.
 
-## Package information
-
-| Item | Value |
-|------|-----|
-| Package | `wppack/cloudflare-monitoring` |
-| Bridge name | `cloudflare` |
-| Dependencies | `wppack/monitoring` |
+## Installation
 
 ```bash
 composer require wppack/cloudflare-monitoring
 ```
 
-No external Cloudflare SDK is needed. The API is called with `wp_remote_post()` of WordPress.
+The API is called with `wp_remote_post()`, so no Cloudflare SDK is needed.
 
-## Overview
+## Creating an API token
 
-`CloudflareMetricProvider` calls the GraphQL Analytics API of Cloudflare to get the metrics of zone analytics and WAF events. It builds the GraphQL query dynamically from the configured metrics and requests only the fields it needs.
+The Cloudflare API token needs the following permissions. One token can be used by several providers.
 
-## Supported metrics
+| Target | Permission |
+|---|---|
+| Account | Account Analytics — Read |
+| Zone | Analytics — Read |
 
-### Zone Analytics (CDN metrics)
+## Provider settings
+
+The fields of `CloudflareProviderSettings`.
+
+| Field | Required | Description |
+|---|---|---|
+| `apiToken` | Yes | API token. Nothing is fetched if it is empty |
+| `hostname` | No | Hostname to fetch. Separate several with commas. Wildcards are not supported. All hostnames if empty |
+
+## Metrics
+
+Set the following values in `MetricDefinition`.
+
+| Field | Description |
+|---|---|
+| `metricName` | A metric name from the following tables. Any other name is requested as a field name of `sum` in Zone Analytics |
+| `dimensions['ZoneId']` | Cloudflare Zone ID. The first value found in the provider is used, so one provider can fetch one zone |
+| `stat` | Statistic attached to the result. It does not affect the query |
+
+### Zone Analytics
 
 | Metric | Description |
 |-----------|------|
 | `requests` | Total HTTP requests |
 | `cachedRequests` | Requests served from cache |
-| `cacheRate` | Cache rate (cachedRequests / requests × 100, computed automatically) |
+| `cacheRate` | Cache rate (`cachedRequests` / `requests` × 100) |
 | `bandwidth` | Total data transfer |
 | `cachedBandwidth` | Data transfer served from cache |
 | `threats` | Blocked threats |
@@ -47,11 +63,18 @@ No external Cloudflare SDK is needed. The API is called with `wp_remote_post()` 
 | `wafChallenged` | Requests that were given a JS challenge |
 | `wafManagedChallenge` | Requests that were given a managed challenge |
 
-A `metricName` that is not in the tables is requested as it is, as a field name of `sum` in Zone Analytics.
+## Templates
 
-## Adaptive time resolution
+They can be chosen when you add a provider on the settings screen of MonitoringPlugin.
 
-The dataset and granularity depend on the time range.
+| ID | Label | Dimension | Metrics |
+|----|--------|---------------|-----------|
+| `cloudflare-zone` | Cloudflare Zone | `ZoneId` | The 12 Zone Analytics metrics above |
+| `cloudflare-waf` | Cloudflare WAF | `ZoneId` | The 4 WAF event metrics above |
+
+## Interval of the data points
+
+The dataset and the interval depend on the time range.
 
 | Time range | Zone Analytics | WAF events |
 |---------|----------------|-------------|
@@ -60,45 +83,14 @@ The dataset and granularity depend on the time range.
 | ≤24 hours | 1 hour (`httpRequests1hGroups`) | 15 minutes |
 | >24 hours | 1 hour (`httpRequests1hGroups`) | 1 hour |
 
-WAF events always come from `firewallEventsAdaptiveGroups`.
-
-Long ranges (>3 days) are split into chunks of 3 days to prevent API timeouts.
-
-## API token setup
-
-The Cloudflare API token needs the following permissions:
-
-- **Account** — Account Analytics — Read
-- **Zone** — Analytics — Read
-
-One token can be shared by several providers (zone analytics, WAF and so on).
-
-## Provider settings
-
-| Field | Type | Description |
-|-----------|-----|------|
-| `apiToken` | string (sensitive) | Cloudflare API token. Nothing is fetched if it is empty |
-| `hostname` | string | Limits the data to this hostname. Separate several with commas; wildcards are not supported. All hostnames if empty |
-
-## Metric definition
-
-| Field | Description |
-|-----------|------|
-| `metricName` | Metric name (an ID from the supported metrics above) |
-| `dimensions['ZoneId']` | Cloudflare Zone ID |
-| `stat` | Statistic. It is only attached to the result and does not change the query |
-
-The first `ZoneId` found in the metrics of the provider is used. One provider can fetch the data of one zone.
-
-## Templates
-
-The templates returned by `getTemplates()`. They are used to add a provider on the settings screen of MonitoringPlugin.
-
-| ID | Label | Dimension | Metrics |
-|----|--------|---------------|-----------|
-| `cloudflare-zone` | Cloudflare Zone | `ZoneId` | The 12 Zone Analytics metrics above |
-| `cloudflare-waf` | Cloudflare WAF | `ZoneId` | The 4 WAF event metrics above |
+WAF events always come from `firewallEventsAdaptiveGroups`. Time ranges of more than 3 days are fetched in chunks of 3 days to prevent API timeouts.
 
 ## Errors
 
-`query()` throws `\RuntimeException` if the API call fails. `MonitoringCollector` catches it and puts the message into `MetricResult::$error` of each metric.
+If the API call fails, `query()` throws a `\RuntimeException`. `MonitoringCollector` sets the following message in `MetricResult::$error` of each metric.
+
+| Cause | Message |
+|---|---|
+| The Cloudflare API returned an error | The message of the exception, which starts with `Cloudflare API error` |
+| The server cannot be reached | `Connection failed. Check network.` |
+| Anything else | `Metric query failed. Check provider configuration.` |
