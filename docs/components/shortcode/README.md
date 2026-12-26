@@ -1,12 +1,17 @@
-# Shortcode component
+# Shortcode
 
 English | [日本語](../../ja/components/shortcode/README.md)
 
-**Package:** `wppack/shortcode`
-**Namespace:** `WPPack\Component\Shortcode\`
-**Category:** HTTP
+Creates WordPress shortcodes as classes. `#[AsShortcode]` sets the name, and `configureAttributes()` defines the default values, types and allowed values of the attributes.
 
-The Shortcode component provides a modern, object-oriented way to develop WordPress shortcodes, with attribute-based configuration and dependency injection support.
+## Where to start
+
+| Goal | Page |
+|---|---|
+| Create a shortcode | [Create the first shortcode](#create-the-first-shortcode) on this page |
+| Convert the types of attributes, validate values | [Defining attributes](#defining-attributes) on this page |
+| Inject other classes, register from a DI container | [Using a DI container](#using-a-di-container) on this page |
+| Register shortcode-related hooks with attributes | [Shortcode in Hook](../hook/shortcode.md) |
 
 ## Installation
 
@@ -14,85 +19,11 @@ The Shortcode component provides a modern, object-oriented way to develop WordPr
 composer require wppack/shortcode
 ```
 
-## Features
+## Create the first shortcode
 
-- **Object-oriented shortcode development** - clear structure through class-based definitions
-- **Attribute-based configuration** - metadata defined with `#[AsShortcode]`
-- **Dependency injection support** - inject services and repositories
-- **Named Hook Attributes** - type-safe binding of shortcode-related hooks (provided by the Hook component)
+### 1. Define the class
 
-## Basic concept
-
-### Before (plain WordPress)
-
-```php
-add_shortcode('gallery', 'my_gallery_shortcode');
-
-function my_gallery_shortcode($atts, $content = null) {
-    $atts = shortcode_atts([
-        'ids' => '',
-        'columns' => 3,
-        'size' => 'thumbnail',
-    ], $atts);
-
-    $ids = explode(',', $atts['ids']);
-    $columns = intval($atts['columns']);
-
-    $output = '<div class="gallery columns-' . $columns . '">';
-
-    foreach ($ids as $id) {
-        $image = wp_get_attachment_image($id, $atts['size']);
-        $output .= '<div class="gallery-item">' . $image . '</div>';
-    }
-
-    $output .= '</div>';
-    return $output;
-}
-```
-
-### After (WPPack)
-
-```php
-use WPPack\Component\OptionsResolver\OptionsResolver;
-use WPPack\Component\Shortcode\AbstractShortcode;
-use WPPack\Component\Shortcode\Attribute\AsShortcode;
-
-#[AsShortcode(name: 'gallery', description: 'Display an image gallery')]
-class GalleryShortcode extends AbstractShortcode
-{
-    protected function configureAttributes(OptionsResolver $resolver): void
-    {
-        $resolver->setDefaults([
-            'ids' => '',
-            'columns' => '3',
-            'size' => 'thumbnail',
-        ]);
-    }
-
-    public function render(array $atts, string $content): string
-    {
-        $ids = array_filter(explode(',', $atts['ids']));
-        $columns = max(1, (int) $atts['columns']);
-
-        $output = '<div class="gallery columns-' . $columns . '">';
-
-        foreach ($ids as $id) {
-            $image = wp_get_attachment_image((int) $id, $atts['size']);
-            $output .= '<div class="gallery-item">' . $image . '</div>';
-        }
-
-        $output .= '</div>';
-
-        return $output;
-    }
-}
-```
-
-## Quick start
-
-### Basic shortcode
-
-Override `configureAttributes()` to define default values and validation declaratively. `render()` receives the resolved attributes. Attributes that are not defined in `configureAttributes()` are removed. If you do not override it, the attributes written in the post are passed as is. `shortcode_atts()` is also called internally, so the `shortcode_atts_{shortcode}` filter keeps working.
+Extend `AbstractShortcode` and return the HTML from `render()`.
 
 ```php
 use WPPack\Component\OptionsResolver\OptionsResolver;
@@ -108,15 +39,16 @@ class ButtonShortcode extends AbstractShortcode
             'url' => '#',
             'style' => 'primary',
             'size' => 'medium',
-            'new_tab' => 'false',
+            'new_tab' => false,
         ]);
         $resolver->setAllowedValues('style', ['primary', 'secondary', 'danger']);
         $resolver->setAllowedValues('size', ['small', 'medium', 'large']);
+        $resolver->setAllowedTypes('new_tab', 'bool');
     }
 
     public function render(array $atts, string $content): string
     {
-        $target = $atts['new_tab'] === 'true'
+        $target = $atts['new_tab']
             ? ' target="_blank" rel="noopener noreferrer"'
             : '';
 
@@ -132,14 +64,38 @@ class ButtonShortcode extends AbstractShortcode
 }
 ```
 
-Usage:
+### 2. Register it with WordPress
+
+```php
+use WPPack\Component\Shortcode\ShortcodeRegistry;
+
+add_action('init', static function (): void {
+    $registry = new ShortcodeRegistry();
+    $registry->register(new ButtonShortcode());
+});
+```
+
+To remove the registration, call `$registry->unregister('button')`.
+
+### 3. Use it in a post
+
 ```
 [button url="https://example.com" style="primary" size="large" new_tab="true"]Click Me[/button]
 ```
 
-### Type conversion and validation
+## Defining attributes
 
-Shortcode attributes are passed as strings. When you give `setAllowedTypes()` exactly one of `'int'`, `'float'`, or `'bool'`, strings are converted to that type. For `'bool'`, `true`, `1`, and `yes` become `true`.
+`render()` receives the attributes resolved by the definition in `configureAttributes()`.
+
+- Attributes that are not defined are removed.
+- If a post contains a value that is not allowed, the default value of that attribute is used.
+- `shortcode_atts()` is also called internally, so the `shortcode_atts_{shortcode}` filter works.
+
+If you do not override `configureAttributes()`, the attributes written in the post are passed as they are.
+
+### Converting types
+
+Attributes written in a post are strings. When you pass exactly one of `'int'`, `'float'` or `'bool'` as a string to `setAllowedTypes()`, they are converted to that type. For `'bool'`, `true`, `1` and `yes` become `true`, and any other string becomes `false`.
 
 ```php
 protected function configureAttributes(OptionsResolver $resolver): void
@@ -149,16 +105,19 @@ protected function configureAttributes(OptionsResolver $resolver): void
         'show_date' => false,
     ]);
     $resolver->setAllowedTypes('count', 'int');
+    $resolver->setAllowedValues('count', [5, '5', 10, '10']);
     $resolver->setAllowedTypes('show_date', 'bool');
 }
 ```
 
-If a post contains a value that `setAllowedValues()` does not allow, the default value of that attribute is used. The value is checked before the type conversion, so for an attribute with `'int'` or `'float'` list the strings as well, such as `[5, '5', 10, '10']`.
+`setAllowedValues()` checks the value before the type conversion. For an attribute that is converted, also list the string values, as for `count` in this example.
 
 > [!WARNING]
-> `setRequired()` cannot be used, because the component resolves the options without any attributes internally to get the default values.
+> `setRequired()` cannot be used, because the options are resolved internally without any attributes to get the default values.
 
-### Shortcode with dependency injection
+## Using a DI container
+
+The constructor can receive services. If you define a constructor, always call `parent::__construct()`. The parent constructor reads the shortcode name from `#[AsShortcode]`. Without the call, registration fails with an error.
 
 ```php
 use WPPack\Component\OptionsResolver\OptionsResolver;
@@ -169,7 +128,7 @@ use WPPack\Component\Shortcode\Attribute\AsShortcode;
 class RecentPostsShortcode extends AbstractShortcode
 {
     public function __construct(
-        private PostRepository $postRepository,
+        private readonly PostRepository $postRepository,
     ) {
         parent::__construct();
     }
@@ -177,15 +136,16 @@ class RecentPostsShortcode extends AbstractShortcode
     protected function configureAttributes(OptionsResolver $resolver): void
     {
         $resolver->setDefaults([
-            'count' => '5',
+            'count' => 5,
             'category' => '',
         ]);
+        $resolver->setAllowedTypes('count', 'int');
     }
 
     public function render(array $atts, string $content): string
     {
         $posts = $this->postRepository->getRecent(
-            count: (int) $atts['count'],
+            count: $atts['count'],
             category: $atts['category'] ?: null,
         );
 
@@ -193,80 +153,27 @@ class RecentPostsShortcode extends AbstractShortcode
         foreach ($posts as $post) {
             $html .= sprintf(
                 '<li><a href="%s">%s</a></li>',
-                get_permalink($post),
+                esc_url(get_permalink($post)),
                 esc_html($post->post_title),
             );
         }
-        $html .= '</ul>';
 
-        return $html;
+        return $html . '</ul>';
     }
 }
 ```
 
-If you define a constructor, always call `parent::__construct()`. The parent constructor reads the shortcode name from `#[AsShortcode]`. Without the call, registration fails with an error.
-
-## Registering shortcodes
-
-### ShortcodeRegistry
-
-Use `ShortcodeRegistry` to register shortcodes with WordPress.
+Get the shortcodes from the container and register them.
 
 ```php
 use WPPack\Component\Shortcode\ShortcodeRegistry;
 
-$registry = new ShortcodeRegistry();
-
-// Register instances resolved by DI
-$registry->register(new ButtonShortcode());
-$registry->register(new RecentPostsShortcode($postRepository));
-
-// Unregister a shortcode
-$registry->unregister('button');
-```
-
-### DI container integration
-
-```php
-add_action('init', function () use ($container) {
+add_action('init', static function () use ($container): void {
     $registry = $container->get(ShortcodeRegistry::class);
 
     $registry->register($container->get(ButtonShortcode::class));
     $registry->register($container->get(RecentPostsShortcode::class));
-    $registry->register($container->get(GalleryShortcode::class));
 });
 ```
 
-## Named Hook attributes
-
-→ See the [Hook component documentation](../hook/shortcode.md).
-
-## When to use this component
-
-**Good fit:**
-- Content-rich sites that need reusable components
-- Theme development with flexible content blocks
-- Plugin development with user-facing content
-
-**Consider alternatives for:**
-- New projects that target only Gutenberg blocks
-- Simple content without dynamic elements
-
-## Placement in plugins and themes
-
-When you create shortcode classes in a plugin or theme, we recommend the following directory structure.
-
-```
-src/
-└── Shortcode/
-    ├── ButtonShortcode.php
-    ├── GalleryShortcode.php
-    └── MapShortcode.php
-```
-
-> For details, see the [plugin development guide](../../guides/plugin-development.md) and the [theme development guide](../../guides/theme-development.md).
-
-## Dependencies
-
-### Required
-- **OptionsResolver component** - attribute resolution and type casting
+In a plugin or theme, we recommend placing the shortcode classes in `src/Shortcode/`. For details, see the [plugin development guide](../../guides/plugin-development.md) and the [theme development guide](../../guides/theme-development.md).
