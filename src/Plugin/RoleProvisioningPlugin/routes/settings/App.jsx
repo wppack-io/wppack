@@ -26,7 +26,7 @@ const getFields = ( { roles, sites } ) => [
 		id: 'addUserToBlog',
 		label: __( 'Add to Main Site', 'wppack-role-provisioning' ),
 		description: __(
-			'Add new users to the main site with the default role.',
+			'Also add users to the main site, with the role of the rule, when the rule names no sites.',
 			'wppack-role-provisioning'
 		),
 		type: 'boolean',
@@ -36,7 +36,7 @@ const getFields = ( { roles, sites } ) => [
 		id: 'syncOnLogin',
 		label: __( 'Sync on Login', 'wppack-role-provisioning' ),
 		description: __(
-			'Re-evaluate rules on every SSO login (not just on registration).',
+			'Re-evaluate the rules at an SSO login when the data from the IdP has changed.',
 			'wppack-role-provisioning'
 		),
 		type: 'boolean',

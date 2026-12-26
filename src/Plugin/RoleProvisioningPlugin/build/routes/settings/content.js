@@ -53446,7 +53446,7 @@ function createRulesControl({ roles, sites }) {
 		{
 			id: "blogIds",
 			label: (0, import_i18n.__)("Sites", "wppack-role-provisioning"),
-			description: (0, import_i18n.__)("Leave empty to apply the rule to every site.", "wppack-role-provisioning"),
+			description: (0, import_i18n.__)("Leave empty for the site where the user registers or logs in.", "wppack-role-provisioning"),
 			type: "array",
 			elements: siteElements,
 			isValid: { elements: true },
@@ -53510,14 +53510,14 @@ const getFields = ({ roles, sites }) => [
 	{
 		id: "addUserToBlog",
 		label: (0, import_i18n.__)("Add to Main Site", "wppack-role-provisioning"),
-		description: (0, import_i18n.__)("Add new users to the main site with the default role.", "wppack-role-provisioning"),
+		description: (0, import_i18n.__)("Also add users to the main site, with the role of the rule, when the rule names no sites.", "wppack-role-provisioning"),
 		type: "boolean",
 		Edit: "toggle"
 	},
 	{
 		id: "syncOnLogin",
 		label: (0, import_i18n.__)("Sync on Login", "wppack-role-provisioning"),
-		description: (0, import_i18n.__)("Re-evaluate rules on every SSO login (not just on registration).", "wppack-role-provisioning"),
+		description: (0, import_i18n.__)("Re-evaluate the rules at an SSO login when the data from the IdP has changed.", "wppack-role-provisioning"),
 		type: "boolean",
 		Edit: "toggle"
 	},

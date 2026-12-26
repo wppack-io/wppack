@@ -35461,7 +35461,7 @@ const getFields = () => [
 	{
 		id: "rpId",
 		label: (0, import_i18n.__)("Relying Party ID", "wppack-passkey-login"),
-		description: (0, import_i18n.__)("Leave empty to auto-detect. For multisite, the main site domain is used and authentication is performed on the main site, so passkeys work across all subsites regardless of domain.", "wppack-passkey-login"),
+		description: (0, import_i18n.__)("Leave empty to use the domain of the site, or of the main site on a multisite. Passkeys only work on this domain and its subdomains.", "wppack-passkey-login"),
 		type: "text"
 	},
 	{

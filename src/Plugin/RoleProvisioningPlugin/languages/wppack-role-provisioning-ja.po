@@ -40,8 +40,8 @@ msgstr "ロール名または {{meta.<key>.<path>}} テンプレート"
 msgid "Sites"
 msgstr "サイト"
 
-msgid "Leave empty to apply the rule to every site."
-msgstr "空欄にすると、すべてのサイトに適用します。"
+msgid "Leave empty for the site where the user registers or logs in."
+msgstr "空欄にすると、ユーザーが登録またはログインしたサイトに適用します。"
 
 msgid "Add Rule"
 msgstr "ルールを追加"
@@ -100,14 +100,14 @@ msgstr "ロールプロビジョニングルールを有効にします。"
 msgid "Add to Main Site"
 msgstr "メインサイトに追加"
 
-msgid "Add new users to the main site with the default role."
-msgstr "新規ユーザーをメインサイトにデフォルトロールで追加します。"
+msgid "Also add users to the main site, with the role of the rule, when the rule names no sites."
+msgstr "ルールにサイトの指定がない場合、ルールのロールでメインサイトにも追加します。"
 
 msgid "Sync on Login"
 msgstr "ログイン時に同期"
 
-msgid "Re-evaluate rules on every SSO login (not just on registration)."
-msgstr "SSO ログインのたびにルールを再評価します（登録時だけでなく）。"
+msgid "Re-evaluate the rules at an SSO login when the data from the IdP has changed."
+msgstr "SSO ログイン時に IdP から受け取った情報が変わっている場合、ルールを再評価します。"
 
 msgid "Protected Roles"
 msgstr "保護対象ロール"

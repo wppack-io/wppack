@@ -52,7 +52,7 @@ msgid "Sites"
 msgstr ""
 
 #: routes/settings/rules-control.jsx:73
-msgid "Leave empty to apply the rule to every site."
+msgid "Leave empty for the site where the user registers or logs in."
 msgstr ""
 
 #: routes/settings/rules-control.jsx:96
@@ -132,7 +132,7 @@ msgid "Add to Main Site"
 msgstr ""
 
 #: routes/settings/App.jsx:28
-msgid "Add new users to the main site with the default role."
+msgid "Also add users to the main site, with the role of the rule, when the rule names no sites."
 msgstr ""
 
 #: routes/settings/App.jsx:37
@@ -140,7 +140,7 @@ msgid "Sync on Login"
 msgstr ""
 
 #: routes/settings/App.jsx:38
-msgid "Re-evaluate rules on every SSO login (not just on registration)."
+msgid "Re-evaluate the rules at an SSO login when the data from the IdP has changed."
 msgstr ""
 
 #: routes/settings/App.jsx:47

@@ -71,7 +71,7 @@ export function createRulesControl( { roles, sites } ) {
 			id: 'blogIds',
 			label: __( 'Sites', 'wppack-role-provisioning' ),
 			description: __(
-				'Leave empty to apply the rule to every site.',
+				'Leave empty for the site where the user registers or logs in.',
 				'wppack-role-provisioning'
 			),
 			type: 'array',
