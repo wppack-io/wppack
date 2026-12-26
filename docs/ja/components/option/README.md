@@ -1,12 +1,21 @@
-# Option Component
+# Option
 
 [English](../../../components/option/README.md) | 日本語
 
-**Package:** `wppack/option`
-**Namespace:** `WPPack\Component\Option\`
-**Category:** Data
+WordPress のオプションを取得、追加、更新、削除するコンポーネントです。`get_option()` などの関数をクラスのメソッドとして提供するため、DI コンテナから注入できます。
 
-WordPress オプション API のモダンなオブジェクト指向ラッパーです。シンプルなマネージャークラスによるオプション操作を提供します。オプション関連の WordPress フックの名前付きフックアトリビュートは、Hook コンポーネント（`wppack/hook`）にあります。
+| クラス | 対象 |
+|---|---|
+| `OptionManager` | 現在のサイトのオプション（`wp_options` テーブル） |
+| `SiteOptionManager` | ネットワーク全体のオプション（`wp_sitemeta` テーブル） |
+
+## 目的別の案内
+
+| 目的 | ページ |
+|---|---|
+| サイトのオプションを操作する | このページの[オプションを操作する](#オプションを操作する) |
+| マルチサイトで、ネットワーク全体のオプションを操作する | このページの[ネットワーク全体のオプションを操作する](#ネットワーク全体のオプションを操作する) |
+| オプションの読み取りや更新のフックを使用する | [Option Named Hook アトリビュート](../hook/option.md) |
 
 ## インストール
 
@@ -14,122 +23,86 @@ WordPress オプション API のモダンなオブジェクト指向ラッパ�
 composer require wppack/option
 ```
 
-## 基本コンセプト
-
-### Before（従来の WordPress）
-
-```php
-// 従来の WordPress - グローバル関数の直接呼び出し
-$value = get_option('my_plugin_settings', []);
-update_option('my_plugin_settings', ['key' => 'value']);
-add_option('my_plugin_new_option', 'default');
-delete_option('my_plugin_old_option');
-
-// マルチサイト
-$networkValue = get_site_option('network_settings');
-update_site_option('network_settings', ['key' => 'value']);
-```
-
-### After（WPPack）
-
-```php
-use WPPack\Component\Option\OptionManager;
-use WPPack\Component\Option\SiteOptionManager;
-
-// DI コンテナ経由で注入
-public function __construct(
-    private readonly OptionManager $option,
-    private readonly SiteOptionManager $siteOption,
-) {}
-
-// サイトオプション
-$value = $this->option->get('my_plugin_settings', []);
-$this->option->update('my_plugin_settings', ['key' => 'value']);
-$this->option->add('my_plugin_new_option', 'default');
-$this->option->delete('my_plugin_old_option');
-
-// マルチサイト（ネットワークオプション）
-$networkValue = $this->siteOption->get('network_settings');
-$this->siteOption->update('network_settings', ['key' => 'value']);
-```
-
-## OptionManager
-
-サイト単位の WordPress オプション（`wp_options` テーブル）を操作します。
-
-### メソッド一覧
-
-| メソッド | 説明 | WordPress 関数 |
-|---------|------|----------------|
-| `get(string $option, mixed $default = false): mixed` | オプション値を取得 | `get_option()` |
-| `add(string $option, mixed $value = '', ?bool $autoload = null): bool` | オプションを新規追加 | `add_option()` |
-| `update(string $option, mixed $value, ?bool $autoload = null): bool` | オプションを更新（存在しなければ作成） | `update_option()` |
-| `delete(string $option): bool` | オプションを削除 | `delete_option()` |
-
-### 使用例
+## オプションを操作する
 
 ```php
 use WPPack\Component\Option\OptionManager;
 
 $option = new OptionManager();
 
-// 値の取得（存在しなければデフォルト値）
+// 取得する。存在しない場合は第 2 引数の値を返す
 $settings = $option->get('my_plugin_settings', []);
 
-// 新規追加（既に存在する場合は false を返す）
+// 追加する。すでに存在する場合は false を返す
 $option->add('my_plugin_version', '1.0.0');
 
-// 更新（存在しなければ作成）
+// 更新する。存在しない場合は作成する
 $option->update('my_plugin_settings', ['debug' => true]);
 
-// autoload を制御
-$option->add('my_large_data', $data, false);       // autoload しない
-$option->update('my_setting', 'value', true);       // autoload する
-$option->update('my_setting', 'value');              // autoload を変更しない（新規作成時は WordPress が決定）
-
-// 削除
+// 削除する
 $option->delete('my_plugin_old_setting');
 ```
 
-## SiteOptionManager
+DI コンテナを使用する場合は、コンストラクタで受け取ります。
 
-マルチサイト環境のネットワーク全体オプション（`wp_sitemeta` テーブル）を操作します。シングルサイト環境では `get_option()` / `update_option()` / `delete_option()` へフォールバックします。
+```php
+use WPPack\Component\Option\OptionManager;
 
-### メソッド一覧
+final class PluginSettings
+{
+    public function __construct(
+        private readonly OptionManager $option,
+    ) {}
 
-| メソッド | 説明 | WordPress 関数 |
-|---------|------|----------------|
-| `get(string $option, mixed $default = false): mixed` | サイトオプション値を取得 | `get_site_option()` |
-| `update(string $option, mixed $value): bool` | サイトオプションを更新（存在しなければ作成） | `update_site_option()` |
-| `delete(string $option): bool` | サイトオプションを削除 | `delete_site_option()` |
+    public function isDebug(): bool
+    {
+        return $this->option->get('my_plugin_settings', [])['debug'] ?? false;
+    }
+}
+```
 
-> [!NOTE]
-> `SiteOptionManager` には `add()` メソッドはありません。`update_site_option()` は存在しない場合に自動的に作成するため不要です。
+### メソッド
 
-### 使用例
+| メソッド | 説明 | WordPress の関数 |
+|---|---|---|
+| `get(string $option, mixed $default = false): mixed` | 取得する | `get_option()` |
+| `add(string $option, mixed $value = '', ?bool $autoload = null): bool` | 追加する | `add_option()` |
+| `update(string $option, mixed $value, ?bool $autoload = null): bool` | 更新する。存在しない場合は作成する | `update_option()` |
+| `delete(string $option): bool` | 削除する | `delete_option()` |
+
+### 自動読み込みを指定する
+
+`add()` と `update()` の第 3 引数で、オプションを自動読み込みの対象にするかどうかを指定します。
+
+| 値 | 動作 |
+|---|---|
+| `true` | 自動読み込みの対象にする |
+| `false` | 自動読み込みの対象にしない |
+| `null`（デフォルト） | 既存のオプションでは変更しない。新規の場合は WordPress が決定する |
+
+```php
+$option->add('my_large_data', $data, false);
+$option->update('my_setting', 'value', true);
+```
+
+## ネットワーク全体のオプションを操作する
+
+`SiteOptionManager` は、マルチサイトのネットワーク全体で共有するオプションを操作します。シングルサイトでは、通常のオプションを操作します。
 
 ```php
 use WPPack\Component\Option\SiteOptionManager;
 
 $siteOption = new SiteOptionManager();
 
-// ネットワーク全体の設定を取得
-$networkSettings = $siteOption->get('network_settings', []);
-
-// 更新（存在しなければ作成）
+$settings = $siteOption->get('network_settings', []);
 $siteOption->update('network_settings', ['maintenance' => false]);
-
-// 削除
 $siteOption->delete('network_old_setting');
 ```
 
-## Hook アトリビュート
+| メソッド | 説明 | WordPress の関数 |
+|---|---|---|
+| `get(string $option, mixed $default = false): mixed` | 取得する | `get_site_option()` |
+| `update(string $option, mixed $value): bool` | 更新する。存在しない場合は作成する | `update_site_option()` |
+| `delete(string $option): bool` | 削除する | `delete_site_option()` |
 
-→ 詳細は [Hook コンポーネント — Option](../hook/option.md) を参照してください。
-
-## 主要クラス
-
-| クラス | 説明 |
-|-------|------|
-| `OptionManager` | サイト単位のオプション操作マネージャー |
-| `SiteOptionManager` | ネットワーク全体のオプション操作マネージャー |
+`add()` はありません。存在しないオプションは `update()` で作成されます。

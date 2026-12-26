@@ -1,115 +1,88 @@
-# StorageStreamWrapper
+# Stream Wrapper
 
 [English](../../../components/storage/stream-wrapper.md) | 日本語
 
-**名前空間:** `WPPack\Component\Storage\StreamWrapper\`
-**パッケージ:** `wppack/storage`
+`StorageStreamWrapper` を登録すると、`file_get_contents()` や `fopen()` などの PHP の関数で、ストレージのファイルを読み書きできます。
 
-PHP の `stream_wrapper_register` を使い、`StorageAdapterInterface` を介したオブジェクトストレージへのアクセスを PHP 標準ファイル関数から透過的に行えるようにする仕組みです。WordPress コアや他プラグインが `file_exists()`、`file_get_contents()`、`fopen()` 等でファイルにアクセスする際、ストレージプロバイダを意識せずに動作します。
-
-## 登録方法
+## 登録する
 
 ```php
 use WPPack\Component\Storage\Adapter\Storage;
 use WPPack\Component\Storage\StreamWrapper\StorageStreamWrapper;
 
-// アダプタを作成し、プロトコルを登録
-$adapter = Storage::fromDsn('s3://my-bucket.s3.ap-northeast-1.amazonaws.com/uploads');
-StorageStreamWrapper::register('s3', $adapter);
+$storage = Storage::fromDsn('s3://my-bucket.s3.ap-northeast-1.amazonaws.com/uploads');
+StorageStreamWrapper::register('s3', $storage);
 
-// 以降、s3:// プロトコルで PHP 標準関数が使用可能
 file_put_contents('s3://path/to/file.txt', 'Hello, World!');
 $contents = file_get_contents('s3://path/to/file.txt');
 ```
 
-登録解除:
+| メソッド | 説明 |
+|---|---|
+| `register(string $protocol, StorageAdapterInterface $adapter, string $root = '')` | プロトコルを登録する。登録済みの stream wrapper は置き換えられる |
+| `unregister(string $protocol)` | 登録を解除する |
+| `getAdapter(string $protocol)` | 登録したアダプタを取得する |
+| `getStatCache(string $protocol)` | [stat のキャッシュ](#stat-のキャッシュ)を取得する |
+
+URL の stream wrapper として登録されるため、`allow_url_fopen` が無効な環境では、`fopen()` と `file_get_contents()` を使用できません。
+
+### パスにバケット名を含める
+
+第 3 引数にルート名を指定すると、パスの先頭にルート名を含める形式になります。アダプタには、ルート名を除いたパスが渡されます。Media の [Storage 連携](../media/storage.md)は、この形式でバケット名を使用します。
 
 ```php
-StorageStreamWrapper::unregister('s3');
-```
+StorageStreamWrapper::register('s3', $storage, 'my-bucket');
 
-`register()` は、同じプロトコルの stream wrapper が登録済みの場合、それを置き換えます。登録したアダプタは `StorageStreamWrapper::getAdapter('s3')` で取得できます。
-
-> [!NOTE]
-> URL の stream wrapper として登録されるため、`allow_url_fopen` が無効な環境では `fopen()` や `file_get_contents()` を使えません。
-
-### ルート名
-
-第 3 引数にルート名を渡すと、パスの先頭にルート名を置く形になります。アダプタに渡るのは、ルート名を除いた残りです。
-
-```php
-StorageStreamWrapper::register('s3', $adapter, 'my-bucket');
-
-// アダプタには "2024/01/photo.jpg" が渡る
+// アダプタに渡されるパス: 2024/01/photo.jpg
 file_put_contents('s3://my-bucket/2024/01/photo.jpg', $data);
 ```
 
-ルート名の外のパス（例: `s3://other/a.txt`）は、どのファイルも指しません。読み書きは失敗し、`file_exists()` は `false` を返します。Media コンポーネントの Storage 連携は、この形でバケット名をルート名にしています。
+ルート名で始まらないパス（例: `s3://other/a.txt`）の読み書きは失敗し、`file_exists()` は `false` を返します。
 
-## 対応 PHP 関数一覧
+### 複数のストレージを登録する
 
-### ファイル操作
+```php
+$s3 = Storage::fromDsn('s3://my-bucket.s3.ap-northeast-1.amazonaws.com/uploads');
+StorageStreamWrapper::register('s3', $s3);
 
-| 関数 | 説明 | 備考 |
-|------|------|------|
-| `file_exists()` | ファイル/ディレクトリの存在確認 | `url_stat` → `metadata()` / `directoryExists()` |
-| `file_get_contents()` | ファイル内容を文字列で取得 | `stream_open` + `stream_read` |
-| `file_put_contents()` | ファイルに文字列を書き込み | `stream_open` + `stream_write` + `stream_close`（flush） |
-| `fopen()` | ファイルを開く | モードに応じたバッファ初期化 |
-| `fread()` | ファイルから読み取り | `php://temp` バッファから読み取り |
-| `fwrite()` | ファイルに書き込み | `php://temp` バッファに書き込み |
-| `fclose()` | ファイルを閉じる | 書き込みモードの場合、バッファ内容をストレージに flush |
-| `fseek()` | ファイルポインタを移動 | バッファ内のシーク |
-| `ftell()` | ファイルポインタの現在位置を取得 | バッファ内の位置 |
-| `feof()` | ファイル終端判定 | バッファの EOF |
-| `ftruncate()` | ファイルを切り詰め | バッファの切り詰め |
-| `unlink()` | ファイルを削除 | `delete()` |
-| `rename()` | ファイルを移動/リネーム | `move()`。同じプロトコルの中だけ |
-| `filesize()` | ファイルサイズを取得 | `url_stat` → `metadata()` |
-| `is_file()` | ファイルかどうか判定 | `url_stat` の結果から判定 |
-| `is_dir()` | ディレクトリかどうか判定 | `url_stat` → `metadata()` / `directoryExists()` |
-| `touch()` | ファイルがなければ空のファイルを作成 | 既存のファイルの更新日時は変えない |
-| `chmod()` / `chown()` / `chgrp()` | 何もせずに `true` を返す | オブジェクトにはパーミッションも所有者もない |
+$gcs = Storage::fromDsn('gcs://my-bucket.storage.googleapis.com/uploads');
+StorageStreamWrapper::register('gcs', $gcs);
 
-`flock()` は常に成功しますが、実際のロックは行いません。
+// S3 から GCS にコピーする
+file_put_contents('gcs://backup.jpg', file_get_contents('s3://original.jpg'));
+```
 
-### ディレクトリ操作
+## 対応する関数
 
-| 関数 | 説明 | 備考 |
-|------|------|------|
-| `mkdir()` | ディレクトリを作成 | `createDirectory()` に委譲 |
-| `rmdir()` | ディレクトリを削除 | `deleteDirectory()` に委譲。空でないディレクトリも削除する |
-| `opendir()` | ディレクトリを開く | `listContents()` で配下を再帰的に列挙し、直下のエントリ名を集める |
-| `readdir()` | ディレクトリエントリを読み取り | 集めたエントリ名を順に返す |
-| `closedir()` | ディレクトリを閉じる | エントリ名のリストを解放 |
-| `rewinddir()` | ディレクトリを先頭に巻き戻す | 読み取り位置をリセット |
+### ファイル
 
-`opendir()` は配下の全オブジェクトを列挙するため、オブジェクトの多いディレクトリでは時間がかかります。
+| 関数 | 動作 |
+|---|---|
+| `file_get_contents()` / `file_put_contents()` | ファイル全体を読み書きする |
+| `fopen()` / `fread()` / `fwrite()` / `fclose()` | [バッファ](#書き込みのタイミング)を通して読み書きする |
+| `fseek()` / `ftell()` / `feof()` / `ftruncate()` | バッファを操作する |
+| `fflush()` | その時点のバッファの内容をストレージに書き込む |
+| `file_exists()` / `is_file()` / `is_dir()` / `filesize()` | `metadata()` で確認し、ファイルがない場合は `directoryExists()` で確認する |
+| `unlink()` | 削除する |
+| `rename()` | 移動する。同じプロトコルの中に限る |
+| `touch()` | ファイルがない場合に、空のファイルを作成する。既存のファイルの更新日時は変更しない |
+| `chmod()` / `chown()` / `chgrp()` | 何もせずに `true` を返す |
+| `flock()` | 常に成功する。ロックは行わない |
 
-## fopen モード対応表
+### ディレクトリ
 
-| モード | 説明 | 動作 |
-|--------|------|------|
-| `r` | 読み取り専用 | リモートからバッファにダウンロード。ファイルが存在しない場合は失敗 |
-| `r+` | 読み書き | リモートからバッファにダウンロード。書き込み可。close 時に flush |
-| `w` | 書き込み専用（切り詰め） | 空バッファで開始。close 時に flush |
-| `w+` | 読み書き（切り詰め） | 空バッファで開始。読み取り・書き込み可。close 時に flush |
-| `a` | 追記専用 | リモートからバッファにダウンロード（なければ空バッファ）、ポインタを末尾に移動。close 時に flush |
-| `a+` | 追記読み書き | リモートからバッファにダウンロード（なければ空バッファ）、ポインタを末尾に移動。close 時に flush |
-| `x` | 排他的書き込み | ファイルが存在する場合は失敗。空バッファで開始。close 時に flush |
-| `x+` | 排他的読み書き | ファイルが存在する場合は失敗。空バッファで開始。close 時に flush |
-| `c` | 書き込み専用 | 常に空バッファで開始し、既存の内容はダウンロードしない。close 時に flush |
-| `c+` | 読み書き（既存保持） | ファイルが存在すればダウンロード、なければ空バッファ。close 時に flush |
+| 関数 | 動作 |
+|---|---|
+| `mkdir()` | アダプタの `createDirectory()` を呼び出す |
+| `rmdir()` | アダプタの `deleteDirectory()` を呼び出す。空でないディレクトリも削除する |
+| `opendir()` | 配下のすべてのファイルを列挙し、直下の名前を取り出す。ファイルが多い場合は時間がかかる |
+| `readdir()` / `rewinddir()` / `closedir()` | 取り出した名前を操作する |
 
-> [!NOTE]
-> 書き込みモードでは、`fclose()` の呼び出し時にバッファ内容がストレージに書き戻されます。`w`、`w+`、`x`、`x+` は何も書き込まなくても空のファイルを作成します。`r+`、`a`、`a+`、`c`、`c+` は、書き込みか切り詰めをしたときだけ書き戻します。
+各アダプタのディレクトリの扱いは、[ディレクトリの操作](usage.md#ディレクトリの操作)を参照してください。WordPress コアは、アップロード時に `mkdir()` を呼び出します。
 
-> [!WARNING]
-> PHP のローカルファイルと異なり、`c` モードで書き込むと既存の内容は失われます。既存の内容を残して書き込むには `c+` を使ってください。
+## 書き込みのタイミング
 
-## バッファリング戦略
-
-StorageStreamWrapper は `php://temp` をバッファとして使用します。
+`fopen()` で開いたファイルは `php://temp` のバッファに読み込まれ、`fclose()` でストレージに書き込まれます。`php://temp` は、2 MB を超えるデータを一時ファイルに保存します。
 
 ```mermaid
 sequenceDiagram
@@ -118,10 +91,9 @@ sequenceDiagram
     participant T as php://temp
     participant S as ストレージ
 
-    C->>W: fopen('s3://path/to/file.txt', 'r')
-    W->>S: コンテンツをダウンロード
+    C->>W: fopen('s3://path/to/file.txt', 'r+')
+    W->>S: 内容をダウンロード
     W->>T: バッファに書き込み
-    W->>T: ポインタを先頭にシーク
 
     C->>W: fread($fp, 1024)
     W->>T: バッファから読み取り
@@ -130,124 +102,53 @@ sequenceDiagram
     W->>T: バッファに書き込み
 
     C->>W: fclose($fp)
-    opt 書き込みモードの場合
-        W->>S: バッファ内容を writeStream() で flush
-        W->>T: バッファを閉じる
+    opt 書き込みまたは切り詰めがあった場合
+        W->>S: バッファの内容を writeStream() で書き込み
     end
+    W->>T: バッファを閉じる
 ```
 
-`fflush()` を呼ぶと、その時点のバッファ内容がストレージに書き込まれます。
+Content-Type は、ファイル名の拡張子から設定されます。別の Content-Type やほかのメタデータを指定する場合は、アダプタの `write()` または `writeStream()` を使用します。
 
 > [!IMPORTANT]
-> 書き戻しに失敗すると `E_USER_WARNING` が発生しますが、`fclose()` と `file_put_contents()` の戻り値には現れません。書き込みの失敗をコードで検出する必要がある場合は、アダプタの `write()` / `writeStream()` を直接使ってください。
+> ストレージへの書き込みに失敗すると `E_USER_WARNING` が発生しますが、`fclose()` と `file_put_contents()` の戻り値には反映されません。失敗をコードで検出する必要がある場合は、アダプタの `write()` または `writeStream()` を使用してください。
 
-書き戻しでは、拡張子から推測した Content-Type をアダプタに渡します。別の Content-Type やほかのメタデータを指定するには、アダプタの `write()` / `writeStream()` の `$metadata` を使います。
+### fopen() のモード
 
-`php://temp` は小さいデータ（デフォルト 2MB 以下）をメモリ上に保持し、閾値を超えると自動的に一時ファイルにスワップするため、メモリ効率と性能のバランスが取れています。
+| モード | 開始時のバッファ | ファイルがない場合 | 書き込みがない場合 |
+|---|---|---|---|
+| `r` | 既存の内容（読み取り専用） | 失敗する | — |
+| `r+` | 既存の内容 | 失敗する | 保存しない |
+| `w`, `w+` | 空 | 作成する | 空のファイルを保存する |
+| `a`, `a+` | 既存の内容（位置は末尾） | 作成する | 保存しない |
+| `x`, `x+` | 空（ファイルがある場合は失敗する） | 作成する | 空のファイルを保存する |
+| `c` | 空 | 作成する | 保存しない |
+| `c+` | 既存の内容 | 作成する | 保存しない |
 
-## StatCache
+`+` の付いたモードと `r` では、読み取りもできます。
 
-`url_stat()` の呼び出し結果をキャッシュして、同一リクエスト内での重複 API コールを防止します。キャッシュはプロトコルごとに作られ、最大 1,000 件を保持します。
+> [!WARNING]
+> ローカルのファイルと異なり、`c` で書き込むと既存の内容は失われます。既存の内容を保持する場合は、`c+` を使用してください。
+
+## stat のキャッシュ
+
+`file_exists()` や `filesize()` の結果は、プロトコルごとに最大 1,000 件、リクエストの終了までキャッシュされます。
+
+```php
+file_exists('s3://path/to/file.txt');  // API を呼び出す
+file_exists('s3://path/to/file.txt');  // キャッシュを使用する
+filesize('s3://path/to/file.txt');     // キャッシュを使用する
+```
+
+- キャッシュされるのは、存在するファイルの結果だけです。ディレクトリと、存在しないパスの結果はキャッシュされません。
+- `opendir()` で列挙した直下のファイルの結果も、キャッシュされます。
+- stream wrapper を通した書き込み、`unlink()`、`rename()` では、対象のパスのキャッシュが削除されます。
+
+アダプタなど、stream wrapper 以外の方法でファイルを変更した場合は、PHP のキャッシュと両方を削除します。`clearstatcache()` だけでは、stream wrapper のキャッシュは削除されません。
 
 ```php
 use WPPack\Component\Storage\StreamWrapper\StorageStreamWrapper;
 
-// キャッシュは自動的に使用される
-file_exists('s3://path/to/file.txt');  // API コール発生
-file_exists('s3://path/to/file.txt');  // キャッシュヒット（API コールなし）
-filesize('s3://path/to/file.txt');     // キャッシュヒット
-
-// キャッシュをクリア
-StorageStreamWrapper::getStatCache('s3')?->clear(); // StatCache をクリア
-clearstatcache();                                   // PHP 自身の stat キャッシュをクリア
+StorageStreamWrapper::getStatCache('s3')?->clear();
+clearstatcache();
 ```
-
-`clearstatcache()` だけでは StatCache はクリアされません。stream wrapper の外でオブジェクトを変更した場合は、両方をクリアしてください。stream wrapper 経由の書き込み・`unlink()`・`rename()` は、対象のパスを StatCache から取り除きます。
-
-キャッシュされるのは、存在するファイルの結果だけです。ディレクトリと、存在しないパスの結果はキャッシュされません。`opendir()` で列挙した直下のファイルは、stat の結果もキャッシュされます。
-
-### ファイルとディレクトリの判定
-
-`file_exists()`、`is_file()`、`is_dir()` などは、どれも `metadata()` でファイルを確認し、ファイルがなければ `directoryExists()` でディレクトリを確認します。
-
-```php
-// metadata() → ファイルではない → directoryExists()
-is_dir('s3://uploads/2024/01');
-
-// metadata() → ファイルが見つかればここで終わり
-is_file('s3://uploads/2024/01/photo.jpg');
-```
-
-## mkdir / rmdir のアダプタ委譲
-
-`mkdir()` と `rmdir()` はアダプタの `createDirectory()` / `deleteDirectory()` に委譲されます。
-
-```php
-// アダプタの createDirectory() に委譲
-mkdir('s3://uploads/2024/01', 0777, true);
-
-// アダプタの deleteDirectory() に委譲
-rmdir('s3://uploads/2024/01');
-```
-
-実際の動作はアダプタ実装に依存します。オブジェクトストレージ（S3, GCS 等）では `createDirectory()` は空のプレフィックスマーカーオブジェクトを作成し、`deleteDirectory()` はプレフィックス配下の全オブジェクトを削除します。ローカルファイルシステムアダプタでは実際のディレクトリ操作を行います。
-
-WordPress コアはアップロード時に `mkdir()` を呼び出すため、すべてのアダプタでこの操作が正しく処理される必要があります。
-
-## マルチプロバイダ使用例
-
-異なるストレージプロバイダを同時に異なるプロトコルで登録できます。
-
-```php
-use WPPack\Component\Storage\Adapter\Storage;
-use WPPack\Component\Storage\StreamWrapper\StorageStreamWrapper;
-
-// S3
-$s3 = Storage::fromDsn('s3://my-bucket.s3.ap-northeast-1.amazonaws.com/uploads');
-StorageStreamWrapper::register('s3', $s3);
-
-// Azure Blob Storage
-$azure = Storage::fromDsn('azure://myaccount.blob.core.windows.net/media/uploads', [
-    'connection_string' => 'DefaultEndpointsProtocol=https;AccountName=myaccount;AccountKey=...;EndpointSuffix=core.windows.net',
-]);
-StorageStreamWrapper::register('azure', $azure);
-
-// Google Cloud Storage
-$gcs = Storage::fromDsn('gcs://my-bucket.storage.googleapis.com/uploads');
-StorageStreamWrapper::register('gcs', $gcs);
-
-// 各プロトコルで透過的にアクセス
-file_put_contents('s3://path/to/file.txt', 'Hello from S3!');
-file_put_contents('azure://path/to/file.txt', 'Hello from Azure!');
-file_put_contents('gcs://path/to/file.txt', 'Hello from GCS!');
-
-// プロバイダ間のコピーも PHP 標準関数で
-$content = file_get_contents('s3://original.jpg');
-file_put_contents('gcs://backup.jpg', $content);
-```
-
-## 主要クラス
-
-### StorageStreamWrapper
-
-```
-WPPack\Component\Storage\StreamWrapper\StorageStreamWrapper
-```
-
-PHP の stream wrapper のメソッド（`stream_open()`、`url_stat()` など）を実装し、`stream_wrapper_register()` で任意のプロトコルを登録します。内部で `StorageAdapterInterface` を利用してストレージ操作を行います。
-
-### StatCache
-
-```
-WPPack\Component\Storage\StreamWrapper\StatCache
-```
-
-`url_stat()` の結果をリクエストスコープでキャッシュし、API コールの重複を防止します。`StorageStreamWrapper::getStatCache()` で取得し、`clear()` でクリアできます。
-
-## 関連ドキュメント
-
-- [Storage コンポーネント](./README.md)
-- [S3 Storage](./s3-storage.md)
-- [Azure Storage](./azure-storage.md)
-- [GCS Storage](./gcs-storage.md)
-- [Media Storage 連携](../media/storage.md)

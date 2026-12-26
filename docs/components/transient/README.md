@@ -1,15 +1,23 @@
-# Transient component
+# Transient
 
 English | [日本語](../../ja/components/transient/README.md)
 
-**Package:** `wppack/transient`
-**Namespace:** `WPPack\Component\Transient\`
-**Category:** Data
+Stores temporary data with an expiration. It provides the Transient API of WordPress (`get_transient()`, `set_transient()` and so on) as methods of classes, which a DI container can inject.
 
-A type-safe wrapper for the WordPress Transient API (`get_transient()` / `set_transient()`). It provides `TransientManager` for a single site and `SiteTransientManager` for multisite.
+| Class | Works with |
+|---|---|
+| `TransientManager` | The transients of the current site |
+| `SiteTransientManager` | The network-wide transients |
 
-> [!NOTE]
-> When an object cache drop-in (`object-cache.php`) is active, WordPress delegates Transient API calls to the object cache internally. Installing a drop-in for Redis / Valkey or another backend is enough to store transients in the object cache instead of the database.
+## Where to start
+
+| Goal | Page |
+|---|---|
+| Store, get and delete transients | [Work with transients](#work-with-transients) on this page |
+| Keep the response of an external API for a while | [Store an API response](#store-an-api-response) on this page |
+| Work with the network-wide transients of a multisite | [Work with network-wide transients](#work-with-network-wide-transients) on this page |
+| Decide between Transient and Cache | [Differences from the Cache component](#differences-from-the-cache-component) on this page |
+| Use the hooks that run when transients are read or stored | [Transient named hook attributes](../hook/transient.md) |
 
 ## Installation
 
@@ -17,36 +25,38 @@ A type-safe wrapper for the WordPress Transient API (`get_transient()` / `set_tr
 composer require wppack/transient
 ```
 
-## Differences from the Cache component
-
-| | Cache | Transient |
-|---|-------|----------|
-| **Backend** | WordPress Object Cache API | WordPress Transient API |
-| **WordPress API** | `wp_cache_get()` / `wp_cache_set()` | `get_transient()` / `set_transient()` |
-| **Persistence** | Depends on the drop-in (in-request memory by default) | The database by default. Delegated to the object cache when there is a drop-in |
-| **Expiration** | Optional (default 0 = no expiration) | Optional (0 = no expiration; always setting one is recommended) |
-| **Groups** | Supports cache groups | No groups |
-| **Use** | Caching frequently accessed data | Storing temporary data with an expiration |
-
-## Basic concepts
-
-### Before (traditional WordPress)
-
-```php
-// Traditional WordPress - not type-safe
-$data = get_transient('api_response');
-if ($data === false) {
-    $response = wp_remote_get('https://api.example.com/data');
-    $data = json_decode(wp_remote_retrieve_body($response), true);
-    set_transient('api_response', $data, HOUR_IN_SECONDS);
-}
-```
-
-### After (WPPack)
+## Work with transients
 
 ```php
 use WPPack\Component\Transient\TransientManager;
+
+$transient = new TransientManager();
+
+// Store a value (expires in 1 hour)
+$transient->set('api_response', $data, HOUR_IN_SECONDS);
+
+// Get a value. Returns false if it is not found
+$data = $transient->get('api_response');
+
+// Delete it
+$transient->delete('api_response');
+```
+
+| Method | Description |
+|---|---|
+| `get(string $transient): mixed` | Get a value. `false` if it is not found |
+| `set(string $transient, mixed $value, int $expiration = 0): bool` | Store a value. `$expiration` is the lifetime in seconds |
+| `delete(string $transient): bool` | Delete a transient |
+
+With `0` as `$expiration`, the transient does not expire. Always setting an expiration is recommended.
+
+## Store an API response
+
+This class returns the stored response if there is one, and otherwise calls the API and stores the result. It sends the HTTP request with [HttpClient](../http-client/README.md) (`wppack/http-client`).
+
+```php
 use WPPack\Component\HttpClient\HttpClient;
+use WPPack\Component\Transient\TransientManager;
 
 final class ApiClient
 {
@@ -73,67 +83,27 @@ final class ApiClient
 }
 ```
 
-## TransientManager
+## Work with network-wide transients
 
-The class for the transients of a single site.
-
-### Methods
-
-| Method | Description |
-|---------|------|
-| `get(string $transient): mixed` | Get a transient value. `false` if not found |
-| `set(string $transient, mixed $value, int $expiration = 0): bool` | Store a value |
-| `delete(string $transient): bool` | Delete a transient |
-
-### Basic operations
-
-```php
-use WPPack\Component\Transient\TransientManager;
-
-$transient = new TransientManager();
-
-// Store data (expires in 1 hour)
-$transient->set('api_response', $data, HOUR_IN_SECONDS);
-
-// Retrieve data
-$data = $transient->get('api_response');
-
-// Delete
-$transient->delete('api_response');
-```
-
-## SiteTransientManager
-
-The class for the network-wide transients of a multisite.
-
-### Methods
-
-| Method | Description |
-|---------|------|
-| `get(string $transient): mixed` | Get a site transient value. `false` if not found |
-| `set(string $transient, mixed $value, int $expiration = 0): bool` | Store a value |
-| `delete(string $transient): bool` | Delete a site transient |
-
-### Basic operations
+`SiteTransientManager` works with the transients shared by the whole network of a multisite. It has the same methods as `TransientManager`.
 
 ```php
 use WPPack\Component\Transient\SiteTransientManager;
 
 $siteTransient = new SiteTransientManager();
 
-// Network-wide transient
 $siteTransient->set('network_status', $status, DAY_IN_SECONDS);
 $status = $siteTransient->get('network_status');
 $siteTransient->delete('network_status');
 ```
 
-## Hook attributes
+## Differences from the Cache component
 
-→ See [Hook component — Transient](../hook/transient.md) for details.
+| | [Cache](../cache/README.md) | Transient |
+|---|---|---|
+| Use | Caching frequently accessed data | Storing temporary data with an expiration |
+| WordPress API | `wp_cache_get()`, `wp_cache_set()` | `get_transient()`, `set_transient()` |
+| Stored in | The drop-in (without one, memory during the request) | The database, or the object cache with a drop-in |
+| Groups | Supported | Not supported |
 
-## Main classes
-
-| Class | Description |
-|-------|------|
-| `TransientManager` | Wrapper for the WordPress Transient API |
-| `SiteTransientManager` | Wrapper for the WordPress Site Transient API (multisite) |
+When an object cache drop-in (`object-cache.php`) is active, WordPress stores transients in the object cache instead of the database. Installing a drop-in for Redis / Valkey or another backend is enough to change where they are stored, without changes to the code.

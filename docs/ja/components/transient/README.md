@@ -1,15 +1,23 @@
-# Transient コンポーネント
+# Transient
 
 [English](../../../components/transient/README.md) | 日本語
 
-**パッケージ:** `wppack/transient`
-**名前空間:** `WPPack\Component\Transient\`
-**Category:** Data
+有効期限付きの一時的なデータを保存するコンポーネントです。WordPress の Transient API（`get_transient()`、`set_transient()` など）をクラスのメソッドとして提供するため、DI コンテナから注入できます。
 
-WordPress Transient API（`get_transient()` / `set_transient()`）の型安全なラッパーです。シングルサイト用の `TransientManager` とマルチサイト用の `SiteTransientManager` を提供します。
+| クラス | 対象 |
+|---|---|
+| `TransientManager` | 現在のサイトのトランジェント |
+| `SiteTransientManager` | ネットワーク全体のトランジェント |
 
-> [!NOTE]
-> WordPress は Object Cache ドロップイン（`object-cache.php`）が有効な場合、Transient API の呼び出しを内部的にオブジェクトキャッシュに自動委譲します。つまり Redis / Valkey 等のドロップインを導入するだけで、Transient もデータベースではなくオブジェクトキャッシュに保存されるようになります。
+## 目的別の案内
+
+| 目的 | ページ |
+|---|---|
+| トランジェントを保存、取得、削除する | このページの[トランジェントを操作する](#トランジェントを操作する) |
+| 外部 API の応答を一時的に保存する | このページの[API の応答を保存する](#api-の応答を保存する) |
+| マルチサイトで、ネットワーク全体のトランジェントを操作する | このページの[ネットワーク全体のトランジェントを操作する](#ネットワーク全体のトランジェントを操作する) |
+| Transient と Cache のどちらを使用するかを決める | このページの[Cache コンポーネントとの違い](#cache-コンポーネントとの違い) |
+| トランジェントの読み取りや保存のフックを使用する | [Transient Named Hook アトリビュート](../hook/transient.md) |
 
 ## インストール
 
@@ -17,36 +25,38 @@ WordPress Transient API（`get_transient()` / `set_transient()`）の型安全�
 composer require wppack/transient
 ```
 
-## Cache コンポーネントとの違い
-
-| | Cache | Transient |
-|---|-------|----------|
-| **バックエンド** | WordPress Object Cache API | WordPress Transient API |
-| **WordPress API** | `wp_cache_get()` / `wp_cache_set()` | `get_transient()` / `set_transient()` |
-| **永続化** | ドロップインに依存（デフォルトはリクエスト内メモリ） | デフォルトはデータベース。ドロップインがあればオブジェクトキャッシュに自動委譲 |
-| **有効期限** | 任意（デフォルト 0 = 期限なし） | 任意（0 = 期限なし。常に設定推奨） |
-| **グループ** | キャッシュグループをサポート | グループなし |
-| **用途** | 高頻度アクセスデータのキャッシュ | 有効期限付きの一時データ保存 |
-
-## 基本コンセプト
-
-### Before（従来の WordPress）
-
-```php
-// 従来の WordPress - 型安全でない
-$data = get_transient('api_response');
-if ($data === false) {
-    $response = wp_remote_get('https://api.example.com/data');
-    $data = json_decode(wp_remote_retrieve_body($response), true);
-    set_transient('api_response', $data, HOUR_IN_SECONDS);
-}
-```
-
-### After（WPPack）
+## トランジェントを操作する
 
 ```php
 use WPPack\Component\Transient\TransientManager;
+
+$transient = new TransientManager();
+
+// 保存する（有効期限は 1 時間）
+$transient->set('api_response', $data, HOUR_IN_SECONDS);
+
+// 取得する。見つからない場合は false を返す
+$data = $transient->get('api_response');
+
+// 削除する
+$transient->delete('api_response');
+```
+
+| メソッド | 説明 |
+|---|---|
+| `get(string $transient): mixed` | 取得する。見つからない場合は `false` |
+| `set(string $transient, mixed $value, int $expiration = 0): bool` | 保存する。`$expiration` は有効期限の秒数 |
+| `delete(string $transient): bool` | 削除する |
+
+`$expiration` が `0` の場合は、有効期限がありません。常に有効期限を指定することを推奨します。
+
+## API の応答を保存する
+
+保存した応答がある場合はそれを返し、ない場合は API を呼び出して保存するクラスの例です。HTTP リクエストには、[HttpClient](../http-client/README.md)（`wppack/http-client`）を使用します。
+
+```php
 use WPPack\Component\HttpClient\HttpClient;
+use WPPack\Component\Transient\TransientManager;
 
 final class ApiClient
 {
@@ -73,67 +83,27 @@ final class ApiClient
 }
 ```
 
-## TransientManager
+## ネットワーク全体のトランジェントを操作する
 
-シングルサイト用のトランジェント操作クラスです。
-
-### メソッド一覧
-
-| メソッド | 説明 |
-|---------|------|
-| `get(string $transient): mixed` | トランジェント値を取得。見つからない場合は `false` |
-| `set(string $transient, mixed $value, int $expiration = 0): bool` | 値を保存 |
-| `delete(string $transient): bool` | トランジェントを削除 |
-
-### 基本操作
-
-```php
-use WPPack\Component\Transient\TransientManager;
-
-$transient = new TransientManager();
-
-// データの保存（1時間の有効期限）
-$transient->set('api_response', $data, HOUR_IN_SECONDS);
-
-// データの取得
-$data = $transient->get('api_response');
-
-// 削除
-$transient->delete('api_response');
-```
-
-## SiteTransientManager
-
-マルチサイト環境で、ネットワーク全体のトランジェントを操作するクラスです。
-
-### メソッド一覧
-
-| メソッド | 説明 |
-|---------|------|
-| `get(string $transient): mixed` | サイトトランジェント値を取得。見つからない場合は `false` |
-| `set(string $transient, mixed $value, int $expiration = 0): bool` | 値を保存 |
-| `delete(string $transient): bool` | サイトトランジェントを削除 |
-
-### 基本操作
+`SiteTransientManager` は、マルチサイトのネットワーク全体で共有するトランジェントを操作します。メソッドは `TransientManager` と同じです。
 
 ```php
 use WPPack\Component\Transient\SiteTransientManager;
 
 $siteTransient = new SiteTransientManager();
 
-// ネットワーク全体のトランジェント
 $siteTransient->set('network_status', $status, DAY_IN_SECONDS);
 $status = $siteTransient->get('network_status');
 $siteTransient->delete('network_status');
 ```
 
-## Hook アトリビュート
+## Cache コンポーネントとの違い
 
-→ 詳細は [Hook コンポーネント — Transient](../hook/transient.md) を参照してください。
+| | [Cache](../cache/README.md) | Transient |
+|---|---|---|
+| 用途 | 頻繁に参照するデータのキャッシュ | 有効期限付きの一時的なデータの保存 |
+| WordPress の API | `wp_cache_get()`、`wp_cache_set()` | `get_transient()`、`set_transient()` |
+| 保存先 | ドロップイン（ない場合は、リクエスト中のメモリ） | データベース。ドロップインがある場合はオブジェクトキャッシュ |
+| グループ | 対応 | 非対応 |
 
-## 主要クラス
-
-| クラス | 説明 |
-|-------|------|
-| `TransientManager` | WordPress Transient API のラッパー |
-| `SiteTransientManager` | WordPress Site Transient API のラッパー（マルチサイト） |
+オブジェクトキャッシュのドロップイン（`object-cache.php`）が有効な場合、WordPress はトランジェントをデータベースではなくオブジェクトキャッシュに保存します。Redis / Valkey などのドロップインを導入するだけで、コードを変更せずに保存先が変わります。

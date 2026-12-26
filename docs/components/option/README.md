@@ -1,12 +1,21 @@
-# Option component
+# Option
 
 English | [日本語](../../ja/components/option/README.md)
 
-**Package:** `wppack/option`
-**Namespace:** `WPPack\Component\Option\`
-**Category:** Data
+Gets, adds, updates and deletes WordPress options. It provides functions such as `get_option()` as methods of classes, which a DI container can inject.
 
-A modern object-oriented wrapper for the WordPress Options API. Simple manager classes provide the option operations. The named hook attributes for the option-related WordPress hooks are in the Hook component (`wppack/hook`).
+| Class | Works with |
+|---|---|
+| `OptionManager` | The options of the current site (the `wp_options` table) |
+| `SiteOptionManager` | The network-wide options (the `wp_sitemeta` table) |
+
+## Where to start
+
+| Goal | Page |
+|---|---|
+| Work with the options of a site | [Work with options](#work-with-options) on this page |
+| Work with the network-wide options of a multisite | [Work with network-wide options](#work-with-network-wide-options) on this page |
+| Use the hooks that run when options are read or updated | [Option named hook attributes](../hook/option.md) |
 
 ## Installation
 
@@ -14,122 +23,86 @@ A modern object-oriented wrapper for the WordPress Options API. Simple manager c
 composer require wppack/option
 ```
 
-## Basic concepts
-
-### Before (traditional WordPress)
-
-```php
-// Traditional WordPress - direct calls to global functions
-$value = get_option('my_plugin_settings', []);
-update_option('my_plugin_settings', ['key' => 'value']);
-add_option('my_plugin_new_option', 'default');
-delete_option('my_plugin_old_option');
-
-// Multisite
-$networkValue = get_site_option('network_settings');
-update_site_option('network_settings', ['key' => 'value']);
-```
-
-### After (WPPack)
-
-```php
-use WPPack\Component\Option\OptionManager;
-use WPPack\Component\Option\SiteOptionManager;
-
-// Injected by the DI container
-public function __construct(
-    private readonly OptionManager $option,
-    private readonly SiteOptionManager $siteOption,
-) {}
-
-// Site options
-$value = $this->option->get('my_plugin_settings', []);
-$this->option->update('my_plugin_settings', ['key' => 'value']);
-$this->option->add('my_plugin_new_option', 'default');
-$this->option->delete('my_plugin_old_option');
-
-// Multisite (network options)
-$networkValue = $this->siteOption->get('network_settings');
-$this->siteOption->update('network_settings', ['key' => 'value']);
-```
-
-## OptionManager
-
-Works with the WordPress options of a site (the `wp_options` table).
-
-### Methods
-
-| Method | Description | WordPress function |
-|---------|------|----------------|
-| `get(string $option, mixed $default = false): mixed` | Get an option value | `get_option()` |
-| `add(string $option, mixed $value = '', ?bool $autoload = null): bool` | Add a new option | `add_option()` |
-| `update(string $option, mixed $value, ?bool $autoload = null): bool` | Update an option (created if it does not exist) | `update_option()` |
-| `delete(string $option): bool` | Delete an option | `delete_option()` |
-
-### Example
+## Work with options
 
 ```php
 use WPPack\Component\Option\OptionManager;
 
 $option = new OptionManager();
 
-// Get a value (the default if it does not exist)
+// Get a value, or the second argument if the option does not exist
 $settings = $option->get('my_plugin_settings', []);
 
-// Add (returns false if it already exists)
+// Add an option. Returns false if it already exists
 $option->add('my_plugin_version', '1.0.0');
 
-// Update (created if it does not exist)
+// Update an option. It is created if it does not exist
 $option->update('my_plugin_settings', ['debug' => true]);
 
-// Control autoload
-$option->add('my_large_data', $data, false);       // Do not autoload
-$option->update('my_setting', 'value', true);       // Autoload
-$option->update('my_setting', 'value');              // Leave autoload unchanged (WordPress decides for a new option)
-
-// Delete
+// Delete an option
 $option->delete('my_plugin_old_setting');
 ```
 
-## SiteOptionManager
+With a DI container, receive the class in the constructor.
 
-Works with the network-wide options of a multisite (the `wp_sitemeta` table). On a single site, it falls back to `get_option()` / `update_option()` / `delete_option()`.
+```php
+use WPPack\Component\Option\OptionManager;
+
+final class PluginSettings
+{
+    public function __construct(
+        private readonly OptionManager $option,
+    ) {}
+
+    public function isDebug(): bool
+    {
+        return $this->option->get('my_plugin_settings', [])['debug'] ?? false;
+    }
+}
+```
 
 ### Methods
 
 | Method | Description | WordPress function |
-|---------|------|----------------|
-| `get(string $option, mixed $default = false): mixed` | Get a site option value | `get_site_option()` |
-| `update(string $option, mixed $value): bool` | Update a site option (created if it does not exist) | `update_site_option()` |
-| `delete(string $option): bool` | Delete a site option | `delete_site_option()` |
+|---|---|---|
+| `get(string $option, mixed $default = false): mixed` | Get a value | `get_option()` |
+| `add(string $option, mixed $value = '', ?bool $autoload = null): bool` | Add an option | `add_option()` |
+| `update(string $option, mixed $value, ?bool $autoload = null): bool` | Update an option, creating it if it does not exist | `update_option()` |
+| `delete(string $option): bool` | Delete an option | `delete_option()` |
 
-> [!NOTE]
-> `SiteOptionManager` has no `add()` method. It is not needed, because `update_site_option()` creates an option that does not exist.
+### Set autoload
 
-### Example
+The third argument of `add()` and `update()` sets whether the option is autoloaded.
+
+| Value | Behavior |
+|---|---|
+| `true` | Autoload the option |
+| `false` | Do not autoload the option |
+| `null` (default) | Leave an existing option unchanged. For a new option, WordPress decides |
+
+```php
+$option->add('my_large_data', $data, false);
+$option->update('my_setting', 'value', true);
+```
+
+## Work with network-wide options
+
+`SiteOptionManager` works with the options shared by the whole network of a multisite. On a single site, it works with the normal options.
 
 ```php
 use WPPack\Component\Option\SiteOptionManager;
 
 $siteOption = new SiteOptionManager();
 
-// Get the network-wide settings
-$networkSettings = $siteOption->get('network_settings', []);
-
-// Update (created if it does not exist)
+$settings = $siteOption->get('network_settings', []);
 $siteOption->update('network_settings', ['maintenance' => false]);
-
-// Delete
 $siteOption->delete('network_old_setting');
 ```
 
-## Hook attributes
+| Method | Description | WordPress function |
+|---|---|---|
+| `get(string $option, mixed $default = false): mixed` | Get a value | `get_site_option()` |
+| `update(string $option, mixed $value): bool` | Update an option, creating it if it does not exist | `update_site_option()` |
+| `delete(string $option): bool` | Delete an option | `delete_site_option()` |
 
-→ See [Hook component — Option](../hook/option.md) for details.
-
-## Main classes
-
-| Class | Description |
-|-------|------|
-| `OptionManager` | Manager for the options of a site |
-| `SiteOptionManager` | Manager for network-wide options |
+There is no `add()`. `update()` creates an option that does not exist.
