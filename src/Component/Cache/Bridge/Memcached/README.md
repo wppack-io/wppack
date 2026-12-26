@@ -75,4 +75,4 @@ services:
 
 ## Documentation
 
-See [docs/components/cache/memcached-cache.md](../../../../../docs/components/cache/memcached-cache.md) for full documentation.
+See [docs/components/cache/memcached.md](../../../../../docs/components/cache/memcached.md) for full documentation.

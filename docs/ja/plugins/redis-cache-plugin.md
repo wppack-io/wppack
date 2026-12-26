@@ -163,7 +163,7 @@ define('CACHE_DSN', 'redis:?host[node1:6379]&host[node2:6379]&redis_cluster=1');
 define('CACHE_DSN', 'redis:?host[sentinel1:26379]&host[sentinel2:26379]&redis_sentinel=mymaster');
 ```
 
-ほかのオプションは [Redis Cache Bridge](../components/cache/redis-cache.md#dsn-オプション) を参照してください。
+ほかのオプションは [Redis Cache Bridge](../components/cache/redis/reference.md#オプション) を参照してください。
 
 ### ElastiCache IAM 認証
 
@@ -310,5 +310,5 @@ define('CACHE_ENABLED', false);
 ## 関連ドキュメント
 
 - [Cache コンポーネント](../components/cache/README.md)
-- [Redis Cache Bridge](../components/cache/redis-cache.md)
-- [ElastiCache 認証](../components/cache/elasticache-auth.md)
+- [Redis Cache Bridge](../components/cache/redis/README.md)
+- [ElastiCache 認証](../components/cache/redis/elasticache.md)

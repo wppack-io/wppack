@@ -88,11 +88,11 @@ Type-safe wrappers for the data stores WordPress uses: `$wpdb`, `wp_options`, th
 | [Option](./option/) | `wppack/option` | WordPress options wrapper |
 | [Transient](./transient/) | `wppack/transient` | WordPress transients wrapper |
 | [Cache](./cache/) | `wppack/cache` | WordPress Object Cache API wrapper |
-| [RedisCache](./cache/redis-cache.md) | `wppack/redis-cache` | Redis adapter for WPPack Cache Object Cache drop-in |
-| [ElastiCacheAuth](./cache/elasticache-auth.md) | `wppack/elasticache-auth` | AWS ElastiCache IAM authentication for WPPack Cache |
-| [DynamoDbCache](./cache/dynamodb-cache.md) | `wppack/dynamodb-cache` | AWS DynamoDB cache adapter for WPPack Cache |
-| [MemcachedCache](./cache/memcached-cache.md) | `wppack/memcached-cache` | Memcached cache adapter for WPPack Cache |
-| [ApcuCache](./cache/apcu-cache.md) | `wppack/apcu-cache` | APCu cache adapter for WPPack Cache |
+| [RedisCache](./cache/redis/) | `wppack/redis-cache` | Redis adapter for WPPack Cache Object Cache drop-in |
+| [ElastiCacheAuth](./cache/redis/elasticache.md) | `wppack/elasticache-auth` | AWS ElastiCache IAM authentication for WPPack Cache |
+| [DynamoDbCache](./cache/dynamodb/) | `wppack/dynamodb-cache` | AWS DynamoDB cache adapter for WPPack Cache |
+| [MemcachedCache](./cache/memcached.md) | `wppack/memcached-cache` | Memcached cache adapter for WPPack Cache |
+| [ApcuCache](./cache/apcu.md) | `wppack/apcu-cache` | APCu cache adapter for WPPack Cache |
 | [Storage](./storage/) | `wppack/storage` | Object storage abstraction for WordPress |
 | [S3Storage](./storage/s3-storage.md) | `wppack/s3-storage` | Amazon S3 adapter for WPPack Storage |
 | [AzureStorage](./storage/azure-storage.md) | `wppack/azure-storage` | Azure Blob Storage adapter for WPPack Storage |

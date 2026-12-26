@@ -87,4 +87,4 @@ define('CACHE_DSN', 'dynamodb://us-east-1/cache?endpoint=http://localhost:8000')
 
 ## Documentation
 
-See [docs/components/cache/dynamodb-cache.md](../../../../../docs/components/cache/dynamodb-cache.md) for full documentation.
+See [docs/components/cache/dynamodb/README.md](../../../../../docs/components/cache/dynamodb/README.md) for full documentation.

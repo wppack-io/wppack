@@ -94,12 +94,12 @@ Transient API / Object Cache / アップロードファイルを抽象化する�
 | [Query](./query/) | `wppack/query` | `WP_Query` ビルダー |
 | [Option](./option/) | `wppack/option` | `wp_options` の型安全ラッパー |
 | [Transient](./transient/) | `wppack/transient` | Transient API の型安全ラッパー |
-| [Cache](./cache/) | `wppack/cache` | PSR-6/PSR-16 キャッシュ抽象化 |
-| [RedisCache](./cache/redis-cache.md) | `wppack/redis-cache` | Redis / Valkey キャッシュ |
-| [ElastiCacheAuth](./cache/elasticache-auth.md) | `wppack/elasticache-auth` | ElastiCache IAM 認証 |
-| [DynamoDbCache](./cache/dynamodb-cache.md) | `wppack/dynamodb-cache` | DynamoDB キャッシュ |
-| [MemcachedCache](./cache/memcached-cache.md) | `wppack/memcached-cache` | Memcached キャッシュ |
-| [ApcuCache](./cache/apcu-cache.md) | `wppack/apcu-cache` | APCu キャッシュ |
+| [Cache](./cache/) | `wppack/cache` | オブジェクトキャッシュのドロップインと操作用のクラス |
+| [RedisCache](./cache/redis/) | `wppack/redis-cache` | Redis / Valkey キャッシュ |
+| [ElastiCacheAuth](./cache/redis/elasticache.md) | `wppack/elasticache-auth` | ElastiCache IAM 認証 |
+| [DynamoDbCache](./cache/dynamodb/) | `wppack/dynamodb-cache` | DynamoDB キャッシュ |
+| [MemcachedCache](./cache/memcached.md) | `wppack/memcached-cache` | Memcached キャッシュ |
+| [ApcuCache](./cache/apcu.md) | `wppack/apcu-cache` | APCu キャッシュ |
 | [Storage](./storage/) | `wppack/storage` | オブジェクトストレージ抽象化 |
 | [S3Storage](./storage/s3-storage.md) | `wppack/s3-storage` | Amazon S3 ストレージアダプタ |
 | [AzureStorage](./storage/azure-storage.md) | `wppack/azure-storage` | Azure Blob Storage アダプタ |

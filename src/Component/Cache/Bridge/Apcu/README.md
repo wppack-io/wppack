@@ -47,4 +47,4 @@ apc.enable_cli=1
 
 ## Documentation
 
-See [docs/components/cache/apcu-cache.md](../../../../../docs/components/cache/apcu-cache.md) for full documentation.
+See [docs/components/cache/apcu.md](../../../../../docs/components/cache/apcu.md) for full documentation.

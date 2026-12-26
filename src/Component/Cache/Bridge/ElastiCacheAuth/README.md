@@ -81,7 +81,7 @@ The generator uses `async-aws/core`'s default credential chain:
 
 ## Documentation
 
-See [docs/components/cache/elasticache-auth.md](../../../../../docs/components/cache/elasticache-auth.md) for full documentation.
+See [docs/components/cache/redis/elasticache.md](../../../../../docs/components/cache/redis/elasticache.md) for full documentation.
 
 ## License
 

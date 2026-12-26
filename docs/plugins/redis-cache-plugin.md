@@ -163,7 +163,7 @@ define('CACHE_DSN', 'redis:?host[node1:6379]&host[node2:6379]&redis_cluster=1');
 define('CACHE_DSN', 'redis:?host[sentinel1:26379]&host[sentinel2:26379]&redis_sentinel=mymaster');
 ```
 
-For the other options, see [Redis Cache Bridge](../components/cache/redis-cache.md#dsn-options).
+For the other options, see [Redis Cache Bridge](../components/cache/redis/reference.md#options).
 
 ### ElastiCache IAM authentication
 
@@ -310,5 +310,5 @@ With `CACHE_HASH_ALLOPTIONS=true`, the `alloptions` of WordPress (all autoloaded
 ## Related documentation
 
 - [Cache component](../components/cache/README.md)
-- [Redis Cache Bridge](../components/cache/redis-cache.md)
-- [ElastiCache authentication](../components/cache/elasticache-auth.md)
+- [Redis Cache Bridge](../components/cache/redis/README.md)
+- [ElastiCache authentication](../components/cache/redis/elasticache.md)
