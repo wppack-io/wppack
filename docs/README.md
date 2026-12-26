@@ -1,71 +1,54 @@
 # WPPack Documentation
 
-English | [日本語](./ja/README.md)
+English | [日本語](ja/README.md)
 
-This documentation covers the design of WPPack, its component specifications, and operational guides. For a project overview and the reasons to adopt WPPack, see the [README.md](../README.md) at the repository root.
+How to use the WPPack components and plugins, how they are designed, and how to develop them. See [introduction.md](ja/introduction.md) (Japanese) for an overview of the project and the reasons to adopt it.
 
-## Documentation Structure
+## Where to start
 
-### [architecture/](./architecture/README.md) - Architecture
+| Goal | Page |
+|---|---|
+| Look up how to use a feature | [Components](components/README.md) |
+| Install a ready-to-use WordPress plugin | [Plugins](plugins/README.md) |
+| Build a plugin or theme with WPPack | [Guides](guides/README.md) |
+| See the structure of WPPack, the supported clouds and the tests | [Architecture](architecture/README.md) |
+| Look up the internals of WordPress | [WordPress core reference](ja/wordpress/README.md) (Japanese) |
+| Contribute to WPPack | [CONTRIBUTING.md](../CONTRIBUTING.md), [coding-standards.md](../coding-standards.md) |
 
-The design and structure of the whole project: component categories, multi-cloud strategy, serverless support, and monorepo layout. See [architecture/README.md](./architecture/README.md).
+## Requirements
 
-### [components/](./components/README.md) - Components
-
-Detailed documentation for each component package, grouped into 8 categories: Substrate / Data / Content / Identity & Security / HTTP / Presentation / Admin / Utility. See [components/README.md](./components/README.md).
-
-### [plugins/](./plugins/README.md) - Plugins
-
-Detailed documentation for the WordPress plugin packages. See [plugins/README.md](./plugins/README.md).
-
-### [guides/](./guides/README.md) - Guides
-
-Practical development guides. See [guides/README.md](./guides/README.md).
-
-### [wordpress/](./ja/wordpress/README.md) (Japanese) - WordPress Core Specifications
-
-A reference on WordPress internals. See [wordpress/README.md](./ja/wordpress/README.md) (Japanese).
-
-## Getting Started
-
-### Requirements
-
-- PHP 8.2 or higher
+- PHP 8.2 or later
+- WordPress 7.2 or later
 - Composer 2.x
-- WordPress 7.2 or higher
 
-### Installation
+## Installation
 
-Install the components you need individually:
+Install only the packages that you need.
 
 ```bash
-# A single utility (inside an existing plugin)
+# Add one feature to an existing plugin
 composer require wppack/option
 
-# A composed stack
+# Use as the foundation of a plugin
 composer require wppack/kernel wppack/dependency-injection wppack/event-dispatcher
 
-# A distributable plugin
+# Install a WordPress plugin
 composer require wppack/saml-login-plugin
 ```
 
-Usage examples for each component are in its `components/{name}/` documentation or in `src/Component/{Name}/README.md`.
-
-### Setting Up a Development Environment
+## Development setup
 
 ```bash
 git clone https://github.com/wppack-io/wppack.git
 cd wppack
 composer install
-docker compose up -d --wait   # with Apple container: bin/test-services up
+docker compose up -d --wait   # With Apple container: bin/test-services up
 ```
 
-### CI Commands
+These commands check a change. See [Testing](architecture/testing.md) for details on the tests.
 
 ```bash
-vendor/bin/phpstan analyse                      # static analysis (level: 8)
-vendor/bin/php-cs-fixer fix --dry-run --diff    # code style check (PER Coding Style)
-vendor/bin/phpunit                              # run the tests
+vendor/bin/phpstan analyse                      # Static analysis (level 8)
+vendor/bin/php-cs-fixer fix --dry-run --diff    # Code style (PER Coding Style)
+vendor/bin/phpunit                              # Tests
 ```
-
-Coding conventions, the commit message format, and the checklist for adding a component are in [coding-standards.md](../coding-standards.md). The issue and pull request process is in [CONTRIBUTING.md](../CONTRIBUTING.md).

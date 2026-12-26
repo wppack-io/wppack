@@ -2,8 +2,10 @@
 
 English | [日本語](../ja/guides/README.md)
 
-Practical development guides.
+How to build with WPPack, by goal. See the [component](../components/README.md) pages for the details of each feature.
 
-- [plugin-development.md](./plugin-development.md) - Plugin development guide
-- [theme-development.md](./theme-development.md) - Theme development guide
-- [security.md](./security.md) - WordPress plugin vulnerability patterns and how WPPack addresses them
+| Goal | Page |
+|---|---|
+| Build a plugin | [Plugin development](plugin-development.md) |
+| Build a theme | [Theme development](theme-development.md) |
+| Prevent vulnerabilities in a plugin | [Plugin security](security.md) |

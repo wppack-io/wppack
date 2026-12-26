@@ -1,166 +1,112 @@
-# Attribute 一覧
+# アトリビュート一覧
 
 [English](../../architecture/attributes.md) | 日本語
 
-WPPack の全コンポーネントで使用される PHP Attribute の包括的なカタログです。
+WPPack のコンポーネントが提供する PHP アトリビュートの一覧です。使用方法は、各コンポーネントのページを参照してください。
 
-## 目次
+パラメータの `?` は、省略できることを示します。「複数」が「可」のアトリビュートは、同じ対象に繰り返し指定できます。
 
-1. [サービス登録 Attributes](#1-サービス登録-attributes)
-2. [設定・DI Attributes](#2-設定di-attributes)
-3. [Hook Attributes（汎用）](#3-hook-attributes汎用)
-4. [Named Hook Attributes（コンポーネント別）](#4-named-hook-attributesコンポーネント別)
-5. [データ定義 Attributes](#5-データ定義-attributes)
-6. [バリデーション Attributes](#6-バリデーション-attributes)
-7. [セキュリティ Attributes](#7-セキュリティ-attributes)
-8. [ルーティング Attributes](#8-ルーティング-attributes)
-9. [パフォーマンス Attributes](#9-パフォーマンス-attributes)
-10. [CLI Attributes](#10-cli-attributes)
+## 目的別の案内
 
-## 1. サービス登録 Attributes
+| 目的 | 一覧 |
+|---|---|
+| クラスをサービス、リスナー、ページなどとして登録する | [クラスの登録](#クラスの登録) |
+| 設定値やサービスを注入する | [値の注入](#値の注入) |
+| WordPress のフックを処理する | [フック](#フック) |
+| 権限を確認する、ログインユーザーを受け取る | [認可](#認可) |
+| REST API、URL、Ajax の処理を定義する | [ルーティング](#ルーティング) |
 
-コンポーネントやサービスをDIコンテナに登録するための Attribute。
+## クラスの登録
 
-| Attribute | パラメータ | 提供元 | 説明 |
-|-----------|-----------|--------|------|
-| `#[AsAlias]` | `id: string` | DependencyInjection | インターフェースを実装クラスにバインド（`IS_REPEATABLE`） |
-| `#[Exclude]` | _(なし)_ | DependencyInjection | ディレクトリスキャンからクラスを除外 |
-| `#[AsHookSubscriber]` | _(なし)_ | Hook | WordPress フック購読クラスとして登録 |
-| `#[AsEventListener]` | `event?: string`, `method?: string`, `priority?: int = 10`, `acceptedArgs?: int = PHP_INT_MAX` | EventDispatcher | PSR-14 イベントリスナーとして登録。クラスまたはメソッドに付与可能（`IS_REPEATABLE`）。デフォルトで全引数を受信 |
-| `#[AsMessageHandler]` | `handles?: string`, `method?: string`, `priority?: int = 0` | Messenger | メッセージハンドラーとして登録。クラスまたはメソッドに付与可能（`IS_REPEATABLE`）。クラスに付けたときは `method` で呼び出すメソッドを指定（省略時は `__invoke()`）。`handles` を省略すると、引数の型からメッセージクラスを決める。`priority` が大きいハンドラーから先に実行 |
-| `#[AsSchedule]` | `name?: string = 'default'` | Scheduler | スケジュールプロバイダーを示す。現在、この Attribute を自動で収集する処理はない |
-| `#[AsHealthCheck]` | `id: string`, `label: string`, `category: string`, `async?: bool = false` | SiteHealth | サイトヘルスチェックとして登録。WordPress Site Health API にマップ |
-| `#[AsDebugInfo]` | `section: string`, `label: string`, `description?: string`, `showCount?: bool = false`, `private?: bool = false` | SiteHealth | サイトヘルスのデバッグ情報セクションとして登録 |
-| `#[AsDashboardWidget]` | `id: string`, `label: string`, `context?: string = 'normal'`, `priority?: string = 'core'` | DashboardWidget | ダッシュボードウィジェットとして登録。`wp_add_dashboard_widget()` にマップ |
-| `#[AsShortcode]` | `name: string`, `description?: string = ''` | Shortcode | ショートコードとして登録。`add_shortcode()` にマップ |
-| `#[AsCommand]` | `name: string`, `description?: string = ''`, `usage?: string = ''` | Console | WP-CLI コマンドとして登録。`WP_CLI::add_command()` にマップ |
-| `#[AsAdminPage]` | `slug: string`, `label: string`, `menuLabel?: string = ''`, `parent?: string`, `icon?: string`, `position?: int`, `scope?: AdminScope = AdminScope::Site`, `textDomain?: string` | Admin | 管理画面ページとして登録。`add_menu_page()` / `add_submenu_page()` にマップ |
-| `#[AsSettingsPage]` | `slug: string`, `label: string`, `menuLabel?: string = ''`, `optionName?: string = ''`, `optionGroup?: string = ''`, `parent?: string = 'options-general.php'`, `icon?: string`, `position?: int`, `scope?: AdminScope = AdminScope::Site` | Setting | 設定ページとして登録。`add_submenu_page()`（`parent: null` のときは `add_menu_page()`）にマップ |
-| `#[AsWidget]` | `id: string`, `label: string`, `description?: string = ''` | Widget | ウィジェットとして登録。`register_widget()` にマップ |
-| `#[AsFeed]` | `slug: string`, `label?: string = ''` | Feed | カスタムフィードとして登録。`add_feed()` にマップ |
-| `#[AsDataCollector]` | `name: string`, `priority?: int = 0` | Debug | デバッグデータコレクターとして登録 |
-| `#[AsPanelRenderer]` | `name: string`, `priority?: int = 0` | Debug | デバッグパネルレンダラーとして登録 |
-| `#[AsRole]` | `name: string`, `label: string`, `capabilities?: array = []` | Role | カスタムロールを定義。`RoleManager::add()` に渡し、`RoleManager::synchronize()` で WordPress に反映 |
-| `#[AsAuthenticator]` | `priority?: int = 0` | Security | 認証プロバイダーとして登録 |
-| `#[AsVoter]` | `priority?: int = 0` | Security | 認可ボーターとして登録 |
+| アトリビュート | パラメータ | コンポーネント | 複数 | 説明 |
+|---|---|---|---|---|
+| `#[AsAlias]` | `id: string` | DependencyInjection | 可 | インターフェースに実装を対応付ける |
+| `#[Exclude]` | なし | DependencyInjection | — | ディレクトリのスキャンからクラスを除外する |
+| `#[AsHookSubscriber]` | なし | Hook | — | フックのサブスクライバー |
+| `#[AsEventListener]` | `event?: string`, `method?: string`, `priority?: int = 10`, `acceptedArgs?: int = PHP_INT_MAX` | EventDispatcher | 可 | イベントリスナー。クラスまたはメソッドに指定する |
+| `#[AsMessageHandler]` | `handles?: string`, `method?: string`, `priority?: int = 0` | Messenger | 可 | メッセージハンドラー。クラスまたはメソッドに指定する。`handles` を省略すると引数の型、クラスで `method` を省略すると `__invoke()` を使用する。`priority` の大きい順に実行する |
+| `#[AsSchedule]` | `name?: string = 'default'` | Scheduler | — | 予定のプロバイダー。自動的に収集する処理は、まだない |
+| `#[AsHealthCheck]` | `id: string`, `label: string`, `category: string`, `async?: bool = false` | SiteHealth | — | サイトヘルスの検査 |
+| `#[AsDebugInfo]` | `section: string`, `label: string`, `description?: string`, `showCount?: bool = false`, `private?: bool = false` | SiteHealth | — | サイトヘルスのデバッグ情報 |
+| `#[AsDashboardWidget]` | `id: string`, `label: string`, `context?: string = 'normal'`, `priority?: string = 'core'` | DashboardWidget | — | ダッシュボードウィジェット（`wp_add_dashboard_widget()`） |
+| `#[AsShortcode]` | `name: string`, `description?: string = ''` | Shortcode | — | ショートコード（`add_shortcode()`） |
+| `#[AsCommand]` | `name: string`, `description?: string = ''`, `usage?: string = ''` | Console | — | WP-CLI のコマンド（`WP_CLI::add_command()`）。引数とオプションは、`AbstractCommand::configure()` で定義する |
+| `#[AsAdminPage]` | `slug: string`, `label: string`, `menuLabel?: string = ''`, `parent?: string`, `icon?: string`, `position?: int`, `scope?: AdminScope = AdminScope::Site`, `textDomain?: string` | Admin | — | 管理画面のページ（`add_menu_page()` / `add_submenu_page()`） |
+| `#[AsSettingsPage]` | `slug: string`, `label: string`, `menuLabel?: string = ''`, `optionName?: string = ''`, `optionGroup?: string = ''`, `parent?: string = 'options-general.php'`, `icon?: string`, `position?: int`, `scope?: AdminScope = AdminScope::Site` | Setting | — | 設定ページ（`add_submenu_page()`。`parent: null` の場合は `add_menu_page()`） |
+| `#[AsWidget]` | `id: string`, `label: string`, `description?: string = ''` | Widget | — | ウィジェット（`register_widget()`） |
+| `#[AsFeed]` | `slug: string`, `label?: string = ''` | Feed | — | フィード（`add_feed()`） |
+| `#[AsDataCollector]` | `name: string`, `priority?: int = 0` | Debug | — | デバッグ情報のコレクター |
+| `#[AsPanelRenderer]` | `name: string`, `priority?: int = 0` | Debug | — | デバッグパネルのレンダラー |
+| `#[AsRole]` | `name: string`, `label: string`, `capabilities?: array = []` | Role | — | ロール。`RoleManager::add()` に渡し、`RoleManager::synchronize()` で WordPress に反映する |
+| `#[AsAuthenticator]` | `priority?: int = 0` | Security | — | 認証の処理（Authenticator） |
+| `#[AsVoter]` | `priority?: int = 0` | Security | — | 認可の判定（Voter） |
 
-`AdminScope`（`WPPack\Component\Admin\Attribute\AdminScope`）は管理画面ページを登録する場所を表す enum で、`Site`（サイトの管理画面）、`Network`（ネットワーク管理画面）、`Auto`（プラグインがネットワークで有効化されているかどうかで決める）があります。
+`AdminScope`（`WPPack\Component\Admin\Attribute\AdminScope`）は、ページを登録する管理画面を指定します。
 
-## 2. 設定・DI Attributes
+| 値 | 登録先 |
+|---|---|
+| `Site` | サイトの管理画面 |
+| `Network` | ネットワーク管理画面 |
+| `Auto` | プラグインがネットワーク有効化されている場合はネットワーク管理画面、それ以外はサイトの管理画面 |
 
-設定値の注入やコンフィグレーションクラスの定義に使用。
+## 値の注入
 
-| Attribute | パラメータ | 提供元 | 説明 | WordPress API |
-|-----------|-----------|--------|------|--------------|
-| `#[Autowire]` | `env?: string`, `param?: string`, `service?: string`, `option?: string`, `constant?: string` | DependencyInjection | コンストラクタパラメータの自動注入 | - |
-| `#[Env]` | `name: string` | DependencyInjection | 環境変数から値を取得（`Autowire(env:)` のショートハンド） | `$_ENV` / `getenv()` |
-| `#[Option]` | `name: string` | DependencyInjection | WordPress オプションから値を取得（`Autowire(option:)` のショートハンド） | `get_option()` |
-| `#[Constant]` | `name: string` | DependencyInjection | PHP 定数から値を取得（`Autowire(constant:)` のショートハンド） | `defined()` / `constant()` |
+コンストラクタの引数に指定します。
 
-## 3. Hook Attributes（汎用）
+| アトリビュート | パラメータ | コンポーネント | 注入する値 |
+|---|---|---|---|
+| `#[Autowire]` | `env?: string`, `param?: string`, `service?: string`, `option?: string`, `constant?: string` | DependencyInjection | 環境変数、パラメータ、サービス、オプション、定数のいずれか |
+| `#[Env]` | `name: string` | DependencyInjection | 環境変数（`#[Autowire(env:)]` と同じ） |
+| `#[Option]` | `name: string` | DependencyInjection | WordPress のオプション（`#[Autowire(option:)]` と同じ） |
+| `#[Constant]` | `name: string` | DependencyInjection | PHP の定数（`#[Autowire(constant:)]` と同じ） |
+| `#[LoggerChannel]` | `channel: string` | Logger | 指定したチャンネルのロガー |
 
-任意の WordPress フックに対応する汎用 Attribute。
+## フック
 
-| Attribute | パラメータ | 提供元 | 説明 | WordPress API |
-|-----------|-----------|--------|------|--------------|
-| `#[Action]` | `hook: string`, `priority?: int = 10` | Hook | 任意のアクションフックを購読（`IS_REPEATABLE`） | `add_action()` |
-| `#[Filter]` | `hook: string`, `priority?: int = 10` | Hook | 任意のフィルターフックを購読（`IS_REPEATABLE`） | `add_filter()` |
+Hook コンポーネントのアトリビュートです。どちらも、同じメソッドに繰り返し指定できます。
 
-## 4. Named Hook Attributes（コンポーネント別）
+| アトリビュート | パラメータ | WordPress の関数 |
+|---|---|---|
+| `#[Action]` | `hook: string`, `priority?: int = 10` | `add_action()` |
+| `#[Filter]` | `hook: string`, `priority?: int = 10` | `add_filter()` |
 
-→ 完全な一覧は [Hook の分野別のアトリビュート](../components/hook/README.md#分野別のアトリビュート) を参照してください。
+`#[InitAction]` のように、特定のフックに対応するアトリビュートは、`WPPack\Component\Hook\Attribute\` 名前空間にあります。パラメータに `priority?: int = 10` を持ちます。一覧は[分野別のアトリビュート](../components/hook/README.md#分野別のアトリビュート)を参照してください。
 
-WordPress のフックに直接対応する名前付き Attribute。全て `priority?: int = 10` パラメータを持ち、`WPPack\Component\Hook\Attribute\` 名前空間に統合されています。
+## テーブルとテキストドメイン
 
-## 5. データ定義 Attributes
+| アトリビュート | パラメータ | コンポーネント | 説明 |
+|---|---|---|---|
+| `#[Table]` | `name: string` | Database | 独自テーブルの定義。テーブルの作成には使用されない（[テーブルの作成](../components/database/schema.md)） |
+| `#[TextDomain]` | `domain: string`, `path?: string = 'languages'` | Kernel | プラグインの翻訳を読み込む（`load_plugin_textdomain()`）。プラグインのクラスに、複数指定できる |
 
-WordPress のデータ構造を定義するための Attribute。
+## 認可
 
-### データベース（Database コンポーネント）
+| アトリビュート | パラメータ | コンポーネント | 説明 |
+|---|---|---|---|
+| `#[IsGranted]` | `attribute: string`, `subject?: mixed`, `message?: string = 'Access Denied.'`, `statusCode?: int = 403` | Role | 権限を確認する。クラスまたはメソッドに指定する。複数指定した場合は、すべてを満たす必要がある |
+| `#[CurrentUser]` | なし | Security | コントローラーの引数に、ログインユーザー（`WP_User`）を注入する。Ajax、Rest と、`CurrentUserValueResolver` を使用するコンポーネントで有効 |
 
-| Attribute | パラメータ | WordPress API |
-|-----------|-----------|--------------|
-| `#[Table]` | `name: string` | `dbDelta()` |
+`#[IsGranted]` は、`AuthorizationCheckerInterface`（Security コンポーネント）が設定されている場合はその判定を使用し、設定されていない場合は `current_user_can()` で確認します。確認の時点は、コンポーネントによって異なります。
 
-### テキストドメイン（Kernel コンポーネント）
+| コンポーネント | 確認の方法 |
+|---|---|
+| Admin / Setting | 最初の 1 つの権限を WordPress のメニューの登録に渡し、WordPress が確認する。省略した場合は `manage_options` |
+| Ajax / Routing | ハンドラーの実行前に確認する |
+| Rest | `permission_callback` で確認する |
+| DashboardWidget | 登録時に確認し、権限がない場合は登録しない |
 
-| Attribute | パラメータ | WordPress API |
-|-----------|-----------|--------------|
-| `#[TextDomain]` | `domain: string`, `path?: string = 'languages'` | `load_plugin_textdomain()` |
+## ルーティング
 
-`#[TextDomain]` はプラグインクラスに付与（`IS_REPEATABLE`）。Kernel がプラグインの翻訳を読み込む。
+| アトリビュート | パラメータ | コンポーネント | 複数 | WordPress の機能 |
+|---|---|---|---|---|
+| `#[RestRoute]` | `route?: string = ''`, `methods?: HttpMethod\|string\|array = []`, `namespace?: string`, `name?: string = ''`, `requirements?: array = []` | Rest | 可 | `register_rest_route()` |
+| `#[Param]` | `description?: string`, `enum?: array`, `minimum?: int`, `maximum?: int`, `minLength?: int`, `maxLength?: int`, `pattern?: string`, `format?: string`, `items?: string`, `validate?: string`, `sanitize?: string` | Rest | — | 引数のスキーマと検証 |
+| `#[Permission]` | `callback?: string`, `public?: bool = false` | Rest | — | `permission_callback` |
+| `#[Route]` | `path: string`, `name?: string = ''`, `requirements?: array = []`, `vars?: array = []`, `position?: RoutePosition = RoutePosition::Top`, `methods?: array = []` | Routing | — | `add_rewrite_rule()` |
+| `#[RewriteTag]` | `tag: string`, `regex: string` | Routing | 可 | `add_rewrite_tag()` |
+| `#[Ajax]` | `action: string`, `access?: Access = Access::Public`, `checkReferer?: string`, `priority?: int = 10` | Ajax | 可 | `wp_ajax_{action}` / `wp_ajax_nopriv_{action}` |
 
-### ロガー（Logger コンポーネント）
-
-| Attribute | パラメータ | WordPress API |
-|-----------|-----------|--------------|
-| `#[LoggerChannel]` | `channel: string` | - |
-
-`#[LoggerChannel]` はコンストラクタの引数に付与し、注入するロガーのチャンネルを指定する。
-
-## 6. バリデーション Attributes
-
-> バリデーション専用の Attribute はありません。REST API の引数の検証には [`#[Param]`](#rest-apirest-コンポーネント) を使います。
-
-## 7. セキュリティ Attributes
-
-認証・認可に使用する Attribute。
-
-| Attribute | パラメータ | 提供元 | 説明 | WordPress API |
-|-----------|-----------|--------|------|--------------|
-| `#[IsGranted]` | `attribute: string`, `subject?: mixed`, `message?: string = 'Access Denied.'`, `statusCode?: int = 403` | Role | 認可チェック。クラスまたはメソッドに付与可能（`IS_REPEATABLE`）。複数指定で AND（すべて通過が必要） | `current_user_can()` |
-| `#[CurrentUser]` | _(なし)_ | Security | コントローラーメソッドの引数に現在のログインユーザー（`WP_User`）を注入（Ajax、Rest、および `CurrentUserValueResolver` を使うコンポーネント） | `wp_get_current_user()` |
-
-`#[IsGranted]` は以下のコンポーネントで使用される capability チェックアトリビュート。`AuthorizationCheckerInterface`（Security コンポーネント）が渡されていればその判定（ボーター）を使い、なければ `current_user_can()` で確認する。コンポーネントごとにチェック方式が異なる:
-
-| コンポーネント | チェック方式 |
-|--------------|------------|
-| Admin / Setting | `IsGrantedChecker::extractCapability()` で文字列を取り出し `add_menu_page()` に渡す（WordPress が制御）。使うのは最初の 1 つだけ。省略すると `manage_options` |
-| Ajax / Routing | ハンドラー実行前に `IsGrantedChecker::check()` でランタイムチェック |
-| Rest | `permission_callback` クロージャを生成してチェック（`IsGrantedChecker::isAllGranted()`） |
-| DashboardWidget | `register()` 内で `IsGrantedChecker::isAllGranted()` によりチェックし、通らなければ登録しない |
-
-> `#[AsAuthenticator]` と `#[AsVoter]` はサービス登録 Attribute として [Section 1](#1-サービス登録-attributes) に記載しています。
-
-## 8. ルーティング Attributes
-
-URL ルーティングと REST API エンドポイントの定義に使用する Attribute。
-
-### REST API（Rest コンポーネント）
-
-| Attribute | パラメータ | WordPress API |
-|-----------|-----------|--------------|
-| `#[RestRoute]` | `route?: string = ''`, `methods?: HttpMethod\|string\|array = []`, `namespace?: string`, `name?: string = ''`, `requirements?: array = []` | `register_rest_route()` |
-| `#[Param]` | `description?: string`, `enum?: array`, `minimum?: int`, `maximum?: int`, `minLength?: int`, `maxLength?: int`, `pattern?: string`, `format?: string`, `items?: string`, `validate?: string`, `sanitize?: string` | REST API Schema |
-| `#[Permission]` | `callback?: string`, `public?: bool = false` | `permission_callback` |
-
-`#[RestRoute]` はクラスまたはメソッドに付与可能（`IS_REPEATABLE`）。`#[Param]` はメソッド引数に付与。`#[Permission]` はクラスまたはメソッドに付与可能で、`callback` または `public: true` のどちらかが必須。`#[Permission]` も `#[IsGranted]` もないルートは誰でも呼び出せる。capability チェックには `#[IsGranted]` を使用する。
-
-### リライトルール（Routing コンポーネント）
-
-| Attribute | パラメータ | WordPress API |
-|-----------|-----------|--------------|
-| `#[Route]` | `path: string`, `name?: string = ''`, `requirements?: array = []`, `vars?: array = []`, `position?: RoutePosition = RoutePosition::Top`, `methods?: array = []` | `add_rewrite_rule()` |
-| `#[RewriteTag]` | `tag: string`, `regex: string` | `add_rewrite_tag()` |
-
-`#[Route]` はクラスまたはメソッドに付与可能。`#[RewriteTag]` はクラス・メソッドに付与可能（`IS_REPEATABLE`）。
-
-### AJAX（Ajax コンポーネント）
-
-Named Hook アトリビュート（`WpAjaxAction`, `WpAjaxNoprivAction`, `CheckAjaxRefererAction`）は [Hook の Ajax](../components/hook/ajax.md) を参照。
-
-| Attribute | パラメータ | WordPress API |
-|-----------|-----------|--------------|
-| `#[Ajax]` | `action: string`, `access?: Access = Access::Public`, `checkReferer?: string`, `priority?: int = 10` | `wp_ajax_{action}` / `wp_ajax_nopriv_{action}` |
-
-`#[Ajax]` はメソッドに付与（`IS_REPEATABLE`）。`Access` enum は `Public`（全ユーザー）、`Authenticated`（ログイン済みのみ）、`Guest`（ゲストのみ）を提供。capability チェックには `#[IsGranted]` を使用する。
-
-## 9. パフォーマンス Attributes
-
-> パフォーマンス専用の Attribute はありません。
-
-## 10. CLI Attributes
-
-WP-CLI コマンドの定義に使用する Attribute。
-
-> `#[AsCommand]` はサービス登録 Attribute として [Section 1](#1-サービス登録-attributes) に記載しています。コマンド引数やオプションは Attribute ではなく、`AbstractCommand::configure(InputDefinition $definition)` をオーバーライドして定義します。
+- `#[Param]` はメソッドの引数、`#[Ajax]` はメソッドに指定します。そのほかは、クラスまたはメソッドに指定します。
+- `#[Permission]` には、`callback` または `public: true` のどちらかが必要です。
+- `#[Permission]` と `#[IsGranted]` のどちらもない REST API のルートは、誰でも呼び出せます。
+- `Access` は、`Public`（すべての訪問者）、`Authenticated`（ログインユーザーのみ）、`Guest`（ログインしていない訪問者のみ）から選択します。

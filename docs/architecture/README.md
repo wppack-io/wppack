@@ -2,12 +2,14 @@
 
 English | [日本語](../ja/architecture/README.md)
 
-The design and structure of the whole project.
+The design of WPPack and the structure of the repository.
 
-- [overview.md](./overview.md) - Concern-domain categories and design principles
-- [monorepo.md](./monorepo.md) - Monorepo structure and development flow
-- [infrastructure.md](./infrastructure.md) - Multi-cloud and serverless support
-- [serverless.md](./serverless.md) - Serverless architecture (AWS flows in detail)
-- [testing.md](./testing.md) - Testing strategy and how to run the tests
-- [attributes.md](./attributes.md) - List of PHP attributes
-- [maintainer-notes.md](../ja/architecture/maintainer-notes.md) (Japanese) - In-depth, component-specific notes for maintainers (Database / Cache / plugin settings / CI matrix, etc.)
+| Goal | Page |
+|---|---|
+| Check the design principles, component categories and dependency rules | [Architecture overview](overview.md) |
+| Look up an attribute | [Attributes](attributes.md) |
+| Check the supported clouds and serverless environments | [Supported infrastructure](infrastructure.md) |
+| See how the work flows on AWS Lambda | [AWS serverless architecture](serverless.md) |
+| Check the repository layout, development flow and release steps | [Monorepo structure](monorepo.md) |
+| Run or write tests | [Testing](testing.md) |
+| Check the details for maintaining WPPack itself (Database, Cache, plugin settings, CI and others) | [maintainer-notes.md](../ja/architecture/maintainer-notes.md) (Japanese) |

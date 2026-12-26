@@ -2,11 +2,9 @@
 
 English | [日本語](../ja/architecture/monorepo.md)
 
-## Overview
+All WPPack packages are developed in one repository ([wppack-io/wppack](https://github.com/wppack-io/wppack)). splitsh-lite splits each package into a read-only repository for publishing, and users install the packages separately with Composer.
 
-WPPack is managed as a monorepo. Each package is split with splitsh-lite and published as an individual read-only repository. Development happens in the monorepo, and users install individual packages with Composer.
-
-## Directory Layout
+## Directory structure
 
 ```
 wppack/
@@ -16,84 +14,47 @@ wppack/
 │   │   │   ├── composer.json
 │   │   │   ├── src/
 │   │   │   ├── tests/
-│   │   │   └── Bridge/            # implementations per external service or library
-│   │   │       └── Sqs/           # a separate package (wppack/sqs-messenger)
+│   │   │   └── Bridge/            # Implementations per external service or library
+│   │   │       └── Sqs/           # A package of its own (wppack/sqs-messenger)
 │   │   │           ├── composer.json
 │   │   │           ├── src/
 │   │   │           └── tests/
-│   │   ├── Scheduler/
-│   │   │   ├── composer.json
-│   │   │   └── src/
-│   │   ├── Hook/
-│   │   │   ├── composer.json
-│   │   │   └── src/
 │   │   └── ...
 │   ├── Plugin/                    # WordPress plugins
 │   │   ├── AmazonMailerPlugin/
 │   │   │   ├── composer.json
-│   │   │   ├── wppack-amazon-mailer.php   # main plugin file
+│   │   │   ├── wppack-amazon-mailer.php   # Main file of the plugin
 │   │   │   ├── src/
 │   │   │   └── tests/
-│   │   ├── S3StoragePlugin/
 │   │   └── ...
-│   └── MuPlugin/                  # must-use plugins
-│       ├── Lambda/
-│       ├── MultisiteUrlFixer/
-│       └── ThemeDirectory/
-├── tests/                         # shared bootstrap and test support
-│                                  # (the tests themselves are in each package's tests/)
+│   └── MuPlugin/                  # Must-use plugins
+├── tests/                         # Shared bootstrap and test support (the tests are in tests/ of each package)
 ├── docs/                          # English documentation
-│   ├── README.md
 │   ├── architecture/
-│   ├── components/README.md       # component catalogue (individual pages are Japanese only)
+│   ├── components/
 │   ├── guides/
 │   ├── plugins/
-│   └── ja/                        # Japanese documentation
-│       ├── README.md
-│       ├── architecture/
-│       ├── components/            # details of every component
-│       ├── guides/
-│       ├── plugins/
-│       └── wordpress/             # WordPress core specifications (Japanese only)
-├── bin/                           # scripts for test services and updating translations
-├── docker/                        # Dockerfiles and settings for test services
+│   └── ja/                        # Japanese documentation (some parts, such as wordpress/, are Japanese only)
+├── bin/                           # Scripts for test services, parallel tests and translation updates
+├── docker/                        # Dockerfiles and settings of the test services
 ├── web/                           # WordPress for local development
-├── composer.json                  # root composer.json
-├── package.json                   # build of the admin scripts (npm workspaces)
+├── composer.json                  # Root composer.json
+├── package.json                   # Builds the admin scripts (npm workspaces)
 ├── .github/
+│   ├── dependabot.yml             # Dependency updates
 │   └── workflows/
-│       ├── ci.yml                 # PHPStan, code style, tests
-│       └── verify-lockfile.yml    # verifies actions.lock
+│       ├── ci.yml                 # PHPStan, code style and tests
+│       └── verify-lockfile.yml    # Verifies actions.lock
 └── ...
 ```
 
-English and Japanese documents share the same relative path (`docs/plugins/x.md` and `docs/ja/plugins/x.md`).
+English and Japanese pages have the same relative path, such as `docs/plugins/x.md` and `docs/ja/plugins/x.md`.
 
-## Split Publishing with splitsh-lite
-
-### How It Works
-
-splitsh-lite is a tool that publishes specific directories of a monorepo as independent Git repositories. It is faster than Git's `filter-branch`.
-
-```
-Monorepo (wppack-io/wppack)
-  ├── src/Component/Messenger/  →  wppack/messenger
-  ├── src/Component/Scheduler/  →  wppack/scheduler
-  ├── src/Component/Messenger/Bridge/Sqs/  →  wppack/sqs-messenger
-  ├── src/Plugin/S3StoragePlugin/  →  wppack/s3-storage-plugin
-  └── ...
-```
-
-The split repositories are read-only. Send pull requests to the monorepo ([wppack-io/wppack](https://github.com/wppack-io/wppack)).
-
-> [!NOTE]
-> This repository does not yet contain a workflow that automates the split (`.github/workflows/` holds `ci.yml` and `verify-lockfile.yml`).
-
-## Composer Configuration
+## Composer configuration
 
 ### Root composer.json
 
-The root `composer.json` gathers the autoload rules of all packages and the development dependencies (excerpt below). Its `replace` section prevents packages from being installed twice during development in the monorepo.
+It defines the autoloading of all packages and the development dependencies (excerpt).
 
 ```json
 {
@@ -117,17 +78,11 @@ The root `composer.json` gathers the autoload rules of all packages and the deve
 }
 ```
 
-### The Role of the replace Section
+`replace` tells Composer that the root provides these packages. You do not install the packages of the repository separately, and dependencies between them, such as `wppack/scheduler` on `wppack/messenger`, resolve to the source in the repository.
 
-`replace` tells Composer that the root provides these packages. As a result:
+### composer.json of a package
 
-- `composer require wppack/messenger` is unnecessary inside the monorepo
-- Dependencies between packages (e.g. `scheduler` → `messenger`) are resolved by the root autoload
-- The sources in the monorepo are used directly during development
-
-### composer.json of Each Package
-
-The `composer.json` of each package is what users consume after the split.
+This configuration applies when users install the published package (excerpt).
 
 ```json
 {
@@ -147,56 +102,39 @@ The `composer.json` of each package is what users consume after the split.
 }
 ```
 
-## Dependency Rules Between Packages
+Dependencies between packages follow the [dependency rules](overview.md#dependency-rules).
 
-1. **No cycles**: mutual and circular dependencies are forbidden
-2. **Categories are not layers**: a package may depend on another category where it makes sense semantically ([Dependency Rules](./overview.md#dependency-rules))
-3. **Explicit dependencies**: list every dependency in `require` of `composer.json`
-4. **Minimal dependencies**: depend only on the packages you really need
+## Development flow
 
-```mermaid
-flowchart TB
-    n1["wppack/eventbridge-scheduler"]
-    n2["wppack/scheduler"]
-    n1 -->|"requires"| n2
-    n3["wppack/messenger"]
-    n2 -->|"requires"| n3
-```
+`1.x` is the only long-lived branch. Send pull requests to this repository, not to the split repositories.
 
-## Development Flow
-
-### Branch Strategy
-
-`1.x` is the only long-lived branch. Create a working branch from `1.x` and target `1.x` with your pull request.
-
-### Development Steps
-
-```
-1. Create a working branch from 1.x
-2. Develop and test in the monorepo
-3. Open a PR; CI runs the tests and static analysis
-4. Merge into 1.x
-```
-
-### Tests
+1. Create a branch from `1.x`
+2. Implement and test the change
+3. Open a pull request against `1.x`. CI runs the static analysis, code style check and tests
+4. Merge into `1.x`
 
 ```bash
-# Run the tests of all packages
-vendor/bin/phpunit
-
-# Static analysis (level 8)
-vendor/bin/phpstan analyse
-
-# Code style check
-vendor/bin/php-cs-fixer fix --dry-run --diff
+vendor/bin/phpunit                              # Tests of all packages
+vendor/bin/phpstan analyse                      # Static analysis (level 8)
+vendor/bin/php-cs-fixer fix --dry-run --diff    # Code style
 ```
 
-### Releases
+See [Testing](testing.md) for details on the tests.
 
-No stable version has been released yet. The release steps are:
+## Splitting and releasing
 
-1. Create a signed tag in the form `vX.Y.Z` on the `1.x` branch (e.g. `v1.0.0`). New features raise the minor version; fix-only releases raise the patch version
-2. Apply the same tag to each package repository
+splitsh-lite splits directories of the monorepo into Git repositories of their own.
+
+| Directory | Package |
+|---|---|
+| `src/Component/Messenger/` | `wppack/messenger` |
+| `src/Component/Messenger/Bridge/Sqs/` | `wppack/sqs-messenger` |
+| `src/Plugin/S3StoragePlugin/` | `wppack/s3-storage-plugin` |
+
+There is no workflow yet that splits and publishes automatically, and no stable version has been released yet. The steps for a release are as follows.
+
+1. Create a signed tag in the form `vX.Y.Z`, such as `v1.0.0`, on the `1.x` branch. Raise the minor version for new features and the patch version for fixes only
+2. Create the same tag in the repository of each package
 3. Packagist detects the new version automatically
 
-Published tags are never moved or deleted. If a release is wrong, publish a newer version.
+Published tags are never changed or deleted. If something is wrong, release a newer version.

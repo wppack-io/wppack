@@ -1,54 +1,46 @@
-# Target Infrastructure
+# Supported Infrastructure
 
 English | [日本語](../ja/architecture/infrastructure.md)
 
-## Multi-Cloud Support (AWS / GCP / Azure)
+The cloud services that WPPack supports, and how it runs in serverless environments.
 
-### Design Policy
+## Supported services
 
-- Core interfaces (the base abstractions in Data / Substrate) are cloud-agnostic
-- Provider-specific implementations are separated into Bridge packages
-- Development is AWS-first and expands to GCP and Azure step by step
-- It follows Symfony's Transport / Adapter patterns
-
-### Bridge Package Naming
-
-- `wppack/{provider}-{component}` (e.g. amazon-mailer, azure-mailer, s3-storage, sqs-messenger)
-- Cloud-agnostic backends use the product name (e.g. redis-cache, memcached-cache)
-
-### Support Status
-
-| Feature | Core interface | AWS | GCP | Azure | Other |
-|------|---------------------|-----|-----|-------|--------|
+| Feature | Component | AWS | Google Cloud | Azure | Other |
+|---|---|---|---|---|---|
 | Email | Mailer | Amazon SES (API, SMTP) | — | Azure Communication Services (API) | SendGrid (API, SMTP) |
-| Cache | Cache | Amazon DynamoDB, Amazon ElastiCache (Redis/Valkey, Memcached; IAM authentication available for Redis/Valkey) | — | — | Redis/Valkey, Memcached, APCu |
-| Messaging | Messenger | Amazon SQS + AWS Lambda | — | — | — |
-| Scheduler | Scheduler | Amazon EventBridge | — | — | — |
-| Storage | Storage | Amazon S3 | Google Cloud Storage | Azure Blob Storage | Local filesystem |
+| Cache | Cache | Amazon DynamoDB, Amazon ElastiCache (Redis/Valkey, Memcached; IAM authentication for Redis/Valkey) | — | — | Redis/Valkey, Memcached, APCu |
+| Messaging | Messenger | Amazon SQS with AWS Lambda | — | — | — |
+| Schedules | Scheduler | Amazon EventBridge | — | — | WP-Cron, Action Scheduler |
+| Storage | Storage | Amazon S3 | Google Cloud Storage | Azure Blob Storage | Local file system |
 | Database | Database | Aurora MySQL / PostgreSQL (Data API), Aurora DSQL | — | — | MySQL, PostgreSQL, SQLite |
 | Monitoring | Monitoring | Amazon CloudWatch | — | — | Cloudflare |
 
-### AWS SDK
+## Design principles
 
-WPPack uses AsyncAWS as its AWS SDK. See [serverless.md](serverless.md) for details.
+- The interfaces of the components do not depend on a particular cloud
+- The implementation for each cloud is a separate Bridge package
+- AWS comes first, and support for Google Cloud and Azure is added step by step
+- The structure follows the transports and adapters of Symfony
 
-## Serverless Support
+### Names of Bridge packages
 
-### Design Policy
+| Type | Format | Example |
+|---|---|---|
+| Cloud service | `wppack/{provider}-{component}` | `wppack/amazon-mailer`, `wppack/s3-storage`, `wppack/sqs-messenger` |
+| Product that does not depend on a cloud | `wppack/{product}-{component}` | `wppack/redis-cache`, `wppack/memcached-cache` |
 
-- Serverless environments such as Lambda, Cloud Functions, and Azure Functions are primary targets. Dedicated support currently exists for AWS Lambda (the SQS event handler, and environment detection in Handler)
-- It also works in local and server-based environments (graceful fallback)
-- The services in use are switched with DSNs (`DATABASE_DSN`, `CACHE_DSN`, `STORAGE_DSN`, `MAILER_DSN`). Each can be a constant or an environment variable
+## Serverless environments
 
-### Support Status
+WPPack mainly targets serverless environments such as AWS Lambda, Cloud Functions and Azure Functions. At present, only AWS Lambda has dedicated support (the SQS event handler and the environment detection of Handler). WPPack also runs on servers and local machines with the alternatives below.
 
-| Feature | Serverless (production) | Fallback (development / server-based) |
-|------|---------------------|-----------------------------------|
+| Feature | Serverless | Servers and local machines |
+|---|---|---|
 | Asynchronous messages | SQS → Lambda (Bref) | Synchronous execution |
 | Schedules | EventBridge → SQS → Lambda | WP-Cron or Action Scheduler |
-| Storage | S3 (signed POST form) | Local filesystem |
-| Email | SES | Default wp_mail() |
+| Storage | S3 (presigned POST form) | Local file system |
+| Email | SES | `wp_mail()` of WordPress |
 
-### AWS Serverless Details
+DSNs (`DATABASE_DSN`, `CACHE_DSN`, `STORAGE_DSN`, `MAILER_DSN`) select the services. Set them as constants or environment variables.
 
-See [serverless.md](serverless.md) for flow diagrams and implementation details of each service.
+See [AWS serverless architecture](serverless.md) for the flows and how to implement them.

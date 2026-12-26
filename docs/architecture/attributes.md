@@ -1,166 +1,112 @@
-# Attribute Reference
+# Attributes
 
 English | [日本語](../ja/architecture/attributes.md)
 
-A comprehensive catalogue of the PHP attributes used across all WPPack components.
+A list of the PHP attributes that the WPPack components provide. See the page of each component for how to use them.
 
-## Table of Contents
+A `?` after a parameter means that it is optional. Attributes marked "Yes" under "Repeatable" can be given more than once on the same target.
 
-1. [Service Registration Attributes](#1-service-registration-attributes)
-2. [Configuration and DI Attributes](#2-configuration-and-di-attributes)
-3. [Hook Attributes (Generic)](#3-hook-attributes-generic)
-4. [Named Hook Attributes (by Component)](#4-named-hook-attributes-by-component)
-5. [Data Definition Attributes](#5-data-definition-attributes)
-6. [Validation Attributes](#6-validation-attributes)
-7. [Security Attributes](#7-security-attributes)
-8. [Routing Attributes](#8-routing-attributes)
-9. [Performance Attributes](#9-performance-attributes)
-10. [CLI Attributes](#10-cli-attributes)
+## Where to start
 
-## 1. Service Registration Attributes
+| Goal | List |
+|---|---|
+| Register a class as a service, listener, page and so on | [Registering classes](#registering-classes) |
+| Inject configuration values or services | [Injecting values](#injecting-values) |
+| Handle WordPress hooks | [Hooks](#hooks) |
+| Check permissions, receive the logged-in user | [Authorization](#authorization) |
+| Define handlers for the REST API, URLs and Ajax | [Routing](#routing) |
 
-Attributes that register components and services with the DI container.
+## Registering classes
 
-| Attribute | Parameters | Provided by | Description |
-|-----------|-----------|--------|------|
-| `#[AsAlias]` | `id: string` | DependencyInjection | Binds an interface to an implementation class (`IS_REPEATABLE`) |
-| `#[Exclude]` | _(none)_ | DependencyInjection | Excludes a class from directory scanning |
-| `#[AsHookSubscriber]` | _(none)_ | Hook | Registers a class as a WordPress hook subscriber |
-| `#[AsEventListener]` | `event?: string`, `method?: string`, `priority?: int = 10`, `acceptedArgs?: int = PHP_INT_MAX` | EventDispatcher | Registers a PSR-14 event listener. Can be applied to a class or a method (`IS_REPEATABLE`). Receives all arguments by default |
-| `#[AsMessageHandler]` | `handles?: string`, `method?: string`, `priority?: int = 0` | Messenger | Registers a message handler. Can be applied to a class or a method (`IS_REPEATABLE`). On a class, `method` names the method to call (default: `__invoke()`). If `handles` is omitted, the message class is taken from the argument type. Handlers with a higher `priority` run first |
-| `#[AsSchedule]` | `name?: string = 'default'` | Scheduler | Marks a schedule provider. Nothing collects this attribute automatically at present |
-| `#[AsHealthCheck]` | `id: string`, `label: string`, `category: string`, `async?: bool = false` | SiteHealth | Registers a Site Health check. Maps to the WordPress Site Health API |
-| `#[AsDebugInfo]` | `section: string`, `label: string`, `description?: string`, `showCount?: bool = false`, `private?: bool = false` | SiteHealth | Registers a Site Health debug information section |
-| `#[AsDashboardWidget]` | `id: string`, `label: string`, `context?: string = 'normal'`, `priority?: string = 'core'` | DashboardWidget | Registers a dashboard widget. Maps to `wp_add_dashboard_widget()` |
-| `#[AsShortcode]` | `name: string`, `description?: string = ''` | Shortcode | Registers a shortcode. Maps to `add_shortcode()` |
-| `#[AsCommand]` | `name: string`, `description?: string = ''`, `usage?: string = ''` | Console | Registers a WP-CLI command. Maps to `WP_CLI::add_command()` |
-| `#[AsAdminPage]` | `slug: string`, `label: string`, `menuLabel?: string = ''`, `parent?: string`, `icon?: string`, `position?: int`, `scope?: AdminScope = AdminScope::Site`, `textDomain?: string` | Admin | Registers an admin page. Maps to `add_menu_page()` / `add_submenu_page()` |
-| `#[AsSettingsPage]` | `slug: string`, `label: string`, `menuLabel?: string = ''`, `optionName?: string = ''`, `optionGroup?: string = ''`, `parent?: string = 'options-general.php'`, `icon?: string`, `position?: int`, `scope?: AdminScope = AdminScope::Site` | Setting | Registers a settings page. Maps to `add_submenu_page()` (or `add_menu_page()` with `parent: null`) |
-| `#[AsWidget]` | `id: string`, `label: string`, `description?: string = ''` | Widget | Registers a widget. Maps to `register_widget()` |
-| `#[AsFeed]` | `slug: string`, `label?: string = ''` | Feed | Registers a custom feed. Maps to `add_feed()` |
-| `#[AsDataCollector]` | `name: string`, `priority?: int = 0` | Debug | Registers a debug data collector |
-| `#[AsPanelRenderer]` | `name: string`, `priority?: int = 0` | Debug | Registers a debug panel renderer |
-| `#[AsRole]` | `name: string`, `label: string`, `capabilities?: array = []` | Role | Defines a custom role. Pass the class to `RoleManager::add()` and apply it to WordPress with `RoleManager::synchronize()` |
-| `#[AsAuthenticator]` | `priority?: int = 0` | Security | Registers an authentication provider |
-| `#[AsVoter]` | `priority?: int = 0` | Security | Registers an authorization voter |
+| Attribute | Parameters | Component | Repeatable | Description |
+|---|---|---|---|---|
+| `#[AsAlias]` | `id: string` | DependencyInjection | Yes | Binds an interface to an implementation |
+| `#[Exclude]` | None | DependencyInjection | — | Excludes a class from the directory scan |
+| `#[AsHookSubscriber]` | None | Hook | — | Hook subscriber |
+| `#[AsEventListener]` | `event?: string`, `method?: string`, `priority?: int = 10`, `acceptedArgs?: int = PHP_INT_MAX` | EventDispatcher | Yes | Event listener. Goes on a class or method |
+| `#[AsMessageHandler]` | `handles?: string`, `method?: string`, `priority?: int = 0` | Messenger | Yes | Message handler. Goes on a class or method. Without `handles`, the parameter type is used. Without `method` on a class, `__invoke()` is used. Higher `priority` runs first |
+| `#[AsSchedule]` | `name?: string = 'default'` | Scheduler | — | Schedule provider. Nothing collects it automatically yet |
+| `#[AsHealthCheck]` | `id: string`, `label: string`, `category: string`, `async?: bool = false` | SiteHealth | — | Site Health test |
+| `#[AsDebugInfo]` | `section: string`, `label: string`, `description?: string`, `showCount?: bool = false`, `private?: bool = false` | SiteHealth | — | Site Health debug information |
+| `#[AsDashboardWidget]` | `id: string`, `label: string`, `context?: string = 'normal'`, `priority?: string = 'core'` | DashboardWidget | — | Dashboard widget (`wp_add_dashboard_widget()`) |
+| `#[AsShortcode]` | `name: string`, `description?: string = ''` | Shortcode | — | Shortcode (`add_shortcode()`) |
+| `#[AsCommand]` | `name: string`, `description?: string = ''`, `usage?: string = ''` | Console | — | WP-CLI command (`WP_CLI::add_command()`). `AbstractCommand::configure()` defines the arguments and options |
+| `#[AsAdminPage]` | `slug: string`, `label: string`, `menuLabel?: string = ''`, `parent?: string`, `icon?: string`, `position?: int`, `scope?: AdminScope = AdminScope::Site`, `textDomain?: string` | Admin | — | Admin page (`add_menu_page()` / `add_submenu_page()`) |
+| `#[AsSettingsPage]` | `slug: string`, `label: string`, `menuLabel?: string = ''`, `optionName?: string = ''`, `optionGroup?: string = ''`, `parent?: string = 'options-general.php'`, `icon?: string`, `position?: int`, `scope?: AdminScope = AdminScope::Site` | Setting | — | Settings page (`add_submenu_page()`, or `add_menu_page()` with `parent: null`) |
+| `#[AsWidget]` | `id: string`, `label: string`, `description?: string = ''` | Widget | — | Widget (`register_widget()`) |
+| `#[AsFeed]` | `slug: string`, `label?: string = ''` | Feed | — | Feed (`add_feed()`) |
+| `#[AsDataCollector]` | `name: string`, `priority?: int = 0` | Debug | — | Collector of debug data |
+| `#[AsPanelRenderer]` | `name: string`, `priority?: int = 0` | Debug | — | Renderer of a debug panel |
+| `#[AsRole]` | `name: string`, `label: string`, `capabilities?: array = []` | Role | — | Role. Pass it to `RoleManager::add()`, and `RoleManager::synchronize()` applies it to WordPress |
+| `#[AsAuthenticator]` | `priority?: int = 0` | Security | — | Authenticator |
+| `#[AsVoter]` | `priority?: int = 0` | Security | — | Voter for authorization |
 
-`AdminScope` (`WPPack\Component\Admin\Attribute\AdminScope`) is an enum for where an admin page is registered: `Site` (the site admin), `Network` (the network admin), or `Auto` (depends on whether the plugin is network-activated).
+`AdminScope` (`WPPack\Component\Admin\Attribute\AdminScope`) selects the admin area that the page is registered in.
 
-## 2. Configuration and DI Attributes
+| Value | Registered in |
+|---|---|
+| `Site` | The site admin |
+| `Network` | The network admin |
+| `Auto` | The network admin if the plugin is network-activated, otherwise the site admin |
 
-Used to inject configuration values and define configuration classes.
+## Injecting values
 
-| Attribute | Parameters | Provided by | Description | WordPress API |
-|-----------|-----------|--------|------|--------------|
-| `#[Autowire]` | `env?: string`, `param?: string`, `service?: string`, `option?: string`, `constant?: string` | DependencyInjection | Injects a constructor parameter automatically | - |
-| `#[Env]` | `name: string` | DependencyInjection | Gets a value from an environment variable (shorthand for `Autowire(env:)`) | `$_ENV` / `getenv()` |
-| `#[Option]` | `name: string` | DependencyInjection | Gets a value from a WordPress option (shorthand for `Autowire(option:)`) | `get_option()` |
-| `#[Constant]` | `name: string` | DependencyInjection | Gets a value from a PHP constant (shorthand for `Autowire(constant:)`) | `defined()` / `constant()` |
+These go on constructor parameters.
 
-## 3. Hook Attributes (Generic)
+| Attribute | Parameters | Component | Injected value |
+|---|---|---|---|
+| `#[Autowire]` | `env?: string`, `param?: string`, `service?: string`, `option?: string`, `constant?: string` | DependencyInjection | An environment variable, parameter, service, option or constant |
+| `#[Env]` | `name: string` | DependencyInjection | Environment variable (same as `#[Autowire(env:)]`) |
+| `#[Option]` | `name: string` | DependencyInjection | WordPress option (same as `#[Autowire(option:)]`) |
+| `#[Constant]` | `name: string` | DependencyInjection | PHP constant (same as `#[Autowire(constant:)]`) |
+| `#[LoggerChannel]` | `channel: string` | Logger | Logger of the given channel |
 
-Generic attributes that work with any WordPress hook.
+## Hooks
 
-| Attribute | Parameters | Provided by | Description | WordPress API |
-|-----------|-----------|--------|------|--------------|
-| `#[Action]` | `hook: string`, `priority?: int = 10` | Hook | Subscribes to any action hook (`IS_REPEATABLE`) | `add_action()` |
-| `#[Filter]` | `hook: string`, `priority?: int = 10` | Hook | Subscribes to any filter hook (`IS_REPEATABLE`) | `add_filter()` |
+These belong to the Hook component. Both can be repeated on the same method.
 
-## 4. Named Hook Attributes (by Component)
+| Attribute | Parameters | WordPress function |
+|---|---|---|
+| `#[Action]` | `hook: string`, `priority?: int = 10` | `add_action()` |
+| `#[Filter]` | `hook: string`, `priority?: int = 10` | `add_filter()` |
 
-→ See [the attributes by area](../components/hook/README.md#attributes-by-area) for the complete list.
+Attributes for particular hooks, such as `#[InitAction]`, are in the `WPPack\Component\Hook\Attribute\` namespace and take `priority?: int = 10`. See [Attributes by area](../components/hook/README.md#attributes-by-area) for the list.
 
-Named attributes that correspond directly to WordPress hooks. All of them take a `priority?: int = 10` parameter and live in the `WPPack\Component\Hook\Attribute\` namespace.
+## Tables and text domains
 
-## 5. Data Definition Attributes
+| Attribute | Parameters | Component | Description |
+|---|---|---|---|
+| `#[Table]` | `name: string` | Database | Marks the definition of a custom table. It is not used to create the table ([Creating tables](../components/database/schema.md)) |
+| `#[TextDomain]` | `domain: string`, `path?: string = 'languages'` | Kernel | Loads the translations of a plugin (`load_plugin_textdomain()`). Goes on the plugin class and can be repeated |
 
-Attributes that define WordPress data structures.
+## Authorization
 
-### Database (Database Component)
+| Attribute | Parameters | Component | Description |
+|---|---|---|---|
+| `#[IsGranted]` | `attribute: string`, `subject?: mixed`, `message?: string = 'Access Denied.'`, `statusCode?: int = 403` | Role | Checks a permission. Goes on a class or method. If repeated, all of them have to pass |
+| `#[CurrentUser]` | None | Security | Injects the logged-in user (`WP_User`) into a controller argument. Works in Ajax, Rest and components that use `CurrentUserValueResolver` |
 
-| Attribute | Parameters | WordPress API |
-|-----------|-----------|--------------|
-| `#[Table]` | `name: string` | `dbDelta()` |
+`#[IsGranted]` uses the decision of `AuthorizationCheckerInterface` (Security component) if one is set, and `current_user_can()` otherwise. When the check happens depends on the component.
 
-### Text Domain (Kernel Component)
+| Component | Check |
+|---|---|
+| Admin / Setting | The first capability is passed to the WordPress menu registration, and WordPress checks it. The default is `manage_options` |
+| Ajax / Routing | Checked before the handler runs |
+| Rest | Checked in `permission_callback` |
+| DashboardWidget | Checked on registration. Without the permission, the widget is not registered |
 
-| Attribute | Parameters | WordPress API |
-|-----------|-----------|--------------|
-| `#[TextDomain]` | `domain: string`, `path?: string = 'languages'` | `load_plugin_textdomain()` |
+## Routing
 
-Apply `#[TextDomain]` to the plugin class (`IS_REPEATABLE`). The Kernel loads the plugin's translations.
+| Attribute | Parameters | Component | Repeatable | WordPress feature |
+|---|---|---|---|---|
+| `#[RestRoute]` | `route?: string = ''`, `methods?: HttpMethod\|string\|array = []`, `namespace?: string`, `name?: string = ''`, `requirements?: array = []` | Rest | Yes | `register_rest_route()` |
+| `#[Param]` | `description?: string`, `enum?: array`, `minimum?: int`, `maximum?: int`, `minLength?: int`, `maxLength?: int`, `pattern?: string`, `format?: string`, `items?: string`, `validate?: string`, `sanitize?: string` | Rest | — | Schema and validation of arguments |
+| `#[Permission]` | `callback?: string`, `public?: bool = false` | Rest | — | `permission_callback` |
+| `#[Route]` | `path: string`, `name?: string = ''`, `requirements?: array = []`, `vars?: array = []`, `position?: RoutePosition = RoutePosition::Top`, `methods?: array = []` | Routing | — | `add_rewrite_rule()` |
+| `#[RewriteTag]` | `tag: string`, `regex: string` | Routing | Yes | `add_rewrite_tag()` |
+| `#[Ajax]` | `action: string`, `access?: Access = Access::Public`, `checkReferer?: string`, `priority?: int = 10` | Ajax | Yes | `wp_ajax_{action}` / `wp_ajax_nopriv_{action}` |
 
-### Logger (Logger Component)
-
-| Attribute | Parameters | WordPress API |
-|-----------|-----------|--------------|
-| `#[LoggerChannel]` | `channel: string` | - |
-
-Apply `#[LoggerChannel]` to a constructor parameter to choose the channel of the injected logger.
-
-## 6. Validation Attributes
-
-> There are no attributes dedicated to validation. Use [`#[Param]`](#rest-api-rest-component) to validate REST API arguments.
-
-## 7. Security Attributes
-
-Attributes for authentication and authorization.
-
-| Attribute | Parameters | Provided by | Description | WordPress API |
-|-----------|-----------|--------|------|--------------|
-| `#[IsGranted]` | `attribute: string`, `subject?: mixed`, `message?: string = 'Access Denied.'`, `statusCode?: int = 403` | Role | Authorization check. Can be applied to a class or a method (`IS_REPEATABLE`). Multiple attributes are combined with AND (all must pass) | `current_user_can()` |
-| `#[CurrentUser]` | _(none)_ | Security | Injects the current logged-in user (`WP_User`) into a controller method argument (Ajax, Rest, and components that use `CurrentUserValueResolver`) | `wp_get_current_user()` |
-
-`#[IsGranted]` is the capability check attribute used by the components below. If an `AuthorizationCheckerInterface` (Security component) is provided, its decision (voters) is used; otherwise the check is made with `current_user_can()`. How the check is made differs by component:
-
-| Component | How it checks |
-|--------------|------------|
-| Admin / Setting | Extracts the string with `IsGrantedChecker::extractCapability()` and passes it to `add_menu_page()` (WordPress enforces it). Only the first attribute is used. Defaults to `manage_options` if omitted |
-| Ajax / Routing | Runtime check with `IsGrantedChecker::check()` before the handler runs |
-| Rest | Generates a `permission_callback` closure that checks (`IsGrantedChecker::isAllGranted()`) |
-| DashboardWidget | Checks with `IsGrantedChecker::isAllGranted()` in `register()`, and does not register the widget if it fails |
-
-> `#[AsAuthenticator]` and `#[AsVoter]` are service registration attributes and are listed in [Section 1](#1-service-registration-attributes).
-
-## 8. Routing Attributes
-
-Attributes that define URL routes and REST API endpoints.
-
-### REST API (Rest Component)
-
-| Attribute | Parameters | WordPress API |
-|-----------|-----------|--------------|
-| `#[RestRoute]` | `route?: string = ''`, `methods?: HttpMethod\|string\|array = []`, `namespace?: string`, `name?: string = ''`, `requirements?: array = []` | `register_rest_route()` |
-| `#[Param]` | `description?: string`, `enum?: array`, `minimum?: int`, `maximum?: int`, `minLength?: int`, `maxLength?: int`, `pattern?: string`, `format?: string`, `items?: string`, `validate?: string`, `sanitize?: string` | REST API Schema |
-| `#[Permission]` | `callback?: string`, `public?: bool = false` | `permission_callback` |
-
-`#[RestRoute]` can be applied to a class or a method (`IS_REPEATABLE`). `#[Param]` is applied to a method argument. `#[Permission]` can be applied to a class or a method, and requires either `callback` or `public: true`. A route with neither `#[Permission]` nor `#[IsGranted]` can be called by anyone. Use `#[IsGranted]` for capability checks.
-
-### Rewrite Rules (Routing Component)
-
-| Attribute | Parameters | WordPress API |
-|-----------|-----------|--------------|
-| `#[Route]` | `path: string`, `name?: string = ''`, `requirements?: array = []`, `vars?: array = []`, `position?: RoutePosition = RoutePosition::Top`, `methods?: array = []` | `add_rewrite_rule()` |
-| `#[RewriteTag]` | `tag: string`, `regex: string` | `add_rewrite_tag()` |
-
-`#[Route]` can be applied to a class or a method. `#[RewriteTag]` can be applied to a class or a method (`IS_REPEATABLE`).
-
-### AJAX (Ajax Component)
-
-For the named hook attributes (`WpAjaxAction`, `WpAjaxNoprivAction`, `CheckAjaxRefererAction`), see [Hook for Ajax](../components/hook/ajax.md).
-
-| Attribute | Parameters | WordPress API |
-|-----------|-----------|--------------|
-| `#[Ajax]` | `action: string`, `access?: Access = Access::Public`, `checkReferer?: string`, `priority?: int = 10` | `wp_ajax_{action}` / `wp_ajax_nopriv_{action}` |
-
-`#[Ajax]` is applied to a method (`IS_REPEATABLE`). The `Access` enum provides `Public` (all users), `Authenticated` (logged-in users only), and `Guest` (guests only). Use `#[IsGranted]` for capability checks.
-
-## 9. Performance Attributes
-
-> There are no attributes dedicated to performance.
-
-## 10. CLI Attributes
-
-Attributes that define WP-CLI commands.
-
-> `#[AsCommand]` is a service registration attribute and is listed in [Section 1](#1-service-registration-attributes). Command arguments and options are not defined with attributes; override `AbstractCommand::configure(InputDefinition $definition)` to define them.
+- `#[Param]` goes on a method parameter and `#[Ajax]` on a method. The others go on a class or method.
+- `#[Permission]` requires either `callback` or `public: true`.
+- A REST API route with neither `#[Permission]` nor `#[IsGranted]` can be called by anyone.
+- `Access` is one of `Public` (all visitors), `Authenticated` (logged-in users only) and `Guest` (visitors who are not logged in only).

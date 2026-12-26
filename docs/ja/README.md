@@ -2,70 +2,53 @@
 
 [English](../README.md) | 日本語
 
-WPPack の設計思想・コンポーネント仕様・運用ガイドをまとめたドキュメントです。プロジェクト概要と採用理由は [introduction.md](./introduction.md) を参照してください。
+WPPack のコンポーネントとプラグインの使用方法、設計、開発手順を説明します。プロジェクトの概要と採用理由は、[introduction.md](introduction.md) を参照してください。
 
-## ドキュメント構成
+## 目的別の案内
 
-### [architecture/](./architecture/) - アーキテクチャ
+| 目的 | ページ |
+|---|---|
+| 機能ごとの使用方法を調べる | [コンポーネント](components/README.md) |
+| すぐに使用できる WordPress プラグインを導入する | [プラグイン](plugins/README.md) |
+| WPPack でプラグインやテーマを開発する | [ガイド](guides/README.md) |
+| WPPack の構造、対応するクラウド、テスト方法を確認する | [アーキテクチャ](architecture/README.md) |
+| WordPress の内部実装を調べる | [WordPress コア仕様](wordpress/README.md) |
+| WPPack の開発に参加する | [CONTRIBUTING.md](../../CONTRIBUTING.md)、[coding-standards.md](../../coding-standards.md) |
 
-プロジェクト全体の設計思想と構造。コンポーネントの分類、マルチクラウド戦略、サーバーレス対応、モノレポ構造。詳細は [architecture/README.md](./architecture/README.md)。
-
-### [components/](./components/) - コンポーネント
-
-各コンポーネントパッケージの詳細ドキュメント。Substrate / Data / Content / Identity & Security / HTTP / Presentation / Admin / Utility の 8 カテゴリに分類。詳細は [components/README.md](./components/README.md)。
-
-### [plugins/](./plugins/) - プラグイン
-
-WordPress プラグインパッケージの詳細ドキュメント。詳細は [plugins/README.md](./plugins/README.md)。
-
-### [guides/](./guides/) - ガイド
-
-実践的な開発ガイド。詳細は [guides/README.md](./guides/README.md)。
-
-### [wordpress/](./wordpress/) - WordPress コア仕様
-
-WordPress 内部実装のリファレンス。詳細は [wordpress/README.md](./wordpress/README.md)。
-
-## Getting Started
-
-### 必要要件
+## 動作条件
 
 - PHP 8.2 以上
-- Composer 2.x
 - WordPress 7.2 以上
+- Composer 2.x
 
-### インストール
+## インストール
 
-必要なコンポーネントを個別にインストールします:
+必要なパッケージだけをインストールします。
 
 ```bash
-# 単独ユーティリティ (既存プラグインに組み込む)
+# 既存のプラグインに 1 つの機能を追加する
 composer require wppack/option
 
-# スタックとしてまとめて
+# プラグインの基盤として使用する
 composer require wppack/kernel wppack/dependency-injection wppack/event-dispatcher
 
-# 配布可能プラグイン
+# WordPress プラグインを導入する
 composer require wppack/saml-login-plugin
 ```
 
-各コンポーネントの利用例は、それぞれの `components/{name}/` ドキュメントまたは `src/Component/{Name}/README.md` にあります。
-
-### 開発環境セットアップ
+## 開発環境の準備
 
 ```bash
 git clone https://github.com/wppack-io/wppack.git
 cd wppack
 composer install
-docker compose up -d --wait   # Apple container を使う場合は bin/test-services up
+docker compose up -d --wait   # Apple container を使用する場合は bin/test-services up
 ```
 
-### CI コマンド
+変更を確認するコマンドは次のとおりです。テストの詳細は[テスト](architecture/testing.md)を参照してください。
 
 ```bash
-vendor/bin/phpstan analyse                      # 静的解析 (level: 8)
-vendor/bin/php-cs-fixer fix --dry-run --diff    # コードスタイルチェック (PER Coding Style)
-vendor/bin/phpunit                              # テスト実行
+vendor/bin/phpstan analyse                      # 静的解析（level 8）
+vendor/bin/php-cs-fixer fix --dry-run --diff    # コードスタイル（PER Coding Style）
+vendor/bin/phpunit                              # テスト
 ```
-
-コーディング規約・コミットメッセージ形式・コンポーネント追加チェックリストは [coding-standards.md](../../coding-standards.md) に、Issue / PR のプロセスは [CONTRIBUTING.md](../../CONTRIBUTING.md) に集約しています。

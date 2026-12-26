@@ -1,10 +1,8 @@
-# モノレポ構造
+# モノレポの構造
 
 [English](../../architecture/monorepo.md) | 日本語
 
-## 概要
-
-WPPack はモノレポで管理され、各パッケージは splitsh-lite で読み取り専用の個別リポジトリに分割して公開します。開発はモノレポで行い、ユーザーは Composer で個別パッケージをインストールします。
+WPPack のすべてのパッケージは、1 つのリポジトリ（[wppack-io/wppack](https://github.com/wppack-io/wppack)）で開発します。各パッケージは、splitsh-lite で読み取り専用のリポジトリに分割して公開し、ユーザーは Composer で個別にインストールします。
 
 ## ディレクトリ構成
 
@@ -21,12 +19,6 @@ wppack/
 │   │   │           ├── composer.json
 │   │   │           ├── src/
 │   │   │           └── tests/
-│   │   ├── Scheduler/
-│   │   │   ├── composer.json
-│   │   │   └── src/
-│   │   ├── Hook/
-│   │   │   ├── composer.json
-│   │   │   └── src/
 │   │   └── ...
 │   ├── Plugin/                    # WordPress プラグイン
 │   │   ├── AmazonMailerPlugin/
@@ -34,66 +26,35 @@ wppack/
 │   │   │   ├── wppack-amazon-mailer.php   # プラグインのメインファイル
 │   │   │   ├── src/
 │   │   │   └── tests/
-│   │   ├── S3StoragePlugin/
 │   │   └── ...
 │   └── MuPlugin/                  # must-use プラグイン
-│       ├── Lambda/
-│       ├── MultisiteUrlFixer/
-│       └── ThemeDirectory/
-├── tests/                         # 共通のブートストラップとテスト支援
-│                                  # （テスト本体は各パッケージの tests/）
-├── docs/                          # 英語ドキュメント
-│   ├── README.md
+├── tests/                         # 共通のブートストラップとテスト支援（テスト本体は各パッケージの tests/）
+├── docs/                          # 英語のドキュメント
 │   ├── architecture/
-│   ├── components/README.md       # コンポーネントカタログ（個別ページは日本語のみ）
+│   ├── components/
 │   ├── guides/
 │   ├── plugins/
-│   └── ja/                        # 日本語ドキュメント
-│       ├── README.md
-│       ├── architecture/
-│       ├── components/            # 全コンポーネントの詳細
-│       ├── guides/
-│       ├── plugins/
-│       └── wordpress/             # WordPress コア仕様（日本語のみ）
-├── bin/                           # テスト用サービス、翻訳更新のスクリプト
-├── docker/                        # テスト用サービスの Dockerfile・設定
+│   └── ja/                        # 日本語のドキュメント（wordpress/ などは日本語のみ）
+├── bin/                           # テスト用サービス、テストの並列実行、翻訳更新のスクリプト
+├── docker/                        # テスト用サービスの Dockerfile と設定
 ├── web/                           # ローカル開発用の WordPress
-├── composer.json                  # ルート composer.json
-├── package.json                   # 管理画面スクリプトのビルド（npm workspaces）
+├── composer.json                  # ルートの composer.json
+├── package.json                   # 管理画面のスクリプトのビルド（npm workspaces）
 ├── .github/
+│   ├── dependabot.yml             # 依存関係の更新
 │   └── workflows/
-│       ├── ci.yml                 # PHPStan・コードスタイル・テスト
+│       ├── ci.yml                 # PHPStan、コードスタイル、テスト
 │       └── verify-lockfile.yml    # actions.lock の検証
 └── ...
 ```
 
-英語と日本語のドキュメントは同じ相対パスに置きます（`docs/plugins/x.md` と `docs/ja/plugins/x.md`）。
+英語と日本語のドキュメントは、`docs/plugins/x.md` と `docs/ja/plugins/x.md` のように、同じ相対パスに配置します。
 
-## splitsh-lite による分割公開
+## Composer の設定
 
-### 仕組み
+### ルートの composer.json
 
-splitsh-lite はモノレポの特定ディレクトリを、独立した Git リポジトリとして分割公開するツールです。Git の `filter-branch` よりも高速に動作します。
-
-```
-モノレポ (wppack-io/wppack)
-  ├── src/Component/Messenger/  →  wppack/messenger
-  ├── src/Component/Scheduler/  →  wppack/scheduler
-  ├── src/Component/Messenger/Bridge/Sqs/  →  wppack/sqs-messenger
-  ├── src/Plugin/S3StoragePlugin/  →  wppack/s3-storage-plugin
-  └── ...
-```
-
-分割先のリポジトリは読み取り専用です。Pull Request はモノレポ（[wppack-io/wppack](https://github.com/wppack-io/wppack)）に送ってください。
-
-> [!NOTE]
-> 分割公開を自動で行うワークフローは、このリポジトリにはまだありません（`.github/workflows/` にあるのは `ci.yml` と `verify-lockfile.yml` です）。
-
-## Composer 設定
-
-### ルート composer.json
-
-ルートの `composer.json` は、全パッケージの autoload と開発用の依存をまとめたものです（以下は抜粋）。`replace` セクションにより、モノレポ内での開発時にパッケージの重複インストールを防ぎます。
+全パッケージの autoload と、開発用の依存を定義します（抜粋）。
 
 ```json
 {
@@ -117,17 +78,11 @@ splitsh-lite はモノレポの特定ディレクトリを、独立した Git �
 }
 ```
 
-### replace セクションの役割
+`replace` は、これらのパッケージをルートが提供することを Composer に伝えます。そのため、リポジトリ内のパッケージを個別にインストールする必要がなく、`wppack/scheduler` から `wppack/messenger` のようなパッケージ間の依存も、リポジトリ内のソースで解決されます。
 
-`replace` は Composer に「このパッケージはルートが提供する」と伝えます。これにより:
+### パッケージの composer.json
 
-- モノレポ内で `composer require wppack/messenger` が不要になる
-- パッケージ間の依存（例: `scheduler` → `messenger`）がルートの autoload で解決される
-- 開発時はモノレポ内のソースが直接使われる
-
-### 各パッケージの composer.json
-
-各パッケージの `composer.json` は、分割公開後にユーザーが使う設定です。
+分割して公開したパッケージを、ユーザーがインストールするときに使用する設定です（抜粋）。
 
 ```json
 {
@@ -147,56 +102,39 @@ splitsh-lite はモノレポの特定ディレクトリを、独立した Git �
 }
 ```
 
-## パッケージ間の依存ルール
+パッケージ間の依存は、[依存関係のルール](overview.md#依存関係のルール)に従います。
 
-1. **循環禁止**: 相互依存・循環依存は禁止
-2. **カテゴリは層ではない**: 意味的に妥当ならカテゴリをまたいで依存してよい（[依存関係ルール](./overview.md#依存関係ルール)）
-3. **明示的依存**: `composer.json` の `require` に依存先を明記
-4. **最小依存**: 必要最小限のパッケージにのみ依存する
+## 開発の流れ
 
-```mermaid
-flowchart TB
-    n1["wppack/eventbridge-scheduler"]
-    n2["wppack/scheduler"]
-    n1 -->|"requires"| n2
-    n3["wppack/messenger"]
-    n2 -->|"requires"| n3
-```
+長期ブランチは `1.x` だけです。Pull Request は、分割先のリポジトリではなく、このリポジトリに送信します。
 
-## 開発フロー
-
-### ブランチ戦略
-
-長期ブランチは `1.x` だけです。`1.x` から作業ブランチを作り、Pull Request も `1.x` に向けます。
-
-### 開発の流れ
-
-```
-1. 1.x から作業ブランチを作成
-2. モノレポ内で開発・テスト
-3. PR を作成、CI でテスト・静的解析
-4. 1.x にマージ
-```
-
-### テスト
+1. `1.x` から作業ブランチを作成する
+2. 変更を実装し、テストする
+3. `1.x` への Pull Request を作成する。CI が静的解析、コードスタイルの確認、テストを実行する
+4. `1.x` にマージする
 
 ```bash
-# 全パッケージのテストを実行
-vendor/bin/phpunit
-
-# 静的解析（level 8）
-vendor/bin/phpstan analyse
-
-# コードスタイルチェック
-vendor/bin/php-cs-fixer fix --dry-run --diff
+vendor/bin/phpunit                              # 全パッケージのテスト
+vendor/bin/phpstan analyse                      # 静的解析（level 8）
+vendor/bin/php-cs-fixer fix --dry-run --diff    # コードスタイル
 ```
 
-### リリース
+テストの詳細は[テスト](testing.md)を参照してください。
 
-安定版はまだリリースしていません。リリースの手順は次のとおりです。
+## 分割公開とリリース
 
-1. `1.x` ブランチで `vX.Y.Z` 形式の署名付きタグを作成（例: `v1.0.0`）。機能追加は minor、修正のみは patch を上げる
-2. 各パッケージリポジトリに同じタグを反映
-3. Packagist が自動的に新バージョンを検出
+splitsh-lite は、モノレポのディレクトリを独立した Git リポジトリとして分割します。
 
-公開したタグは動かしたり消したりしません。誤りがあれば、より新しいバージョンを出します。
+| ディレクトリ | パッケージ |
+|---|---|
+| `src/Component/Messenger/` | `wppack/messenger` |
+| `src/Component/Messenger/Bridge/Sqs/` | `wppack/sqs-messenger` |
+| `src/Plugin/S3StoragePlugin/` | `wppack/s3-storage-plugin` |
+
+分割公開を自動的に実行するワークフローは、まだありません。また、安定版はまだリリースしていません。リリースの手順は次のとおりです。
+
+1. `1.x` ブランチに、`v1.0.0` のような `vX.Y.Z` 形式の署名付きタグを作成する。機能の追加ではマイナーバージョン、修正だけの場合はパッチバージョンを上げる
+2. 各パッケージのリポジトリに、同じタグを作成する
+3. Packagist が新しいバージョンを自動的に検出する
+
+公開したタグは、変更、削除しません。誤りがある場合は、新しいバージョンをリリースします。

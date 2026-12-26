@@ -2,8 +2,10 @@
 
 [English](../../guides/README.md) | 日本語
 
-実践的な開発ガイド。
+WPPack を使用した開発の手順を、目的別に説明します。各機能の詳細は、[コンポーネント](../components/README.md)のページを参照してください。
 
-- [plugin-development.md](./plugin-development.md) - プラグイン開発ガイド
-- [theme-development.md](./theme-development.md) - テーマ開発ガイド
-- [security.md](./security.md) - WordPress プラグイン脆弱性パターンと WPPack の対策
+| 目的 | ページ |
+|---|---|
+| プラグインを開発する | [プラグイン開発](plugin-development.md) |
+| テーマを開発する | [テーマ開発](theme-development.md) |
+| プラグインの脆弱性を防ぐ | [プラグインのセキュリティ](security.md) |

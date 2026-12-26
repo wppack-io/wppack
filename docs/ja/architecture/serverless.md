@@ -1,78 +1,56 @@
-# サーバレスアーキテクチャ
+# AWS サーバーレス構成
 
 [English](../../architecture/serverless.md) | 日本語
 
-## 概要
+AWS Lambda で WordPress を実行する場合の、アップロード、メール、スケジュール、非同期処理の流れを説明します。PHP の実行には [Bref](https://bref.sh/) を使用します。
 
-WPPack は AWS のサーバレスサービスを活用して、WordPress の非同期処理・スケジューリング・メール送信・メディア管理を実現します。Lambda 上での PHP の実行には Bref を使います。
+WPPack が提供するのは、キューへの送信、SQS イベントの処理、メッセージとハンドラー、EventBridge へのスケジュールの登録です。Lambda 関数のエントリポイントと、SQS、SNS、EventBridge の設定は、アプリケーションで用意します。WP-Cron と Action Scheduler については、[EventBridgeSchedulerPlugin](../plugins/eventbridge-scheduler-plugin.md) がエントリポイントを提供します。
 
-> [!NOTE]
-> WPPack が提供するのは、キューへの送信、SQS イベントの処理、メッセージとハンドラー、EventBridge へのスケジュール登録といった部品です。Lambda 関数のエントリポイント、SQS・SNS・EventBridge の設定、これらの部品の組み立ては、利用するアプリケーション側で用意します。WP-Cron と Action Scheduler については、[EventBridgeSchedulerPlugin](../plugins/eventbridge-scheduler-plugin.md) がエントリポイントと組み立てを提供します。
+## 目的別の案内
 
-## AsyncAWS 採用理由
+| 目的 | ページ |
+|---|---|
+| ファイルを S3 に直接アップロードする | このページの[S3 へのアップロード](#s3-へのアップロード) |
+| SES でメールを送信し、バウンスを処理する | このページの[SES によるメール送信](#ses-によるメール送信) |
+| WP-Cron と Action Scheduler を EventBridge で実行する | このページの[EventBridge によるスケジュール](#eventbridge-によるスケジュール) |
+| Lambda で SQS のメッセージを処理する | このページの[Lambda での処理](#lambda-での処理) |
+| AWS を使用せずに開発する | このページの[開発環境](#開発環境) |
 
-AWS SDK として [AsyncAWS](https://async-aws.com/) を採用しています。
+## S3 へのアップロード
 
-- **軽量**: 必要なサービスのパッケージだけをインストール（AWS SDK 全体を含まない）
-- **非同期対応**: Promise ベースの非同期 API
-- **Symfony コミュニティ**: Symfony エコシステムとの親和性が高い
-- **型安全**: PHP 8.x の型システムを活用した厳格な型付け
-
-### パッケージ構成
-
-各プラグイン・コンポーネントが必要な `async-aws/*` パッケージを直接 `require` します。AWS 関連の共通パッケージは作りません。
-
-```json
-// wppack/sqs-messenger の composer.json（抜粋）
-{
-    "require": {
-        "async-aws/sqs": "^2.0"
-    }
-}
-
-// wppack/eventbridge-scheduler の composer.json（抜粋）
-{
-    "require": {
-        "async-aws/scheduler": "^1.0"
-    }
-}
-```
-
-## S3 ストレージフロー
-
-ブラウザから S3 に直接アップロードし、サーバーの負荷を回避します。
+ブラウザーから S3 に直接アップロードし、ファイルをサーバーに経由させません。
 
 ```mermaid
 sequenceDiagram
-    participant B as ブラウザ
+    participant B as ブラウザー
     participant W as WordPress (Lambda)
     participant S as AWS S3
     participant Q as AWS SQS
     participant L as Lambda (Bref)
 
-    W->>B: 1. 署名付き POST フォーム
-    B->>S: 2. 直接アップロード（POST）
-    B->>W: 3. attachment の登録
-    opt S3 Event（任意）
-        S->>Q: S3 Event
+    B->>W: 1. アップロードの開始
+    W->>B: 2. 署名付き POST フォーム
+    B->>S: 3. 直接アップロード（POST）
+    B->>W: 4. アタッチメントの登録
+    opt ブラウザーを経由しないファイル
+        S->>Q: S3 イベント
         Q->>L: メッセージを配信
-        L->>L: WPPack Messenger が Handler を実行<br/>（attachment 登録等）
+        L->>L: S3ObjectCreatedHandler を実行
     end
 ```
 
-1. WordPress が署名付き POST フォームを生成してブラウザに返す（`POST /wp-json/wppack/v1/s3/presigned-url`）
-2. ブラウザが S3 に直接アップロード（サーバーを経由しない）。S3 がキー・Content-Type・サイズを検証する
-3. ブラウザが REST API を呼び、WordPress が attachment を登録してサムネイル生成のメッセージ（`GenerateThumbnailsMessage`）をディスパッチする
+1. ブラウザーが `POST /wp-json/wppack/v1/s3/presigned-url` を呼び出します。
+2. WordPress が、署名付きの POST フォームの情報を返します。
+3. ブラウザーが S3 にアップロードします。S3 は、キー、Content-Type、サイズを検証します。
+4. ブラウザーが REST API を呼び出し、WordPress がアタッチメントを登録して、サムネイルを生成するメッセージ（`GenerateThumbnailsMessage`）をディスパッチします。
 
-ブラウザを経由せずに S3 に置かれたオブジェクトも登録したい場合は、S3 Event を SQS に送り、Lambda で `S3ObjectCreatedHandler` を実行します。同じファイルを重複して登録することはありません。
+ブラウザーを経由せずに S3 に保存されたファイルも登録する場合は、S3 イベントを SQS に送信し、Lambda で `S3ObjectCreatedHandler` を実行します。同じファイルは重複して登録されません。
 
-S3StoragePlugin が自分で登録する `MessageBus` にはトランスポートの設定がないため、そのままではサムネイル生成も同じリクエストの中で同期実行されます。
+S3StoragePlugin が登録する `MessageBus` にはトランスポートの設定がないため、デフォルトでは、サムネイルは同じリクエスト内で生成されます。設定方法は [S3StoragePlugin](../plugins/s3-storage-plugin.md) を参照してください。
 
-詳細は [S3StoragePlugin](../plugins/s3-storage-plugin.md) を参照してください。
+## SES によるメール送信
 
-## SES メール送信フロー
-
-`wp_mail()` をフックして SES 経由で送信し、バウンス・苦情の通知を処理します。
+`wp_mail()` のメールを SES で送信し、バウンスと苦情の通知を処理します。
 
 ```mermaid
 flowchart TB
@@ -80,51 +58,57 @@ flowchart TB
     n2["Mailer コンポーネント"]
     n1 -->|"wp_mail()"| n2
     n3["AWS SES"]
-    n2 -->|"SesApiTransport 等"| n3
+    n2 -->|"トランスポート"| n3
     n4["AWS SNS"]
-    n3 -->|"Bounce / Complaint"| n4
+    n3 -->|"バウンス、苦情"| n4
     n5["AWS SQS"]
     n4 --> n5
-    n6["Lambda (Bref)"]
+    n6["Lambda (Bref)<br/>ハンドラーを実行"]
     n5 --> n6
-    n7["WPPack Messenger が Handler を実行<br/>（バウンス処理等）"]
-    n6 --> n7
 ```
 
-1. `wp_mail` フィルターで Mailer コンポーネントが送信処理を引き受ける
-2. DSN に応じたトランスポートが SES でメールを送信する。`ses+api://` は `SesApiTransport`、`ses+https://` は `SesHttpTransport`、`ses+smtp://` は `SesSmtpTransport`
-3. バウンス・苦情が発生すると SNS → SQS → Lambda の流れで通知される
-4. WPPack Messenger がハンドラーを実行し、恒久的なバウンスや苦情のあったアドレスを抑制リストに追加する
+トランスポートは、DSN のスキームで選択します。
 
-詳細は [AmazonMailerPlugin](../plugins/amazon-mailer-plugin.md) を参照してください。
+| スキーム | トランスポート |
+|---|---|
+| `ses+api://` | `SesApiTransport` |
+| `ses+https://` | `SesHttpTransport` |
+| `ses+smtp://` | `SesSmtpTransport` |
 
-## EventBridge Scheduler 統合
+恒久的なバウンスと苦情があったアドレスは、ハンドラーが抑制リストに追加します。設定方法は [AmazonMailerPlugin](../plugins/amazon-mailer-plugin.md) を参照してください。
 
-`wppack/eventbridge-scheduler` が、WP-Cron と Action Scheduler のスケジュールを EventBridge Scheduler に登録します。
+## EventBridge によるスケジュール
+
+WP-Cron と Action Scheduler の予定を EventBridge Scheduler に登録し、指定した時刻に Lambda で実行します。
 
 ```mermaid
 flowchart TB
     cron["WP-Cron<br/>wp_schedule_event()"]
     as["Action Scheduler<br/>as_schedule_*()"]
-    db[("WordPress DB: 一次データソース<br/>（wp_options の cron / Action Scheduler の表）")]
-    eb["EventBridge Scheduler<br/>時刻の管理"]
+    db[("WordPress のデータベース")]
+    eb["EventBridge Scheduler"]
     sqs["AWS SQS"]
-    lambda["Lambda (Bref)<br/>Messenger が Handler を実行"]
+    lambda["Lambda (Bref)<br/>元のフックを実行"]
     cron -->|"WpCronInterceptor"| db
     as -->|"ActionSchedulerInterceptor"| db
     db -->|"登録・削除のたびに同期"| eb
-    eb -->|"指定時刻にトリガー"| sqs
+    eb -->|"指定した時刻に送信"| sqs
     sqs --> lambda
 ```
 
-1. `WpCronInterceptor::register()` と `ActionSchedulerInterceptor::register()` を呼ぶと、WP-Cron と Action Scheduler の登録・削除を捕まえるようになる。[EventBridgeSchedulerPlugin](../plugins/eventbridge-scheduler-plugin.md) を使うと、両方が呼ばれる
-2. スケジュールは WordPress の DB に保存し、EventBridge Scheduler にも作成する
-3. 指定時刻に EventBridge が SQS にメッセージを送信する
-4. Lambda が SQS を消費し、`WpCronMessageHandler` / `ActionSchedulerMessageHandler` が元のフックを実行する
+1. `WpCronInterceptor` と `ActionSchedulerInterceptor` の `register()` を呼び出すと、予定の登録と削除が EventBridge Scheduler に反映されます。EventBridgeSchedulerPlugin は、両方を呼び出します。
+2. EventBridge Scheduler が、指定した時刻に SQS へメッセージを送信します。
+3. Lambda で `WpCronMessageHandler` または `ActionSchedulerMessageHandler` が、元のフックを実行します。
 
-インターセプターを登録すると、WP-Cron と Action Scheduler のローカル実行は止まり、EventBridge だけが実行を担います。
+インターセプターを登録すると、WP-Cron と Action Scheduler によるローカルの実行は停止します。
 
-WP-Cron などを通さずに自分のメッセージを直接スケジュールすることもできます。この場合、スケジュールは EventBridge にだけ保存されます。
+予定の一次データは、WordPress のデータベースに保存します。理由は次のとおりです。
+
+- WordPress の管理画面や既存のツールで確認できる
+- EventBridge を使用できない環境では、インターセプターを登録せずに WP-Cron と Action Scheduler だけで実行できる
+- EventBridge への登録に失敗しても、`ScheduleSynchronizer` で再度登録できる
+
+独自のメッセージは、WP-Cron を使用せずに直接登録することもできます。この場合、予定は EventBridge にだけ保存されます。`#[AsSchedule]` を付けたプロバイダーを自動的に収集する処理は、まだありません。
 
 ```php
 use WPPack\Component\Scheduler\Message\RecurringMessage;
@@ -136,61 +120,13 @@ $scheduler->schedule(
 );
 ```
 
-> [!NOTE]
-> `#[AsSchedule]` を付けたスケジュールプロバイダーを自動で収集する処理は、まだありません。
+設定方法は [EventBridge](../components/scheduler/eventbridge/README.md) を参照してください。
 
-設定と API の詳細は [EventBridgeScheduler コンポーネント](../components/scheduler/eventbridge/README.md) を参照してください。
+## Lambda での処理
 
-### WordPress の DB が一次データソースである理由
+### メッセージを SQS に送信する
 
-- WordPress の管理画面や既存のツールから確認できる
-- EventBridge が利用できない環境でも、インターセプターを登録しなければ WP-Cron や Action Scheduler だけで動作する
-- EventBridge への登録に失敗しても DB にデータが残り、`ScheduleSynchronizer` で登録し直せる
-
-## Bref (PHP on Lambda) 統合
-
-[Bref](https://bref.sh/) を使って PHP を AWS Lambda 上で実行します。
-
-### Lambda の役割
-
-- **SQS Consumer**: SQS メッセージを受信し、WPPack Messenger でハンドラーを実行
-- **WordPress 環境**: Lambda 上で WordPress をブートストラップし、プラグイン・テーマの機能を利用可能
-
-### Lambda ハンドラー
-
-`wppack/sqs-messenger` の `SqsEventHandler` が SQS イベントを処理します。
-
-```php
-use WPPack\Component\Messenger\Bridge\Sqs\Handler\SqsEventHandler;
-use WPPack\Component\Messenger\Serializer\JsonSerializer;
-
-// $messageBus は、ハンドラーを登録した MessageBusInterface。$handlers はその HandlerLocator
-return new SqsEventHandler(
-    wordpressPath: '/var/task/wordpress',
-    messageBus: $messageBus,
-    serializer: new JsonSerializer(),
-    handlerLocator: $handlers, // ハンドラーのあるメッセージだけを処理する
-);
-```
-
-`SqsEventHandler` は、メッセージのサイトとして WordPress を読み込み、各レコードをメッセージに戻して `$messageBus` にディスパッチします。戻り値は `batchItemFailures` なので、イベントソースマッピングで `ReportBatchItemFailures` を有効にすると、失敗したメッセージだけが再試行されます。[バッチサイズは 1](../components/messenger/sqs.md#マルチサイト) にしてください。
-
-`SqsEventHandler` が処理できるのは、`SqsTransport` や EventBridge ブリッジが作る WPPack 形式のメッセージだけです。S3・GuardDuty・SES の通知は AWS の形式で届くので、専用のキューと関数で受け取り、`S3EventNormalizer` や `SesNotificationNormalizer` でメッセージに変換してからディスパッチします。
-
-```php
-// WordPress を読み込んだ後。$normalizer は S3EventNormalizer
-foreach ($event['Records'] as $record) {
-    foreach ($normalizer->normalize(json_decode($record['body'], true)) as $message) {
-        $messageBus->dispatch($message);
-    }
-}
-```
-
-SES の通知が SNS 経由で届く場合、`body` は SNS の封筒です。`Message` を取り出してもう一度 JSON デコードするか、SNS サブスクリプションの raw message delivery を有効にしてください。
-
-### メッセージを SQS に送る
-
-`MessageBus` に `SendMessageMiddleware` を加え、ディスパッチするときに `TransportStamp` でトランスポートを指定します。スタンプの無いメッセージは同期実行されます。
+`MessageBus` に `SendMessageMiddleware` を追加し、ディスパッチ時に `TransportStamp` でトランスポートを指定します。スタンプのないメッセージは、同期実行されます。
 
 ```php
 use WPPack\Component\Messenger\MessageBus;
@@ -207,23 +143,61 @@ $messageBus = new MessageBus([
 $messageBus->dispatch(new CleanupMessage(), [new TransportStamp('sqs')]);
 ```
 
-## 開発環境でのローカル実行
+### WPPack のメッセージを受信する
 
-本番では AWS サービスを使いますが、開発環境ではローカルで動作します。
+Lambda 関数のハンドラーには、`wppack/sqs-messenger` の `SqsEventHandler` を使用します。WordPress をメッセージのサイトとして読み込み、メッセージをディスパッチします。
 
-| 本番 | 開発環境 | 切り替え方 |
+```php
+use WPPack\Component\Messenger\Bridge\Sqs\Handler\SqsEventHandler;
+use WPPack\Component\Messenger\Serializer\JsonSerializer;
+
+// $messageBus は MessageBusInterface、$handlerLocator はハンドラーを登録した HandlerLocator
+return new SqsEventHandler(
+    wordpressPath: '/var/task/wordpress',
+    messageBus: $messageBus,
+    serializer: new JsonSerializer(),
+    handlerLocator: $handlerLocator, // ハンドラーのあるメッセージだけを処理する
+);
+```
+
+- [バッチサイズは 1](../components/messenger/sqs.md#マルチサイト) に設定してください。
+- イベントソースマッピングで `ReportBatchItemFailures` を有効にすると、失敗したメッセージだけが再試行されます。
+
+### AWS の通知を受信する
+
+S3、GuardDuty、SES の通知は AWS の形式で届くため、`SqsEventHandler` では処理できません。専用のキューと関数で受信し、`S3EventNormalizer` または `SesNotificationNormalizer` でメッセージに変換します。
+
+```php
+// WordPress の読み込み後に実行する。$normalizer は S3EventNormalizer
+foreach ($event['Records'] as $record) {
+    foreach ($normalizer->normalize(json_decode($record['body'], true)) as $message) {
+        $messageBus->dispatch($message);
+    }
+}
+```
+
+SNS を経由する SES の通知では、`body` に SNS のメッセージ全体が含まれます。`Message` の値を取り出して再度 JSON デコードするか、SNS サブスクリプションの raw message delivery を有効にしてください。
+
+## 開発環境
+
+開発環境では、AWS の認証情報は不要です。設定しないサービスは、ローカルの機能で動作します。
+
+| 本番環境 | 開発環境 | 切り替え方法 |
 |---|---|---|
-| SQS → Lambda | 同期実行（直接ハンドラーを呼び出し） | `TransportStamp` を付けない、または `SyncTransport` を使う |
-| EventBridge Scheduler | WP-Cron または Action Scheduler | EventBridgeSchedulerPlugin を設定しない（`SCHEDULER_QUEUE_ARN`）、またはインターセプターを登録しない |
-| S3 | ローカルファイルシステム（WordPress デフォルト） | S3StoragePlugin を設定しない（`STORAGE_DSN`） |
-| SES | WordPress デフォルトの `wp_mail()` | AmazonMailerPlugin を設定しない（`MAILER_DSN`） |
+| SQS → Lambda | 同期実行 | `TransportStamp` を付けない、または `SyncTransport` を使用する |
+| EventBridge Scheduler | WP-Cron または Action Scheduler | EventBridgeSchedulerPlugin の `SCHEDULER_QUEUE_ARN` を設定しない、またはインターセプターを登録しない |
+| S3 | ローカルのファイルシステム | S3StoragePlugin の `STORAGE_DSN` を設定しない |
+| SES | WordPress 標準の `wp_mail()` | AmazonMailerPlugin の `MAILER_DSN` を設定しない |
 
-`STORAGE_DSN` と `MAILER_DSN` は、定数か環境変数で設定します。どちらも管理画面の設定より優先されます。
+本番環境では、定数または環境変数で設定します。管理画面の設定より優先されます。
 
 ```bash
-# 本番環境
 STORAGE_DSN='s3://my-bucket?region=ap-northeast-1'
 MAILER_DSN='ses+api://default?region=ap-northeast-1'
 ```
 
-開発環境では AWS の認証情報は不要です。
+## AWS SDK
+
+AWS の SDK には [AsyncAWS](https://async-aws.com/) を使用します。必要なサービスのパッケージだけをインストールでき、非同期 API と型を備え、Symfony と組み合わせやすいためです。
+
+各パッケージは、必要な `async-aws/*` のパッケージに直接依存します。AWS に共通のパッケージはありません。たとえば、`wppack/sqs-messenger` は `async-aws/sqs`、`wppack/eventbridge-scheduler` は `async-aws/scheduler` に依存します。
