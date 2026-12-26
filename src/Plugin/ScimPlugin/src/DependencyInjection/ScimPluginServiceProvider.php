@@ -22,6 +22,7 @@ use WPPack\Component\EventDispatcher\EventDispatcher;
 use WPPack\Component\HttpFoundation\Request;
 use WPPack\Component\Option\OptionManager;
 use WPPack\Component\Rest\RestRegistry;
+use WPPack\Component\Role\Authorization\IsGrantedChecker;
 use WPPack\Component\Role\RoleProvider;
 use WPPack\Component\Scim\Authentication\ScimBearerAuthenticator;
 use WPPack\Component\Scim\Authentication\ScimUserStatusChecker;
@@ -36,6 +37,7 @@ use WPPack\Component\Scim\Repository\ScimUserRepository;
 use WPPack\Component\Scim\Schema\ServiceProviderConfig;
 use WPPack\Component\Security\Authentication\AuthenticationManager;
 use WPPack\Component\Security\DependencyInjection\SecurityServiceProvider;
+use WPPack\Component\Security\Security;
 use WPPack\Component\Site\BlogContext;
 use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Component\Site\BlogSwitcher;
@@ -121,11 +123,16 @@ final class ScimPluginServiceProvider implements ServiceProviderInterface
             $builder->setAlias(UserRepositoryInterface::class, UserRepository::class);
         }
 
-        // REST Registry
+        // REST Registry. The bearer token is not a WordPress user: the
+        // permission is checked on the token, not with current_user_can(),
+        // also when another plugin has registered the registry.
         if (!$builder->hasDefinition(RestRegistry::class)) {
             $builder->register(RestRegistry::class)
                 ->addArgument(new Reference(Request::class));
         }
+        $builder->findDefinition(RestRegistry::class)
+            ->setArgument('$security', new Reference(Security::class))
+            ->setArgument('$isGrantedChecker', new Reference(IsGrantedChecker::class));
 
         // Site component services
         if (!$builder->hasDefinition(BlogContextInterface::class)) {

@@ -25,6 +25,7 @@ use WPPack\Component\Rest\DependencyInjection\RegisterRestControllersPass;
 use WPPack\Component\Rest\RestRegistry;
 use WPPack\Component\Security\Authentication\AuthenticationManager;
 use WPPack\Component\Security\DependencyInjection\RegisterAuthenticatorsPass;
+use WPPack\Component\Security\DependencyInjection\RegisterVotersPass;
 use WPPack\Component\Site\BlogContext;
 use WPPack\Component\Site\BlogContextInterface;
 use WPPack\Plugin\ScimPlugin\Admin\ScimSettingsController;
@@ -89,6 +90,7 @@ final class ScimPlugin extends AbstractPlugin
             new RegisterAuthenticatorsPass(),
             new RegisterEventListenersPass(),
             new RegisterRestControllersPass(),
+            new RegisterVotersPass(),
         ];
     }
 
