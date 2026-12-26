@@ -4,7 +4,7 @@
   "type": "wordpress-plugin",
   "license": "MIT",
   "require": {
-    "php": "^8.2",
+    "php": "^8.3",
     "wppack/admin": "^1.0",
     "wppack/cache": "^1.0",
     "wppack/dependency-injection": "^1.0",

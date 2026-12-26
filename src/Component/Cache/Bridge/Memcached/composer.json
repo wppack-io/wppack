@@ -4,7 +4,7 @@
   "type": "library",
   "license": "MIT",
   "require": {
-    "php": "^8.2",
+    "php": "^8.3",
     "ext-memcached": "*",
     "wppack/cache": "^1.0",
     "wppack/dsn": "^1.0"

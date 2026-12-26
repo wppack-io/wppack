@@ -4,7 +4,7 @@
     "type": "wordpress-muplugin",
     "license": "MIT",
     "require": {
-        "php": "^8.2",
+        "php": "^8.3",
         "wppack/site": "^1.0"
     },
     "autoload": {

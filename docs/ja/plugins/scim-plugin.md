@@ -21,7 +21,7 @@ flowchart LR
 
 ## セットアップ
 
-PHP 8.2 以降と WordPress 7.2 以降が必要です。Bearer トークンを保護するため、本番環境では HTTPS を使用してください。パーマリンクは「基本」以外に設定します。
+PHP 8.3 以降と WordPress 7.2 以降が必要です。Bearer トークンを保護するため、本番環境では HTTPS を使用してください。パーマリンクは「基本」以外に設定します。
 
 ```bash
 composer require wppack/scim-plugin

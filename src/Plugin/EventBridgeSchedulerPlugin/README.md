@@ -12,7 +12,7 @@ composer require wppack/eventbridge-scheduler-plugin
 
 ## Requirements
 
-- PHP 8.2+
+- PHP 8.3+
 - WordPress 7.2 or higher
 - An SQS queue, a Lambda function that it triggers, an IAM role for EventBridge, and an IAM policy for WordPress and Lambda to manage the schedules
 

@@ -822,18 +822,10 @@ final class StorageStreamWrapperTest extends TestCase
         $fp = fopen(self::PROTOCOL . '://seek-beyond.txt', 'r+');
         self::assertIsResource($fp);
 
-        // Seek beyond end of file — behavior varies by PHP version
-        $result = fseek($fp, 100);
-
-        if ($result === 0) {
-            // PHP 8.3+: seek succeeds, position moves past EOF
-            self::assertSame(100, ftell($fp));
-            $data = fread($fp, 10);
-            self::assertSame('', $data);
-        } else {
-            // PHP 8.2: seek fails, position unchanged
-            self::assertSame(-1, $result);
-        }
+        // Seek beyond end of file: succeeds, the position moves past EOF
+        self::assertSame(0, fseek($fp, 100));
+        self::assertSame(100, ftell($fp));
+        self::assertSame('', fread($fp, 10));
 
         fclose($fp);
     }

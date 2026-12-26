@@ -10,7 +10,7 @@
 composer require wppack/stopwatch
 ```
 
-PHP 8.2 以降が必要です。
+PHP 8.3 以降が必要です。
 
 ## 処理を計測する
 

@@ -11,7 +11,7 @@ WPPack は、Symfony の考え方を取り入れたコンポーネントライ�
 - **WordPress と互換で、書き直しではない。** WPPack は WordPress の API を包むだけで、置き換えません。`$wpdb`、`WP_Query`、フック、REST コントローラー、WP-CLI コマンド、`wp_mail()`、オブジェクトキャッシュは、ほかのプラグインやテーマが期待するとおりに動き続けます。EventDispatcher は `$wp_filter` を通じて配信し、Cache は `wp_cache_*` を包み、Mailer は `wp_mail()` を呼びます。
 - **必要なものだけ導入できる。** 各コンポーネントは、1つの関心事に絞った独立した Composer パッケージです。型安全なオプションなら `composer require wppack/option`、`$wpdb` の移植性のある置き換えなら `wppack/database`、呼び出し側を変えずに SES / SendGrid / Azure Communication へ切り替えるなら `wppack/mailer` を入れます。頼んでいない DI コンテナやメーラーが付いてくることはありません。多くのプラグインで必要になるのは、58個のうち2〜3個です。
 - **PHP アトリビュートで型安全に書ける。** イベントリスナー（`#[AsEventListener]`）、オプションの注入（`#[Option]`）、ルーティングを宣言的に書けます。土台は、オートワイヤリングとサービスの自動検出を備えた DI コンテナです。`$wpdb`、`WP_Query`、Options API、Transients、オブジェクトキャッシュの型安全なラッパーは PSR-3 / PSR-6 / PSR-11 / PSR-14 / PSR-16 / PSR-18 に沿うので、モックも差し替えも簡単です。
-- **品質を確かめている。** 約12万行のソースに **PHPStan レベル 8** を適用し、コードスタイルは PER Coding Style です。テストは約18万6千行あります。CI のテストは17ジョブで、PHP 8.2 / 8.3 / 8.4 / 8.5 × mysql / sqlite / postgresql / 従来の wpdb に、マルチサイトを加えた構成です。すべてのファイルで `declare(strict_types=1)` を使っています。
+- **品質を確かめている。** 約12万行のソースに **PHPStan レベル 8** を適用し、コードスタイルは PER Coding Style です。テストは約18万6千行あります。CI のテストは13ジョブで、PHP 8.3 / 8.4 / 8.5 × mysql / sqlite / postgresql / 従来の wpdb に、マルチサイトを加えた構成です。すべてのファイルで `declare(strict_types=1)` を使っています。
 - **デバッグツールバーとプロファイラーがすぐ使える。** `composer require wppack/debug-plugin` で、27種類のデータコレクター（データベース / キャッシュ / DI / イベント / HTTP / メール / REST / Ajax / ショートコード / ルーティング / メモリ / リクエストなど）を持つツールバーが動きます。リダイレクトのたびに中間ページを挟むので、リダイレクト前のプロファイル情報も残ります。ドロップインは、DI コンテナの起動*前*に起きた致命的エラーや捕捉されない例外も捕まえます。
 
 ### サイトの運用者向け
@@ -49,7 +49,7 @@ composer require wppack/saml-login-plugin
 
 ## 動作要件
 
-- **PHP 8.2 以上**
+- **PHP 8.3 以上**
 - **WordPress 7.2 以上** — CI では、対応するすべてのデータベースエンジンで WP 7.2 をテストしています。
 
 ## 開発

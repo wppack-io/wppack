@@ -23,7 +23,7 @@ flowchart LR
 
 ## Setting up
 
-PHP 8.2 or later and WordPress 7.2 or later are required.
+PHP 8.3 or later and WordPress 7.2 or later are required.
 
 ### 1. Install
 

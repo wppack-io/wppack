@@ -93,6 +93,6 @@ To add a login method to an existing site, the plugins are recommended. Use the 
 
 ## Requirements
 
-- PHP 8.2 or later, WordPress 7.2 or later
+- PHP 8.3 or later, WordPress 7.2 or later
 - `wppack/event-dispatcher`, `wppack/http-foundation`, `wppack/role`, `wppack/site`, `wppack/user` (installed automatically)
 - `wppack/dependency-injection` (to assemble the services with the container)

@@ -113,5 +113,5 @@ add_action('init', static function (): void {
 
 ## 動作条件
 
-- PHP 8.2 以上、WordPress 7.2 以上
+- PHP 8.3 以上、WordPress 7.2 以上
 - `wppack/messenger`（自動的にインストールされます）

@@ -15,7 +15,7 @@ declare(strict_types=1);
  * Plugin Name:       WPPack Multisite URL Fixer
  * Description:       Fix asset and content URLs for WordPress Multisite
  * Version:           1.0.0
- * Requires PHP:      8.2
+ * Requires PHP:      8.3
  * Requires at least: 7.2
  * Author:            WPPack
  * License:           MIT

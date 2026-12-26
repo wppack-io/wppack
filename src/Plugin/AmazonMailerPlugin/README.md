@@ -12,7 +12,7 @@ composer require wppack/amazon-mailer-plugin
 
 ## Requirements
 
-- PHP 8.2+
+- PHP 8.3+
 - WordPress 7.2 or higher
 - AWS account with SES
 

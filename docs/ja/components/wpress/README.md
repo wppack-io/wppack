@@ -121,4 +121,4 @@ $archive->close(); // ここでファイルに書き込まれる
 
 ## 動作条件
 
-PHP 8.2 以上、WordPress 7.2 以上
+PHP 8.3 以上、WordPress 7.2 以上

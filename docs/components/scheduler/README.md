@@ -113,5 +113,5 @@ Without special requirements, `WpCronScheduler` is recommended. Schedules are re
 
 ## Requirements
 
-- PHP 8.2 or higher, WordPress 7.2 or higher
+- PHP 8.3 or higher, WordPress 7.2 or higher
 - `wppack/messenger` (installed automatically)

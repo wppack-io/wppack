@@ -8,7 +8,7 @@ WordPress を MySQL 以外のデータベースで実行する、次の 2 つの
 |---|---|---|---|
 | 比較したバージョン | 3.2.1 | 2025 年 5 月 6 日のコミット（`ea843d1`） | `1.x` ブランチ |
 | データベース | SQLite 3.37 以降 | PostgreSQL | SQLite、PostgreSQL、Aurora DSQL |
-| 動作条件 | WordPress 6.4 以上、PHP 7.2 以上 | WordPress 6.5.3 まで | WordPress 7.2 以上、PHP 8.2 以上 |
+| 動作条件 | WordPress 6.4 以上、PHP 7.2 以上 | WordPress 6.5.3 まで | WordPress 7.2 以上、PHP 8.3 以上 |
 | 変換の方法 | MySQL の文法を解析する独自のパーサー | 正規表現による置換 | [`phpmyadmin/sql-parser`](https://github.com/phpmyadmin/sql-parser) による解析 |
 | 値の受け渡し | SQL に埋め込む | SQL に埋め込む | プリペアドステートメント |
 | ライセンス | GPL-2.0 以降 | GPL-2.0 | MIT |

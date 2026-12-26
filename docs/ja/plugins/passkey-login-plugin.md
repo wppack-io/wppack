@@ -21,7 +21,7 @@ flowchart LR
 
 ## セットアップ
 
-PHP 8.2 以降と WordPress 7.2 以降が必要です。サイトには HTTPS が必要です。`localhost` では HTTP でも使用できます。
+PHP 8.3 以降と WordPress 7.2 以降が必要です。サイトには HTTPS が必要です。`localhost` では HTTP でも使用できます。
 
 ```bash
 composer require wppack/passkey-login-plugin

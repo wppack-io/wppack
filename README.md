@@ -5,7 +5,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/wppack-io/wppack/ci.yml?branch=1.x)](https://github.com/wppack-io/wppack/actions/workflows/ci.yml)
 [![Codecov](https://img.shields.io/codecov/c/github/wppack-io/wppack)](https://codecov.io/gh/wppack-io/wppack)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![PHP Version](https://img.shields.io/badge/PHP-8.2%2B-777BB4.svg)](https://php.net)
+[![PHP Version](https://img.shields.io/badge/PHP-8.3%2B-777BB4.svg)](https://php.net)
 [![WordPress](https://img.shields.io/badge/WordPress-7.2%2B-21759B.svg)](https://wordpress.org)
 
 WPPack is a Symfony-inspired component library that brings modern PHP
@@ -42,7 +42,7 @@ and theme ecosystem.
   from WordPress core alone.
 - **Quality you can depend on.** **PHPStan level 8** on about 120k LOC of
   source, php-cs-fixer on PER Coding Style, about 186k LOC of tests, and a
-  17-job CI test matrix: PHP 8.2 / 8.3 / 8.4 / 8.5 × mysql / sqlite /
+  13-job CI test matrix: PHP 8.3 / 8.4 / 8.5 × mysql / sqlite /
   postgresql / legacy wpdb, plus multisite. `declare(strict_types=1)`
   throughout.
 - **Debug toolbar and profiler out of the box.** `composer require
@@ -119,7 +119,7 @@ The documentation is available in English under `docs/` and in Japanese under
 
 ## Requirements
 
-- **PHP 8.2 or higher**
+- **PHP 8.3 or higher**
 - **WordPress 7.2 or higher** — CI tests against WP 7.2 across every supported DB engine.
 
 ## Development

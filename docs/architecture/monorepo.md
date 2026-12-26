@@ -61,7 +61,7 @@ It defines the autoloading of all packages and the development dependencies (exc
     "name": "wppack/wppack",
     "type": "library",
     "require": {
-        "php": "^8.2"
+        "php": "^8.3"
     },
     "autoload": {
         "psr-4": {
@@ -89,7 +89,7 @@ This configuration applies when users install the published package (excerpt).
     "name": "wppack/messenger",
     "type": "library",
     "require": {
-        "php": "^8.2",
+        "php": "^8.3",
         "psr/log": "^3.0",
         "wppack/serializer": "^1.0",
         "wppack/site": "^1.0"

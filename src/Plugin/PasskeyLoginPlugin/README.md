@@ -19,7 +19,7 @@ composer require wppack/passkey-login-plugin
 
 ## Requirements
 
-- PHP 8.2+
+- PHP 8.3+
 - WordPress 7.2 or higher
 - HTTPS (required by the WebAuthn specification)
 

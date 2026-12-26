@@ -58,7 +58,7 @@ $rows = $db->fetchAllAssociative(
 
 ## 動作条件
 
-- PHP 8.2 以上、WordPress 7.2 以上
+- PHP 8.3 以上、WordPress 7.2 以上
 - MySQL / MariaDB 以外のエンジンでは、[エンジンごとのパッケージ](engines/README.md#対応エンジン)
 
 ## 関連ページ

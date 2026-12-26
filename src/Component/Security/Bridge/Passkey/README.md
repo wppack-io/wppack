@@ -10,7 +10,7 @@ composer require wppack/passkey-security
 
 ## Requirements
 
-- PHP 8.2+
+- PHP 8.3+
 - `wppack/security` ^1.0
 - `web-auth/webauthn-lib` ^5.3
 

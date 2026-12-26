@@ -44,7 +44,7 @@ my-classic-theme/
 Theme Name: My Classic Theme
 Description: A WPPack-powered classic theme.
 Version: 1.0.0
-Requires PHP: 8.2
+Requires PHP: 8.3
 Requires at least: 7.2
 Text Domain: my-classic-theme
 */

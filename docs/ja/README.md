@@ -17,7 +17,7 @@ WPPack のコンポーネントとプラグインの使用方法、設計、開�
 
 ## 動作条件
 
-- PHP 8.2 以上
+- PHP 8.3 以上
 - WordPress 7.2 以上
 - Composer 2.x
 

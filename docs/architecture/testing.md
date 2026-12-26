@@ -294,25 +294,25 @@ Codecov shows the results of CI. It records the overall coverage, the coverage p
 
 | Job | Work | PHP |
 |---|---|---|
-| PHPStan | Static analysis | 8.2 |
-| Code Style | Check with php-cs-fixer | 8.2 |
+| PHPStan | Static analysis | 8.3 |
+| Code Style | Check with php-cs-fixer | 8.3 |
 | Compute test matrix | Builds the matrix for Tests | — |
-| Tests | Tests and coverage | 8.2 / 8.3 / 8.4 / 8.5 |
+| Tests | Tests and coverage | 8.3 / 8.4 / 8.5 |
 
 `.github/workflows/verify-lockfile.yml` checks that `actions.lock` matches the workflows.
 
 ### Test matrix
 
-These 17 jobs run against WordPress 7.2.
+These 13 jobs run against WordPress 7.2.
 
 | Jobs | PHP | Database | Number |
 |---|---|---|---|
-| Single site | 8.2 / 8.3 / 8.4 / 8.5 | wpdb / sqlite / mysql / postgresql | 16 |
-| Multisite (`WP_MULTISITE=1`) | 8.2 | wpdb | 1 |
+| Single site | 8.3 / 8.4 / 8.5 | wpdb / sqlite / mysql / postgresql | 12 |
+| Multisite (`WP_MULTISITE=1`) | 8.3 | wpdb | 1 |
 
 - A failure in a job for a database other than wpdb does not fail the whole CI run (`continue-on-error`).
-- The tests that use AWS Emulator and dsqlproxy run only in the single-site PHP 8.2 × wpdb job.
-- Setting `prerelease` in `ci.yml` to the next WordPress version adds one PHP 8.2 × wpdb job.
+- The tests that use AWS Emulator and dsqlproxy run only in the single-site PHP 8.3 × wpdb job.
+- Setting `prerelease` in `ci.yml` to the next WordPress version adds one PHP 8.3 × wpdb job.
 - A manual run (`workflow_dispatch`) covers every combination of PHP, database and WordPress.
 
 ### Environment of the test jobs

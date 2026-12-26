@@ -10,7 +10,7 @@ A component that measures the execution time and memory usage of code. You start
 composer require wppack/stopwatch
 ```
 
-PHP 8.2 or later is required.
+PHP 8.3 or later is required.
 
 ## Measuring code
 

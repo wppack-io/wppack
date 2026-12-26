@@ -101,14 +101,14 @@ The tests load WordPress and need the services. Start them with
 | Tests of a component | `vendor/bin/phpunit src/Component/{Name}/tests/` |
 | All tests | `vendor/bin/phpunit`, then `WP_MULTISITE=1 vendor/bin/phpunit` |
 | Tests on another database | Set `DATABASE_DSN` ([§ Testing](coding-standards.md#testing)) |
-| Static analysis | `vendor/bin/phpstan analyse --no-progress` (CI uses PHP 8.2) |
+| Static analysis | `vendor/bin/phpstan analyse --no-progress` (CI uses PHP 8.3) |
 | Code style | `vendor/bin/php-cs-fixer fix`, with `--dry-run --diff` to check only |
 | CI status | `gh run list --workflow=ci.yml --limit=3` |
 | Full CI matrix | `gh workflow run ci.yml` |
 | Workflow lock file | `gh actions-lock` after any change to `uses:`; commit `.github/workflows/actions.lock` with it |
 | JavaScript packages | `npm install --ignore-scripts`, only in the repository root |
 
-PHP versions come from phpenv (`phpenv local 8.2`, up to 8.5).
+PHP versions come from phpenv (`phpenv local 8.3`, up to 8.5).
 
 ## Known pitfalls
 
@@ -118,7 +118,7 @@ PHP versions come from phpenv (`phpenv local 8.2`, up to 8.5).
   fail the run; the SQLite, MySQL and PostgreSQL jobs are
   `continue-on-error`. Check each job: `gh run view <id> --json jobs`.
 - CI has no `composer.lock` and installs the newest PHPStan, stubs and
-  libraries. Run `composer update` on PHP 8.2 before you look into a failure
+  libraries. Run `composer update` on PHP 8.3 before you look into a failure
   that does not occur locally.
 
 **DSN**

@@ -12,7 +12,7 @@ Must-use plugins for running WordPress on AWS Lambda or in a subdirectory. They 
 
 ## Installation
 
-PHP 8.2 or later and WordPress 7.2 or later are required.
+PHP 8.3 or later and WordPress 7.2 or later are required.
 
 ```bash
 composer require wppack/lambda-plugin

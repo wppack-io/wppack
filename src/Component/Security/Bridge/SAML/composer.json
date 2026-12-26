@@ -4,8 +4,9 @@
   "type": "library",
   "license": "MIT",
   "require": {
-    "php": "^8.2",
+    "php": "^8.3",
     "litesaml/lightsaml": "^4.0",
+    "robrichards/xmlseclibs": "^5.0.3",
     "wordpress/core-implementation": "^7.2",
     "wppack/event-dispatcher": "^1.0",
     "wppack/http-foundation": "^1.0",

@@ -66,7 +66,7 @@ my-notification-plugin/
     "name": "my-vendor/my-notification-plugin",
     "type": "wordpress-plugin",
     "require": {
-        "php": "^8.2",
+        "php": "^8.3",
         "wppack/kernel": "^1.0",
         "wppack/event-dispatcher": "^1.0"
     },
@@ -90,7 +90,7 @@ The main file only loads the autoloader and registers the plugin with the Kernel
  * Plugin Name: My Notification Plugin
  * Description: Custom notification system powered by WPPack.
  * Version: 1.0.0
- * Requires PHP: 8.2
+ * Requires PHP: 8.3
  * Requires at least: 7.2
  */
 

@@ -14,7 +14,7 @@ Adds a debug toolbar and error pages to WordPress development environments. It p
 
 ## Setting up
 
-PHP 8.2 or later and WordPress 7.2 or later are required.
+PHP 8.3 or later and WordPress 7.2 or later are required.
 
 ```bash
 composer require wppack/debug-plugin

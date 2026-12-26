@@ -12,7 +12,7 @@ composer require wppack/elasticache-auth
 
 ## Requirements
 
-- PHP 8.2+
+- PHP 8.3+
 - `async-aws/core` ^1.28
 - AWS ElastiCache Redis 7.0+ or Valkey 7.2+ with IAM authentication enabled
 - TLS connection required (`rediss://` or `valkeys://` scheme)

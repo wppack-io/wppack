@@ -11,7 +11,7 @@
     }
   ],
   "require": {
-    "php": "^8.2",
+    "php": "^8.3",
     "phpmyadmin/sql-parser": "^6.0",
     "psr/container": "^2.0",
     "psr/event-dispatcher": "^1.0",
@@ -43,6 +43,7 @@
     "phpstan/phpstan-phpunit": "^2.0",
     "phpunit/phpunit": "^11.5",
     "predis/predis": "^3.8.1",
+    "robrichards/xmlseclibs": "^5.0.3",
     "roots/wordpress-core-installer": "^3.0",
     "roots/wordpress-full": ">=7.2 <8.0",
     "szepeviktor/phpstan-wordpress": "^2.0",

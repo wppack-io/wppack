@@ -12,7 +12,7 @@ composer require wppack/memcached-cache
 
 ## Requirements
 
-- PHP 8.2+
+- PHP 8.3+
 - `ext-memcached`
 - `wppack/cache` ^1.0
 - Memcached server

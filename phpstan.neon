@@ -36,7 +36,7 @@ parameters:
             path: src/Component/Scheduler/Bridge/EventBridge/src/Interceptor/*
             reportUnmatched: false
         # ReflectionAttribute::newInstance() return type differs between
-        # phpstan-src versions (CI PHP 8.2 narrows via template param,
+        # phpstan-src versions (CI PHP 8.3 narrows via template param,
         # local PHP 8.4 does not). Only the local case needs suppression.
         -
             messages:

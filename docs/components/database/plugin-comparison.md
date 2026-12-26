@@ -8,7 +8,7 @@ A comparison with two plugins that run WordPress on a database other than MySQL.
 |---|---|---|---|
 | Version compared | 3.2.1 | Commit of May 6, 2025 (`ea843d1`) | `1.x` branch |
 | Databases | SQLite 3.37 or later | PostgreSQL | SQLite, PostgreSQL, Aurora DSQL |
-| Requirements | WordPress 6.4 or later, PHP 7.2 or later | Up to WordPress 6.5.3 | WordPress 7.2 or later, PHP 8.2 or later |
+| Requirements | WordPress 6.4 or later, PHP 7.2 or later | Up to WordPress 6.5.3 | WordPress 7.2 or later, PHP 8.3 or later |
 | How SQL is translated | Its own parser for the grammar of MySQL | Replacement with regular expressions | Parsing with [`phpmyadmin/sql-parser`](https://github.com/phpmyadmin/sql-parser) |
 | How values are passed | Embedded in the SQL | Embedded in the SQL | Prepared statements |
 | License | GPL-2.0 or later | GPL-2.0 | MIT |

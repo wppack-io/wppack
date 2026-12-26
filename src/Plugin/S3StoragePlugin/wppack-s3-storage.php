@@ -15,7 +15,7 @@ declare(strict_types=1);
  * Plugin Name: WPPack S3 Storage
  * Description: S3-based media storage with browser-direct upload support.
  * Version: 1.0.0
- * Requires PHP: 8.2
+ * Requires PHP: 8.3
  * Requires at least: 7.2
  * Author: WPPack
  * License: MIT

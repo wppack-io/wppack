@@ -32,7 +32,7 @@ sequenceDiagram
 
 ## セットアップ
 
-PHP 8.2 以降と WordPress 7.2 以降が必要です。本番環境では HTTPS を使用してください。
+PHP 8.3 以降と WordPress 7.2 以降が必要です。本番環境では HTTPS を使用してください。
 
 ```bash
 composer require wppack/oauth-login-plugin

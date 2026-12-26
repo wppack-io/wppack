@@ -21,7 +21,7 @@ flowchart LR
 
 ## Setting up
 
-PHP 8.2 or later and WordPress 7.2 or later are required. Use HTTPS in production to protect the Bearer token. Set the permalinks to anything but "Plain".
+PHP 8.3 or later and WordPress 7.2 or later are required. Use HTTPS in production to protect the Bearer token. Set the permalinks to anything but "Plain".
 
 ```bash
 composer require wppack/scim-plugin

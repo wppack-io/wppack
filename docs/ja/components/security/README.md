@@ -93,6 +93,6 @@ WordPress の標準のログインで認証されたユーザーも対象です�
 
 ## 動作条件
 
-- PHP 8.2 以上、WordPress 7.2 以上
+- PHP 8.3 以上、WordPress 7.2 以上
 - `wppack/event-dispatcher`、`wppack/http-foundation`、`wppack/role`、`wppack/site`、`wppack/user`（自動的にインストールされます）
 - `wppack/dependency-injection`（コンテナで組み立てる場合）

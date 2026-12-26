@@ -5,9 +5,9 @@ committed. Applies to every component, bridge, and plugin under `src/`.
 
 ## PHP Version and Language Features
 
-- PHP 8.2 or higher
+- PHP 8.3 or higher
 - `declare(strict_types=1)` at the top of every PHP file
-- PHP 8.2+ idioms: constructor property promotion, `readonly`, `enum`, `match`,
+- PHP 8.3+ idioms: constructor property promotion, `readonly`, `enum`, `match`,
   named arguments
 
 ## Code Style

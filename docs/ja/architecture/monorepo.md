@@ -61,7 +61,7 @@ wppack/
     "name": "wppack/wppack",
     "type": "library",
     "require": {
-        "php": "^8.2"
+        "php": "^8.3"
     },
     "autoload": {
         "psr-4": {
@@ -89,7 +89,7 @@ wppack/
     "name": "wppack/messenger",
     "type": "library",
     "require": {
-        "php": "^8.2",
+        "php": "^8.3",
         "psr/log": "^3.0",
         "wppack/serializer": "^1.0",
         "wppack/site": "^1.0"

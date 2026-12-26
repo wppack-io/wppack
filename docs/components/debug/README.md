@@ -32,7 +32,7 @@ A component that adds a debug toolbar and an error page to WordPress development
 composer require wppack/debug
 ```
 
-PHP 8.2 or later and WordPress 7.2 or later are required. Add the following packages for the features you use.
+PHP 8.3 or later and WordPress 7.2 or later are required. Add the following packages for the features you use.
 
 | Package | Feature |
 |---|---|

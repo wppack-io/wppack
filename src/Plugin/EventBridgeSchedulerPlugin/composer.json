@@ -4,7 +4,7 @@
   "type": "wordpress-plugin",
   "license": "MIT",
   "require": {
-    "php": "^8.2",
+    "php": "^8.3",
     "composer-runtime-api": "^2.1",
     "async-aws/scheduler": "^1.0",
     "psr/log": "^3.0",

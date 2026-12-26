@@ -12,7 +12,7 @@ composer require wppack/apcu-cache
 
 ## Requirements
 
-- PHP 8.2+
+- PHP 8.3+
 - `ext-apcu`
 - `wppack/cache` ^1.0
 - APCu enabled in php.ini (`apc.enabled=1`)

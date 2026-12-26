@@ -12,7 +12,7 @@ composer require wppack/scim-plugin
 
 ## Requirements
 
-- PHP 8.2+
+- PHP 8.3+
 - WordPress 7.2 or higher
 - SCIM 2.0 compatible Identity Provider (Azure AD, Okta, OneLogin, etc.)
 

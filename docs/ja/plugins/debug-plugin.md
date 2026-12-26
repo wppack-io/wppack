@@ -14,7 +14,7 @@ WordPress の開発環境に、デバッグツールバーとエラーページ�
 
 ## セットアップ
 
-PHP 8.2 以降と WordPress 7.2 以降が必要です。
+PHP 8.3 以降と WordPress 7.2 以降が必要です。
 
 ```bash
 composer require wppack/debug-plugin

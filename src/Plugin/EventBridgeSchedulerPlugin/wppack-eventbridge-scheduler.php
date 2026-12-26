@@ -15,7 +15,7 @@ declare(strict_types=1);
  * Plugin Name: WPPack EventBridge Scheduler
  * Description: Runs the events of WP-Cron and Action Scheduler with Amazon EventBridge Scheduler and AWS Lambda.
  * Version: 1.0.0
- * Requires PHP: 8.2
+ * Requires PHP: 8.3
  * Requires at least: 7.2
  * Author: WPPack
  * License: MIT

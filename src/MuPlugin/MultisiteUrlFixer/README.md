@@ -12,7 +12,7 @@ composer require wppack/multisite-url-fixer-plugin
 
 ## Requirements
 
-- PHP 8.2+
+- PHP 8.3+
 - WordPress 7.2 or higher (Multisite)
 - Bedrock-style directory structure (WordPress in `/wp` subdirectory)
 

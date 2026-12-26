@@ -10,7 +10,7 @@ composer require wppack/cloudflare-monitoring
 
 ## Requirements
 
-- PHP 8.2+
+- PHP 8.3+
 - `wppack/monitoring` ^1.0
 
 No external Cloudflare SDK required; uses WordPress `wp_remote_post()` for API calls.

@@ -17,7 +17,7 @@ composer require wppack/theme-directory-plugin
 
 ## Requirements
 
-- PHP 8.2+
+- PHP 8.3+
 - WordPress 7.2 or higher
 
 ## Documentation

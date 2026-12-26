@@ -17,7 +17,7 @@ How to use the WPPack components and plugins, how they are designed, and how to 
 
 ## Requirements
 
-- PHP 8.2 or later
+- PHP 8.3 or later
 - WordPress 7.2 or later
 - Composer 2.x
 

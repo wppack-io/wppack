@@ -21,7 +21,7 @@ composer require wppack/redis-cache-plugin
 
 ## Requirements
 
-- PHP 8.2+
+- PHP 8.3+
 - WordPress 7.2 or higher
 - Redis server (or Amazon ElastiCache / Valkey)
 - One of: `ext-redis`, `ext-relay`, or `predis/predis`

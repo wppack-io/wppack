@@ -21,7 +21,7 @@ flowchart LR
 
 ## Setting up
 
-PHP 8.2 or later and WordPress 7.2 or later are required. The site must use HTTPS; `localhost` works over HTTP too.
+PHP 8.3 or later and WordPress 7.2 or later are required. The site must use HTTPS; `localhost` works over HTTP too.
 
 ```bash
 composer require wppack/passkey-login-plugin

@@ -14,7 +14,7 @@ composer require wppack/oauth-security
 
 ## Requirements
 
-- PHP 8.2+
+- PHP 8.3+
 - wppack/security ^1.0
 - firebase/php-jwt ^7.0
 

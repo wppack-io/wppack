@@ -12,7 +12,7 @@ composer require wppack/dynamodb-cache
 
 ## Requirements
 
-- PHP 8.2+
+- PHP 8.3+
 - `wppack/cache` ^1.0
 - `async-aws/dynamo-db` ^3.0
 - AWS DynamoDB table with the required schema

@@ -10,7 +10,7 @@ composer require wppack/cloudwatch-monitoring
 
 ## Requirements
 
-- PHP 8.2+
+- PHP 8.3+
 - `wppack/monitoring` ^1.0
 - `async-aws/cloud-watch` ^1.0
 

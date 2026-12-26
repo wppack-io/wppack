@@ -99,4 +99,4 @@ final class ProductService
 
 ## Requirements
 
-PHP 8.2 or later, WordPress 7.2 or later
+PHP 8.3 or later, WordPress 7.2 or later

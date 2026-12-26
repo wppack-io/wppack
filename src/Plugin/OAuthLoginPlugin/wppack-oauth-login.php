@@ -15,7 +15,7 @@ declare(strict_types=1);
  * Plugin Name: WPPack OAuth Login
  * Description: OAuth 2.0 / OpenID Connect multi-provider login for WordPress.
  * Version: 1.0.0
- * Requires PHP: 8.2
+ * Requires PHP: 8.3
  * Requires at least: 7.2
  * Author: WPPack
  * License: MIT

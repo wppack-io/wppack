@@ -9,4 +9,4 @@
 - Added `ExceptionInterface` marker interface
 - Replaced `error_log()` with `Psr\Log\LoggerInterface`
 - Renamed directories: `Processors/` → `Processor/`, `Exceptions/` → `Exception/`
-- Requires PHP 8.2+
+- Requires PHP 8.3+

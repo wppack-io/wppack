@@ -132,7 +132,7 @@ final class SqliteDriver extends AbstractDriver
 
         try {
             // Pdo\Sqlite is native from PHP 8.4 and polyfilled by
-            // symfony/polyfill-php84 on 8.2–8.3. Its createFunction() method
+            // symfony/polyfill-php84 on 8.3. Its createFunction() method
             // replaces PDO::sqliteCreateFunction() which is deprecated in 8.5.
             $this->pdo = new \Pdo\Sqlite('sqlite:' . $this->path);
             $this->pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
@@ -179,7 +179,7 @@ final class SqliteDriver extends AbstractDriver
      * Register MySQL-compatible user-defined functions for SQLite.
      *
      * Uses Pdo\Sqlite::createFunction() — native on PHP 8.4+, polyfilled by
-     * symfony/polyfill-php84 on 8.2–8.3 — so we never touch
+     * symfony/polyfill-php84 on 8.3 — so we never touch
      * PDO::sqliteCreateFunction() deprecated in 8.5.
      */
     private function registerFunctions(\Pdo\Sqlite $pdo): void
@@ -346,7 +346,7 @@ final class SqliteDriver extends AbstractDriver
                 return null;
             }
 
-            // Cast to string: older PHPStan stubs (PHP 8.2) declare
+            // Cast to string: older PHPStan stubs (PHP 8.3) declare
             // long2ip() as string|false, newer stubs (PHP 8.4) as string.
             // An explicit cast is a no-op on string and maps false → "",
             // keeping the callback ?string under both stub versions.

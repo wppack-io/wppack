@@ -15,7 +15,7 @@ declare(strict_types=1);
  * Plugin Name: WPPack Role Provisioning
  * Description: Assigns roles to users based on configurable rules using user_register hook and SSO event listeners.
  * Version: 1.0.0
- * Requires PHP: 8.2
+ * Requires PHP: 8.3
  * Requires at least: 7.2
  * Author: WPPack
  * License: MIT

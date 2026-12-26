@@ -294,25 +294,25 @@ CI で測定した結果は、Codecov で確認できます。全体のほか、
 
 | ジョブ | 内容 | PHP |
 |---|---|---|
-| PHPStan | 静的解析 | 8.2 |
-| Code Style | php-cs-fixer による確認 | 8.2 |
+| PHPStan | 静的解析 | 8.3 |
+| Code Style | php-cs-fixer による確認 | 8.3 |
 | Compute test matrix | Tests のマトリクスの作成 | — |
-| Tests | テストとカバレッジの測定 | 8.2 / 8.3 / 8.4 / 8.5 |
+| Tests | テストとカバレッジの測定 | 8.3 / 8.4 / 8.5 |
 
 `.github/workflows/verify-lockfile.yml` は、`actions.lock` とワークフローの内容が一致することを確認します。
 
 ### テストのマトリクス
 
-WordPress 7.2 に対して、次の 17 ジョブを実行します。
+WordPress 7.2 に対して、次の 13 ジョブを実行します。
 
 | ジョブ | PHP | データベース | 数 |
 |---|---|---|---|
-| シングルサイト | 8.2 / 8.3 / 8.4 / 8.5 | wpdb / sqlite / mysql / postgresql | 16 |
-| マルチサイト（`WP_MULTISITE=1`） | 8.2 | wpdb | 1 |
+| シングルサイト | 8.3 / 8.4 / 8.5 | wpdb / sqlite / mysql / postgresql | 12 |
+| マルチサイト（`WP_MULTISITE=1`） | 8.3 | wpdb | 1 |
 
 - wpdb 以外のジョブが失敗しても、CI 全体は失敗になりません（`continue-on-error`）。
-- AWS Emulator と dsqlproxy を使用するテストは、シングルサイトの PHP 8.2 × wpdb のジョブだけで実行します。
-- `ci.yml` の `prerelease` に次の WordPress のバージョンを設定すると、PHP 8.2 × wpdb のジョブを 1 つ追加します。
+- AWS Emulator と dsqlproxy を使用するテストは、シングルサイトの PHP 8.3 × wpdb のジョブだけで実行します。
+- `ci.yml` の `prerelease` に次の WordPress のバージョンを設定すると、PHP 8.3 × wpdb のジョブを 1 つ追加します。
 - 手動で実行した場合（`workflow_dispatch`）は、PHP、データベース、WordPress のすべての組み合わせを実行します。
 
 ### テストの実行環境

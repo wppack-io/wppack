@@ -58,7 +58,7 @@ The main differences from `$wpdb`:
 
 ## Requirements
 
-- PHP 8.2 or higher, WordPress 7.2 or higher
+- PHP 8.3 or higher, WordPress 7.2 or higher
 - For engines other than MySQL / MariaDB, the [package of the engine](engines/README.md#supported-engines)
 
 ## Related pages

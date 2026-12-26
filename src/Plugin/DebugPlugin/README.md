@@ -24,7 +24,7 @@ composer require wppack/debug-plugin
 
 ## Requirements
 
-- PHP 8.2+
+- PHP 8.3+
 - WordPress 7.2 or higher
 - `WP_DEBUG` must be `true`
 - The environment type (`WP_ENVIRONMENT_TYPE`) must not be `production`, which is the WordPress default

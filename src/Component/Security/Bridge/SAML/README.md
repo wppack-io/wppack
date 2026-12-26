@@ -159,6 +159,7 @@ $redirector = new CrossSiteRedirector(
 
 - `wppack/security` ^1.0
 - `litesaml/lightsaml` ^4.0
+- `robrichards/xmlseclibs` ^5.0.3
 
 ## Documentation
 

@@ -25,8 +25,8 @@ class PhpVersionCheck implements HealthCheckInterface
 {
     public function run(): Result
     {
-        if (version_compare(PHP_VERSION, '8.2', '<')) {
-            return Result::critical('PHP version is outdated', 'Please upgrade to PHP 8.2 or later.');
+        if (version_compare(PHP_VERSION, '8.3', '<')) {
+            return Result::critical('PHP version is outdated', 'Please upgrade to PHP 8.3 or later.');
         }
 
         return Result::good('PHP version is up to date', 'Running PHP ' . PHP_VERSION);
