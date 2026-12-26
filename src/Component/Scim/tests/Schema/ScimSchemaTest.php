@@ -174,7 +174,7 @@ final class ScimSchemaTest extends TestCase
         self::assertFalse($cfg->changePasswordSupported);
         self::assertFalse($cfg->sortSupported);
         self::assertFalse($cfg->etagSupported);
-        self::assertSame(200, $cfg->filterMaxResults);
+        self::assertSame(100, $cfg->filterMaxResults);
     }
 
     #[Test]

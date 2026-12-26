@@ -52,6 +52,22 @@ final class WpUserQueryAdapterTest extends TestCase
     // ── Simple attribute mapping ────────────────────────────────────
 
     #[Test]
+    public function orWithAnAttributeEveryUserHasMatchesEveryUser(): void
+    {
+        $node = (new FilterParser())->parse('userName pr or externalId eq "x"');
+
+        self::assertSame([], $this->adapter->toQueryArgs($node));
+    }
+
+    #[Test]
+    public function twoUserNamesJoinedWithAndAreRefused(): void
+    {
+        $this->expectException(InvalidFilterException::class);
+
+        $this->adapter->toQueryArgs((new FilterParser())->parse('userName eq "a" and userName eq "b"'));
+    }
+
+    #[Test]
     public function userNameEqUsesLoginField(): void
     {
         self::assertSame(['login' => 'alice'], $this->toArgs('userName eq "alice"'));

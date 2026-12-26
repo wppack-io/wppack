@@ -198,7 +198,7 @@ final class ScimPluginServiceProvider implements ServiceProviderInterface
 
     public static function createServiceProviderConfig(ScimConfiguration $config): ServiceProviderConfig
     {
-        return new ServiceProviderConfig(maxResults: $config->maxResults);
+        return new ServiceProviderConfig(maxResults: $config->maxResults, filterMaxResults: $config->maxResults);
     }
 
     public static function createAuthenticator(ScimConfiguration $config): ScimBearerAuthenticator

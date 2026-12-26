@@ -133,6 +133,34 @@ final class UserControllerTest extends TestCase
     // ── list ─────────────────────────────────────────────────────────
 
     #[Test]
+    public function patchRefusesTheExternalIdOfAnotherUser(): void
+    {
+        $ids = [];
+        foreach (['a', 'b'] as $name) {
+            $login = 'scim_ext_' . $name . \uniqid();
+            $ids[$name] = $this->registerUserId((int) \wp_insert_user([
+                'user_login' => $login,
+                'user_email' => $login . '@example.com',
+                'user_pass' => \wp_generate_password(),
+            ]));
+        }
+        \update_user_meta($ids['a'], ScimConstants::META_EXTERNAL_ID, 'taken');
+
+        $statuses = [];
+        foreach ($ids as $name => $id) {
+            $statuses[$name] = $this->controller()->patch($id, $this->makeRequest(
+                body: $this->jsonBody([
+                    'schemas' => [ScimConstants::PATCH_OP_SCHEMA],
+                    'Operations' => [['op' => 'replace', 'path' => 'externalId', 'value' => 'taken']],
+                ]),
+                method: 'PATCH',
+            ))->statusCode;
+        }
+
+        self::assertSame(['a' => 200, 'b' => 409], $statuses);
+    }
+
+    #[Test]
     public function listReturnsUsersWithListResponseSchema(): void
     {
         $this->registerUserId((int) \wp_insert_user([

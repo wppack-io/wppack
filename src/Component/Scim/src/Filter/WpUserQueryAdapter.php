@@ -146,6 +146,11 @@ final readonly class WpUserQueryAdapter
         $leftArgs = $this->toQueryArgs($node->left);
         $rightArgs = $this->toQueryArgs($node->right);
 
+        // One side matches every user ("userName pr")
+        if ($node->operator !== 'and' && ($leftArgs === [] || $rightArgs === [])) {
+            return [];
+        }
+
         // For "and", merge the meta_query arrays
         if ($node->operator === 'and') {
             return $this->mergeQueryArgs($leftArgs, $rightArgs, 'AND');
@@ -177,7 +182,15 @@ final readonly class WpUserQueryAdapter
             throw new InvalidFilterException('AND filter combining multiple search attributes is not supported.');
         }
 
+        if (isset($left['login'], $right['login'])) {
+            throw new InvalidFilterException('AND filter combining multiple userName comparisons is not supported.');
+        }
+
         $merged = array_merge($left, $right);
+
+        if (isset($left['exclude'], $right['exclude'])) {
+            $merged['exclude'] = array_merge($left['exclude'], $right['exclude']);
+        }
 
         if ($leftMeta !== [] || $rightMeta !== []) {
             $metaQuery = ['relation' => $relation];

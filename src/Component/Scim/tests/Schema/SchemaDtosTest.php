@@ -37,7 +37,7 @@ final class SchemaDtosTest extends TestCase
         self::assertTrue($config->patchSupported, 'PATCH is a core SCIM capability');
         self::assertFalse($config->bulkSupported);
         self::assertTrue($config->filterSupported);
-        self::assertSame(200, $config->filterMaxResults);
+        self::assertSame(100, $config->filterMaxResults);
         self::assertFalse($config->sortSupported);
         self::assertFalse($config->etagSupported);
     }
@@ -52,7 +52,7 @@ final class SchemaDtosTest extends TestCase
         self::assertSame(ScimConstants::RFC7644_URI, $payload['documentationUri']);
         self::assertTrue($payload['patch']['supported']);
         self::assertFalse($payload['bulk']['supported']);
-        self::assertSame(200, $payload['filter']['maxResults']);
+        self::assertSame(100, $payload['filter']['maxResults']);
         self::assertCount(1, $payload['authenticationSchemes']);
         self::assertSame('oauthbearertoken', $payload['authenticationSchemes'][0]['type']);
         self::assertSame('https://example.com/scim/v2/ServiceProviderConfig', $payload['meta']['location']);

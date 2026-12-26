@@ -21,7 +21,7 @@ final readonly class ServiceProviderConfig
         public bool $patchSupported = true,
         public bool $bulkSupported = false,
         public bool $filterSupported = true,
-        public int $filterMaxResults = 200,
+        public int $filterMaxResults = 100,
         public bool $sortSupported = false,
         public bool $etagSupported = false,
     ) {}

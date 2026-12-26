@@ -248,6 +248,13 @@ final class UserController extends AbstractRestController
             $currentScim = $this->mapper->toScim($user);
             $patched = $this->patchProcessor->apply($currentScim, $patchRequest);
 
+            if (isset($patched['externalId'])) {
+                $byExtId = $this->userRepository->findByExternalId($patched['externalId']);
+                if ($byExtId !== null && $byExtId->ID !== $id) {
+                    throw new ResourceConflictException(sprintf('User with externalId "%s" already exists.', $patched['externalId']));
+                }
+            }
+
             $wasActive = $this->isActive($user);
             $patched = self::withBooleanActive($patched);
             $mapped = $this->mapper->toWordPress($patched);
