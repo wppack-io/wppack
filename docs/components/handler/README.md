@@ -2,7 +2,24 @@
 
 English | [日本語](../../ja/components/handler/README.md)
 
-A modern PHP request handler. As the front controller for WordPress, it handles request routing, static file serving, and security checks in one place.
+A front controller for WordPress. A single PHP file receives all requests; it validates paths, serves static files and loads WordPress.
+
+```mermaid
+flowchart LR
+    request["Request"] --> handler["Handler"]
+    handler -->|"static file, redirect, error"| response["Sends the response"]
+    handler -->|"PHP file, WordPress URL"| path["Returns the file path"] --> wp["The caller requires it"]
+```
+
+## Where to start
+
+| Goal | Page |
+|---|---|
+| Create a front controller | [Creating a front controller](#creating-a-front-controller) on this page |
+| Set the web root and the paths to block | [Configuration](#configuration) on this page |
+| Use a multisite with subdirectories | [Multisite](#multisite) on this page |
+| Run on AWS Lambda | [AWS Lambda](#aws-lambda) on this page |
+| Add your own processing, look up the processing order | [Reference](reference.md) |
 
 ## Installation
 
@@ -10,109 +27,100 @@ A modern PHP request handler. As the front controller for WordPress, it handles 
 composer require wppack/handler
 ```
 
-## Overview
+## Creating a front controller
 
-It provides a simple front controller pattern, like Symfony's `public/index.php`:
+This example is for WordPress in `web/wp/`. Configure the web server to pass requests to `web/handler.php`.
 
 ```php
-// web/index.php
+// web/handler.php
+use WPPack\Component\Handler\Configuration;
 use WPPack\Component\Handler\Handler;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
-$result = (new Handler())->run();
+$config = new Configuration([
+    'web_root' => __DIR__,
+    'wordpress_index' => '/wp/index.php',
+]);
+
+$result = (new Handler($config))->run();
 if ($result !== null) {
     require $result;
 }
 ```
 
-The `run()` method manages the whole lifecycle:
+`run()` returns the path of the PHP file to run. Call `require` outside of any function, so that WordPress is loaded in the global scope. If the response has already been sent, or if the server is to serve the file, `run()` returns `null`.
 
-1. Set up the environment (create the Lambda directories, and so on)
-2. Create the Request with `createFromGlobals()` if none is given
-3. Process the request through the processor chain
-4. For static files and redirects, send the response immediately and return `null`
-5. For PHP files, prepare the `$_SERVER` variables
-6. If Kernel is available, hand over the Request with `Kernel::create($request)`
-7. Return the resolved file path — the caller `require`s it in the global scope
+> [!NOTE]
+> With the PHP built-in server, serving static files is delegated to the server. In other environments, serve static files directly from the web server or a CDN.
 
-`run()` catches exceptions thrown during processing, sends a response, and returns `null`. A `SecurityException` becomes a 403, a `FileNotFoundException` a 404, and any other `Exception` a 500. For a 500, it logs the error to the PSR-3 logger passed as the second argument of `Handler`:
+## Logging errors
+
+If an exception is thrown during processing, `run()` sends an error response and returns `null`.
+
+| Exception | Status code |
+|---|---|
+| `SecurityException` | 403 |
+| `FileNotFoundException` | 404 |
+| Any other `Exception` | 500 |
+
+For a 500, the error is logged to the PSR-3 logger passed as the second argument of `Handler`.
 
 ```php
 $handler = new Handler($config, $logger);
 ```
 
-## Processor chain
-
-Requests are processed in this order:
-
-| Order | Processor | Role |
-|------|-----------|------|
-| 1 | `SecurityProcessor` | Validates paths and blocks attacks |
-| 2 | `MultisiteProcessor` | Rewrites multisite URLs |
-| 3 | `TrailingSlashProcessor` | Redirects directories to a URL with a trailing slash |
-| 4 | `DirectoryProcessor` | Resolves a directory to its index file |
-| 5 | `StaticFileProcessor` | Serves static files (detects the MIME type) |
-| 6 | `PhpFileProcessor` | Handles direct requests for PHP files |
-| 7 | `WordPressProcessor` | Falls back to the WordPress index.php |
-
-Each processor implements `ProcessorInterface` and returns one of the following:
-
-- `Response` — send the response immediately and stop the chain
-- `Request` — pass the modified request to the next processor
-- `false` — stop the chain without sending a response (delegate to the server, for example to let the PHP built-in server serve a static file)
-- `null` — continue to the next processor with the current request
-
-> [!NOTE]
-> `run()` executes before WordPress is loaded, so `StaticFileProcessor` determines the MIME type from the extension, and from the content with `finfo` only for an extension it does not know. Outside the PHP built-in server (where file serving is delegated to the server), serve static files directly from the web server or a CDN.
-
 ## Configuration
+
+Pass an array to `Configuration`.
 
 ```php
 use WPPack\Component\Handler\Configuration;
 
 $config = new Configuration([
-    'web_root'        => __DIR__,
-    'wordpress_index' => '/index.php',
-    'wp_directory'    => '/wp',
-    'index_files'     => ['index.php', 'index.html', 'index.htm'],
-    'multisite'       => true,       // Enable with the default pattern
-    'lambda'          => true,       // Force Lambda mode
-    'security'        => [
-        'allow_directory_listing' => false,
-        'check_symlinks'         => true,
-        'blocked_patterns'       => ['/\.git/', '/\.env/'],
+    'web_root' => __DIR__,
+    'wordpress_index' => '/wp/index.php',
+    'index_files' => ['index.php', 'index.html'],
+    'security' => [
+        'check_symlinks' => true,
+        'blocked_patterns' => ['/\.git/', '/\.env/'],
     ],
 ]);
+
+$config->get('security.check_symlinks'); // Read a value with dot notation
 ```
 
-Values are accessible with dot notation: `$config->get('security.check_symlinks')`
-
 | Key | Default | Description |
-|------|-----------|------|
+|---|---|---|
 | `web_root` | `getcwd()` | Web root directory |
 | `wordpress_index` | `'/index.php'` | WordPress entry point (path from the web root) |
 | `wp_directory` | `'/wp'` | WordPress core directory. The built-in processors do not read it |
 | `index_files` | `['index.php', 'index.html', 'index.htm']` | Directory index files |
-| `multisite` | `false` | Multisite URL rewriting |
-| `lambda` | Auto-detected | Lambda mode |
+| `multisite` | `false` | URL rewriting for [multisite](#multisite) |
+| `lambda` | Detected automatically | [Lambda](#aws-lambda) mode |
 | `security.allow_directory_listing` | `false` | List the contents of directories that have no index file |
 | `security.check_symlinks` | `true` | Resolve the real path of files when validating them |
 | `security.blocked_patterns` | See below | Regular expressions for paths that return a 403 |
 
-The default `blocked_patterns` are `/\.git/`, `/\.env/`, `/\.htaccess/`, `/composer\.(json|lock)/`, `/wp-config\.php/`, and `/readme\.(txt|html|md)/i`. A value you set replaces the whole list; it is not added to the defaults. The patterns are matched against the URL-decoded path, so `/%2eenv` is blocked like `/.env`.
+These are the default `blocked_patterns`. A value you set replaces the whole list; it is not added to the defaults.
+
+- `/\.git/`, `/\.env/`, `/\.htaccess/`
+- `/composer\.(json|lock)/`, `/wp-config\.php/`
+- `/readme\.(txt|html|md)/i`
+
+The patterns are matched against the URL-decoded path. `/%2eenv` is blocked like `/.env`.
 
 ## Multisite
 
-### Simple mode
+If `multisite` is `true`, URLs that contain the path of a site are rewritten to the WordPress directory. For example, `/site1/wp-admin/` becomes `/wp/wp-admin/`.
 
 ```php
 $config = new Configuration(['multisite' => true]);
-// Default pattern:     #^/[_0-9a-zA-Z-]+(/wp-.*)#
-// Default replacement: /wp$1
+// Pattern:     #^/[_0-9a-zA-Z-]+(/wp-.*)#
+// Replacement: /wp$1
 ```
 
-### Custom pattern
+If your URLs have a different form, set the pattern and the replacement.
 
 ```php
 $config = new Configuration([
@@ -124,12 +132,13 @@ $config = new Configuration([
 ]);
 ```
 
-## Lambda support
+## AWS Lambda
 
-The Lambda environment is detected automatically (any of `AWS_LAMBDA_FUNCTION_NAME`, `LAMBDA_TASK_ROOT`, or `_HANDLER` in `$_ENV`). At the start of `run()`, it creates `/tmp/uploads`, `/tmp/cache`, and `/tmp/sessions`.
+The environment is taken to be Lambda if `$_ENV` contains `AWS_LAMBDA_FUNCTION_NAME`, `LAMBDA_TASK_ROOT` or `_HANDLER`. On Lambda, `run()` starts by creating `/tmp/uploads`, `/tmp/cache` and `/tmp/sessions`.
+
+The detection and the directories can be changed in the configuration. `'lambda' => true` always turns the mode on, and `'lambda' => false` always turns it off.
 
 ```php
-// Manual control
 $config = new Configuration([
     'lambda' => [
         'enabled' => true,
@@ -138,54 +147,6 @@ $config = new Configuration([
 ]);
 ```
 
-## Kernel integration
+## Integration with Kernel
 
-When `wppack/kernel` is installed, Handler calls `Kernel::create($request)` before the WordPress file is `require`d. Kernel reuses this Request in `boot()` and does not run `createFromGlobals()` again.
-
-## Custom processors
-
-```php
-use WPPack\Component\Handler\Configuration;
-use WPPack\Component\Handler\Handler;
-use WPPack\Component\Handler\Processor\ProcessorInterface;
-use WPPack\Component\HttpFoundation\Request;
-use WPPack\Component\HttpFoundation\Response;
-
-class MaintenanceProcessor implements ProcessorInterface
-{
-    public function process(Request $request, Configuration $config): Request|Response|false|null
-    {
-        if (file_exists($config->get('web_root') . '/.maintenance')) {
-            return new Response('Down for maintenance', 503);
-        }
-        return null;
-    }
-}
-
-$handler = new Handler($config);
-$handler->addProcessor(new MaintenanceProcessor(), priority: 1);
-```
-
-`priority` is the insertion position in the chain, starting at 0. `0` is the beginning, and `1` is right after `SecurityProcessor`. With the default of `100`, the processor is added at the end, after `WordPressProcessor`.
-
-## Security
-
-- Prevents directory traversal (`../` and encoded patterns)
-- Prevents null byte injection
-- Rejects paths outside the web root (a symbolic link placed inside the web root is allowed even if its target is outside)
-- Configurable block patterns (`.git`, `.env`, `wp-config.php`, and so on)
-
-Requests that violate these rules get a 403.
-
-## Dependencies
-
-- `wppack/http-foundation` — Request/Response
-- `wppack/mime` — MIME type detection
-- `psr/log` — logging
-- `wppack/kernel` (suggested) — Kernel initialization
-
-## Related documents
-
-- [API reference](../../../src/Component/Handler/docs/API.md)
-- [Namespace execution model](../../../src/Component/Handler/docs/NAMESPACE_EXECUTION.md)
-- [Testing](../../../src/Component/Handler/docs/TESTING.md)
+If [Kernel](../kernel/README.md) is installed, `run()` calls `Kernel::create($request)` before it returns the file path. Kernel uses this `Request` when it boots and does not run `createFromGlobals()` again.

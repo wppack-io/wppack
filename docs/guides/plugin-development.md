@@ -182,7 +182,7 @@ final class MyPlugin extends AbstractPlugin
 | `onActivate()` | Activation | Registered with `register_activation_hook()` by `Kernel::registerPlugin()` |
 | `onDeactivate()` | Deactivation | Registered with `register_deactivation_hook()` by `Kernel::registerPlugin()` |
 
-> Details: [Kernel component — PluginInterface](../components/kernel/README.md#plugininterface)
+> Details: [Kernel component — PluginInterface](../components/kernel/reference.md#plugininterface)
 
 ## Registering Services
 

@@ -1,41 +1,24 @@
-# Plugin コンポーネント
+# Plugin
 
 [English](../../../components/plugin/README.md) | 日本語
 
-**パッケージ:** `wppack/plugin`
-**名前空間:** `WPPack\Component\Plugin\`
-**Category:** Substrate (Runtime)
+WordPress のプラグイン管理に関連するフック（`activated_plugin`、`deactivated_plugin`、`plugin_action_links_{plugin}` など）を、PHP のアトリビュートで登録するためのコンポーネントです。
 
-WordPress プラグインライフサイクルに関連するフック（`activated_plugin`、`deactivated_plugin`、`plugin_action_links_{plugin}` など）を Named Hook Attributes でラップするコンポーネントです。
+アトリビュートのクラスは、Hook コンポーネント（`wppack/hook`）の `WPPack\Component\Hook\Attribute\Plugin\Action\` と `WPPack\Component\Hook\Attribute\Plugin\Filter\` 名前空間にあります。
 
-> [!NOTE]
-> プラグインのブートストラップ、サービスコンテナ、サービスプロバイダーパターンなどのフレームワーク機能は [Kernel コンポーネント](../kernel/README.md) が提供します。
+## 目的別の案内
 
-> [!NOTE]
-> `plugins_loaded` フックは Hook コンポーネントの `PluginsLoadedAction` を使用してください。Plugin コンポーネントはプラグイン管理・更新・読み込みに特化した Named Hook を提供します。
+| 目的 | ページ |
+|---|---|
+| ほかのプラグインの有効化、無効化に応じて処理を実行する | [プラグインライフサイクルフック](../hook/plugin.md#プラグインライフサイクルフック) |
+| プラグイン一覧にリンクや情報を追加する | [プラグイン管理フック](../hook/plugin.md#プラグイン管理フック) |
+| プラグインの更新に応じて処理を実行する、更新情報を変更する | [プラグイン更新フック](../hook/plugin.md#プラグイン更新フック) |
+| プラグインの読み込みに応じて処理を実行する | [プラグイン読み込みフック](../hook/plugin.md#プラグイン読み込みフック) |
+| `plugins_loaded` で処理を実行する | [Hook](../hook/README.md) の `PluginsLoadedAction` |
+| 独自のプラグインの初期化、有効化、無効化の処理を定義する、パスを取得する | [Kernel](../kernel/README.md) |
 
 ## インストール
 
 ```bash
-composer require wppack/plugin
+composer require wppack/plugin wppack/hook
 ```
-
-## Hook アトリビュート
-
-アトリビュートのクラスは Hook コンポーネント（`wppack/hook`）の `WPPack\Component\Hook\Attribute\Plugin\Action\` / `Filter\` 名前空間にあります。使用するには `wppack/hook` もインストールしてください。
-
-→ 詳細は [Hook コンポーネント — Plugin](../hook/plugin.md) を参照してください。
-
-## このコンポーネントの使用場面
-
-> [!NOTE]
-> プラグインのパス解決（`getPath()` / `getUrl()` / `getBasename()`）は [Kernel コンポーネント](../kernel/README.md) の `AbstractPlugin` が提供します。
-
-**最適な用途：**
-- プラグイン管理画面の拡張（アクションリンク、行メタ）を宣言的に行いたい場合
-- 他プラグインの有効化/無効化/更新イベントに反応したい場合
-- `plugin_action_links`、`plugin_row_meta`、`upgrader_process_complete` などのフックを型安全に扱いたい場合
-
-**代替を検討すべき場合：**
-- プラグイン自身の初期化・有効化・無効化 → `PluginInterface`（[Kernel コンポーネント](../kernel/README.md)）を使用
-

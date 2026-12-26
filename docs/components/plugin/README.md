@@ -1,41 +1,24 @@
-# Plugin component
+# Plugin
 
 English | [日本語](../../ja/components/plugin/README.md)
 
-**Package:** `wppack/plugin`
-**Namespace:** `WPPack\Component\Plugin\`
-**Category:** Substrate (Runtime)
+Registers the WordPress hooks related to plugin management (such as `activated_plugin`, `deactivated_plugin` and `plugin_action_links_{plugin}`) with PHP attributes.
 
-This component wraps the hooks of the WordPress plugin lifecycle (such as `activated_plugin`, `deactivated_plugin`, and `plugin_action_links_{plugin}`) in named hook attributes.
+The attribute classes are in the `WPPack\Component\Hook\Attribute\Plugin\Action\` and `WPPack\Component\Hook\Attribute\Plugin\Filter\` namespaces of the Hook component (`wppack/hook`).
 
-> [!NOTE]
-> Framework features such as plugin bootstrapping, the service container, and the service provider pattern are provided by the [Kernel component](../kernel/README.md).
+## Where to start
 
-> [!NOTE]
-> For the `plugins_loaded` hook, use `PluginsLoadedAction` of the Hook component. The Plugin component provides named hooks specific to managing, updating, and loading plugins.
+| Goal | Page |
+|---|---|
+| Run code when another plugin is activated or deactivated | [Plugin lifecycle hooks](../hook/plugin.md#plugin-lifecycle-hooks) |
+| Add links or information to the plugin list | [Plugin management hooks](../hook/plugin.md#plugin-management-hooks) |
+| Run code when plugins are updated, change the update information | [Plugin update hooks](../hook/plugin.md#plugin-update-hooks) |
+| Run code when plugins are loaded | [Plugin loading hooks](../hook/plugin.md#plugin-loading-hooks) |
+| Run code on `plugins_loaded` | `PluginsLoadedAction` of [Hook](../hook/README.md) |
+| Define the initialization, activation and deactivation of your own plugin, get its paths | [Kernel](../kernel/README.md) |
 
 ## Installation
 
 ```bash
-composer require wppack/plugin
+composer require wppack/plugin wppack/hook
 ```
-
-## Hook attributes
-
-The attribute classes are in the `WPPack\Component\Hook\Attribute\Plugin\Action\` and `Filter\` namespaces of the Hook component (`wppack/hook`). To use them, install `wppack/hook` as well.
-
-→ See [Hook component — Plugin](../hook/plugin.md) for details.
-
-## When to use this component
-
-> [!NOTE]
-> Plugin path resolution (`getPath()` / `getUrl()` / `getBasename()`) is provided by `AbstractPlugin` of the [Kernel component](../kernel/README.md).
-
-**Good fit:**
-- You want to extend the plugins screen (action links, row meta) declaratively
-- You want to react when other plugins are activated, deactivated, or updated
-- You want to handle hooks such as `plugin_action_links`, `plugin_row_meta`, and `upgrader_process_complete` in a type-safe way
-
-**Consider alternatives:**
-- Initialization, activation, and deactivation of your own plugin → use `PluginInterface` ([Kernel component](../kernel/README.md))
-
