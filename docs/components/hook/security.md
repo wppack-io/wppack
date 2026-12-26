@@ -2,80 +2,69 @@
 
 English | [日本語](../../ja/components/hook/security.md)
 
-> Recommended location for subscribers that use named hooks: `src/Security/Subscriber/`
+Attributes for the hooks of authentication, passwords and capabilities. The namespaces are `WPPack\Component\Hook\Attribute\Security\Action` and `WPPack\Component\Hook\Attribute\Security\Filter`. For usage, see [Hook](README.md).
 
-## Authentication hooks
+## Actions
 
-```php
-#[WpLoginAction(priority: 10)]              // After a successful login
-#[WpLoginFailedAction(priority: 10)]        // After a failed login
-#[AuthenticateFilter(priority: 10)]         // Change the authentication process
-#[WpLogoutAction(priority: 10)]             // After logout
-#[DetermineCurrentUserFilter(priority: 10)] // Filter the current user
-```
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[WpLoginAction]` | `wp_login` | Run after a successful login |
+| `#[WpLoginFailedAction]` | `wp_login_failed` | Run after a failed login |
+| `#[WpLogoutAction]` | `wp_logout` | Run after logout |
+| `#[PasswordResetAction]` | `password_reset` | Run before a password is reset |
+| `#[RetrievePasswordAction]` | `retrieve_password` | Run when a password reset is requested |
 
-## Password hooks
+## Filters
 
-```php
-#[PasswordResetAction(priority: 10)]        // Before a password is reset
-#[RetrievePasswordAction(priority: 10)]     // When a password reset is requested
-#[CheckPasswordFilter(priority: 10)]        // Filter the result of the password check
-```
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[AuthenticateFilter]` | `authenticate` | Change the result of the authentication |
+| `#[DetermineCurrentUserFilter]` | `determine_current_user` | Change the current user |
+| `#[CheckPasswordFilter]` | `check_password` | Change the result of the password check |
+| `#[UserHasCapFilter]` | `user_has_cap` | Change the capabilities of a user |
+| `#[MapMetaCapFilter]` | `map_meta_cap` | Change the mapping of meta capabilities |
 
-## Capability hooks
+## Notes
 
-```php
-#[UserHasCapFilter(priority: 10)]           // Filter user capabilities
-#[MapMetaCapFilter(priority: 10)]           // Map meta capabilities
-```
+For examples of `user_has_cap` and `map_meta_cap`, see [Role](role.md).
 
-## Example: authentication security system
+## Example
 
 ```php
 use WPPack\Component\Hook\Attribute\Security\Action\WpLoginAction;
 use WPPack\Component\Hook\Attribute\Security\Action\WpLoginFailedAction;
 use WPPack\Component\Hook\Attribute\Security\Filter\AuthenticateFilter;
-use WPPack\Component\Hook\Attribute\Security\Filter\UserHasCapFilter;
 
-class SecuritySystem
+// Reject IP addresses for 15 minutes after five failed logins
+final class LoginLimitSubscriber
 {
     // Run after the core password authentication (priority 20) and override its result
     #[AuthenticateFilter(priority: 30)]
-    public function enforceRateLimiting($user, string $username, string $password)
-    {
-        $ip = $this->getClientIp();
-        if ($this->rateLimiter->isBlocked($ip)) {
-            return new \WP_Error('rate_limit', 'Too many login attempts.');
-        }
-        return $user;
+    public function rejectBlockedAddress(
+        null|\WP_User|\WP_Error $user,
+        string $username,
+        string $password,
+    ): null|\WP_User|\WP_Error {
+        return (int) get_transient($this->key()) >= 5
+            ? new \WP_Error('rate_limit', __('Too many login attempts.', 'my-plugin'))
+            : $user;
     }
 
-    #[WpLoginAction(priority: 10)]
-    public function onSuccessfulLogin(string $userLogin, \WP_User $user): void
+    #[WpLoginAction]
+    public function onLogin(string $userLogin, \WP_User $user): void
     {
-        $this->rateLimiter->clear($this->getClientIp());
+        delete_transient($this->key());
     }
 
-    #[WpLoginFailedAction(priority: 10)]
-    public function onFailedLogin(string $username, \WP_Error $error): void
+    #[WpLoginFailedAction]
+    public function onLoginFailed(string $username, \WP_Error $error): void
     {
-        $this->rateLimiter->recordFailure($this->getClientIp());
+        set_transient($this->key(), (int) get_transient($this->key()) + 1, 15 * MINUTE_IN_SECONDS);
     }
 
-    #[UserHasCapFilter(priority: 10)]
-    public function enforceCapabilitySecurity(
-        array $allcaps,
-        array $caps,
-        array $args,
-        \WP_User $user,
-    ): array {
-        $sensitiveCaps = ['delete_plugins', 'delete_themes', 'edit_users'];
-        if (array_intersect($caps, $sensitiveCaps)) {
-            if (!$this->hasRecentVerification($user->ID)) {
-                return [];
-            }
-        }
-        return $allcaps;
+    private function key(): string
+    {
+        return 'login_failures_' . md5($_SERVER['REMOTE_ADDR'] ?? '');
     }
 }
 ```

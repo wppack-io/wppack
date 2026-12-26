@@ -2,47 +2,48 @@
 
 English | [日本語](../../ja/components/hook/shortcode.md)
 
-> Recommended location for subscribers that use named hooks: `src/Shortcode/Subscriber/`
-
-Provides named hook attributes for the WordPress shortcode hooks.
+Attributes for the hooks of shortcodes. The namespace is `WPPack\Component\Hook\Attribute\Shortcode\Filter`. For usage, see [Hook](README.md).
 
 ## Filters
 
-| Attribute | Additional parameter | WordPress hook |
-|-----------|--------------|-----------------|
-| `#[ShortcodeAttsFilter]` | `shortcode: string` | `shortcode_atts_{shortcode}` |
-| `#[DoShortcodeTagFilter]` | - | `do_shortcode_tag` |
-| `#[PreDoShortcodeTagFilter]` | - | `pre_do_shortcode_tag` |
-| `#[NoTexturizeShortcodesFilter]` | - | `no_texturize_shortcodes` |
-| `#[StripShortcodesTagNamesFilter]` | - | `strip_shortcodes_tagnames` |
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[ShortcodeAttsFilter(string $shortcode)]` | `shortcode_atts_{shortcode}` | Change the attributes of a shortcode |
+| `#[DoShortcodeTagFilter]` | `do_shortcode_tag` | Change the output of a shortcode |
+| `#[PreDoShortcodeTagFilter]` | `pre_do_shortcode_tag` | Return the output without running the shortcode |
+| `#[NoTexturizeShortcodesFilter]` | `no_texturize_shortcodes` | Change the shortcodes that `wptexturize()` skips |
+| `#[StripShortcodesTagNamesFilter]` | `strip_shortcodes_tagnames` | Change the shortcodes that `strip_shortcodes()` removes |
+
+## Notes
+
+`shortcode` is the name of the shortcode.
 
 ## Example
 
 ```php
-use WPPack\Component\Hook\Attribute\Shortcode\Filter\ShortcodeAttsFilter;
 use WPPack\Component\Hook\Attribute\Shortcode\Filter\DoShortcodeTagFilter;
 use WPPack\Component\Hook\Attribute\Shortcode\Filter\NoTexturizeShortcodesFilter;
+use WPPack\Component\Hook\Attribute\Shortcode\Filter\ShortcodeAttsFilter;
 
-final class ShortcodeHooks
+final class ShortcodeSubscriber
 {
-    #[ShortcodeAttsFilter(shortcode: 'gallery')]
+    #[ShortcodeAttsFilter('gallery')]
     public function filterGalleryAtts(array $out, array $pairs, array $atts): array
     {
-        // Filter the attributes of the gallery shortcode
         return $out;
     }
 
     #[DoShortcodeTagFilter(priority: 5)]
-    public function filterShortcodeOutput(string $output, string $tag, array $attr): string
+    public function filterOutput(string $output, string $tag, array $attr): string
     {
-        // Filter the shortcode output
         return $output;
     }
 
     #[NoTexturizeShortcodesFilter]
-    public function addNoTexturizeShortcodes(array $shortcodes): array
+    public function excludeCode(array $shortcodes): array
     {
         $shortcodes[] = 'code';
+
         return $shortcodes;
     }
 }

@@ -68,7 +68,7 @@ WPPack の全コンポーネントで使用される PHP Attribute の包括的�
 
 ## 4. Named Hook Attributes（コンポーネント別）
 
-→ 完全な一覧は [Named Hook 連携規約](../components/hook/named-hook-conventions.md) を参照してください。
+→ 完全な一覧は [Hook の分野別のアトリビュート](../components/hook/README.md#分野別のアトリビュート) を参照してください。
 
 WordPress のフックに直接対応する名前付き Attribute。全て `priority?: int = 10` パラメータを持ち、`WPPack\Component\Hook\Attribute\` 名前空間に統合されています。
 
@@ -147,7 +147,7 @@ URL ルーティングと REST API エンドポイントの定義に使用する
 
 ### AJAX（Ajax コンポーネント）
 
-Named Hook アトリビュート（`WpAjaxAction`, `WpAjaxNoprivAction`, `CheckAjaxRefererAction`）は [Named Hook 連携規約](../components/hook/named-hook-conventions.md) を参照。
+Named Hook アトリビュート（`WpAjaxAction`, `WpAjaxNoprivAction`, `CheckAjaxRefererAction`）は [Hook の Ajax](../components/hook/ajax.md) を参照。
 
 | Attribute | パラメータ | WordPress API |
 |-----------|-----------|--------------|

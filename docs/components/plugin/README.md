@@ -10,10 +10,10 @@ The attribute classes are in the `WPPack\Component\Hook\Attribute\Plugin\Action\
 
 | Goal | Page |
 |---|---|
-| Run code when another plugin is activated or deactivated | [Plugin lifecycle hooks](../hook/plugin.md#plugin-lifecycle-hooks) |
-| Add links or information to the plugin list | [Plugin management hooks](../hook/plugin.md#plugin-management-hooks) |
-| Run code when plugins are updated, change the update information | [Plugin update hooks](../hook/plugin.md#plugin-update-hooks) |
-| Run code when plugins are loaded | [Plugin loading hooks](../hook/plugin.md#plugin-loading-hooks) |
+| Run code when another plugin is activated or deactivated | [Plugin actions](../hook/plugin.md#actions) |
+| Add links or information to the plugin list | [Plugin attributes](../hook/plugin.md) |
+| Run code when plugins are updated, change the update information | [Plugin attributes](../hook/plugin.md) |
+| Run code when plugins are loaded | [Plugin actions](../hook/plugin.md#actions) |
 | Run code on `plugins_loaded` | `PluginsLoadedAction` of [Hook](../hook/README.md) |
 | Define the initialization, activation and deactivation of your own plugin, get its paths | [Kernel](../kernel/README.md) |
 

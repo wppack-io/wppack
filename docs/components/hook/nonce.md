@@ -2,27 +2,27 @@
 
 English | [日本語](../../ja/components/hook/nonce.md)
 
-> Recommended location for subscribers that use named hooks: `src/Nonce/Subscriber/`
+Attributes for the hooks of nonces. The namespace is `WPPack\Component\Hook\Attribute\Nonce\Filter`. For usage, see [Hook](README.md).
 
-## Nonce generation hooks
+## Filters
 
-```php
-#[NonceUserLoggedOutFilter(priority: 10)]     // Nonce UID for logged-out users
-#[NonceLifeFilter(priority: 10)]             // Nonce lifetime (default: 1 day)
-```
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[NonceUserLoggedOutFilter]` | `nonce_user_logged_out` | Change the UID used for the nonces of logged-out users |
+| `#[NonceLifeFilter]` | `nonce_life` | Change the nonce lifetime (default: 1 day) |
 
-## Example: customize the nonce lifetime
+## Example
 
 ```php
 use WPPack\Component\Hook\Attribute\Nonce\Filter\NonceLifeFilter;
 
-class NonceLifetimeCustomizer
+final class NonceSubscriber
 {
-    #[NonceLifeFilter(priority: 10)]
-    public function customizeLifetime(int $seconds): int
+    // Shorten the lifetime to 4 hours
+    #[NonceLifeFilter]
+    public function shortenLifetime(int $seconds): int
     {
-        // Shorten the default of 1 day (86400 seconds) to 4 hours
-        return HOUR_IN_SECONDS * 4;
+        return 4 * HOUR_IN_SECONDS;
     }
 }
 ```

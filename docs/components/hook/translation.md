@@ -2,40 +2,34 @@
 
 English | [日本語](../../ja/components/hook/translation.md)
 
-> Recommended location for subscribers that use named hooks: `src/Translation/Subscriber/`
+Attributes for the hooks of translations and locales. The namespaces are `WPPack\Component\Hook\Attribute\Translation\Action` and `WPPack\Component\Hook\Attribute\Translation\Filter`. For usage, see [Hook](README.md).
 
-Provides named hook attributes for the WordPress translation hooks. Using them requires `wppack/hook`. The Translation component does not depend on `wppack/hook`.
+## Actions
 
-## Action
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[LoadTextdomainAction]` | `load_textdomain` | Run before a text domain is loaded |
+| `#[UnloadTextdomainAction]` | `unload_textdomain` | Run before a text domain is unloaded |
 
-| Attribute | WordPress hook |
-|---|---|
-| `LoadTextdomainAction` | `load_textdomain` |
-| `UnloadTextdomainAction` | `unload_textdomain` |
+## Filters
 
-## Filter
-
-| Attribute | WordPress hook |
-|---|---|
-| `LocaleFilter` | `locale` |
-| `DetermineLocaleFilter` | `determine_locale` |
-| `GettextFilter` | `gettext` |
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[LocaleFilter]` | `locale` | Change the locale of the site |
+| `#[DetermineLocaleFilter]` | `determine_locale` | Change the locale of the current request |
+| `#[GettextFilter]` | `gettext` | Change a translated string |
 
 ## Example
 
 ```php
 use WPPack\Component\Hook\Attribute\Translation\Filter\GettextFilter;
 
-class TranslationCustomizer
+final class TranslationSubscriber
 {
     #[GettextFilter(priority: 20)]
     public function customizeTranslation(string $translation, string $text, string $domain): string
     {
-        if ($domain === 'my-plugin' && $text === 'Submit') {
-            return 'Send';
-        }
-
-        return $translation;
+        return $domain === 'my-plugin' && $text === 'Submit' ? 'Send' : $translation;
     }
 }
 ```

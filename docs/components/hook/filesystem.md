@@ -2,126 +2,66 @@
 
 English | [日本語](../../ja/components/hook/filesystem.md)
 
-## Named hook attributes
+Attributes for the hooks of the filesystem and the upload directory. The namespace is `WPPack\Component\Hook\Attribute\Filesystem\Filter`. For usage, see [Hook](README.md).
 
-> Recommended location for subscribers that use named hooks: `src/Filesystem/Subscriber/`
+## Filters
 
-### Filesystem method hooks
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[FilesystemMethodFilter]` | `filesystem_method` | Select the filesystem method |
+| `#[FilesystemMethodFileFilter]` | `filesystem_method_file` | Change the file that contains the filesystem method class |
+| `#[UploadDirFilter]` | `upload_dir` | Change the upload path and URL |
+| `#[WpUniqueFilenameFilter]` | `wp_unique_filename` | Change the generated unique filename |
+| `#[WpHandleSideloadPrefilterFilter]` | `wp_handle_sideload_prefilter` | Validate sideloaded files |
+| `#[PreWpUniqueFilenameFileListFilter]` | `pre_wp_unique_filename_file_list` | Replace the file list used for the duplicate check |
+| `#[WpDeleteFileFilter]` | `wp_delete_file` | Change the path of the file to delete |
+| `#[FileIsDisplayableImageFilter]` | `file_is_displayable_image` | Decide whether a file is a displayable image |
+| `#[WpUploadBitsFilter]` | `wp_upload_bits` | Change the file data passed to `wp_upload_bits()` |
+| `#[LoadImageToEditPathFilter]` | `load_image_to_edit_path` | Change the path of the image loaded into the image editor |
 
-#### `#[FilesystemMethodFilter]`
-
-**WordPress Hook:** `filesystem_method`
-
-```php
-use WPPack\Component\Hook\Attribute\Filesystem\Filter\FilesystemMethodFilter;
-
-final class FilesystemMethodSelector
-{
-    #[FilesystemMethodFilter(priority: 10)]
-    public function selectFilesystemMethod(
-        string|false $method,
-        array|false $args,
-        string|false $context,
-        bool $allow_relaxed_file_ownership,
-    ): string|false {
-        if (defined('WP_LOCAL_DEV') && WP_LOCAL_DEV) {
-            return 'direct';
-        }
-
-        return $method;
-    }
-}
-```
-
-#### `#[FilesystemMethodFileFilter]`
-
-**WordPress Hook:** `filesystem_method_file`
+## Example
 
 ```php
 use WPPack\Component\Hook\Attribute\Filesystem\Filter\FilesystemMethodFileFilter;
+use WPPack\Component\Hook\Attribute\Filesystem\Filter\FilesystemMethodFilter;
+use WPPack\Component\Hook\Attribute\Filesystem\Filter\UploadDirFilter;
+use WPPack\Component\Hook\Attribute\Filesystem\Filter\WpUniqueFilenameFilter;
 
-final class FilesystemDetectionCustomizer
+final class FilesystemSubscriber
 {
-    #[FilesystemMethodFileFilter(priority: 10)]
-    public function customizeDetectionFile(string $file, string $method): string
+    #[FilesystemMethodFilter]
+    public function selectMethod(
+        string|false $method,
+        array|false $args,
+        string|false $context,
+        bool $allowRelaxedFileOwnership,
+    ): string|false {
+        return defined('WP_LOCAL_DEV') && WP_LOCAL_DEV ? 'direct' : $method;
+    }
+
+    #[FilesystemMethodFileFilter]
+    public function selectMethodFile(string $file, string $method): string
     {
         return $file;
     }
-}
-```
 
-### Upload directory hooks
-
-#### `#[UploadDirFilter]`
-
-**WordPress Hook:** `upload_dir`
-
-```php
-use WPPack\Component\Hook\Attribute\Filesystem\Filter\UploadDirFilter;
-
-final class UploadDirectoryManager
-{
-    #[UploadDirFilter(priority: 10)]
-    public function customizeUploadDirectory(array $uploads): array
+    #[UploadDirFilter]
+    public function useCdn(array $uploads): array
     {
-        // Use a CDN in production
-        if ($this->shouldUseCDN()) {
-            $uploads['baseurl'] = 'https://cdn.example.com/uploads';
-        }
+        $uploads['baseurl'] = 'https://cdn.example.com/uploads';
 
         return $uploads;
     }
-}
-```
 
-#### `#[WpUniqueFilenameFilter]`
-
-**WordPress Hook:** `wp_unique_filename`
-
-```php
-use WPPack\Component\Hook\Attribute\Filesystem\Filter\WpUniqueFilenameFilter;
-
-final class FilenameGenerator
-{
-    #[WpUniqueFilenameFilter(priority: 10)]
-    public function generateUniqueFilename(
-        string $filename,
-        string $ext,
-        string $dir,
-        ?callable $unique_filename_callback,
-    ): string {
-        $name = pathinfo($filename, PATHINFO_FILENAME);
-        $name = preg_replace('/[^a-z0-9_-]/', '-', strtolower($name));
-
-        // $ext includes the leading dot (for example ".png")
+    // $ext includes the leading dot (for example ".png")
+    #[WpUniqueFilenameFilter]
+    public function normalizeFilename(string $filename, string $ext, string $dir, ?callable $callback): string
+    {
+        $name = preg_replace('/[^a-z0-9_-]/', '-', strtolower(pathinfo($filename, PATHINFO_FILENAME)));
         $candidate = $name . strtolower($ext);
 
-        // Use the name chosen by WordPress when the file already exists
+        // If the file exists, use the name that WordPress chose
         return file_exists($dir . '/' . $candidate) ? $filename : $candidate;
     }
 }
 ```
-
-## Quick reference
-
-```php
-// Filesystem Method
-#[FilesystemMethodFilter(priority: 10)]          // Select the filesystem method
-#[FilesystemMethodFileFilter(priority: 10)]      // File that contains the filesystem method class
-
-// Upload management
-#[UploadDirFilter(priority: 10)]                 // Change the upload path
-#[WpUniqueFilenameFilter(priority: 10)]          // Generate a unique filename
-#[WpHandleSideloadPrefilterFilter(priority: 10)] // Validate sideloaded files
-#[PreWpUniqueFilenameFileListFilter(priority: 10)] // Replace the file list used for the duplicate check
-
-// File operations
-#[WpDeleteFileFilter(priority: 10)]              // Control file deletion
-#[FileIsDisplayableImageFilter(priority: 10)]    // Check for displayable images
-
-// Path filters
-#[WpUploadBitsFilter(priority: 10)]              // Filter the data of uploaded files
-#[LoadImageToEditPathFilter(priority: 10)]       // Path of the image for the image editor
-```
-
-All of them are in the `WPPack\Component\Hook\Attribute\Filesystem\Filter` namespace.

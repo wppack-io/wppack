@@ -2,469 +2,176 @@
 
 [English](../../../components/hook/media.md) | 日本語
 
-## Named Hook アトリビュート
+メディアのフック（アップロード、画像の処理、メディアライブラリ、表示）に対応するアトリビュートです。名前空間は `WPPack\Component\Hook\Attribute\Media\Action` と `WPPack\Component\Hook\Attribute\Media\Filter` です。使い方は [Hook](README.md) を参照してください。
 
-> Named Hook を使用するサブスクライバーの推奨配置先: `src/Media/Subscriber/`
+## アクション
 
-### アップロードフック
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[DeleteAttachmentAction]` | `delete_attachment` | 添付ファイルの削除前に処理を実行する |
 
-#### #[WpHandleUploadFilter]
+## フィルター
 
-**WordPress Hook:** `wp_handle_upload`
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[WpHandleUploadFilter]` | `wp_handle_upload` | アップロードされたファイルを処理する |
+| `#[WpHandleUploadPrefilterFilter]` | `wp_handle_upload_prefilter` | アップロードの処理前にファイルを検証する |
+| `#[UploadMimesFilter]` | `upload_mimes` | 許可する MIME タイプを変更する |
+| `#[WpGenerateAttachmentMetadataFilter]` | `wp_generate_attachment_metadata` | 添付ファイルのメタデータを変更する |
+| `#[IntermediateSizesAdvancedFilter]` | `intermediate_image_sizes_advanced` | 生成する画像サイズを変更する |
+| `#[WpImageEditorsFilter]` | `wp_image_editors` | 画像エディターのクラスを選択する |
+| `#[WpReadImageMetadataFilter]` | `wp_read_image_metadata` | 画像から読み取ったメタデータを変更する |
+| `#[AjaxQueryAttachmentsArgsFilter]` | `ajax_query_attachments_args` | メディアライブラリのクエリを変更する |
+| `#[MediaUploadTabsFilter]` | `media_upload_tabs` | アップロード画面のタブを追加する |
+| `#[WpGetAttachmentImageAttributesFilter]` | `wp_get_attachment_image_attributes` | 画像の属性を変更する |
+| `#[WpGetAttachmentUrlFilter]` | `wp_get_attachment_url` | 添付ファイルの URL を変更する |
+| `#[WpGetAttachmentImageSrcFilter]` | `wp_get_attachment_image_src` | 画像の URL とサイズを変更する |
+| `#[WpCalculateImageSrcsetFilter]` | `wp_calculate_image_srcset` | `srcset` の候補を変更する |
+| `#[GetAttachedFileFilter]` | `get_attached_file` | 添付ファイルのパスを変更する |
+| `#[WpResourceHintsFilter]` | `wp_resource_hints` | リソースヒントを変更する |
 
-```php
-use WPPack\Component\Hook\Attribute\Media\Filter\WpHandleUploadFilter;
+## 使用上の補足
 
-class UploadHandler
-{
-    #[WpHandleUploadFilter]
-    public function processUpload(array $file): array
-    {
-        // ファイルタイプをより厳密にバリデーション
-        if (!$this->isAllowedFileType($file['type'], $file['file'])) {
-            $file['error'] = __('This file type is not allowed.', 'wppack');
-            return $file;
-        }
+`add_attachment` や `attachment_fields_to_edit` など、専用のアトリビュートがないフックには、汎用の `#[Action]` / `#[Filter]` を使用します。
 
-        // アップロード時に画像を最適化
-        if (str_starts_with($file['type'], 'image/')) {
-            $this->optimizeImage($file['file']);
-        }
-
-        return $file;
-    }
-}
-```
-
-#### #[WpHandleUploadPrefilterFilter]
-
-**WordPress Hook:** `wp_handle_upload_prefilter`
+## 例
 
 ```php
-use WPPack\Component\Hook\Attribute\Media\Filter\WpHandleUploadPrefilterFilter;
-
-class UploadValidator
-{
-    #[WpHandleUploadPrefilterFilter]
-    public function validateBeforeUpload(array $file): array
-    {
-        // ユーザーロールごとのファイルサイズ制限をチェック
-        $max_size = $this->getMaxUploadSize();
-        if ($file['size'] > $max_size) {
-            $file['error'] = sprintf(
-                __('File size exceeds maximum allowed size of %s.', 'wppack'),
-                size_format($max_size)
-            );
-            return $file;
-        }
-
-        // ファイル名のバリデーション
-        if (!$this->isValidFilename($file['name'])) {
-            $file['error'] = __('Invalid filename. Please use only letters, numbers, hyphens, and underscores.', 'wppack');
-            return $file;
-        }
-
-        // ストレージ容量のチェック
-        if (!$this->hasStorageSpace($file['size'])) {
-            $file['error'] = __('Storage quota exceeded.', 'wppack');
-            return $file;
-        }
-
-        // 必要に応じてファイル名を変更
-        $file['name'] = $this->sanitizeFilename($file['name']);
-
-        return $file;
-    }
-
-    private function getMaxUploadSize(): int
-    {
-        $role_limits = [
-            'administrator' => 100 * MB_IN_BYTES,
-            'editor' => 50 * MB_IN_BYTES,
-            'author' => 25 * MB_IN_BYTES,
-            'contributor' => 10 * MB_IN_BYTES,
-        ];
-
-        $user = wp_get_current_user();
-        foreach ($role_limits as $role => $limit) {
-            if (in_array($role, $user->roles)) {
-                return $limit;
-            }
-        }
-
-        return 5 * MB_IN_BYTES;
-    }
-}
-```
-
-#### #[UploadMimesFilter]
-
-**WordPress Hook:** `upload_mimes`
-
-```php
+use WPPack\Component\Hook\Attribute\Media\Action\DeleteAttachmentAction;
+use WPPack\Component\Hook\Attribute\Media\Filter\AjaxQueryAttachmentsArgsFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\GetAttachedFileFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\IntermediateSizesAdvancedFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\MediaUploadTabsFilter;
 use WPPack\Component\Hook\Attribute\Media\Filter\UploadMimesFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\WpCalculateImageSrcsetFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\WpGenerateAttachmentMetadataFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\WpGetAttachmentImageAttributesFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\WpGetAttachmentImageSrcFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\WpGetAttachmentUrlFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\WpImageEditorsFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\WpReadImageMetadataFilter;
+use WPPack\Component\Hook\Attribute\Media\Filter\WpResourceHintsFilter;
 
-class MimeTypeManager
+final class MediaSubscriber
 {
     #[UploadMimesFilter]
     public function customizeMimeTypes(array $mimes): array
     {
-        // SVG を許可
         $mimes['svg'] = 'image/svg+xml';
-
-        // WebP を許可
-        $mimes['webp'] = 'image/webp';
-
-        // 実行ファイルを禁止
         unset($mimes['exe']);
 
         return $mimes;
     }
-}
-```
 
-### 画像処理フック
-
-#### #[WpGenerateAttachmentMetadataFilter]
-
-**WordPress Hook:** `wp_generate_attachment_metadata`
-
-```php
-use WPPack\Component\Hook\Attribute\Media\Filter\WpGenerateAttachmentMetadataFilter;
-
-class AttachmentMetadataProcessor
-{
-    #[WpGenerateAttachmentMetadataFilter]
-    public function enhanceMetadata(array $metadata, int $attachment_id): array
-    {
-        // EXIF データの追加
-        if (wp_attachment_is_image($attachment_id)) {
-            $exif = $this->extractExifData($attachment_id);
-            if ($exif) {
-                $metadata['image_meta'] = array_merge($metadata['image_meta'] ?? [], $exif);
-            }
-        }
-
-        return $metadata;
-    }
-}
-```
-
-#### #[IntermediateSizesAdvancedFilter]
-
-**WordPress Hook:** `intermediate_image_sizes_advanced`
-
-```php
-use WPPack\Component\Hook\Attribute\Media\Filter\IntermediateSizesAdvancedFilter;
-
-class ImageSizeManager
-{
     #[IntermediateSizesAdvancedFilter]
-    public function customizeImageSizes(array $sizes, array $metadata): array
+    public function addResponsiveSize(array $sizes, array $metadata): array
     {
-        // Retina バージョンの追加
-        foreach ($sizes as $name => $size) {
-            $sizes[$name . '_2x'] = [
-                'width' => $size['width'] * 2,
-                'height' => $size['height'] * 2,
-                'crop' => $size['crop'] ?? false,
-            ];
-        }
-
-        // レスポンシブサイズの追加
         $sizes['responsive_small'] = ['width' => 480, 'height' => 9999, 'crop' => false];
-        $sizes['responsive_medium'] = ['width' => 768, 'height' => 9999, 'crop' => false];
-        $sizes['responsive_large'] = ['width' => 1024, 'height' => 9999, 'crop' => false];
 
         return $sizes;
     }
-}
-```
 
-#### #[WpImageEditorsFilter]
-
-**WordPress Hook:** `wp_image_editors`
-
-```php
-use WPPack\Component\Hook\Attribute\Media\Filter\WpImageEditorsFilter;
-
-class ImageEditorSelector
-{
-    #[WpImageEditorsFilter]
-    public function selectImageEditor(array $editors): array
+    #[WpGenerateAttachmentMetadataFilter]
+    public function recordProcessedAt(array $metadata, int $attachmentId): array
     {
-        // Imagick を優先
+        $metadata['my_plugin_processed_at'] = time();
+
+        return $metadata;
+    }
+
+    #[WpImageEditorsFilter]
+    public function preferImagick(array $editors): array
+    {
         array_unshift($editors, \WP_Image_Editor_Imagick::class);
 
         return $editors;
     }
-}
-```
 
-#### #[WpReadImageMetadataFilter]
-
-**WordPress Hook:** `wp_read_image_metadata`
-
-```php
-use WPPack\Component\Hook\Attribute\Media\Filter\WpReadImageMetadataFilter;
-
-class ImageMetadataFilter
-{
+    // 撮影者の情報を保存しない
     #[WpReadImageMetadataFilter]
-    public function filterImageMetadata(array $meta, string $file): array
+    public function removeCredit(array $meta, string $file): array
     {
-        // 画像から読み取った撮影者情報を保存しない
         $meta['credit'] = '';
 
         return $meta;
     }
-}
-```
 
-### メディアライブラリフック
-
-#### #[AjaxQueryAttachmentsArgsFilter]
-
-**WordPress Hook:** `ajax_query_attachments_args`
-
-```php
-use WPPack\Component\Hook\Attribute\Media\Filter\AjaxQueryAttachmentsArgsFilter;
-
-class MediaLibraryFilter
-{
+    // 管理者以外には自分のファイルのみを表示する
     #[AjaxQueryAttachmentsArgsFilter]
-    public function filterMediaQuery(array $query): array
+    public function limitToOwnFiles(array $query): array
     {
-        // 管理者以外は自分のアップロードのみにフィルタリング
         if (!current_user_can('manage_options')) {
             $query['author'] = get_current_user_id();
         }
 
-        // カスタムタクソノミーによるフィルタリング
-        if (!empty($_REQUEST['media_category'])) {
-            $query['tax_query'] = [
-                [
-                    'taxonomy' => 'media_category',
-                    'field' => 'term_id',
-                    'terms' => intval($_REQUEST['media_category']),
-                ],
-            ];
-        }
-
         return $query;
     }
-}
-```
 
-#### #[MediaUploadTabsFilter]
-
-**WordPress Hook:** `media_upload_tabs`
-
-```php
-use WPPack\Component\Hook\Attribute\Media\Filter\MediaUploadTabsFilter;
-
-class MediaTabManager
-{
     #[MediaUploadTabsFilter]
-    public function addCustomTabs(array $tabs): array
+    public function addTab(array $tabs): array
     {
-        // カスタムタブの追加
         $tabs['my_custom_tab'] = __('My Custom Media', 'my-plugin');
 
         return $tabs;
     }
-}
-```
 
-### アタッチメント表示フック
-
-#### #[WpGetAttachmentImageAttributesFilter]
-
-**WordPress Hook:** `wp_get_attachment_image_attributes`
-
-```php
-use WPPack\Component\Hook\Attribute\Media\Filter\WpGetAttachmentImageAttributesFilter;
-
-class ImageAttributeManager
-{
     #[WpGetAttachmentImageAttributesFilter]
-    public function enhanceImageAttributes(array $attr, \WP_Post $attachment, $size): array
+    public function addAspectRatio(array $attr, ?\WP_Post $attachment, string|array $size): array
     {
-        // ブラウザネイティブの遅延読み込みを追加
-        if (!isset($attr['loading'])) {
-            $attr['loading'] = 'lazy';
-        }
-
-        // レスポンシブ srcset が存在しない場合に追加
-        if (!isset($attr['srcset'])) {
-            $attr['srcset'] = wp_get_attachment_image_srcset($attachment->ID, $size);
-        }
-
-        // CSS 用のアスペクト比を追加
-        $metadata = wp_get_attachment_metadata($attachment->ID);
-        if ($metadata && isset($metadata['width'], $metadata['height']) && $metadata['height'] > 0) {
-            $ratio = $metadata['width'] / $metadata['height'];
-            $attr['style'] = sprintf('aspect-ratio: %s;', $ratio);
+        $metadata = $attachment ? wp_get_attachment_metadata($attachment->ID) : false;
+        if (!empty($metadata['width']) && !empty($metadata['height'])) {
+            $attr['style'] = sprintf('aspect-ratio: %s;', $metadata['width'] / $metadata['height']);
         }
 
         return $attr;
     }
-}
-```
 
-#### #[WpGetAttachmentUrlFilter]
-
-**WordPress Hook:** `wp_get_attachment_url`
-
-```php
-use WPPack\Component\Hook\Attribute\Media\Filter\WpGetAttachmentUrlFilter;
-
-class AttachmentUrlModifier
-{
     #[WpGetAttachmentUrlFilter]
-    public function modifyAttachmentUrl(string $url, int $attachment_id): string
+    public function useCdnUrl(string $url, int $attachmentId): string
     {
-        // CDN URL に置換
-        if (defined('CDN_URL') && CDN_URL) {
-            $upload_dir = wp_get_upload_dir();
-            $url = str_replace($upload_dir['baseurl'], CDN_URL, $url);
-        }
-
-        return $url;
+        return str_replace(wp_get_upload_dir()['baseurl'], 'https://cdn.example.com/uploads', $url);
     }
-}
-```
 
-#### #[WpGetAttachmentImageSrcFilter]
-
-**WordPress Hook:** `wp_get_attachment_image_src`
-
-```php
-use WPPack\Component\Hook\Attribute\Media\Filter\WpGetAttachmentImageSrcFilter;
-
-class ImageSrcModifier
-{
+    // $image は [URL, 幅, 高さ, リサイズ済みか]。画像がない場合は false
     #[WpGetAttachmentImageSrcFilter]
-    public function modifyImageSrc(array|false $image): array|false
+    public function useHttps(array|false $image): array|false
     {
-        // $image は [URL, 幅, 高さ, リサイズ済みか]。画像がない場合は false
         if ($image !== false) {
             $image[0] = set_url_scheme($image[0], 'https');
         }
 
         return $image;
     }
-}
-```
 
-#### #[WpCalculateImageSrcsetFilter]
-
-**WordPress Hook:** `wp_calculate_image_srcset`
-
-```php
-use WPPack\Component\Hook\Attribute\Media\Filter\WpCalculateImageSrcsetFilter;
-
-class SrcsetModifier
-{
+    // 幅 2048px を超える候補を除外する（キーは画像の幅）
     #[WpCalculateImageSrcsetFilter]
     public function limitSrcset(array $sources): array
     {
-        // 幅 2048px を超える候補を除外（キーは画像の幅）
         return array_filter($sources, static fn(int $width): bool => $width <= 2048, ARRAY_FILTER_USE_KEY);
     }
-}
-```
 
-#### #[GetAttachedFileFilter]
-
-**WordPress Hook:** `get_attached_file`
-
-```php
-use WPPack\Component\Hook\Attribute\Media\Filter\GetAttachedFileFilter;
-
-class AttachedFileResolver
-{
     #[GetAttachedFileFilter]
-    public function resolveAttachedFile(string|false $file): string|false
+    public function resolvePath(string|false $file): string|false
     {
-        // 添付ファイルのパスを差し替え
         return $file;
     }
-}
-```
 
-#### #[WpResourceHintsFilter]
-
-**WordPress Hook:** `wp_resource_hints`
-
-```php
-use WPPack\Component\Hook\Attribute\Media\Filter\WpResourceHintsFilter;
-
-class ResourceHintManager
-{
     #[WpResourceHintsFilter]
-    public function addResourceHints(array $urls, string $relationType): array
+    public function preconnectToCdn(array $urls, string $relationType): array
     {
-        // CDN への事前接続を追加
         if ($relationType === 'preconnect') {
             $urls[] = 'https://cdn.example.com';
         }
 
         return $urls;
     }
-}
-```
 
-### アタッチメント管理フック
-
-#### #[DeleteAttachmentAction]
-
-**WordPress Hook:** `delete_attachment`
-
-```php
-use WPPack\Component\Hook\Attribute\Media\Action\DeleteAttachmentAction;
-
-class AttachmentDeletionHandler
-{
     #[DeleteAttachmentAction]
-    public function onDeleteAttachment(int $attachment_id): void
+    public function clearCache(int $attachmentId): void
     {
-        // 関連データをクリーンアップ
-        $this->removeFromGalleries($attachment_id);
-        $this->clearCdnCache($attachment_id);
-        $this->logDeletion($attachment_id);
+        wp_cache_delete("gallery_{$attachmentId}", 'my-plugin');
     }
 }
 ```
 
-## クイックリファレンス
-
-```php
-// アップロード処理
-#[WpHandleUploadFilter(priority?: int = 10)]              // アップロードされたファイルの処理
-#[WpHandleUploadPrefilterFilter(priority?: int = 10)]     // アップロード前のバリデーション
-#[UploadMimesFilter(priority?: int = 10)]                 // 許可される MIME タイプ
-
-// 画像処理
-#[WpGenerateAttachmentMetadataFilter(priority?: int = 10)] // アタッチメントメタデータの変更
-#[IntermediateSizesAdvancedFilter(priority?: int = 10)]    // カスタム画像サイズの生成
-#[WpImageEditorsFilter(priority?: int = 10)]              // 画像エディターの選択
-#[WpReadImageMetadataFilter(priority?: int = 10)]         // 画像から読み取ったメタデータの変更
-
-// メディアライブラリ
-#[AjaxQueryAttachmentsArgsFilter(priority?: int = 10)]    // メディアクエリのフィルタリング
-#[MediaUploadTabsFilter(priority?: int = 10)]             // アップロードタブの追加
-
-// 表示
-#[WpGetAttachmentImageAttributesFilter(priority?: int = 10)] // 画像属性
-#[WpGetAttachmentUrlFilter(priority?: int = 10)]          // アタッチメント URL
-#[WpGetAttachmentImageSrcFilter(priority?: int = 10)]     // 画像の URL とサイズ
-#[WpCalculateImageSrcsetFilter(priority?: int = 10)]      // srcset の候補
-#[GetAttachedFileFilter(priority?: int = 10)]             // 添付ファイルのパス
-#[WpResourceHintsFilter(priority?: int = 10)]             // リソースヒント
-
-// 管理
-#[DeleteAttachmentAction(priority?: int = 10)]            // アタッチメント削除前
-```
-
-`add_attachment` や `attachment_fields_to_edit` など、専用のアトリビュートがないフックには汎用の `#[Action]` / `#[Filter]` を使います。
+ほかの例: [アップロードの検証](examples.md#アップロードの検証)

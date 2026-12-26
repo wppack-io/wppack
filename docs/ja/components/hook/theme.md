@@ -2,152 +2,105 @@
 
 [English](../../../components/hook/theme.md) | 日本語
 
-> Named Hook を使用するサブスクライバーの推奨配置先: `src/Theme/Subscriber/`
+テーマのフック（アセット、出力、カスタマイザー、CSS クラス）に対応するアトリビュートです。名前空間は `WPPack\Component\Hook\Attribute\Theme\Action` と `WPPack\Component\Hook\Attribute\Theme\Filter` です。使い方は [Hook](README.md) を参照してください。
 
-## アセット管理フック
+## アクション
 
-### #[WpEnqueueScriptsAction(priority?: int = 10)]
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[WpEnqueueScriptsAction]` | `wp_enqueue_scripts` | フロントエンドのスクリプトとスタイルを読み込む |
+| `#[WpPrintStylesAction]` | `wp_print_styles` | スタイルシートの出力直前に、インラインスタイルなどを出力する |
+| `#[WpPrintScriptsAction]` | `wp_print_scripts` | スクリプトの出力直前に、インラインスクリプトなどを出力する |
+| `#[WpHeadAction]` | `wp_head` | `<head>` 内に出力する |
+| `#[WpBodyOpenAction]` | `wp_body_open` | `<body>` タグの直後に出力する |
+| `#[WpFooterAction]` | `wp_footer` | `</body>` の前に出力する |
+| `#[CustomizeRegisterAction]` | `customize_register` | カスタマイザーの設定項目を登録する |
+| `#[CustomizePreviewInitAction]` | `customize_preview_init` | カスタマイザーのプレビュー画面のスクリプトを読み込む |
 
-**WordPress フック:** `wp_enqueue_scripts`
+## フィルター
+
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[BodyClassFilter]` | `body_class` | `<body>` の CSS クラスを変更する |
+| `#[PostClassFilter]` | `post_class` | 投稿の CSS クラスを変更する |
+| `#[ScriptLoaderTagFilter]` | `script_loader_tag` | `<script>` タグを変更する |
+| `#[StyleLoaderTagFilter]` | `style_loader_tag` | スタイルシートの `<link>` タグを変更する |
+
+## 使用上の補足
+
+`after_setup_theme` フックには[ライフサイクルのアトリビュート](README.md#ライフサイクル)の `#[AfterSetupThemeAction]`、`widgets_init` フックには [Widget](widget.md) の `#[WidgetsInitAction]` を使用します。
+
+## 例
 
 ```php
+use WPPack\Component\Hook\Attribute\Theme\Action\CustomizePreviewInitAction;
+use WPPack\Component\Hook\Attribute\Theme\Action\CustomizeRegisterAction;
+use WPPack\Component\Hook\Attribute\Theme\Action\WpBodyOpenAction;
 use WPPack\Component\Hook\Attribute\Theme\Action\WpEnqueueScriptsAction;
+use WPPack\Component\Hook\Attribute\Theme\Action\WpFooterAction;
+use WPPack\Component\Hook\Attribute\Theme\Action\WpHeadAction;
+use WPPack\Component\Hook\Attribute\Theme\Action\WpPrintScriptsAction;
+use WPPack\Component\Hook\Attribute\Theme\Action\WpPrintStylesAction;
+use WPPack\Component\Hook\Attribute\Theme\Filter\BodyClassFilter;
+use WPPack\Component\Hook\Attribute\Theme\Filter\ScriptLoaderTagFilter;
 
-class ThemeAssets
+final class ThemeSubscriber
 {
     #[WpEnqueueScriptsAction]
-    public function enqueueFrontendAssets(): void
+    public function enqueueAssets(): void
     {
-        $theme_version = wp_get_theme()->get('Version');
-        wp_enqueue_style('wppack-theme-style', get_stylesheet_uri(), [], $theme_version);
-        wp_enqueue_script('wppack-theme-script', get_template_directory_uri() . '/assets/js/theme.js', ['jquery'], $theme_version, true);
+        $version = wp_get_theme()->get('Version');
+        wp_enqueue_style('my-theme-style', get_stylesheet_uri(), [], $version);
+        wp_enqueue_script('my-theme-script', get_template_directory_uri() . '/assets/js/theme.js', ['jquery'], $version, true);
     }
-}
-```
 
-### #[WpPrintStylesAction(priority?: int = 10)]
-
-**WordPress フック:** `wp_print_styles`
-
-スタイルシートが出力される直前に実行されます。インラインスタイルの追加などに使用します。
-
-```php
-use WPPack\Component\Hook\Attribute\Theme\Action\WpPrintStylesAction;
-
-class ThemeInlineStyles
-{
     #[WpPrintStylesAction]
-    public function addInlineStyles(): void
+    public function printColors(): void
     {
-        $color_scheme = get_theme_mod('color_scheme', 'light');
-        $primary_color = $color_scheme === 'dark' ? '#bb86fc' : '#0073aa';
-
-        printf('<style>:root { --primary-color: %s; }</style>', esc_attr($primary_color));
+        $color = get_theme_mod('color_scheme', 'light') === 'dark' ? '#bb86fc' : '#0073aa';
+        printf('<style>:root { --primary-color: %s; }</style>', esc_attr($color));
     }
-}
-```
 
-### #[WpPrintScriptsAction(priority?: int = 10)]
-
-**WordPress フック:** `wp_print_scripts`
-
-スクリプトが出力される直前に実行されます。インラインスクリプトの追加などに使用します。
-
-```php
-use WPPack\Component\Hook\Attribute\Theme\Action\WpPrintScriptsAction;
-
-class ThemeInlineScripts
-{
     #[WpPrintScriptsAction]
-    public function addInlineConfig(): void
+    public function printConfig(): void
     {
         printf(
             '<script>window.themeConfig = %s;</script>',
-            wp_json_encode(['ajaxUrl' => admin_url('admin-ajax.php')])
+            wp_json_encode(['ajaxUrl' => admin_url('admin-ajax.php')]),
         );
     }
-}
-```
 
-## テンプレートと出力フック
-
-### #[WpHeadAction(priority?: int = 10)] / #[WpFooterAction(priority?: int = 10)] / #[WpBodyOpenAction(priority?: int = 10)]
-
-```php
-use WPPack\Component\Hook\Attribute\Theme\Action\WpHeadAction;
-use WPPack\Component\Hook\Attribute\Theme\Action\WpFooterAction;
-use WPPack\Component\Hook\Attribute\Theme\Action\WpBodyOpenAction;
-
-class ThemeOutput
-{
     #[WpHeadAction(priority: 5)]
-    public function addMetaTags(): void
+    public function printMetaTags(): void
     {
         echo '<meta name="theme-color" content="#0073aa">';
     }
 
     #[WpBodyOpenAction]
-    public function addSkipLink(): void
+    public function printSkipLink(): void
     {
         echo '<a class="skip-link screen-reader-text" href="#content">Skip to content</a>';
     }
 
     #[WpFooterAction(priority: 100)]
-    public function addBackToTop(): void
+    public function printBackToTop(): void
     {
         echo '<button id="back-to-top" class="back-to-top" aria-label="Back to top"></button>';
     }
-}
-```
 
-## カスタマイザーフック
-
-### #[CustomizeRegisterAction(priority?: int = 10)]
-
-**WordPress フック:** `customize_register`
-
-```php
-use WPPack\Component\Hook\Attribute\Theme\Action\CustomizeRegisterAction;
-
-class ThemeCustomizer
-{
     #[CustomizeRegisterAction]
-    public function registerCustomizerOptions($wp_customize): void
+    public function registerOptions(\WP_Customize_Manager $customizer): void
     {
-        $wp_customize->add_section('wppack_theme_options', [
-            'title' => __('Theme Options', 'wppack-theme'),
-            'priority' => 130,
-        ]);
-
-        $wp_customize->add_setting('color_scheme', [
-            'default' => 'light',
-            'sanitize_callback' => 'sanitize_text_field',
-        ]);
-
-        $wp_customize->add_control('color_scheme', [
-            'label' => __('Color Scheme', 'wppack-theme'),
-            'section' => 'wppack_theme_options',
+        $customizer->add_section('my_theme_options', ['title' => __('Theme Options', 'my-theme'), 'priority' => 130]);
+        $customizer->add_setting('color_scheme', ['default' => 'light', 'sanitize_callback' => 'sanitize_text_field']);
+        $customizer->add_control('color_scheme', [
+            'label' => __('Color Scheme', 'my-theme'),
+            'section' => 'my_theme_options',
             'type' => 'select',
-            'choices' => [
-                'light' => __('Light', 'wppack-theme'),
-                'dark' => __('Dark', 'wppack-theme'),
-            ],
+            'choices' => ['light' => __('Light', 'my-theme'), 'dark' => __('Dark', 'my-theme')],
         ]);
     }
-}
-```
 
-### #[CustomizePreviewInitAction(priority?: int = 10)]
-
-**WordPress フック:** `customize_preview_init`
-
-カスタマイザーのプレビュー画面でスクリプトを読み込みます。
-
-```php
-use WPPack\Component\Hook\Attribute\Theme\Action\CustomizePreviewInitAction;
-
-class ThemeCustomizer
-{
     #[CustomizePreviewInitAction]
     public function enqueuePreviewScript(): void
     {
@@ -159,84 +112,19 @@ class ThemeCustomizer
             true,
         );
     }
-}
-```
 
-## フィルターフック
-
-### #[BodyClassFilter(priority?: int = 10)] / #[PostClassFilter(priority?: int = 10)]
-
-```php
-use WPPack\Component\Hook\Attribute\Theme\Filter\BodyClassFilter;
-
-class ThemeBodyClass
-{
     #[BodyClassFilter]
-    public function addCustomBodyClasses(array $classes): array
+    public function addSchemeClass(array $classes): array
     {
         $classes[] = 'scheme-' . get_theme_mod('color_scheme', 'light');
 
-        if (is_user_logged_in()) {
-            $user = wp_get_current_user();
-            foreach ($user->roles as $role) {
-                $classes[] = 'role-' . $role;
-            }
-        }
-
         return $classes;
     }
-}
-```
 
-### #[ScriptLoaderTagFilter(priority?: int = 10)] / #[StyleLoaderTagFilter(priority?: int = 10)]
-
-```php
-use WPPack\Component\Hook\Attribute\Theme\Filter\ScriptLoaderTagFilter;
-
-class ThemePerformance
-{
     #[ScriptLoaderTagFilter]
-    public function addAsyncDefer(string $tag, string $handle, string $src): string
+    public function loadAsync(string $tag, string $handle, string $src): string
     {
-        $async_scripts = ['wppack-theme-analytics'];
-        if (in_array($handle, $async_scripts)) {
-            return str_replace(' src', ' async src', $tag);
-        }
-
-        $defer_scripts = ['wppack-theme-enhancements'];
-        if (in_array($handle, $defer_scripts)) {
-            return str_replace(' src', ' defer src', $tag);
-        }
-
-        return $tag;
+        return $handle === 'my-theme-analytics' ? str_replace(' src', ' async src', $tag) : $tag;
     }
 }
 ```
-
-## クイックリファレンス
-
-```php
-// アセット管理
-#[WpEnqueueScriptsAction(priority?: int = 10)]      // フロントエンドのスクリプトとスタイル
-#[WpPrintStylesAction(priority?: int = 10)]          // スタイルの直接出力
-#[WpPrintScriptsAction(priority?: int = 10)]         // スクリプトの直接出力
-
-// テンプレート出力
-#[WpHeadAction(priority?: int = 10)]                 // <head> セクションのコンテンツ
-#[WpFooterAction(priority?: int = 10)]               // </body> 前のコンテンツ
-#[WpBodyOpenAction(priority?: int = 10)]             // <body> タグ直後のコンテンツ
-
-// カスタマイザー
-#[CustomizeRegisterAction(priority?: int = 10)]      // カスタマイザーオプションの登録
-#[CustomizePreviewInitAction(priority?: int = 10)]   // プレビュースクリプト
-
-// フィルター
-#[BodyClassFilter(priority?: int = 10)]              // Body の CSS クラス
-#[PostClassFilter(priority?: int = 10)]              // 投稿の CSS クラス
-#[ScriptLoaderTagFilter(priority?: int = 10)]        // script タグの変更
-#[StyleLoaderTagFilter(priority?: int = 10)]         // style タグの変更
-```
-
-> [!NOTE]
-> `after_setup_theme` フックは Hook コンポーネントの [`AfterSetupThemeAction`](../hook/README.md) を使用してください。
-> `widgets_init` フックは [`WidgetsInitAction`](./widget.md) を使用してください。

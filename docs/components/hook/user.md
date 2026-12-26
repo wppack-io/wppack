@@ -2,336 +2,100 @@
 
 English | [日本語](../../ja/components/hook/user.md)
 
-> Recommended location for subscribers that use named hooks: `src/User/Subscriber/`
+Attributes for the hooks of users (registration, profiles, deletion and multisite). The namespaces are `WPPack\Component\Hook\Attribute\User\Action` and `WPPack\Component\Hook\Attribute\User\Filter`. For usage, see [Hook](README.md).
 
-## User registration hooks
+## Actions
 
-### #[UserRegisterAction]
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[UserRegisterAction]` | `user_register` | Run after a user is registered |
+| `#[ProfileUpdateAction]` | `profile_update` | Run after a profile is updated |
+| `#[ShowUserProfileAction]` | `show_user_profile` | Display custom fields on the screen where users edit their own profile |
+| `#[EditUserProfileAction]` | `edit_user_profile` | Display custom fields on the screen for editing the profile of another user |
+| `#[PersonalOptionsUpdateAction]` | `personal_options_update` | Save the custom fields of the user's own profile |
+| `#[EditUserProfileUpdateAction]` | `edit_user_profile_update` | Save the custom fields of another user's profile |
+| `#[DeleteUserAction]` | `delete_user` | Run before a user is deleted |
+| `#[DeletedUserAction]` | `deleted_user` | Run after a user is deleted |
+| `#[RemoveUserFromBlogAction]` | `remove_user_from_blog` | Run before a user is removed from a site of a multisite |
 
-**WordPress hook:** `user_register`
+## Filters
+
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[RegistrationErrorsFilter]` | `registration_errors` | Validate the input of a user registration |
+
+## Notes
+
+The `register_form` hook, which adds fields to the registration form, has no dedicated attribute, so use the generic `#[Action]`.
+
+## Example
 
 ```php
+use WPPack\Component\Hook\Attribute\Action;
+use WPPack\Component\Hook\Attribute\User\Action\DeletedUserAction;
+use WPPack\Component\Hook\Attribute\User\Action\DeleteUserAction;
+use WPPack\Component\Hook\Attribute\User\Action\ProfileUpdateAction;
+use WPPack\Component\Hook\Attribute\User\Action\RemoveUserFromBlogAction;
 use WPPack\Component\Hook\Attribute\User\Action\UserRegisterAction;
-
-class UserRegistration
-{
-    #[UserRegisterAction]
-    public function onUserRegister(int $user_id): void
-    {
-        $user = get_user_by('id', $user_id);
-
-        update_user_meta($user_id, 'email_notifications', 'yes');
-        update_user_meta($user_id, 'display_preferences', [
-            'theme' => 'light',
-            'language' => get_locale(),
-            'timezone' => wp_timezone_string(),
-        ]);
-
-        $this->sendWelcomeEmail($user);
-
-        if (isset($_POST['subscribe_newsletter'])) {
-            $this->subscribeToNewsletter($user->user_email);
-        }
-    }
-}
-```
-
-### #[RegistrationErrorsFilter]
-
-**WordPress hook:** `registration_errors`
-
-```php
 use WPPack\Component\Hook\Attribute\User\Filter\RegistrationErrorsFilter;
-use WP_Error;
 
-class RegistrationValidation
+final class UserSubscriber
 {
-    #[RegistrationErrorsFilter]
-    public function validateRegistration(WP_Error $errors, string $sanitized_user_login, string $user_email): WP_Error
+    #[Action('register_form')]
+    public function renderPhoneField(): void
     {
-        if (strlen($sanitized_user_login) < 3) {
-            $errors->add('username_too_short', __('Username must be at least 3 characters long.', 'wppack'));
-        }
+        printf(
+            '<p><label for="phone">%s</label><input type="tel" name="phone" id="phone" class="input" value="%s"></p>',
+            esc_html__('Phone Number', 'my-plugin'),
+            esc_attr($_POST['phone'] ?? ''),
+        );
+    }
 
-        $blocked_usernames = ['admin', 'administrator', 'root', 'test'];
-        if (in_array(strtolower($sanitized_user_login), $blocked_usernames)) {
-            $errors->add('username_blocked', __('This username is not allowed.', 'wppack'));
-        }
-
-        $email_domain = substr((string) strrchr($user_email, '@'), 1);
-        if ($this->isBlockedDomain($email_domain)) {
-            $errors->add('email_domain_blocked', __('Registration from this email domain is not allowed.', 'wppack'));
+    #[RegistrationErrorsFilter]
+    public function validate(\WP_Error $errors, string $userLogin, string $userEmail): \WP_Error
+    {
+        if (strlen($userLogin) < 3) {
+            $errors->add('username_too_short', __('Username must be at least 3 characters long.', 'my-plugin'));
         }
 
         return $errors;
     }
-}
-```
 
-### #[Action('register_form')]
-
-**WordPress hook:** `register_form`
-
-There is no dedicated attribute, so use the generic `#[Action]`.
-
-```php
-use WPPack\Component\Hook\Attribute\Action;
-
-class RegistrationForm
-{
-    #[Action('register_form')]
-    public function addCustomRegistrationFields(): void
+    #[UserRegisterAction]
+    public function setDefaults(int $userId): void
     {
-        ?>
-        <p>
-            <label for="phone"><?php _e('Phone Number', 'wppack'); ?></label>
-            <input type="tel" name="phone" id="phone" class="input"
-                   value="<?php echo esc_attr($_POST['phone'] ?? ''); ?>" />
-        </p>
-        <?php
+        update_user_meta($userId, 'email_notifications', 'yes');
     }
-}
-```
 
-## User profile hooks
-
-### #[ProfileUpdateAction]
-
-**WordPress hook:** `profile_update`
-
-```php
-use WPPack\Component\Hook\Attribute\User\Action\ProfileUpdateAction;
-use WP_User;
-
-class UserProfile
-{
     #[ProfileUpdateAction]
-    public function onProfileUpdate(int $user_id, WP_User $old_user_data, array $userdata): void
+    public function recordEmailChange(int $userId, \WP_User $oldUser, array $userdata): void
     {
-        if ($old_user_data->user_email !== $userdata['user_email']) {
-            $this->sendEmailChangeNotification($user_id, $old_user_data->user_email, $userdata['user_email']);
-            $this->logProfileChange($user_id, 'email', $old_user_data->user_email, $userdata['user_email']);
-        }
-
-        clean_user_cache($user_id);
-        $this->updateProfileCompleteness($user_id);
-    }
-}
-```
-
-### #[ShowUserProfileAction]
-
-**WordPress hook:** `show_user_profile`
-
-Displays custom fields on the screen where users edit their own profile.
-
-```php
-use WPPack\Component\Hook\Attribute\User\Action\ShowUserProfileAction;
-use WP_User;
-
-class UserProfileFields
-{
-    #[ShowUserProfileAction]
-    public function addCustomProfileFields(WP_User $user): void
-    {
-        ?>
-        <h3><?php _e('Additional Profile Information', 'wppack'); ?></h3>
-        <table class="form-table">
-            <tr>
-                <th><label for="bio_extended"><?php _e('Extended Bio', 'wppack'); ?></label></th>
-                <td>
-                    <textarea name="bio_extended" id="bio_extended" rows="5" cols="30"><?php
-                        echo esc_textarea(get_user_meta($user->ID, 'bio_extended', true));
-                    ?></textarea>
-                </td>
-            </tr>
-            <tr>
-                <th><label for="social_links"><?php _e('Social Media', 'wppack'); ?></label></th>
-                <td>
-                    <?php $social = get_user_meta($user->ID, 'social_links', true) ?: []; ?>
-                    <input type="url" name="social_links[twitter]" placeholder="Twitter URL"
-                           value="<?php echo esc_url($social['twitter'] ?? ''); ?>" class="regular-text" /><br>
-                    <input type="url" name="social_links[linkedin]" placeholder="LinkedIn URL"
-                           value="<?php echo esc_url($social['linkedin'] ?? ''); ?>" class="regular-text" /><br>
-                    <input type="url" name="social_links[github]" placeholder="GitHub URL"
-                           value="<?php echo esc_url($social['github'] ?? ''); ?>" class="regular-text" />
-                </td>
-            </tr>
-        </table>
-        <?php
-    }
-}
-```
-
-### #[EditUserProfileAction]
-
-**WordPress hook:** `edit_user_profile`
-
-Displays custom fields on the screen for editing the profile of another user.
-
-```php
-use WPPack\Component\Hook\Attribute\User\Action\EditUserProfileAction;
-use WP_User;
-
-class AdminUserProfileFields
-{
-    #[EditUserProfileAction]
-    public function addAdminProfileFields(WP_User $user): void
-    {
-        ?>
-        <h3><?php _e('Admin Notes', 'wppack'); ?></h3>
-        <table class="form-table">
-            <tr>
-                <th><label for="admin_notes"><?php _e('Notes', 'wppack'); ?></label></th>
-                <td>
-                    <textarea name="admin_notes" id="admin_notes" rows="5" cols="30"><?php
-                        echo esc_textarea(get_user_meta($user->ID, 'admin_notes', true));
-                    ?></textarea>
-                </td>
-            </tr>
-        </table>
-        <?php
-    }
-}
-```
-
-### #[PersonalOptionsUpdateAction]
-
-**WordPress hook:** `personal_options_update`
-
-Saves the custom fields of the user's own profile.
-
-```php
-use WPPack\Component\Hook\Attribute\User\Action\PersonalOptionsUpdateAction;
-
-class SaveProfileFields
-{
-    #[PersonalOptionsUpdateAction]
-    public function saveCustomProfileFields(int $user_id): void
-    {
-        if (!current_user_can('edit_user', $user_id)) {
-            return;
-        }
-
-        if (isset($_POST['bio_extended'])) {
-            update_user_meta($user_id, 'bio_extended', sanitize_textarea_field($_POST['bio_extended']));
-        }
-
-        if (isset($_POST['social_links']) && is_array($_POST['social_links'])) {
-            $social_links = array_map('esc_url_raw', $_POST['social_links']);
-            update_user_meta($user_id, 'social_links', $social_links);
+        if ($oldUser->user_email !== $userdata['user_email']) {
+            update_user_meta($userId, 'previous_email', $oldUser->user_email);
         }
     }
-}
-```
 
-### #[EditUserProfileUpdateAction]
-
-**WordPress hook:** `edit_user_profile_update`
-
-Saves the custom fields of another user's profile.
-
-```php
-use WPPack\Component\Hook\Attribute\User\Action\EditUserProfileUpdateAction;
-
-class SaveAdminProfileFields
-{
-    #[EditUserProfileUpdateAction]
-    public function saveAdminProfileFields(int $user_id): void
-    {
-        if (!current_user_can('edit_user', $user_id)) {
-            return;
-        }
-
-        if (isset($_POST['admin_notes'])) {
-            update_user_meta($user_id, 'admin_notes', sanitize_textarea_field($_POST['admin_notes']));
-        }
-    }
-}
-```
-
-## User deletion hooks
-
-### #[DeleteUserAction]
-
-**WordPress hook:** `delete_user`
-
-```php
-use WPPack\Component\Hook\Attribute\User\Action\DeleteUserAction;
-
-class UserDeletion
-{
     #[DeleteUserAction]
-    public function beforeUserDelete(int $user_id, ?int $reassign_id): void
+    public function beforeDelete(int $userId, ?int $reassignId): void
     {
-        $user = get_user_by('id', $user_id);
-
-        $this->backupUserData($user);
-        $this->cleanupUserData($user_id);
-
-        if ($user && $user->user_email) {
-            $this->sendAccountDeletionEmail($user);
+        $user = get_userdata($userId);
+        if ($user) {
+            wp_mail($user->user_email, __('Account deleted', 'my-plugin'), __('Your account has been deleted.', 'my-plugin'));
         }
     }
-}
-```
 
-### #[DeletedUserAction]
-
-**WordPress hook:** `deleted_user`
-
-```php
-use WPPack\Component\Hook\Attribute\User\Action\DeletedUserAction;
-
-class PostUserDeletion
-{
     #[DeletedUserAction]
-    public function afterUserDelete(int $user_id, ?int $reassign_id): void
+    public function afterDelete(int $userId, ?int $reassignId): void
     {
-        $this->clearUserCaches($user_id);
-        $this->removeFromMailingList($user_id);
-        $this->removeFromCRM($user_id);
-        $this->updateUserStatistics('user_deleted');
+        wp_cache_delete("user_stats_{$userId}", 'my-plugin');
     }
-}
-```
 
-## Multisite hooks
-
-### #[RemoveUserFromBlogAction]
-
-**WordPress hook:** `remove_user_from_blog`
-
-```php
-use WPPack\Component\Hook\Attribute\User\Action\RemoveUserFromBlogAction;
-
-class MultiSiteUserHandler
-{
     #[RemoveUserFromBlogAction]
-    public function onRemoveUserFromBlog(int $user_id, int $blog_id): void
+    public function onRemovedFromSite(int $userId, int $blogId): void
     {
-        $this->cleanupBlogSpecificData($user_id, $blog_id);
-        $this->notifyBlogAdmin($blog_id, $user_id);
+        delete_user_meta($userId, "site_{$blogId}_preferences");
     }
 }
 ```
 
-## Quick reference
-
-```php
-// Registration
-#[UserRegisterAction(priority?: int = 10)]         // After a user is registered
-#[RegistrationErrorsFilter(priority?: int = 10)]   // Registration validation
-
-// Profile management
-#[ProfileUpdateAction(priority?: int = 10)]        // After a profile is updated
-#[ShowUserProfileAction(priority?: int = 10)]      // Display fields on the user's own profile
-#[EditUserProfileAction(priority?: int = 10)]      // Display fields on another user's profile
-#[PersonalOptionsUpdateAction(priority?: int = 10)] // Save fields of the user's own profile
-#[EditUserProfileUpdateAction(priority?: int = 10)] // Save fields of another user's profile
-
-// User deletion
-#[DeleteUserAction(priority?: int = 10)]           // Before a user is deleted
-#[DeletedUserAction(priority?: int = 10)]          // After a user is deleted
-#[RemoveUserFromBlogAction(priority?: int = 10)]   // Removal from a multisite blog
-```
+More examples: [User profile fields](examples.md#user-profile-fields)

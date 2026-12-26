@@ -1,15 +1,23 @@
-# Hook Component
+# Hook
 
 English | [日本語](../../ja/components/hook/README.md)
 
-**Package:** `wppack/hook`
-**Namespace:** `WPPack\Component\Hook\`
-**Category:** Substrate (Runtime)
-
-A component that manages WordPress hooks (actions and filters) with attributes. PHP 8 attributes make hook registration type-safe and declarative. The component provides auto-discovery, conditional execution, and named hook attributes for common WordPress hooks.
+Registers WordPress hooks (actions and filters) with PHP attributes. Instead of calling `add_action()` and `add_filter()`, you add an attribute to the method that does the work. Frequently used hooks have a dedicated attribute (a named hook attribute), so you do not write their names as strings.
 
 > [!NOTE]
 > For new code, use the [EventDispatcher](../event-dispatcher/README.md) component instead. The Hook component is available for existing code and for hook definitions based on named hook attributes.
+
+## Where to start
+
+| Goal | Page |
+|---|---|
+| Learn the basic usage | [Register your first hook](#register-your-first-hook) on this page |
+| Find the attribute for a hook | [Attributes by area](#attributes-by-area) on this page |
+| Register hooks in services of the DI container | [Register with the DI container](#register-with-the-di-container) on this page |
+| Run a callback only under a condition | [Conditional execution](#conditional-execution) on this page |
+| Create your own attributes, or check the naming rules | [Named hook conventions](named-hook-conventions.md) |
+| See examples for the admin, menus, profiles and more | [Examples](examples.md) |
+| Look up the registration flow and the classes | [Reference](reference.md) |
 
 ## Installation
 
@@ -17,45 +25,22 @@ A component that manages WordPress hooks (actions and filters) with attributes. 
 composer require wppack/hook
 ```
 
-## Basic concept
+## Register your first hook
 
-### Before (traditional WordPress)
+This example adds text after the content of posts and loads the stylesheet of the theme.
 
-```php
-add_action('init', 'my_init_function', 10);
-add_filter('the_content', 'my_content_filter', 20);
-add_action('wp_enqueue_scripts', 'my_enqueue_function');
+### 1. Create a subscriber
 
-function my_init_function() {
-    register_post_type('custom', [...]);
-}
-
-function my_content_filter($content) {
-    return $content . '<p>Additional content</p>';
-}
-
-function my_enqueue_function() {
-    wp_enqueue_style('theme-style', get_stylesheet_uri());
-}
-```
-
-### After (WPPack)
+A class with methods for hooks is called a subscriber. Add the attributes to public methods.
 
 ```php
-use WPPack\Component\Hook\Attribute\Action\InitAction;
 use WPPack\Component\Hook\Attribute\Templating\Filter\TheContentFilter;
 use WPPack\Component\Hook\Attribute\Theme\Action\WpEnqueueScriptsAction;
 
-final class ThemeManager
+final class ThemeSubscriber
 {
-    #[InitAction]
-    public function initialize(): void
-    {
-        register_post_type('custom', [...]);
-    }
-
     #[TheContentFilter(priority: 20)]
-    public function enhanceContent(string $content): string
+    public function appendText(string $content): string
     {
         return $content . '<p>Additional content</p>';
     }
@@ -68,293 +53,7 @@ final class ThemeManager
 }
 ```
 
-## Attributes
-
-### Generic attributes
-
-#### `#[Action]`
-
-Registers a WordPress action hook.
-
-```php
-use WPPack\Component\Hook\Attribute\Action;
-
-#[Action(hook: 'wp_loaded', priority: 20)]
-public function onWpLoaded(): void
-{
-    // ...
-}
-```
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|------|
-| `hook` | `string` | (required) | Hook name |
-| `priority` | `int` | `10` | Execution priority |
-
-#### `#[Filter]`
-
-Registers a WordPress filter hook. The method must return a value.
-
-```php
-use WPPack\Component\Hook\Attribute\Filter;
-
-#[Filter(hook: 'the_title', priority: 10)]
-public function filterTitle(string $title, int $postId): string
-{
-    return strtoupper($title);
-}
-```
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|------|
-| `hook` | `string` | (required) | Hook name |
-| `priority` | `int` | `10` | Execution priority |
-
-### Named hook attributes
-
-With named hook attributes you do not write the hook name as a string. You get type safety and IDE completion.
-
-All named hook attributes are part of the Hook component and live in one subdirectory per component. See these pages for the named hooks of each component:
-
-| Component | Page |
-|--------------|------------|
-| Admin | [admin.md](./admin.md) |
-| Ajax | [ajax.md](./ajax.md) |
-| Block | [block.md](./block.md) |
-| Comment | [comment.md](./comment.md) |
-| DashboardWidget | [dashboard-widget.md](./dashboard-widget.md) |
-| Database | [database.md](./database.md) |
-| Escaper | [escaper.md](./escaper.md) |
-| Feed | [feed.md](./feed.md) |
-| Filesystem | [filesystem.md](./filesystem.md) |
-| HttpClient | [http-client.md](./http-client.md) |
-| Mailer | [mailer.md](./mailer.md) |
-| Media | [media.md](./media.md) |
-| NavigationMenu | [navigation-menu.md](./navigation-menu.md) |
-| Nonce | [nonce.md](./nonce.md) |
-| OEmbed | [oembed.md](./oembed.md) |
-| Option | [option.md](./option.md) |
-| Plugin | [plugin.md](./plugin.md) |
-| PostType | [post-type.md](./post-type.md) |
-| Query | [query.md](./query.md) |
-| Rest | [rest.md](./rest.md) |
-| Role | [role.md](./role.md) |
-| Routing | [routing.md](./routing.md) |
-| Sanitizer | [sanitizer.md](./sanitizer.md) |
-| Scheduler | [scheduler.md](./scheduler.md) |
-| Security | [security.md](./security.md) |
-| Setting | [setting.md](./setting.md) |
-| Shortcode | [shortcode.md](./shortcode.md) |
-| SiteHealth | [site-health.md](./site-health.md) |
-| Taxonomy | [taxonomy.md](./taxonomy.md) |
-| Templating | [templating.md](./templating.md) |
-| Theme | [theme.md](./theme.md) |
-| Transient | [transient.md](./transient.md) |
-| Translation | [translation.md](./translation.md) |
-| User | [user.md](./user.md) |
-| Widget | [widget.md](./widget.md) |
-
-> For the conventions, see [Named hook conventions](./named-hook-conventions.md).
-
-For a hook that has no named hook attribute, use the generic `#[Action]` / `#[Filter]`.
-
-#### Actions owned by the Hook component (lifecycle)
-
-```php
-use WPPack\Component\Hook\Attribute\Action\InitAction;
-use WPPack\Component\Hook\Attribute\Action\AdminInitAction;
-use WPPack\Component\Hook\Attribute\Action\PluginsLoadedAction;
-use WPPack\Component\Hook\Attribute\Action\AfterSetupThemeAction;
-use WPPack\Component\Hook\Attribute\Action\WpLoadedAction;
-```
-
-All action attributes have the common parameter `priority?: int = 10`.
-
-| Attribute | Hook name | Additional parameters |
-|--------------|---------|--------------|
-| `#[InitAction]` | `init` | — |
-| `#[AdminInitAction]` | `admin_init` | — |
-| `#[PluginsLoadedAction]` | `plugins_loaded` | — |
-| `#[AfterSetupThemeAction]` | `after_setup_theme` | — |
-| `#[WpLoadedAction]` | `wp_loaded` | — |
-
-```php
-#[InitAction]
-public function onInit(): void { /* ... */ }
-
-#[AdminInitAction(priority: 5)]
-public function onAdminInit(): void { /* ... */ }
-
-#[PluginsLoadedAction]
-public function onPluginsLoaded(): void { /* ... */ }
-```
-
-#### Examples of domain-specific named hooks
-
-Domain-specific hooks are in per-component subdirectories of the Hook component. They extend `Action` / `Filter`, so they are discovered through `IS_INSTANCEOF`.
-
-```php
-use WPPack\Component\Hook\Attribute\PostType\Action\SavePostAction;
-use WPPack\Component\Hook\Attribute\Admin\Action\AdminMenuAction;
-use WPPack\Component\Hook\Attribute\Theme\Action\WpEnqueueScriptsAction;
-use WPPack\Component\Hook\Attribute\Query\Action\PreGetPostsAction;
-
-#[AdminMenuAction]
-public function addAdminMenus(): void
-{
-    add_menu_page('My Plugin', 'My Plugin', 'manage_options', 'my-plugin', [$this, 'render']);
-}
-
-#[SavePostAction]
-public function onSavePost(int $postId, \WP_Post $post, bool $update): void
-{
-    if (wp_is_post_autosave($postId) || wp_is_post_revision($postId)) {
-        return;
-    }
-    $this->clearCache($postId);
-}
-
-#[PreGetPostsAction]
-public function modifyMainQuery(\WP_Query $query): void
-{
-    if ($query->is_main_query() && !is_admin()) {
-        $query->set('posts_per_page', 20);
-    }
-}
-
-#[WpEnqueueScriptsAction]
-public function enqueueAssets(): void
-{
-    wp_enqueue_style('theme-style', get_stylesheet_uri());
-}
-```
-
-#### Examples of filter attributes
-
-```php
-use WPPack\Component\Hook\Attribute\Templating\Filter\TheContentFilter;
-use WPPack\Component\Hook\Attribute\Theme\Filter\BodyClassFilter;
-use WPPack\Component\Hook\Attribute\Query\Filter\PostsWhereFilter;
-```
-
-All filter attributes have the common parameter `priority?: int = 10`.
-
-```php
-#[TheContentFilter]
-public function filterContent(string $content): string
-{
-    if (!is_singular()) {
-        return $content;
-    }
-
-    $readingTime = ceil(str_word_count(strip_tags($content)) / 200);
-    return "<div class=\"reading-time\">{$readingTime} min read</div>" . $content;
-}
-
-#[BodyClassFilter]
-public function addBodyClass(array $classes): array
-{
-    $classes[] = 'my-custom-class';
-    return $classes;
-}
-
-#[PostsWhereFilter]
-public function filterPostsWhere(string $where, \WP_Query $query): string
-{
-    global $wpdb;
-
-    if ($query->get('featured_only')) {
-        $where .= $wpdb->prepare(
-            " AND {$wpdb->posts}.ID IN (
-                SELECT post_id FROM {$wpdb->postmeta}
-                WHERE meta_key = 'featured' AND meta_value = %s
-            )",
-            '1',
-        );
-    }
-    return $where;
-}
-```
-
-#### AJAX hook attributes
-
-```php
-use WPPack\Component\Hook\Attribute\Ajax\Action\WpAjaxAction;
-use WPPack\Component\Hook\Attribute\Ajax\Action\WpAjaxNoprivAction;
-```
-
-| Attribute | Hook name | Parameter |
-|--------------|---------|----------|
-| `#[WpAjaxAction]` | `wp_ajax_{action}` | `action: string`, `priority?: int = 10` |
-| `#[WpAjaxNoprivAction]` | `wp_ajax_nopriv_{action}` | `action: string`, `priority?: int = 10` |
-
-```php
-use WPPack\Component\Hook\Attribute\Ajax\Action\WpAjaxAction;
-use WPPack\Component\Hook\Attribute\Ajax\Action\WpAjaxNoprivAction;
-use WPPack\Component\HttpFoundation\Request;
-
-class AjaxHandler
-{
-    #[WpAjaxAction('load_more_posts')]
-    public function handleLoadMore(): void
-    {
-        check_ajax_referer('load_more_nonce', 'nonce');
-
-        $request = Request::createFromGlobals();
-        $page = $request->post->getInt('page', 1);
-        $query = new \WP_Query([
-            'post_type' => 'post',
-            'posts_per_page' => 10,
-            'paged' => $page,
-        ]);
-
-        $items = [];
-        if ($query->have_posts()) {
-            while ($query->have_posts()) {
-                $query->the_post();
-                $items[] = [
-                    'title' => get_the_title(),
-                    'excerpt' => get_the_excerpt(),
-                    'permalink' => get_permalink(),
-                ];
-            }
-        }
-        wp_reset_postdata();
-
-        wp_send_json_success([
-            'items' => $items,
-            'has_more' => $page < $query->max_num_pages,
-        ]);
-    }
-
-    #[WpAjaxNoprivAction('submit_contact')]
-    public function handleContact(): void
-    {
-        check_ajax_referer('contact_nonce', 'nonce');
-
-        $request = Request::createFromGlobals();
-
-        $name = sanitize_text_field($request->post->getString('name'));
-        $email = sanitize_email($request->post->getString('email'));
-        $message = sanitize_textarea_field($request->post->getString('message'));
-
-        wp_mail(get_option('admin_email'), 'Contact Form', "{$name}\n{$email}\n\n{$message}");
-        wp_send_json_success(['message' => 'Thank you!']);
-    }
-}
-```
-
-The `wp_ajax_*` actions do not pass a value to the callback. Get the request with `Request::createFromGlobals()` or similar, not from a method argument. `Request` in this example requires `wppack/http-foundation`.
-
-### Callback arguments
-
-The number of arguments registered with WordPress (`accepted_args`) is taken from the number of parameters of the method. Declare only the parameters you need, in order from the first one.
-
-Callbacks are called from code with `strict_types=1`, so scalar types are not converted implicitly. Declare the types that WordPress really passes. For example, `delete_comment` passes the comment ID as a string, so declaring `int $commentId` causes a `TypeError`.
-
-## Auto-discovery
-
-`HookDiscovery` finds the hook attributes on the public methods of the object you pass and adds them to `HookRegistry`. `HookRegistry::register()` registers them with WordPress.
+### 2. Register it with WordPress
 
 ```php
 use WPPack\Component\Hook\HookDiscovery;
@@ -363,24 +62,142 @@ use WPPack\Component\Hook\HookRegistry;
 $registry = new HookRegistry();
 $discovery = new HookDiscovery($registry);
 
-// Register the hook subscribers
-$discovery->register(new ContentHooks());
-$discovery->register(new AdminHooks());
+$discovery->register(new ThemeSubscriber());
 
 // Register all discovered hooks with WordPress
 $registry->register();
 ```
 
-You can also write the last `$registry->register()` as `$discovery->apply()`. Both do the same.
+Calling `$discovery->apply()` instead of `$registry->register()` has the same result.
 
-### DI container integration
+## Named hook attributes
+
+All named hook attributes accept the optional `priority` argument (`int`, default `10`). The tables on the pages omit it and show only the other arguments.
+
+### Lifecycle
+
+The namespace is `WPPack\Component\Hook\Attribute\Action`.
+
+| Attribute | WordPress hook |
+|---|---|
+| `#[PluginsLoadedAction]` | `plugins_loaded` |
+| `#[AfterSetupThemeAction]` | `after_setup_theme` |
+| `#[InitAction]` | `init` |
+| `#[WpLoadedAction]` | `wp_loaded` |
+| `#[AdminInitAction]` | `admin_init` |
+
+### Attributes by area
+
+| Area | Hooks |
+|---|---|
+| [Admin](admin.md) | The WordPress admin (menus, notices, assets, list columns and the admin bar) |
+| [Ajax](ajax.md) | The requests to `admin-ajax.php` |
+| [Block](block.md) | The block editor (assets, categories, registration and rendering) |
+| [Comment](comment.md) | Comments (approval, submission, editing and deletion) |
+| [DashboardWidget](dashboard-widget.md) | The dashboard |
+| [Database](database.md) | The database (queries and schema updates) |
+| [Escaper](escaper.md) | The output of the escaping functions |
+| [Feed](feed.md) | The feeds (RSS 2.0, RSS 0.92 and Atom) |
+| [Filesystem](filesystem.md) | The filesystem and the upload directory |
+| [HttpClient](http-client.md) | The WordPress HTTP API (requests, responses and SSL verification) |
+| [Mailer](mailer.md) | Sending mail (`wp_mail()`) |
+| [Media](media.md) | Media (uploads, image processing, the media library and display) |
+| [NavigationMenu](navigation-menu.md) | Navigation menus (display, menu items and menu management) |
+| [Nonce](nonce.md) | Nonces |
+| [OEmbed](oembed.md) | oEmbed (providers, requests and embed HTML) |
+| [Option](option.md) | Options (reading, saving and site options) |
+| [Plugin](plugin.md) | Plugins (activation, loading, updates and the plugin list) |
+| [PostType](post-type.md) | Posts (saving, deletion and status changes) |
+| [Privacy](privacy.md) | The personal data export |
+| [Query](query.md) | Post queries (`WP_Query`) |
+| [Rest](rest.md) | The REST API |
+| [Role](role.md) | Capabilities and roles |
+| [Routing](routing.md) | Rewrite rules, request parsing and template selection |
+| [Sanitizer](sanitizer.md) | Sanitization (metadata, input values, term names and login names) |
+| [Scheduler](scheduler.md) | WP-Cron (running, scheduling and unscheduling events) |
+| [Security](security.md) | Authentication, passwords and capabilities |
+| [Setting](setting.md) | The pages under the "Settings" menu |
+| [Shortcode](shortcode.md) | Shortcodes |
+| [SiteHealth](site-health.md) | Site Health |
+| [Taxonomy](taxonomy.md) | Taxonomies and terms |
+| [Templating](templating.md) | The content and title of posts |
+| [Theme](theme.md) | Themes (assets, output, the Customizer and CSS classes) |
+| [Transient](transient.md) | Transients (reading, saving and site transients) |
+| [Translation](translation.md) | Translations and locales |
+| [User](user.md) | Users (registration, profiles, deletion and multisite) |
+| [Widget](widget.md) | Widgets and sidebars |
+
+### Hooks without a dedicated attribute
+
+Pass the hook name to the generic `#[Action]` and `#[Filter]`.
+
+```php
+use WPPack\Component\Hook\Attribute\Action;
+use WPPack\Component\Hook\Attribute\Filter;
+
+final class GenericSubscriber
+{
+    #[Action('comment_form_after', priority: 20)]
+    public function afterCommentForm(): void
+    {
+        echo '<p>Comments are reviewed before they are published.</p>';
+    }
+
+    #[Filter('comment_text')]
+    public function filterCommentText(string $text): string
+    {
+        return trim($text);
+    }
+}
+```
+
+| Argument | Type | Default | Description |
+|---|---|---|---|
+| `hook` | `string` | (required) | Hook name |
+| `priority` | `int` | `10` | Priority of the callback |
+
+## Callback arguments
+
+The number of arguments registered with WordPress (`accepted_args`) comes from the number of parameters of the method. You can declare only the arguments you need, starting from the first.
+
+The callbacks are called from code with `strict_types=1`, so scalar types are not converted implicitly. Match the parameter types to the values that WordPress passes. For example, `delete_comment` passes the comment ID as a string, so declaring `int $commentId` throws a `TypeError`.
+
+## Priority and multiple hooks
+
+Methods run in ascending order of `priority`. You can also add several attributes to one method.
+
+```php
+use WPPack\Component\Hook\Attribute\PostType\Action\DeletePostAction;
+use WPPack\Component\Hook\Attribute\PostType\Action\SavePostAction;
+
+final class PostCacheSubscriber
+{
+    #[SavePostAction(priority: 5)]
+    public function recordEditor(int $postId): void
+    {
+        update_post_meta($postId, '_last_editor', get_current_user_id());
+    }
+
+    // On save, runs after recordEditor()
+    #[SavePostAction(priority: 15)]
+    #[DeletePostAction]
+    public function clearCache(int $postId): void
+    {
+        delete_transient("post_data_{$postId}");
+    }
+}
+```
+
+## Register with the DI container
+
+With `#[AsHookSubscriber]` on the class, `RegisterHookSubscribersPass` finds the service as a subscriber. This requires `wppack/dependency-injection`.
 
 ```php
 use WPPack\Component\Hook\Attribute\AsHookSubscriber;
 use WPPack\Component\Hook\Attribute\PostType\Action\SavePostAction;
 
 #[AsHookSubscriber]
-final class ContentHooks
+final class ContentSubscriber
 {
     public function __construct(
         private readonly PostRepository $postRepository,
@@ -394,7 +211,7 @@ final class ContentHooks
 }
 ```
 
-`RegisterHookSubscribersPass` finds the services whose class has `#[AsHookSubscriber]`. Register the services with `HookServiceProvider` and add the compiler pass (requires `wppack/dependency-injection`).
+Register the services with `HookServiceProvider` and add the compiler pass.
 
 ```php
 use WPPack\Component\DependencyInjection\ContainerBuilder;
@@ -407,7 +224,7 @@ $builder = new ContainerBuilder();
 $builder->addCompilerPass(new RegisterHookSubscribersPass());
 
 $builder->register(PostRepository::class);
-$builder->register(ContentHooks::class)->autowire();
+$builder->register(ContentSubscriber::class)->autowire();
 
 $container = $builder->compile();
 
@@ -422,7 +239,7 @@ $container->get(HookDiscovery::class);
 
 ## Conditional execution
 
-Add an attribute that implements `ConditionInterface` to a method, and the callback runs only when `isSatisfied()` returns `true`. The condition is evaluated each time the hook fires, not when the hook is registered.
+Add an attribute that implements `ConditionInterface` to a method, and the method runs only when `isSatisfied()` returns `true`. The condition is evaluated each time the hook fires, not when the hook is registered.
 
 ```php
 use WPPack\Component\Hook\Attribute\Condition\ConditionInterface;
@@ -437,7 +254,7 @@ final class IsSingularCondition implements ConditionInterface
     }
 }
 
-final class ArticleHooks
+final class ArticleSubscriber
 {
     #[TheContentFilter]
     #[IsSingularCondition]
@@ -448,141 +265,13 @@ final class ArticleHooks
 }
 ```
 
-- With several conditions, all of them must be satisfied. The conditions apply to every hook attribute on the method.
+- With several conditions, all of them must be satisfied. The conditions apply to every hook of the method.
 - When a condition is not satisfied, a filter returns its first argument unchanged and an action does nothing.
 - The component does not include any condition attributes. Create the ones you need.
 
-## Multiple hooks on one method
+## Placement of subscribers
 
-You can apply several hooks to the same method.
-
-```php
-use WPPack\Component\Hook\Attribute\PostType\Action\SavePostAction;
-use WPPack\Component\Hook\Attribute\PostType\Action\DeletePostAction;
-
-class CacheManager
-{
-    #[SavePostAction]
-    #[DeletePostAction]
-    public function clearPostCache(int $postId): void
-    {
-        wp_cache_delete($postId, 'posts');
-        delete_transient("post_data_{$postId}");
-    }
-}
-```
-
-## Custom hook attributes
-
-You can create dedicated hook attributes for a plugin.
-
-```php
-use WPPack\Component\Hook\Attribute\Action;
-
-#[\Attribute(\Attribute::TARGET_METHOD | \Attribute::IS_REPEATABLE)]
-final class WooCommerceAction extends Action
-{
-    public function __construct(
-        public readonly string $action,
-        int $priority = 10,
-    ) {
-        parent::__construct("woocommerce_{$action}", $priority);
-    }
-}
-
-// Example
-class WooCommerceIntegration
-{
-    #[WooCommerceAction('product_options_general_product_data')]
-    public function addCustomProductFields(): void
-    {
-        woocommerce_wp_text_input([
-            'id' => 'custom_field',
-            'label' => 'Custom Field',
-        ]);
-    }
-}
-```
-
-## Hook priority and execution order
-
-```php
-use WPPack\Component\Hook\Attribute\PostType\Action\SavePostAction;
-
-class OrderedHooks
-{
-    #[SavePostAction(priority: 5)]
-    public function validatePost(int $postId): void
-    {
-        // Runs early, for validation
-    }
-
-    #[SavePostAction(priority: 15)]
-    public function processPost(int $postId): void
-    {
-        // Runs after validation
-    }
-
-    #[SavePostAction(priority: 25)]
-    public function notifyServices(int $postId): void
-    {
-        // Runs last, for notifications
-    }
-}
-```
-
-## HookRegistry
-
-`HookRegistry` holds the state of hook registration and makes testing easier.
-
-```php
-use WPPack\Component\Hook\HookRegistry;
-
-$registry = new HookRegistry();
-
-// Manual registration
-$registry->addAction('init', $callable, priority: 10);
-$registry->addFilter('the_content', $callable, priority: 10);
-
-// Register all hooks with WordPress
-$registry->register();
-
-// Inspect the registered hooks
-$actions = $registry->getActions();
-$filters = $registry->getFilters();
-$hooks = $registry->all();
-```
-
-A second call to `register()` does nothing. Adding a hook after `register()` throws `WPPack\Component\Hook\Exception\LogicException`.
-
-## Main classes
-
-| Class | Description |
-|-------|------|
-| `Attribute\Action` | Attribute that registers an action hook (base class) |
-| `Attribute\Filter` | Attribute that registers a filter hook (base class) |
-| `Attribute\AsHookSubscriber` | Marker for auto-discovery of hook subscribers |
-| `Attribute\Action\InitAction` | Attribute for the `init` action |
-| `Attribute\Action\AdminInitAction` | Attribute for the `admin_init` action |
-| `Attribute\Action\PluginsLoadedAction` | Attribute for the `plugins_loaded` action |
-| `Attribute\Action\AfterSetupThemeAction` | Attribute for the `after_setup_theme` action |
-| `Attribute\Action\WpLoadedAction` | Attribute for the `wp_loaded` action |
-| `Attribute\Ajax\Action\WpAjaxAction` | Attribute for the `wp_ajax_{action}` action |
-| `Attribute\Ajax\Action\WpAjaxNoprivAction` | Attribute for the `wp_ajax_nopriv_{action}` action |
-| `Attribute\{Name}\Action\*` | Domain-specific action attributes, per component |
-| `Attribute\{Name}\Filter\*` | Domain-specific filter attributes, per component |
-| `Attribute\Condition\ConditionInterface` | Contract for conditions on running a callback |
-| `HookRegistry` | Manages hook registration |
-| `HookDiscovery` | Attribute-based auto-discovery of hooks |
-| `Hook` | Abstract base class of `Action` / `Filter` |
-| `HookType` | Enum for the kind of hook (`Action` / `Filter`) |
-| `DependencyInjection\HookServiceProvider` | Registers the `HookRegistry` and `HookDiscovery` services |
-| `DependencyInjection\RegisterHookSubscribersPass` | Compiler pass that finds the subscribers |
-| `Exception\LogicException` | Exception for adding a hook after `register()` |
-
-## Placement in plugins and themes
-
-We recommend this directory structure for hook subscribers in a plugin or theme.
+In a plugin or theme, we recommend `src/Hook/Subscriber/`.
 
 ```
 src/
@@ -593,4 +282,4 @@ src/
         └── SeoSubscriber.php
 ```
 
-> For details, see the [plugin development guide](../../guides/plugin-development.md) and the [theme development guide](../../guides/theme-development.md).
+To separate them by area, use a directory named after the area, such as `src/Admin/Subscriber/` or `src/Media/Subscriber/`. For details, see the [plugin development guide](../../guides/plugin-development.md) and the [theme development guide](../../guides/theme-development.md).

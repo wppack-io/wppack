@@ -2,276 +2,120 @@
 
 English | [日本語](../../ja/components/hook/widget.md)
 
-> Recommended location for subscribers that use named hooks: `src/Widget/Subscriber/`
+Attributes for the hooks of widgets and sidebars. The namespaces are `WPPack\Component\Hook\Attribute\Widget\Action` and `WPPack\Component\Hook\Attribute\Widget\Filter`. For usage, see [Hook](README.md).
 
-The Hook component provides named hook attributes for the WordPress widget features.
+## Actions
 
-## Widget registration hooks
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[WidgetsInitAction]` | `widgets_init` | Register widgets and sidebars |
+| `#[DynamicSidebarBeforeAction]` | `dynamic_sidebar_before` | Output before a sidebar is displayed |
+| `#[DynamicSidebarAfterAction]` | `dynamic_sidebar_after` | Output after a sidebar is displayed |
 
-### #[WidgetsInitAction]
+## Filters
 
-**WordPress hook:** `widgets_init`
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[RegisterSidebarFilter]` | `register_sidebar` | Run after a sidebar is registered (the return value is not used) |
+| `#[DynamicSidebarParamsFilter]` | `dynamic_sidebar_params` | Change the display parameters of a widget |
+| `#[DynamicSidebarHasWidgetsFilter]` | `dynamic_sidebar_has_widgets` | Change whether a sidebar is considered to have widgets |
+| `#[WidgetUpdateCallbackFilter]` | `widget_update_callback` | Change the settings of a widget when they are saved |
+| `#[WidgetFormCallbackFilter]` | `widget_form_callback` | Change the settings passed to the widget form |
+| `#[WidgetDisplayCallbackFilter]` | `widget_display_callback` | Change the settings of a widget when it is displayed |
+| `#[WidgetTitleFilter]` | `widget_title` | Change the title of a widget |
+| `#[WidgetTextFilter]` | `widget_text` | Change the content of the text widget |
+
+## Notes
+
+In WordPress core, `register_sidebar` is an action. The return value of `#[RegisterSidebarFilter]` is not used, so you cannot change the sidebar settings with it.
+
+## Example
 
 ```php
+use WPPack\Component\Hook\Attribute\Widget\Action\DynamicSidebarAfterAction;
+use WPPack\Component\Hook\Attribute\Widget\Action\DynamicSidebarBeforeAction;
 use WPPack\Component\Hook\Attribute\Widget\Action\WidgetsInitAction;
+use WPPack\Component\Hook\Attribute\Widget\Filter\DynamicSidebarParamsFilter;
+use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetDisplayCallbackFilter;
+use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetFormCallbackFilter;
+use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetTitleFilter;
+use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetUpdateCallbackFilter;
 use WPPack\Component\Widget\WidgetRegistry;
 
-class WidgetManager
+final class WidgetSubscriber
 {
-    private WidgetRegistry $widgetRegistry;
-
-    public function __construct(WidgetRegistry $widgetRegistry)
-    {
-        $this->widgetRegistry = $widgetRegistry;
-    }
+    public function __construct(
+        private readonly WidgetRegistry $widgets,
+    ) {}
 
     #[WidgetsInitAction]
-    public function registerWidgets(): void
+    public function register(): void
     {
-        $this->widgetRegistry->register(new RecentPostsWidget());
-        $this->widgetRegistry->register(new SocialLinksWidget());
-        $this->widgetRegistry->register(new NewsletterWidget());
-
-        $this->widgetRegistry->registerSidebar([
-            'name' => __('Main Sidebar', 'wppack'),
+        $this->widgets->register(new RecentPostsWidget());
+        $this->widgets->registerSidebar([
+            'name' => __('Main Sidebar', 'my-theme'),
             'id' => 'main-sidebar',
-            'description' => __('The primary widget area', 'wppack'),
             'before_widget' => '<section id="%1$s" class="widget %2$s">',
             'after_widget' => '</section>',
-            'before_title' => '<h3 class="widget-title">',
-            'after_title' => '</h3>',
         ]);
     }
 
-    #[WidgetsInitAction(priority: 20)]
-    public function registerConditionalWidgets(): void
-    {
-        if (class_exists('WooCommerce')) {
-            $this->widgetRegistry->register(new ProductCarouselWidget());
-        }
-    }
-}
-```
-
-## Widget display hooks
-
-### #[DynamicSidebarBeforeAction]
-
-**WordPress hook:** `dynamic_sidebar_before`
-
-```php
-use WPPack\Component\Hook\Attribute\Widget\Action\DynamicSidebarBeforeAction;
-
-class SidebarManager
-{
     #[DynamicSidebarBeforeAction]
-    public function beforeSidebarDisplay(int|string $index, bool $has_widgets): void
+    public function openWrapper(int|string $index, bool $hasWidgets): void
     {
         if ($index === 'main-sidebar') {
             echo '<div class="main-sidebar-wrapper">';
         }
     }
-}
-```
 
-### #[DynamicSidebarAfterAction]
-
-**WordPress hook:** `dynamic_sidebar_after`
-
-```php
-use WPPack\Component\Hook\Attribute\Widget\Action\DynamicSidebarAfterAction;
-
-class SidebarEnhancer
-{
     #[DynamicSidebarAfterAction]
-    public function afterSidebarDisplay(int|string $index, bool $had_widgets): void
+    public function closeWrapper(int|string $index, bool $hasWidgets): void
     {
         if ($index === 'main-sidebar') {
             echo '</div>';
         }
-
-        if (!$had_widgets && $index === 'footer-widgets') {
-            echo '<div class="no-widgets-message">';
-            echo '<p>' . __('No widgets in this area yet.', 'wppack') . '</p>';
-            echo '</div>';
-        }
     }
-}
-```
 
-### #[DynamicSidebarParamsFilter]
-
-**WordPress hook:** `dynamic_sidebar_params`
-
-```php
-use WPPack\Component\Hook\Attribute\Widget\Filter\DynamicSidebarParamsFilter;
-
-class WidgetCustomizer
-{
     #[DynamicSidebarParamsFilter]
-    public function customizeWidgetParams(array $params): array
+    public function addClass(array $params): array
     {
-        global $wp_registered_widgets;
-
-        $widget_id = $params[0]['widget_id'];
-        $widget_obj = $wp_registered_widgets[$widget_id];
-
-        if (isset($widget_obj['classname'])) {
-            $params[0]['before_widget'] = str_replace(
-                'class="',
-                'class="custom-class ',
-                $params[0]['before_widget']
-            );
-        }
+        $params[0]['before_widget'] = str_replace('class="', 'class="custom-class ', $params[0]['before_widget']);
 
         return $params;
     }
-}
-```
 
-## Widget update hooks
-
-### #[WidgetUpdateCallbackFilter]
-
-**WordPress hook:** `widget_update_callback`
-
-```php
-use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetUpdateCallbackFilter;
-
-class WidgetValidator
-{
     #[WidgetUpdateCallbackFilter]
-    public function validateWidgetUpdate($instance, $new_instance, $old_instance, $widget)
-    {
-        if (isset($new_instance['title'])) {
-            $instance['title'] = sanitize_text_field($new_instance['title']);
+    public function sanitizeTitle(
+        array|false $instance,
+        array $newInstance,
+        array $oldInstance,
+        \WP_Widget $widget,
+    ): array|false {
+        if ($instance !== false && isset($newInstance['title'])) {
+            $instance['title'] = sanitize_text_field($newInstance['title']);
         }
-
-        $instance['_last_validated'] = current_time('timestamp');
 
         return $instance;
     }
-}
-```
 
-### #[WidgetFormCallbackFilter]
-
-**WordPress hook:** `widget_form_callback`
-
-```php
-use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetFormCallbackFilter;
-
-class WidgetFormEnhancer
-{
+    // Returning false hides the form
     #[WidgetFormCallbackFilter]
-    public function enhanceWidgetForm($instance, $widget)
+    public function setDefaults(array|false $instance, \WP_Widget $widget): array|false
     {
-        if ($this->shouldHideWidget($widget)) {
-            return false;
-        }
-
-        $defaults = $this->getWidgetDefaults(get_class($widget));
-        $instance = wp_parse_args($instance, $defaults);
-
-        return $instance;
+        return $instance === false ? false : wp_parse_args($instance, ['title' => '']);
     }
-}
-```
 
-### #[WidgetDisplayCallbackFilter]
-
-**WordPress hook:** `widget_display_callback`
-
-```php
-use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetDisplayCallbackFilter;
-
-class WidgetVisibility
-{
+    // Returning false hides the widget
     #[WidgetDisplayCallbackFilter]
-    public function controlWidgetDisplay($instance, $widget, $args)
+    public function hideOnSinglePosts(array|false $instance, \WP_Widget $widget, array $args): array|false
     {
-        if ($this->shouldHideWidget($instance, $widget)) {
-            return false;
-        }
-
-        if (is_single() && isset($instance['single_post_mode'])) {
-            $instance = $this->applySinglePostMode($instance);
-        }
-
-        return $instance;
+        return is_single() && !empty($instance['hide_on_single']) ? false : $instance;
     }
-}
-```
 
-## Widget title hooks
-
-### #[WidgetTitleFilter]
-
-**WordPress hook:** `widget_title`
-
-```php
-use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetTitleFilter;
-
-class WidgetTitleFormatter
-{
     #[WidgetTitleFilter]
-    public function formatWidgetTitle(string $title, $instance = null, $id_base = null): string
+    public function addIcon(string $title, mixed $instance = null, mixed $idBase = null): string
     {
-        if ($id_base && $icon = $this->getWidgetIcon($id_base)) {
-            $title = sprintf('<i class="%s"></i> %s', $icon, $title);
-        }
-
-        return $title;
+        return $idBase === 'search' ? '<i class="icon-search"></i> ' . $title : $title;
     }
 }
-```
-
-## Sidebar registration hooks
-
-### #[RegisterSidebarFilter]
-
-**WordPress hook:** `register_sidebar`
-
-In WordPress core, `register_sidebar` is an action. The return value is not used, so you cannot change the sidebar settings with it.
-
-```php
-use WPPack\Component\Hook\Attribute\Widget\Filter\RegisterSidebarFilter;
-
-class SidebarRegistrar
-{
-    #[RegisterSidebarFilter]
-    public function onSidebarRegistered(array $sidebar): array
-    {
-        if ($sidebar['id'] === 'main-sidebar') {
-            // additional initialization
-        }
-
-        return $sidebar;
-    }
-}
-```
-
-## Quick reference
-
-```php
-// Widget registration
-#[WidgetsInitAction(priority?: int = 10)]            // Register widgets and sidebars
-#[RegisterSidebarFilter(priority?: int = 10)]         // After a sidebar is registered (the return value is not used)
-
-// Widget display
-#[DynamicSidebarBeforeAction(priority?: int = 10)]   // Before a sidebar is displayed
-#[DynamicSidebarAfterAction(priority?: int = 10)]    // After a sidebar is displayed
-#[DynamicSidebarParamsFilter(priority?: int = 10)]   // Change the widget display parameters
-
-// Widget updates
-#[WidgetUpdateCallbackFilter(priority?: int = 10)]   // Filter the widget settings on save
-#[WidgetFormCallbackFilter(priority?: int = 10)]     // Change the widget form
-#[WidgetDisplayCallbackFilter(priority?: int = 10)]  // Control the widget display
-
-// Widget content
-#[WidgetTitleFilter(priority?: int = 10)]            // Filter the widget title
-#[WidgetTextFilter(priority?: int = 10)]             // Filter the content of the text widget
-
-// Other
-#[DynamicSidebarHasWidgetsFilter(priority?: int = 10)] // Whether a sidebar has widgets
 ```

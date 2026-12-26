@@ -2,85 +2,68 @@
 
 English | [日本語](../../ja/components/hook/query.md)
 
-> Recommended location for subscribers that use named hooks: `src/Query/Subscriber/`
+Attributes for the hooks of post queries (`WP_Query`). The namespaces are `WPPack\Component\Hook\Attribute\Query\Action` and `WPPack\Component\Hook\Attribute\Query\Filter`. For usage, see [Hook](README.md).
 
-The Hook component provides named hook attributes for the WordPress query features. All named hook attributes accept an optional `priority` parameter (default: `10`).
+## Actions
 
-## Query modification hooks
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[ParseQueryAction]` | `parse_query` | Run after the query variables are parsed |
+| `#[PreGetPostsAction]` | `pre_get_posts` | Change the query parameters before the query runs |
 
-### #[PreGetPostsAction(priority?: int = 10)]
+## Filters
 
-**WordPress hook:** `pre_get_posts`
-Changes the query parameters before the query runs.
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[PostsWhereFilter]` | `posts_where` | Change the WHERE clause |
+| `#[PostsJoinFilter]` | `posts_join` | Change the JOIN clause |
+| `#[PostsOrderbyFilter]` | `posts_orderby` | Change the ORDER BY clause |
+| `#[PostsFieldsFilter]` | `posts_fields` | Change the selected fields |
+| `#[PostsGroupbyFilter]` | `posts_groupby` | Change the GROUP BY clause |
+| `#[PostsDistinctFilter]` | `posts_distinct` | Change the DISTINCT clause |
+| `#[PostsWherePagedFilter]` | `posts_where_paged` | Change the WHERE clause after paging is handled |
+| `#[PostsClausesFilter]` | `posts_clauses` | Change all SQL clauses at once |
+| `#[PostsRequestFilter]` | `posts_request` | Change the complete SQL query |
+| `#[PostsResultsFilter]` | `posts_results` | Change the raw results from the database |
+| `#[ThePostsFilter]` | `the_posts` | Change the array of retrieved posts |
+| `#[FoundPostsFilter]` | `found_posts` | Change the total number of posts found |
+| `#[FoundPostsQueryFilter]` | `found_posts_query` | Change the SQL query that counts the posts |
+| `#[PostsSearchFilter]` | `posts_search` | Change the search SQL |
+| `#[PostsSearchOrderbyFilter]` | `posts_search_orderby` | Change the order of the search results |
+| `#[PostsSearchColumnsFilter]` | `post_search_columns` | Change the columns to search |
+
+## Example
 
 ```php
 use WPPack\Component\Hook\Attribute\Query\Action\PreGetPostsAction;
+use WPPack\Component\Hook\Attribute\Query\Filter\PostsWhereFilter;
 
-class QueryManager
+final class QuerySubscriber
 {
-    #[PreGetPostsAction(priority: 10)]
-    public function modifyMainQuery(\WP_Query $query): void
+    #[PreGetPostsAction]
+    public function addPostTypesToHome(\WP_Query $query): void
     {
-        if (!$query->is_main_query()) {
-            return;
-        }
-
-        if ($query->is_home()) {
+        if ($query->is_main_query() && $query->is_home()) {
             $query->set('post_type', ['post', 'product', 'event']);
         }
     }
-}
-```
 
-### #[PostsWhereFilter(priority?: int = 10)]
-
-**WordPress hook:** `posts_where`
-Changes the WHERE clause of the query.
-
-```php
-use WPPack\Component\Hook\Attribute\Query\Filter\PostsWhereFilter;
-
-class QueryWhereModifier
-{
-    #[PostsWhereFilter(priority: 10)]
-    public function customizeWhereClause(string $where, \WP_Query $query): string
+    #[PostsWhereFilter]
+    public function limitToFeatured(string $where, \WP_Query $query): string
     {
-        // Add a custom WHERE clause
+        global $wpdb;
+
+        if ($query->get('featured_only')) {
+            $where .= $wpdb->prepare(
+                " AND {$wpdb->posts}.ID IN (
+                    SELECT post_id FROM {$wpdb->postmeta}
+                    WHERE meta_key = 'featured' AND meta_value = %s
+                )",
+                '1',
+            );
+        }
+
         return $where;
     }
 }
-```
-
-## Quick reference
-
-All attributes accept the `priority?: int = 10` parameter.
-
-```php
-// Query setup
-#[ParseQueryAction(priority?: int = 10)]              // After the query is parsed
-#[PreGetPostsAction(priority?: int = 10)]             // Before the query runs
-
-// Query modification
-#[PostsWhereFilter(priority?: int = 10)]              // WHERE clause
-#[PostsJoinFilter(priority?: int = 10)]               // JOIN clause
-#[PostsOrderbyFilter(priority?: int = 10)]            // ORDER BY clause
-#[PostsFieldsFilter(priority?: int = 10)]             // SELECT fields
-#[PostsGroupbyFilter(priority?: int = 10)]            // GROUP BY clause
-#[PostsDistinctFilter(priority?: int = 10)]           // DISTINCT clause
-
-// Query results
-#[ThePostsFilter(priority?: int = 10)]                // Change the post objects
-#[PostsResultsFilter(priority?: int = 10)]            // Raw database results
-#[FoundPostsFilter(priority?: int = 10)]              // Total number of posts found
-#[FoundPostsQueryFilter(priority?: int = 10)]         // Count SQL query
-
-// Query SQL
-#[PostsRequestFilter(priority?: int = 10)]            // Final SQL query
-#[PostsClausesFilter(priority?: int = 10)]            // All SQL clauses
-#[PostsWherePagedFilter(priority?: int = 10)]         // WHERE with paging
-
-// Search and filtering
-#[PostsSearchFilter(priority?: int = 10)]             // Search SQL
-#[PostsSearchOrderbyFilter(priority?: int = 10)]      // Search order
-#[PostsSearchColumnsFilter(priority?: int = 10)]      // Search columns
 ```

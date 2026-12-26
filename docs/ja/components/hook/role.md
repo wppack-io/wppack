@@ -2,104 +2,65 @@
 
 [English](../../../components/hook/role.md) | 日本語
 
-> Named Hook を使用するサブスクライバーの推奨配置先: `src/Role/Subscriber/`
+権限とロールのフックに対応するアトリビュートです。名前空間は `WPPack\Component\Hook\Attribute\Role\Action` と `WPPack\Component\Hook\Attribute\Role\Filter` です。使い方は [Hook](README.md) を参照してください。
 
-## 権限フィルタリング
+## アクション
 
-### #[UserHasCapFilter]
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[SetUserRoleAction]` | `set_user_role` | ユーザーのロールの変更後に処理を実行する |
+| `#[GrantSuperAdminAction]` | `grant_super_admin` | 特権管理者の権限の付与前に処理を実行する |
+| `#[RevokeSuperAdminAction]` | `revoke_super_admin` | 特権管理者の権限の取り消し前に処理を実行する |
 
-ランタイムで権限を動的に付与・拒否します。
+## フィルター
 
-**WordPress Hook:** `user_has_cap`
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[UserHasCapFilter]` | `user_has_cap` | 実行時に権限を付与、拒否する |
+| `#[MapMetaCapFilter]` | `map_meta_cap` | メタ権限をプリミティブ権限に対応付ける |
 
-```php
-use WPPack\Component\Hook\Attribute\Role\Filter\UserHasCapFilter;
-
-class CapabilityManager
-{
-    #[UserHasCapFilter(priority: 10)]
-    public function filterCapabilities(
-        array $allCaps,
-        array $caps,
-        array $args,
-        \WP_User $user,
-    ): array {
-        // 時間帯による制限
-        if ($this->isOutsideWorkingHours() && !in_array('administrator', $user->roles, true)) {
-            unset($allCaps['publish_posts'], $allCaps['delete_posts']);
-        }
-
-        // 部署ベースの権限付与
-        $department = get_user_meta($user->ID, 'department', true);
-        if ($department) {
-            foreach ($this->getDepartmentCapabilities($department) as $cap) {
-                $allCaps[$cap] = true;
-            }
-        }
-
-        return $allCaps;
-    }
-}
-```
-
-### #[MapMetaCapFilter]
-
-メタ権限をプリミティブ権限にマッピングします。
-
-**WordPress Hook:** `map_meta_cap`
-
-```php
-use WPPack\Component\Hook\Attribute\Role\Filter\MapMetaCapFilter;
-
-class MetaCapabilityMapper
-{
-    #[MapMetaCapFilter(priority: 10)]
-    public function mapMetaCapabilities(
-        array $caps,
-        string $cap,
-        int $userId,
-        array $args,
-    ): array {
-        if ($cap === 'edit_product') {
-            $postId = $args[0] ?? 0;
-            $post = get_post($postId);
-
-            if (!$post) {
-                return ['do_not_allow'];
-            }
-
-            if ((int) $post->post_author === $userId) {
-                return ['edit_products'];
-            }
-
-            return ['edit_others_products'];
-        }
-
-        return $caps;
-    }
-}
-```
-
-## ロール割り当てフック
-
-### #[SetUserRoleAction]
-
-ユーザーのロールが変更された時にアクションを実行します。
-
-**WordPress Hook:** `set_user_role`
+## 例
 
 ```php
 use Psr\Log\LoggerInterface;
 use WPPack\Component\Hook\Attribute\Role\Action\SetUserRoleAction;
+use WPPack\Component\Hook\Attribute\Role\Filter\MapMetaCapFilter;
+use WPPack\Component\Hook\Attribute\Role\Filter\UserHasCapFilter;
 
-class RoleChangeHandler
+final class CapabilitySubscriber
 {
     public function __construct(
         private readonly LoggerInterface $logger,
     ) {}
 
-    #[SetUserRoleAction(priority: 10)]
-    public function handleRoleChange(int $userId, string $role, array $oldRoles): void
+    #[UserHasCapFilter]
+    public function grantByDepartment(array $allCaps, array $caps, array $args, \WP_User $user): array
+    {
+        if (get_user_meta($user->ID, 'department', true) === 'editorial') {
+            $allCaps['publish_posts'] = true;
+        }
+
+        return $allCaps;
+    }
+
+    #[MapMetaCapFilter]
+    public function mapEditProduct(array $caps, string $cap, int $userId, array $args): array
+    {
+        if ($cap !== 'edit_product') {
+            return $caps;
+        }
+
+        $post = get_post($args[0] ?? 0);
+
+        return match (true) {
+            $post === null => ['do_not_allow'],
+            (int) $post->post_author === $userId => ['edit_products'],
+            default => ['edit_others_products'],
+        };
+    }
+
+    #[SetUserRoleAction]
+    public function logRoleChange(int $userId, string $role, array $oldRoles): void
     {
         $this->logger->info('User role changed', [
             'user_id' => $userId,
@@ -107,24 +68,6 @@ class RoleChangeHandler
             'old_roles' => $oldRoles,
             'changed_by' => get_current_user_id(),
         ]);
-
-        update_user_meta($userId, '_role_changed_at', current_time('mysql'));
-        update_user_meta($userId, '_previous_roles', $oldRoles);
     }
 }
-```
-
-## Hook Attribute 一覧
-
-```php
-// 権限フィルタリング
-#[UserHasCapFilter(priority: 10)]           // ユーザー権限のフィルタ
-#[MapMetaCapFilter(priority: 10)]           // メタ権限のマッピング
-
-// ロール割り当て
-#[SetUserRoleAction(priority: 10)]          // ロール変更時
-
-// マルチサイト
-#[GrantSuperAdminAction(priority: 10)]      // Super Admin 付与時
-#[RevokeSuperAdminAction(priority: 10)]     // Super Admin 取り消し時
 ```

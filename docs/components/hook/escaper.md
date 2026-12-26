@@ -2,92 +2,43 @@
 
 English | [日本語](../../ja/components/hook/escaper.md)
 
-## Named hook attributes
+Attributes for the hooks that change the output of the escaping functions. The namespace is `WPPack\Component\Hook\Attribute\Escaper\Filter`. For usage, see [Hook](README.md).
 
-> Recommended location for subscribers that use named hooks: `src/Escaper/Subscriber/`
+## Filters
 
-Each attribute registers the filter that changes the output of the following function. The filter names of `esc_attr()`, `esc_url()`, and `esc_js()` differ from the function names.
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[EscHtmlFilter]` | `esc_html` | Change the output of `esc_html()` |
+| `#[EscAttrFilter]` | `attribute_escape` | Change the output of `esc_attr()` |
+| `#[EscUrlFilter]` | `clean_url` | Change the output of `esc_url()` |
+| `#[EscJsFilter]` | `js_escape` | Change the output of `esc_js()` |
 
-| Function | Filter fired by WordPress core | Attribute to use |
-|------|---------------|------|
-| `esc_html()` | `esc_html` | `#[EscHtmlFilter]` |
-| `esc_attr()` | `attribute_escape` | `#[EscAttrFilter]` |
-| `esc_url()` | `clean_url` | `#[EscUrlFilter]` |
-| `esc_js()` | `js_escape` | `#[EscJsFilter]` |
+## Notes
 
-### `#[EscHtmlFilter]`
+The filter names of `esc_attr()`, `esc_url()` and `esc_js()` differ from the function names.
 
-**WordPress Hook:** `esc_html`
-
-```php
-use WPPack\Component\Hook\Attribute\Escaper\Filter\EscHtmlFilter;
-
-final class HtmlEscaper
-{
-    #[EscHtmlFilter(priority: 10)]
-    public function escapeHtml(string $safeText, string $text): string
-    {
-        return $safeText;
-    }
-}
-```
-
-### `#[EscAttrFilter]`
-
-**WordPress Hook:** `attribute_escape`
+## Example
 
 ```php
 use WPPack\Component\Hook\Attribute\Escaper\Filter\EscAttrFilter;
+use WPPack\Component\Hook\Attribute\Escaper\Filter\EscHtmlFilter;
+use WPPack\Component\Hook\Attribute\Escaper\Filter\EscJsFilter;
+use WPPack\Component\Hook\Attribute\Escaper\Filter\EscUrlFilter;
 
-final class AttrEscaper
+final class EscaperSubscriber
 {
-    #[EscAttrFilter(priority: 10)]
-    public function escapeAttr(string $safeText, string $text): string
+    #[EscHtmlFilter]
+    #[EscAttrFilter]
+    #[EscJsFilter]
+    public function filterText(string $safeText, string $text): string
     {
         return $safeText;
     }
-}
-```
 
-### `#[EscUrlFilter]`
-
-**WordPress Hook:** `clean_url`
-
-```php
-use WPPack\Component\Hook\Attribute\Escaper\Filter\EscUrlFilter;
-
-final class UrlEscaper
-{
-    #[EscUrlFilter(priority: 10)]
-    public function escapeUrl(string $url, string $originalUrl, string $context): string
+    #[EscUrlFilter]
+    public function filterUrl(string $url, string $originalUrl, string $context): string
     {
         return $url;
     }
 }
 ```
-
-### `#[EscJsFilter]`
-
-**WordPress Hook:** `js_escape`
-
-```php
-use WPPack\Component\Hook\Attribute\Escaper\Filter\EscJsFilter;
-
-final class JsEscaper
-{
-    #[EscJsFilter(priority: 10)]
-    public function escapeJs(string $safeText, string $text): string
-    {
-        return $safeText;
-    }
-}
-```
-
-## Quick reference
-
-| Attribute | WordPress Hook | Description |
-|-----------|---------------|------|
-| `#[EscHtmlFilter(priority: 10)]` | `esc_html` | Filter HTML escaping |
-| `#[EscAttrFilter(priority: 10)]` | `attribute_escape` | Filter attribute value escaping |
-| `#[EscUrlFilter(priority: 10)]` | `clean_url` | Filter URL escaping |
-| `#[EscJsFilter(priority: 10)]` | `js_escape` | Filter JS escaping |

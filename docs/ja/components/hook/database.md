@@ -2,81 +2,48 @@
 
 [English](../../../components/hook/database.md) | 日本語
 
-## Named Hook アトリビュート
+データベースのフック（クエリ、スキーマの更新）に対応するアトリビュートです。名前空間は `WPPack\Component\Hook\Attribute\Database\Action` と `WPPack\Component\Hook\Attribute\Database\Filter` です。使い方は [Hook](README.md) を参照してください。
 
-> Named Hook を使用するサブスクライバーの推奨配置先: `src/Database/Subscriber/`
+## アクション
 
-### クエリフック
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[WpUpgradeAction]` | `wp_upgrade` | WordPress のアップグレード時にデータベースのスキーマを更新する |
 
-#### `#[QueryFilter]`
+## フィルター
 
-**WordPress Hook:** `query`
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[QueryFilter]` | `query` | SQL クエリを実行前に変更する |
+| `#[DbDeltaQueriesFilter]` | `dbdelta_queries` | `dbDelta()` が処理するクエリを変更する |
+| `#[DbDeltaCreateQueriesFilter]` | `dbdelta_create_queries` | `dbDelta()` のテーブル作成のクエリを変更する |
+| `#[DbDeltaInsertQueriesFilter]` | `dbdelta_insert_queries` | `dbDelta()` の INSERT と UPDATE のクエリを変更する |
 
-SQL クエリの実行前にクエリを変更します。
-
-```php
-use WPPack\Component\Hook\Attribute\Database\Filter\QueryFilter;
-
-class DatabaseQueryManager
-{
-    #[QueryFilter(priority: 10)]
-    public function addQueryComment(string $query): string
-    {
-        if (stripos($query, 'SELECT') === 0) {
-            return "/* wppack */ " . $query;
-        }
-
-        return $query;
-    }
-}
-```
-
-### スキーマフック
-
-#### `#[WpUpgradeAction]`
-
-**WordPress Hook:** `wp_upgrade`
-
-WordPress アップグレード時にデータベーススキーマの更新を実行します。
+## 例
 
 ```php
 use WPPack\Component\Hook\Attribute\Database\Action\WpUpgradeAction;
-
-class DatabaseSchemaManager
-{
-    #[WpUpgradeAction(priority: 10)]
-    public function upgradeDatabaseSchema(int $wpDbVersion, int $wpCurrentDbVersion): void
-    {
-        $this->runDbDeltaUpdates();
-    }
-}
-```
-
-#### `#[DbDeltaQueriesFilter]`
-
-**WordPress Hook:** `dbdelta_queries`
-
-`dbDelta()` 実行前にクエリを変更します。
-
-```php
 use WPPack\Component\Hook\Attribute\Database\Filter\DbDeltaQueriesFilter;
+use WPPack\Component\Hook\Attribute\Database\Filter\QueryFilter;
 
-class DatabaseTableManager
+final class DatabaseSubscriber
 {
-    #[DbDeltaQueriesFilter(priority: 10)]
+    #[QueryFilter]
+    public function addQueryComment(string $query): string
+    {
+        return stripos($query, 'SELECT') === 0 ? '/* my-plugin */ ' . $query : $query;
+    }
+
+    #[WpUpgradeAction]
+    public function upgradeSchema(int $wpDbVersion, int $wpCurrentDbVersion): void
+    {
+        // dbDelta() で独自のテーブルを更新する
+    }
+
+    #[DbDeltaQueriesFilter]
     public function modifyDbDeltaQueries(array $queries): array
     {
         return $queries;
     }
 }
 ```
-
-## クイックリファレンス
-
-| Attribute | WordPress Hook | 説明 |
-|-----------|---------------|------|
-| `#[QueryFilter(priority: 10)]` | `query` | SQL クエリのフィルタリング |
-| `#[WpUpgradeAction(priority: 10)]` | `wp_upgrade` | データベースアップグレード |
-| `#[DbDeltaQueriesFilter(priority: 10)]` | `dbdelta_queries` | dbDelta クエリ |
-| `#[DbDeltaCreateQueriesFilter(priority: 10)]` | `dbdelta_create_queries` | テーブル作成クエリ |
-| `#[DbDeltaInsertQueriesFilter(priority: 10)]` | `dbdelta_insert_queries` | INSERT クエリ |

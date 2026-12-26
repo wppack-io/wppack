@@ -2,27 +2,27 @@
 
 [English](../../../components/hook/nonce.md) | 日本語
 
-> Named Hook を使用するサブスクライバーの推奨配置先: `src/Nonce/Subscriber/`
+nonce のフックに対応するアトリビュートです。名前空間は `WPPack\Component\Hook\Attribute\Nonce\Filter` です。使い方は [Hook](README.md) を参照してください。
 
-## Nonce 生成フック
+## フィルター
 
-```php
-#[NonceUserLoggedOutFilter(priority: 10)]     // ログアウトユーザーの nonce UID
-#[NonceLifeFilter(priority: 10)]             // nonce の有効期間（デフォルト: 1日）
-```
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[NonceUserLoggedOutFilter]` | `nonce_user_logged_out` | ログインしていないユーザーの nonce に使用する UID を変更する |
+| `#[NonceLifeFilter]` | `nonce_life` | nonce の有効期間を変更する（デフォルトは 1 日） |
 
-## 使用例：nonce の有効期間をカスタマイズ
+## 例
 
 ```php
 use WPPack\Component\Hook\Attribute\Nonce\Filter\NonceLifeFilter;
 
-class NonceLifetimeCustomizer
+final class NonceSubscriber
 {
-    #[NonceLifeFilter(priority: 10)]
-    public function customizeLifetime(int $seconds): int
+    // 有効期間を 4 時間に短縮する
+    #[NonceLifeFilter]
+    public function shortenLifetime(int $seconds): int
     {
-        // デフォルトの1日（86400秒）を4時間に短縮
-        return HOUR_IN_SECONDS * 4;
+        return 4 * HOUR_IN_SECONDS;
     }
 }
 ```

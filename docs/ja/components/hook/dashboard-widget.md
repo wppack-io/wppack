@@ -2,18 +2,18 @@
 
 [English](../../../components/hook/dashboard-widget.md) | 日本語
 
-## Named Hook アトリビュート
+ダッシュボードのフックに対応するアトリビュートです。名前空間は `WPPack\Component\Hook\Attribute\DashboardWidget\Action` と `WPPack\Component\Hook\Attribute\DashboardWidget\Filter` です。使い方は [Hook](README.md) を参照してください。
 
-> Named Hook を使用するサブスクライバーの推奨配置先: `src/DashboardWidget/Subscriber/`
+## アクション
 
-```php
-// ダッシュボードセットアップ
-#[WpDashboardSetupAction(priority?: int = 10)]           // wp_dashboard_setup — ウィジェット登録
-#[WpNetworkDashboardSetupAction(priority?: int = 10)]    // wp_network_dashboard_setup — ネットワークダッシュボード
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[WpDashboardSetupAction]` | `wp_dashboard_setup` | ダッシュボードのウィジェットを登録する |
+| `#[WpNetworkDashboardSetupAction]` | `wp_network_dashboard_setup` | ネットワーク管理画面のダッシュボードのウィジェットを登録する |
+| `#[ActivityBoxEndAction]` | `activity_box_end` | 「概要」ウィジェットの末尾に出力する |
 
-// ダッシュボードウィジェット
-#[DashboardGlanceItemsFilter(priority?: int = 10)]       // dashboard_glance_items — 概要アイテム
-#[ActivityBoxEndAction(priority?: int = 10)]              // activity_box_end — アクティビティボックス末尾
-```
+## フィルター
 
-アクションは `WPPack\Component\Hook\Attribute\DashboardWidget\Action`、フィルターは `WPPack\Component\Hook\Attribute\DashboardWidget\Filter` 名前空間にあります。
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[DashboardGlanceItemsFilter]` | `dashboard_glance_items` | 「概要」ウィジェットの項目を追加する |

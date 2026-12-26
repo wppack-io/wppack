@@ -2,243 +2,117 @@
 
 [English](../../../components/hook/option.md) | 日本語
 
-> Named Hook を使用するサブスクライバーの推奨配置先: `src/Option/Subscriber/`
+オプションのフック（読み取り、保存、サイトオプション）に対応するアトリビュートです。名前空間は `WPPack\Component\Hook\Attribute\Option\Action` と `WPPack\Component\Hook\Attribute\Option\Filter` です。使い方は [Hook](README.md) を参照してください。
 
-Hook コンポーネントは WordPress のオプションフックに対応する Named Hook Attributes を提供します。
+## アクション
 
-## オプション読み取りフック
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[UpdateOptionAction(string $name)]` | `update_option_{name}` | オプションの更新後に処理を実行する |
+| `#[AddOptionAction(string $name)]` | `add_option_{name}` | オプションが初めて作成された後に処理を実行する |
+| `#[DeleteOptionAction(string $name)]` | `delete_option_{name}` | オプションの削除後に処理を実行する |
+| `#[UpdateSiteOptionAction(string $name)]` | `update_site_option_{name}` | サイトオプションの更新後に処理を実行する |
 
-### #[PreOptionFilter]
+## フィルター
 
-データベースから読み取る前にオプション値をインターセプトします。
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[PreOptionFilter(string $name)]` | `pre_option_{name}` | データベースから読み取る前に値を返す |
+| `#[OptionFilter(string $name)]` | `option_{name}` | データベースから読み取った値を変更する |
+| `#[DefaultOptionFilter(string $name)]` | `default_option_{name}` | データベースに存在しないオプションのデフォルト値を返す |
+| `#[PreUpdateOptionFilter(string $name)]` | `pre_update_option_{name}` | 保存前に値を検証、変更する |
+| `#[PreSiteOptionFilter(string $name)]` | `pre_site_option_{name}` | サイトオプションの読み取り前に値を返す |
+| `#[SiteOptionFilter(string $name)]` | `site_option_{name}` | 読み取ったサイトオプションの値を変更する |
 
-**WordPress Hook:** `pre_option_{$option}`
+## 使用上の補足
 
-```php
-use WPPack\Component\Hook\Attribute\Option\Filter\PreOptionFilter;
+`name` にはオプション名を指定します。`#[PreOptionFilter]` と `#[PreSiteOptionFilter]` は、`false` を返すと通常どおりデータベースから読み取り、それ以外の値を返すとその値を使用します。
 
-class OptionInterceptor
-{
-    #[PreOptionFilter('blogname', priority: 10)]
-    public function filterSiteName(mixed $preValue): mixed
-    {
-        // 値を返すとデータベース検索をショートサーキットします
-        if (defined('SITE_NAME_OVERRIDE')) {
-            return SITE_NAME_OVERRIDE;
-        }
-
-        // false を返すと通常のデータベース検索を続行します
-        return false;
-    }
-}
-```
-
-### #[OptionFilter]
-
-データベースから読み取った後にオプション値をフィルタリングします。
-
-**WordPress Hook:** `option_{$option}`
+## 例
 
 ```php
-use WPPack\Component\Hook\Attribute\Option\Filter\OptionFilter;
-
-class OptionProcessor
-{
-    #[OptionFilter('blogdescription', priority: 10)]
-    public function filterDescription(mixed $value): mixed
-    {
-        if (empty($value)) {
-            return 'Default site description';
-        }
-
-        return $value;
-    }
-}
-```
-
-### #[DefaultOptionFilter]
-
-データベースに存在しないオプションのデフォルト値を提供します。
-
-**WordPress Hook:** `default_option_{$option}`
-
-```php
+use Psr\Log\LoggerInterface;
+use WPPack\Component\Hook\Attribute\Option\Action\AddOptionAction;
+use WPPack\Component\Hook\Attribute\Option\Action\DeleteOptionAction;
+use WPPack\Component\Hook\Attribute\Option\Action\UpdateOptionAction;
+use WPPack\Component\Hook\Attribute\Option\Action\UpdateSiteOptionAction;
 use WPPack\Component\Hook\Attribute\Option\Filter\DefaultOptionFilter;
+use WPPack\Component\Hook\Attribute\Option\Filter\OptionFilter;
+use WPPack\Component\Hook\Attribute\Option\Filter\PreOptionFilter;
+use WPPack\Component\Hook\Attribute\Option\Filter\PreSiteOptionFilter;
+use WPPack\Component\Hook\Attribute\Option\Filter\PreUpdateOptionFilter;
+use WPPack\Component\Hook\Attribute\Option\Filter\SiteOptionFilter;
 
-class OptionDefaults
+final class OptionSubscriber
 {
-    #[DefaultOptionFilter('my_plugin_settings', priority: 10)]
+    public function __construct(
+        private readonly LoggerInterface $logger,
+    ) {}
+
+    #[PreOptionFilter('blogname')]
+    public function overrideSiteName(mixed $preValue): mixed
+    {
+        return defined('SITE_NAME_OVERRIDE') ? SITE_NAME_OVERRIDE : $preValue;
+    }
+
+    #[OptionFilter('blogdescription')]
+    public function fillDescription(mixed $value): mixed
+    {
+        return $value ?: 'Default site description';
+    }
+
+    // $passedDefault は、get_option() にデフォルト値が渡された場合に true
+    #[DefaultOptionFilter('my_plugin_settings')]
     public function provideDefaults(mixed $default, string $option, bool $passedDefault): mixed
     {
-        if (!$passedDefault) {
-            return [
-                'version' => '1.0.0',
-                'enabled' => true,
-                'features' => ['basic'],
-            ];
-        }
-
-        return $default;
+        return $passedDefault ? $default : ['enabled' => true, 'max_retries' => 3];
     }
-}
-```
 
-## オプション書き込みフック
-
-### #[PreUpdateOptionFilter]
-
-保存前にオプション値を検証または変更します。
-
-**WordPress Hook:** `pre_update_option_{$option}`
-
-```php
-use WPPack\Component\Hook\Attribute\Option\Filter\PreUpdateOptionFilter;
-
-class OptionValidator
-{
-    #[PreUpdateOptionFilter('my_plugin_settings', priority: 10)]
-    public function validateBeforeSave(mixed $value, mixed $oldValue, string $option): mixed
+    #[PreUpdateOptionFilter('my_plugin_settings')]
+    public function sanitizeSettings(mixed $value, mixed $oldValue, string $option): mixed
     {
-        // 値をサニタイズ
         if (is_array($value)) {
-            $value['api_key'] = sanitize_text_field($value['api_key'] ?? '');
             $value['max_retries'] = max(1, min(10, (int) ($value['max_retries'] ?? 3)));
         }
 
         return $value;
     }
-}
-```
 
-### #[UpdateOptionAction]
-
-オプション更新後にアクションを実行します。
-
-**WordPress Hook:** `update_option_{$option}`
-
-```php
-use Psr\Log\LoggerInterface;
-use WPPack\Component\Hook\Attribute\Option\Action\UpdateOptionAction;
-
-class OptionChangeHandler
-{
-    public function __construct(
-        private readonly LoggerInterface $logger,
-    ) {}
-
-    #[UpdateOptionAction('my_plugin_settings', priority: 10)]
-    public function onSettingsUpdated(mixed $oldValue, mixed $newValue, string $option): void
+    #[UpdateOptionAction('my_plugin_settings')]
+    public function onUpdated(mixed $oldValue, mixed $newValue, string $option): void
     {
-        // キャッシュをクリア
         wp_cache_flush_group('my_plugin');
-
-        // 変更をログに記録
-        $this->logger->info('Settings updated', [
-            'option' => $option,
-            'changed_by' => get_current_user_id(),
-        ]);
+        $this->logger->info('Settings updated', ['option' => $option, 'changed_by' => get_current_user_id()]);
     }
-}
-```
 
-### #[AddOptionAction]
-
-オプションが初めて作成されたときにアクションを実行します。
-
-**WordPress Hook:** `add_option_{$option}`
-
-```php
-use Psr\Log\LoggerInterface;
-use WPPack\Component\Hook\Attribute\Option\Action\AddOptionAction;
-
-class OptionCreationHandler
-{
-    public function __construct(
-        private readonly LoggerInterface $logger,
-    ) {}
-
-    #[AddOptionAction('my_plugin_settings', priority: 10)]
-    public function onSettingsCreated(string $option, mixed $value): void
+    #[AddOptionAction('my_plugin_settings')]
+    public function onAdded(string $option, mixed $value): void
     {
-        $this->logger->info('Plugin settings initialized', [
-            'option' => $option,
-        ]);
+        $this->logger->info('Settings initialized', ['option' => $option]);
     }
-}
-```
 
-### #[DeleteOptionAction]
-
-オプションが削除されたときにアクションを実行します。
-
-**WordPress Hook:** `delete_option_{$option}`
-
-```php
-use Psr\Log\LoggerInterface;
-use WPPack\Component\Hook\Attribute\Option\Action\DeleteOptionAction;
-
-class OptionDeletionHandler
-{
-    public function __construct(
-        private readonly LoggerInterface $logger,
-    ) {}
-
-    #[DeleteOptionAction('my_plugin_settings', priority: 10)]
-    public function onSettingsDeleted(string $option): void
+    #[DeleteOptionAction('my_plugin_settings')]
+    public function onDeleted(string $option): void
     {
-        // 関連データをクリーンアップ
         delete_transient('my_plugin_cache');
-        $this->logger->info('Plugin settings deleted');
     }
-}
-```
 
-## サイトオプションフック（マルチサイト）
-
-```php
-use WPPack\Component\Hook\Attribute\Option\Filter\PreSiteOptionFilter;
-use WPPack\Component\Hook\Attribute\Option\Filter\SiteOptionFilter;
-use WPPack\Component\Hook\Attribute\Option\Action\UpdateSiteOptionAction;
-
-class NetworkOptionHandler
-{
-    #[PreSiteOptionFilter('network_settings', priority: 10)]
-    public function filterNetworkOption(mixed $preValue): mixed
+    #[PreSiteOptionFilter('network_settings')]
+    public function overrideNetworkSettings(mixed $preValue): mixed
     {
-        // ネットワークオプション検索をショートサーキット
-        return false;
+        return $preValue;
     }
 
-    #[SiteOptionFilter('network_settings', priority: 10)]
-    public function processNetworkOption(mixed $value): mixed
+    #[SiteOptionFilter('network_settings')]
+    public function filterNetworkSettings(mixed $value): mixed
     {
         return $value;
     }
 
-    #[UpdateSiteOptionAction('network_settings', priority: 10)]
+    #[UpdateSiteOptionAction('network_settings')]
     public function onNetworkSettingsUpdated(string $option, mixed $newValue, mixed $oldValue, int $networkId): void
     {
-        // ネットワーク内の全サイトに反映
+        $this->logger->info('Network settings updated', ['network_id' => $networkId]);
     }
 }
-```
-
-## クイックリファレンス
-
-```php
-// オプション読み取り
-#[PreOptionFilter('option_name', priority: 10)]      // データベース読み取り前
-#[OptionFilter('option_name', priority: 10)]         // データベース読み取り後
-#[DefaultOptionFilter('option_name', priority: 10)]  // デフォルト値プロバイダー
-
-// オプション書き込み
-#[PreUpdateOptionFilter('option_name', priority: 10)]  // 保存前（バリデーション）
-#[UpdateOptionAction('option_name', priority: 10)]     // 更新後
-#[AddOptionAction('option_name', priority: 10)]        // 初回作成後
-#[DeleteOptionAction('option_name', priority: 10)]     // 削除後
-
-// マルチサイト（サイトオプション）
-#[PreSiteOptionFilter('option_name', priority: 10)]    // サイトオプション読み取り前
-#[SiteOptionFilter('option_name', priority: 10)]       // サイトオプション読み取り後
-#[UpdateSiteOptionAction('option_name', priority: 10)] // サイトオプション更新後
 ```

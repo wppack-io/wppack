@@ -2,47 +2,48 @@
 
 [English](../../../components/hook/shortcode.md) | 日本語
 
-> Named Hook を使用するサブスクライバーの推奨配置先: `src/Shortcode/Subscriber/`
-
-ショートコード関連の WordPress フックに対応する Named Hook Attributes を提供します。
+ショートコードのフックに対応するアトリビュートです。名前空間は `WPPack\Component\Hook\Attribute\Shortcode\Filter` です。使い方は [Hook](README.md) を参照してください。
 
 ## フィルター
 
-| Attribute | 追加パラメータ | WordPress フック |
-|-----------|--------------|-----------------|
-| `#[ShortcodeAttsFilter]` | `shortcode: string` | `shortcode_atts_{shortcode}` |
-| `#[DoShortcodeTagFilter]` | - | `do_shortcode_tag` |
-| `#[PreDoShortcodeTagFilter]` | - | `pre_do_shortcode_tag` |
-| `#[NoTexturizeShortcodesFilter]` | - | `no_texturize_shortcodes` |
-| `#[StripShortcodesTagNamesFilter]` | - | `strip_shortcodes_tagnames` |
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[ShortcodeAttsFilter(string $shortcode)]` | `shortcode_atts_{shortcode}` | ショートコードの属性を変更する |
+| `#[DoShortcodeTagFilter]` | `do_shortcode_tag` | ショートコードの出力を変更する |
+| `#[PreDoShortcodeTagFilter]` | `pre_do_shortcode_tag` | ショートコードを実行せずに出力を返す |
+| `#[NoTexturizeShortcodesFilter]` | `no_texturize_shortcodes` | `wptexturize()` の対象から除外するショートコードを変更する |
+| `#[StripShortcodesTagNamesFilter]` | `strip_shortcodes_tagnames` | `strip_shortcodes()` が削除するショートコードを変更する |
 
-## 使用例
+## 使用上の補足
+
+`shortcode` にはショートコード名を指定します。
+
+## 例
 
 ```php
-use WPPack\Component\Hook\Attribute\Shortcode\Filter\ShortcodeAttsFilter;
 use WPPack\Component\Hook\Attribute\Shortcode\Filter\DoShortcodeTagFilter;
 use WPPack\Component\Hook\Attribute\Shortcode\Filter\NoTexturizeShortcodesFilter;
+use WPPack\Component\Hook\Attribute\Shortcode\Filter\ShortcodeAttsFilter;
 
-final class ShortcodeHooks
+final class ShortcodeSubscriber
 {
-    #[ShortcodeAttsFilter(shortcode: 'gallery')]
+    #[ShortcodeAttsFilter('gallery')]
     public function filterGalleryAtts(array $out, array $pairs, array $atts): array
     {
-        // gallery ショートコードの属性をフィルタリング
         return $out;
     }
 
     #[DoShortcodeTagFilter(priority: 5)]
-    public function filterShortcodeOutput(string $output, string $tag, array $attr): string
+    public function filterOutput(string $output, string $tag, array $attr): string
     {
-        // ショートコード出力をフィルタリング
         return $output;
     }
 
     #[NoTexturizeShortcodesFilter]
-    public function addNoTexturizeShortcodes(array $shortcodes): array
+    public function excludeCode(array $shortcodes): array
     {
         $shortcodes[] = 'code';
+
         return $shortcodes;
     }
 }

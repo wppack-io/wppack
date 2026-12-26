@@ -2,81 +2,48 @@
 
 English | [日本語](../../ja/components/hook/database.md)
 
-## Named hook attributes
+Attributes for the hooks of the database (queries and schema updates). The namespaces are `WPPack\Component\Hook\Attribute\Database\Action` and `WPPack\Component\Hook\Attribute\Database\Filter`. For usage, see [Hook](README.md).
 
-> Recommended location for subscribers that use named hooks: `src/Database/Subscriber/`
+## Actions
 
-### Query hooks
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[WpUpgradeAction]` | `wp_upgrade` | Update the database schema when WordPress is upgraded |
 
-#### `#[QueryFilter]`
+## Filters
 
-**WordPress Hook:** `query`
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[QueryFilter]` | `query` | Change an SQL query before it is executed |
+| `#[DbDeltaQueriesFilter]` | `dbdelta_queries` | Change the queries that `dbDelta()` processes |
+| `#[DbDeltaCreateQueriesFilter]` | `dbdelta_create_queries` | Change the table creation queries of `dbDelta()` |
+| `#[DbDeltaInsertQueriesFilter]` | `dbdelta_insert_queries` | Change the INSERT and UPDATE queries of `dbDelta()` |
 
-Changes an SQL query before it is executed.
-
-```php
-use WPPack\Component\Hook\Attribute\Database\Filter\QueryFilter;
-
-class DatabaseQueryManager
-{
-    #[QueryFilter(priority: 10)]
-    public function addQueryComment(string $query): string
-    {
-        if (stripos($query, 'SELECT') === 0) {
-            return "/* wppack */ " . $query;
-        }
-
-        return $query;
-    }
-}
-```
-
-### Schema hooks
-
-#### `#[WpUpgradeAction]`
-
-**WordPress Hook:** `wp_upgrade`
-
-Updates the database schema when WordPress is upgraded.
+## Example
 
 ```php
 use WPPack\Component\Hook\Attribute\Database\Action\WpUpgradeAction;
-
-class DatabaseSchemaManager
-{
-    #[WpUpgradeAction(priority: 10)]
-    public function upgradeDatabaseSchema(int $wpDbVersion, int $wpCurrentDbVersion): void
-    {
-        $this->runDbDeltaUpdates();
-    }
-}
-```
-
-#### `#[DbDeltaQueriesFilter]`
-
-**WordPress Hook:** `dbdelta_queries`
-
-Changes the queries before `dbDelta()` runs.
-
-```php
 use WPPack\Component\Hook\Attribute\Database\Filter\DbDeltaQueriesFilter;
+use WPPack\Component\Hook\Attribute\Database\Filter\QueryFilter;
 
-class DatabaseTableManager
+final class DatabaseSubscriber
 {
-    #[DbDeltaQueriesFilter(priority: 10)]
+    #[QueryFilter]
+    public function addQueryComment(string $query): string
+    {
+        return stripos($query, 'SELECT') === 0 ? '/* my-plugin */ ' . $query : $query;
+    }
+
+    #[WpUpgradeAction]
+    public function upgradeSchema(int $wpDbVersion, int $wpCurrentDbVersion): void
+    {
+        // Update your own tables with dbDelta()
+    }
+
+    #[DbDeltaQueriesFilter]
     public function modifyDbDeltaQueries(array $queries): array
     {
         return $queries;
     }
 }
 ```
-
-## Quick reference
-
-| Attribute | WordPress Hook | Description |
-|-----------|---------------|------|
-| `#[QueryFilter(priority: 10)]` | `query` | Filter SQL queries |
-| `#[WpUpgradeAction(priority: 10)]` | `wp_upgrade` | Database upgrade |
-| `#[DbDeltaQueriesFilter(priority: 10)]` | `dbdelta_queries` | dbDelta queries |
-| `#[DbDeltaCreateQueriesFilter(priority: 10)]` | `dbdelta_create_queries` | CREATE TABLE queries |
-| `#[DbDeltaInsertQueriesFilter(priority: 10)]` | `dbdelta_insert_queries` | INSERT queries |

@@ -2,80 +2,69 @@
 
 [English](../../../components/hook/security.md) | 日本語
 
-> Named Hook を使用するサブスクライバーの推奨配置先: `src/Security/Subscriber/`
+認証、パスワード、権限のフックに対応するアトリビュートです。名前空間は `WPPack\Component\Hook\Attribute\Security\Action` と `WPPack\Component\Hook\Attribute\Security\Filter` です。使い方は [Hook](README.md) を参照してください。
 
-## 認証フック
+## アクション
 
-```php
-#[WpLoginAction(priority: 10)]              // ログイン成功後
-#[WpLoginFailedAction(priority: 10)]        // ログイン失敗後
-#[AuthenticateFilter(priority: 10)]         // 認証プロセスの変更
-#[WpLogoutAction(priority: 10)]             // ログアウト後
-#[DetermineCurrentUserFilter(priority: 10)] // 現在のユーザーをフィルタ
-```
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[WpLoginAction]` | `wp_login` | ログインの成功後に処理を実行する |
+| `#[WpLoginFailedAction]` | `wp_login_failed` | ログインの失敗後に処理を実行する |
+| `#[WpLogoutAction]` | `wp_logout` | ログアウト後に処理を実行する |
+| `#[PasswordResetAction]` | `password_reset` | パスワードのリセット前に処理を実行する |
+| `#[RetrievePasswordAction]` | `retrieve_password` | パスワードのリセットが要求された時に処理を実行する |
 
-## パスワードフック
+## フィルター
 
-```php
-#[PasswordResetAction(priority: 10)]        // パスワードリセット前
-#[RetrievePasswordAction(priority: 10)]     // パスワードリセット要求時
-#[CheckPasswordFilter(priority: 10)]        // パスワード照合結果のフィルタ
-```
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[AuthenticateFilter]` | `authenticate` | 認証の結果を変更する |
+| `#[DetermineCurrentUserFilter]` | `determine_current_user` | 現在のユーザーを変更する |
+| `#[CheckPasswordFilter]` | `check_password` | パスワードの照合結果を変更する |
+| `#[UserHasCapFilter]` | `user_has_cap` | ユーザーの権限を変更する |
+| `#[MapMetaCapFilter]` | `map_meta_cap` | メタ権限の対応付けを変更する |
 
-## 権限フック
+## 使用上の補足
 
-```php
-#[UserHasCapFilter(priority: 10)]           // ユーザー権限のフィルタ
-#[MapMetaCapFilter(priority: 10)]           // メタ権限のマッピング
-```
+`user_has_cap` と `map_meta_cap` の例は、[Role](role.md) を参照してください。
 
-## 使用例：認証セキュリティシステム
+## 例
 
 ```php
 use WPPack\Component\Hook\Attribute\Security\Action\WpLoginAction;
 use WPPack\Component\Hook\Attribute\Security\Action\WpLoginFailedAction;
 use WPPack\Component\Hook\Attribute\Security\Filter\AuthenticateFilter;
-use WPPack\Component\Hook\Attribute\Security\Filter\UserHasCapFilter;
 
-class SecuritySystem
+// ログインに 5 回失敗した IP アドレスを 15 分間拒否する
+final class LoginLimitSubscriber
 {
     // コアのパスワード認証（優先度 20）より後に実行し、結果を上書きする
     #[AuthenticateFilter(priority: 30)]
-    public function enforceRateLimiting($user, string $username, string $password)
-    {
-        $ip = $this->getClientIp();
-        if ($this->rateLimiter->isBlocked($ip)) {
-            return new \WP_Error('rate_limit', 'Too many login attempts.');
-        }
-        return $user;
+    public function rejectBlockedAddress(
+        null|\WP_User|\WP_Error $user,
+        string $username,
+        string $password,
+    ): null|\WP_User|\WP_Error {
+        return (int) get_transient($this->key()) >= 5
+            ? new \WP_Error('rate_limit', __('Too many login attempts.', 'my-plugin'))
+            : $user;
     }
 
-    #[WpLoginAction(priority: 10)]
-    public function onSuccessfulLogin(string $userLogin, \WP_User $user): void
+    #[WpLoginAction]
+    public function onLogin(string $userLogin, \WP_User $user): void
     {
-        $this->rateLimiter->clear($this->getClientIp());
+        delete_transient($this->key());
     }
 
-    #[WpLoginFailedAction(priority: 10)]
-    public function onFailedLogin(string $username, \WP_Error $error): void
+    #[WpLoginFailedAction]
+    public function onLoginFailed(string $username, \WP_Error $error): void
     {
-        $this->rateLimiter->recordFailure($this->getClientIp());
+        set_transient($this->key(), (int) get_transient($this->key()) + 1, 15 * MINUTE_IN_SECONDS);
     }
 
-    #[UserHasCapFilter(priority: 10)]
-    public function enforceCapabilitySecurity(
-        array $allcaps,
-        array $caps,
-        array $args,
-        \WP_User $user,
-    ): array {
-        $sensitiveCaps = ['delete_plugins', 'delete_themes', 'edit_users'];
-        if (array_intersect($caps, $sensitiveCaps)) {
-            if (!$this->hasRecentVerification($user->ID)) {
-                return [];
-            }
-        }
-        return $allcaps;
+    private function key(): string
+    {
+        return 'login_failures_' . md5($_SERVER['REMOTE_ADDR'] ?? '');
     }
 }
 ```

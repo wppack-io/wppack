@@ -2,148 +2,71 @@
 
 English | [日本語](../../ja/components/hook/oembed.md)
 
-> Recommended location for subscribers that use named hooks: `src/OEmbed/Subscriber/`
+Attributes for the hooks of oEmbed (providers, requests and embed HTML). The namespace is `WPPack\Component\Hook\Attribute\OEmbed\Filter`. For usage, see [Hook](README.md).
 
-## #[OembedProvidersFilter(priority?: int = 10)]
+## Filters
 
-**WordPress hook:** `oembed_providers`
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[OembedProvidersFilter]` | `oembed_providers` | Add or change oEmbed providers |
+| `#[OembedFetchUrlFilter]` | `oembed_fetch_url` | Change the oEmbed request URL |
+| `#[PreOembedResultFilter]` | `pre_oembed_result` | Return a result without sending the request |
+| `#[OembedTtlFilter]` | `oembed_ttl` | Change the lifetime of the oEmbed cache |
+| `#[OembedResultFilter]` | `oembed_result` | Change the HTML of the oEmbed response |
+| `#[EmbedOembedHtmlFilter]` | `embed_oembed_html` | Change the cached oEmbed HTML before output |
+| `#[OembedDataparseFilter]` | `oembed_dataparse` | Change the HTML built from the oEmbed response |
+| `#[OembedDiscoveryLinksFilter]` | `oembed_discovery_links` | Change the oEmbed discovery links in the `<head>` of the site |
+| `#[OembedResponseDataFilter]` | `oembed_response_data` | Change the data of the oEmbed response that the site returns |
+| `#[EmbedDefaultsFilter]` | `embed_defaults` | Change the default size of embeds |
 
-Adds or changes oEmbed providers.
+## Example
 
 ```php
+use WPPack\Component\Hook\Attribute\OEmbed\Filter\EmbedOembedHtmlFilter;
+use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedDiscoveryLinksFilter;
+use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedFetchUrlFilter;
 use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedProvidersFilter;
+use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedResultFilter;
 
-final class CustomProviderRegistrar
+final class EmbedSubscriber
 {
     #[OembedProvidersFilter]
-    public function registerProviders(array $providers): array
+    public function addProvider(array $providers): array
     {
-        // Add a custom video platform
+        // The value is [endpoint, whether the key is a regular expression]
         $providers['#https?://(?:www\.)?customvideo\.com/watch/([^/]+)#i'] = [
             'https://customvideo.com/oembed',
             true,
         ];
 
-        // Remove a provider that is not needed
-        unset($providers['https://www.example.com/*']);
-
         return $providers;
     }
-}
-```
 
-## #[OembedFetchUrlFilter(priority?: int = 10)]
-
-**WordPress hook:** `oembed_fetch_url`
-
-Changes the oEmbed request URL.
-
-```php
-use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedFetchUrlFilter;
-
-final class OEmbedRequestCustomizer
-{
     #[OembedFetchUrlFilter]
     public function addApiKey(string $provider, string $url, array $args): string
     {
-        if (str_contains($provider, 'customvideo.com')) {
-            $provider = add_query_arg('api_key', get_option('customvideo_api_key'), $provider);
-        }
-
-        return $provider;
+        return str_contains($provider, 'customvideo.com')
+            ? add_query_arg('api_key', get_option('customvideo_api_key'), $provider)
+            : $provider;
     }
-}
-```
 
-## #[OembedResultFilter(priority?: int = 10)]
-
-**WordPress hook:** `oembed_result`
-
-Processes the oEmbed response HTML.
-
-```php
-use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedResultFilter;
-
-final class OEmbedResponseProcessor
-{
     #[OembedResultFilter]
     public function addLazyLoading(string|false $html, string $url, array $args): string|false
     {
-        if (!$html) {
-            return $html;
-        }
-
-        // Add lazy loading to the iframe
-        return str_replace('<iframe', '<iframe loading="lazy"', $html);
+        return $html ? str_replace('<iframe', '<iframe loading="lazy"', $html) : $html;
     }
-}
-```
 
-## #[EmbedOembedHtmlFilter(priority?: int = 10)]
-
-**WordPress hook:** `embed_oembed_html`
-
-Filters the cached oEmbed HTML before output.
-
-```php
-use WPPack\Component\Hook\Attribute\OEmbed\Filter\EmbedOembedHtmlFilter;
-
-final class EmbedDisplayFilter
-{
     #[EmbedOembedHtmlFilter]
-    public function wrapWithContainer(string $html, string $url, array $attr, ?int $postId): string
+    public function wrap(string $html, string $url, array $attr, ?int $postId): string
     {
-        $provider = match (true) {
-            str_contains($url, 'youtube.com') => 'youtube',
-            str_contains($url, 'vimeo.com') => 'vimeo',
-            default => 'generic',
-        };
-
-        return sprintf('<div class="embed--%s">%s</div>', esc_attr($provider), $html);
+        return '<div class="embed">' . $html . '</div>';
     }
-}
-```
 
-## #[OembedDiscoveryLinksFilter(priority?: int = 10)]
-
-**WordPress hook:** `oembed_discovery_links`
-
-Customizes the oEmbed discovery links that are output in the site's `<head>`.
-
-```php
-use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedDiscoveryLinksFilter;
-
-final class DiscoveryLinksCustomizer
-{
+    // Disable discovery
     #[OembedDiscoveryLinksFilter]
     public function disableDiscovery(string $output): string
     {
-        // Disable oEmbed discovery
         return '';
     }
 }
-```
-
-## Quick reference
-
-```php
-// Provider management
-#[OembedProvidersFilter(priority?: int = 10)]
-
-// Request
-#[OembedFetchUrlFilter(priority?: int = 10)]
-#[PreOembedResultFilter(priority?: int = 10)]
-#[OembedTtlFilter(priority?: int = 10)]
-
-// Response processing
-#[OembedResultFilter(priority?: int = 10)]
-#[EmbedOembedHtmlFilter(priority?: int = 10)]
-#[OembedDataparseFilter(priority?: int = 10)]
-
-// Discovery
-#[OembedDiscoveryLinksFilter(priority?: int = 10)]
-#[OembedResponseDataFilter(priority?: int = 10)]
-
-// Display
-#[EmbedDefaultsFilter(priority?: int = 10)]
 ```

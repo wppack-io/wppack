@@ -2,235 +2,126 @@
 
 [English](../../../components/hook/taxonomy.md) | 日本語
 
-> Named Hook を使用するサブスクライバーの推奨配置先: `src/Taxonomy/Subscriber/`
+タクソノミーとタームのフックに対応するアトリビュートです。名前空間は `WPPack\Component\Hook\Attribute\Taxonomy\Action` と `WPPack\Component\Hook\Attribute\Taxonomy\Filter` です。使い方は [Hook](README.md) を参照してください。
 
-## タクソノミー登録フック
+## アクション
 
-タクソノミー登録には、Hook コンポーネントの `#[InitAction]` アトリビュートを使用します。
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[RegisteredTaxonomyAction]` | `registered_taxonomy` | タクソノミーの登録後に処理を実行する |
+| `#[CreateTermAction(string $taxonomy)]` | `create_{taxonomy}` | タームの作成後に処理を実行する |
+| `#[EditTermAction(string $taxonomy)]` | `edit_{taxonomy}` | タームの更新後に処理を実行する |
+| `#[DeleteTermAction(string $taxonomy)]` | `delete_{taxonomy}` | タームの削除後に処理を実行する |
+| `#[PreGetTermsAction]` | `pre_get_terms` | タームのクエリの実行前にパラメータを変更する |
 
-## #[RegisteredTaxonomyAction]
+## フィルター
 
-**WordPress フック:** `registered_taxonomy`
-**使用場面:** タクソノミーが登録された後にアクションを実行する場合。
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[TermsClausesFilter]` | `terms_clauses` | タームのクエリの SQL 句を変更する |
+| `#[TermLinkFilter]` | `term_link` | タームのパーマリンクを変更する |
+| `#[GetTermsFilter]` | `get_terms` | 取得したタームの一覧を変更する |
 
-```php
-use WPPack\Component\Hook\Attribute\Taxonomy\Action\RegisteredTaxonomyAction;
+## 使用上の補足
 
-class TaxonomySetup
-{
-    #[RegisteredTaxonomyAction]
-    public function onTaxonomyRegistered(string $taxonomy, array|string $object_type, array $args): void
-    {
-        if (!empty($args['show_in_rest'])) {
-            register_rest_field($taxonomy, 'featured_image', [
-                'get_callback' => [$this, 'getTermFeaturedImage'],
-                'schema' => [
-                    'type' => 'integer',
-                    'description' => __('Featured image ID', 'wppack'),
-                ],
-            ]);
-        }
-    }
-}
-```
+`taxonomy` にはタクソノミー名を指定します。
 
-## #[CreateTermAction]
+- タクソノミーを登録するには、[ライフサイクルのアトリビュート](README.md#ライフサイクル)の `#[InitAction]` を使用します。
+- `delete_{taxonomy}` の発火時点で、タームとタームメタは削除済みです。タームメタを参照する処理には、削除前に発火する `pre_delete_term` を `#[Action('pre_delete_term')]` で使用します。
 
-**WordPress フック:** `create_{$taxonomy}`
-**使用場面:** タームが作成されたときにアクションを実行する場合。
-
-```php
-use WPPack\Component\Hook\Attribute\Taxonomy\Action\CreateTermAction;
-
-class TermManager
-{
-    #[CreateTermAction(taxonomy: 'product_category')]
-    public function onCategoryCreated(int $term_id, int $tt_id): void
-    {
-        add_term_meta($term_id, 'display_type', 'default', true);
-        add_term_meta($term_id, 'thumbnail_id', 0, true);
-
-        wp_cache_delete('product_categories', 'wppack');
-    }
-
-    #[CreateTermAction(taxonomy: 'brand')]
-    public function onBrandCreated(int $term_id, int $tt_id): void
-    {
-        add_term_meta($term_id, 'brand_logo', '', true);
-    }
-}
-```
-
-## #[EditTermAction]
-
-**WordPress フック:** `edit_{$taxonomy}`
-**使用場面:** タームが更新されたときにアクションを実行する場合。
-
-```php
-use WPPack\Component\Hook\Attribute\Taxonomy\Action\EditTermAction;
-
-class TermUpdateHandler
-{
-    #[EditTermAction(taxonomy: 'product_category')]
-    public function onCategoryUpdated(int $term_id, int $tt_id): void
-    {
-        wp_cache_delete("category_{$term_id}", 'wppack');
-        wp_cache_delete('product_categories', 'wppack');
-    }
-
-    #[EditTermAction(taxonomy: 'product_tag')]
-    public function onTagUpdated(int $term_id): void
-    {
-        wp_cache_delete("tag_{$term_id}", 'wppack');
-    }
-}
-```
-
-## #[DeleteTermAction]
-
-**WordPress フック:** `delete_{$taxonomy}`
-**使用場面:** タームが削除されたときにクリーンアップを実行する場合。発火時点でタームとタームメタは削除済みです。タームメタを参照する処理には、削除前に発火する `pre_delete_term` を汎用の `#[Action('pre_delete_term')]` で使用します。
-
-```php
-use WPPack\Component\Hook\Attribute\Taxonomy\Action\DeleteTermAction;
-
-class TermDeletionHandler
-{
-    #[DeleteTermAction(taxonomy: 'product_category')]
-    public function onCategoryDeleted(int $term_id, int $tt_id, \WP_Term $deleted_term): void
-    {
-        wp_cache_delete("category_{$term_id}", 'wppack');
-        wp_cache_delete('product_categories', 'wppack');
-    }
-}
-```
-
-## #[PreGetTermsAction]
-
-**WordPress フック:** `pre_get_terms`
-**使用場面:** タームクエリが実行される前に変更する場合。
-
-```php
-use WPPack\Component\Hook\Attribute\Taxonomy\Action\PreGetTermsAction;
-
-class TermQueryModifier
-{
-    #[PreGetTermsAction]
-    public function modifyTermQueries(\WP_Term_Query $query): void
-    {
-        if (!is_admin() && in_array('product_category', (array) $query->query_vars['taxonomy'])) {
-            $query->query_vars['hide_empty'] = true;
-        }
-
-        if (in_array('brand', (array) $query->query_vars['taxonomy'])) {
-            $query->query_vars['orderby'] = 'name';
-            $query->query_vars['order'] = 'ASC';
-        }
-    }
-}
-```
-
-## #[TermsClausesFilter]
-
-**WordPress フック:** `terms_clauses`
-**使用場面:** タームクエリの SQL 句を変更する場合。
+## 例
 
 ```php
 use WPPack\Component\Database\DatabaseManager;
+use WPPack\Component\Hook\Attribute\Taxonomy\Action\CreateTermAction;
+use WPPack\Component\Hook\Attribute\Taxonomy\Action\DeleteTermAction;
+use WPPack\Component\Hook\Attribute\Taxonomy\Action\EditTermAction;
+use WPPack\Component\Hook\Attribute\Taxonomy\Action\PreGetTermsAction;
+use WPPack\Component\Hook\Attribute\Taxonomy\Action\RegisteredTaxonomyAction;
+use WPPack\Component\Hook\Attribute\Taxonomy\Filter\GetTermsFilter;
+use WPPack\Component\Hook\Attribute\Taxonomy\Filter\TermLinkFilter;
 use WPPack\Component\Hook\Attribute\Taxonomy\Filter\TermsClausesFilter;
 
-class TermQueryOptimizer
+final class TermSubscriber
 {
     public function __construct(
         private readonly DatabaseManager $db,
     ) {}
 
+    #[RegisteredTaxonomyAction]
+    public function onRegistered(string $taxonomy, array|string $objectType, array $args): void
+    {
+        if (!empty($args['show_in_rest'])) {
+            register_rest_field($taxonomy, 'featured_image', [
+                'get_callback' => static fn(array $term): int
+                    => (int) get_term_meta($term['id'], 'featured_image', true),
+                'schema' => ['type' => 'integer', 'description' => __('Featured image ID', 'my-plugin')],
+            ]);
+        }
+    }
+
+    #[CreateTermAction('product_category')]
+    public function onCreated(int $termId, int $ttId): void
+    {
+        add_term_meta($termId, 'display_type', 'default', true);
+    }
+
+    #[EditTermAction('product_category')]
+    public function onEdited(int $termId, int $ttId): void
+    {
+        wp_cache_delete("category_{$termId}", 'my-plugin');
+    }
+
+    #[DeleteTermAction('product_category')]
+    public function onDeleted(int $termId, int $ttId, \WP_Term $deletedTerm): void
+    {
+        wp_cache_delete("category_{$termId}", 'my-plugin');
+    }
+
+    #[PreGetTermsAction]
+    public function sortBrands(\WP_Term_Query $query): void
+    {
+        if (in_array('brand', (array) $query->query_vars['taxonomy'], true)) {
+            $query->query_vars['orderby'] = 'name';
+            $query->query_vars['order'] = 'ASC';
+        }
+    }
+
+    // タームメタ menu_order の順に並べる
     #[TermsClausesFilter]
-    public function optimizeTermQueries(array $clauses, array $taxonomies, array $args): array
+    public function orderByMenuOrder(array $clauses, array $taxonomies, array $args): array
     {
         if (!empty($args['orderby_menu_order'])) {
             $clauses['join'] .= " LEFT JOIN {$this->db->termmeta} AS tm_order
-                                  ON (t.term_id = tm_order.term_id
-                                  AND tm_order.meta_key = 'menu_order')";
+                ON (t.term_id = tm_order.term_id AND tm_order.meta_key = 'menu_order')";
             $clauses['orderby'] = str_replace(
                 'ORDER BY ',
                 'ORDER BY CAST(tm_order.meta_value AS SIGNED) ASC, ',
-                $clauses['orderby']
+                $clauses['orderby'],
             );
         }
 
         return $clauses;
     }
-}
-```
 
-## #[TermLinkFilter]
-
-**WordPress フック:** `term_link`
-**使用場面:** タームのパーマリンクを変更する場合。
-
-```php
-use WPPack\Component\Hook\Attribute\Taxonomy\Filter\TermLinkFilter;
-
-class TermLinkCustomizer
-{
     #[TermLinkFilter]
-    public function customizeTermLinks(string $termlink, \WP_Term $term, string $taxonomy): string
+    public function customizeLink(string $termlink, \WP_Term $term, string $taxonomy): string
     {
-        if ($taxonomy === 'product_category' && $term->parent) {
-            $ancestors = array_reverse(get_ancestors($term->term_id, $taxonomy, 'taxonomy'));
-            $slugs = array_map(fn($id) => get_term($id, $taxonomy)->slug, $ancestors);
-            $slugs[] = $term->slug;
-            $termlink = home_url('/products/category/' . implode('/', $slugs) . '/');
-        }
-
-        return $termlink;
+        return $taxonomy === 'product_category'
+            ? home_url("/products/category/{$term->slug}/")
+            : $termlink;
     }
-}
-```
 
-## #[GetTermsFilter]
-
-**WordPress フック:** `get_terms`
-**使用場面:** 取得されたターム一覧をフィルタリングする場合。
-
-```php
-use WPPack\Component\Hook\Attribute\Taxonomy\Filter\GetTermsFilter;
-
-class TermFilterHandler
-{
     #[GetTermsFilter]
-    public function filterTermResults(array $terms, ?array $taxonomies, array $args, \WP_Term_Query $term_query): array
+    public function addThumbnailUrl(array $terms, ?array $taxonomies, array $args, \WP_Term_Query $query): array
     {
         foreach ($terms as $term) {
             if ($term instanceof \WP_Term) {
-                $term->thumbnail_url = wp_get_attachment_url(
-                    get_term_meta($term->term_id, 'thumbnail_id', true)
-                ) ?: '';
+                $term->thumbnail_url = wp_get_attachment_url(get_term_meta($term->term_id, 'thumbnail_id', true)) ?: '';
             }
         }
 
         return $terms;
     }
 }
-```
-
-## クイックリファレンス
-
-```php
-// 登録
-#[RegisteredTaxonomyAction(priority?: int = 10)]      // タクソノミー登録後
-
-// ターム管理
-#[CreateTermAction(taxonomy: string, priority?: int = 10)]   // ターム作成時
-#[EditTermAction(taxonomy: string, priority?: int = 10)]     // ターム編集時
-#[DeleteTermAction(taxonomy: string, priority?: int = 10)]   // ターム削除時
-
-// タームクエリ
-#[PreGetTermsAction(priority?: int = 10)]             // タームクエリ実行前
-#[TermsClausesFilter(priority?: int = 10)]            // タームクエリ SQL の変更
-#[GetTermsFilter(priority?: int = 10)]                // 取得されたタームのフィルタリング
-
-// ターム表示
-#[TermLinkFilter(priority?: int = 10)]                // タームパーマリンクの変更
 ```

@@ -2,85 +2,68 @@
 
 [English](../../../components/hook/query.md) | 日本語
 
-> Named Hook を使用するサブスクライバーの推奨配置先: `src/Query/Subscriber/`
+投稿のクエリ（`WP_Query`）のフックに対応するアトリビュートです。名前空間は `WPPack\Component\Hook\Attribute\Query\Action` と `WPPack\Component\Hook\Attribute\Query\Filter` です。使い方は [Hook](README.md) を参照してください。
 
-Hook コンポーネントは、WordPress のクエリ機能に対する Named Hook アトリビュートを提供します。すべての Named Hook アトリビュートはオプションの `priority` パラメータ（デフォルト: `10`）を受け取ります。
+## アクション
 
-## クエリ変更フック
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[ParseQueryAction]` | `parse_query` | クエリ変数の解析後に処理を実行する |
+| `#[PreGetPostsAction]` | `pre_get_posts` | クエリの実行前にパラメータを変更する |
 
-### #[PreGetPostsAction(priority?: int = 10)]
+## フィルター
 
-**WordPress フック:** `pre_get_posts`
-クエリ実行前にクエリパラメータを変更します。
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[PostsWhereFilter]` | `posts_where` | WHERE 句を変更する |
+| `#[PostsJoinFilter]` | `posts_join` | JOIN 句を変更する |
+| `#[PostsOrderbyFilter]` | `posts_orderby` | ORDER BY 句を変更する |
+| `#[PostsFieldsFilter]` | `posts_fields` | SELECT するフィールドを変更する |
+| `#[PostsGroupbyFilter]` | `posts_groupby` | GROUP BY 句を変更する |
+| `#[PostsDistinctFilter]` | `posts_distinct` | DISTINCT 句を変更する |
+| `#[PostsWherePagedFilter]` | `posts_where_paged` | ページングを処理した後の WHERE 句を変更する |
+| `#[PostsClausesFilter]` | `posts_clauses` | すべての SQL 句をまとめて変更する |
+| `#[PostsRequestFilter]` | `posts_request` | 完成した SQL クエリを変更する |
+| `#[PostsResultsFilter]` | `posts_results` | データベースから取得した結果を変更する |
+| `#[ThePostsFilter]` | `the_posts` | 取得した投稿の配列を変更する |
+| `#[FoundPostsFilter]` | `found_posts` | 見つかった投稿の総数を変更する |
+| `#[FoundPostsQueryFilter]` | `found_posts_query` | 総数を取得する SQL クエリを変更する |
+| `#[PostsSearchFilter]` | `posts_search` | 検索の SQL を変更する |
+| `#[PostsSearchOrderbyFilter]` | `posts_search_orderby` | 検索結果の並び順を変更する |
+| `#[PostsSearchColumnsFilter]` | `post_search_columns` | 検索対象のカラムを変更する |
+
+## 例
 
 ```php
 use WPPack\Component\Hook\Attribute\Query\Action\PreGetPostsAction;
+use WPPack\Component\Hook\Attribute\Query\Filter\PostsWhereFilter;
 
-class QueryManager
+final class QuerySubscriber
 {
-    #[PreGetPostsAction(priority: 10)]
-    public function modifyMainQuery(\WP_Query $query): void
+    #[PreGetPostsAction]
+    public function addPostTypesToHome(\WP_Query $query): void
     {
-        if (!$query->is_main_query()) {
-            return;
-        }
-
-        if ($query->is_home()) {
+        if ($query->is_main_query() && $query->is_home()) {
             $query->set('post_type', ['post', 'product', 'event']);
         }
     }
-}
-```
 
-### #[PostsWhereFilter(priority?: int = 10)]
-
-**WordPress フック:** `posts_where`
-クエリの WHERE 句を変更します。
-
-```php
-use WPPack\Component\Hook\Attribute\Query\Filter\PostsWhereFilter;
-
-class QueryWhereModifier
-{
-    #[PostsWhereFilter(priority: 10)]
-    public function customizeWhereClause(string $where, \WP_Query $query): string
+    #[PostsWhereFilter]
+    public function limitToFeatured(string $where, \WP_Query $query): string
     {
-        // カスタム WHERE 句の追加
+        global $wpdb;
+
+        if ($query->get('featured_only')) {
+            $where .= $wpdb->prepare(
+                " AND {$wpdb->posts}.ID IN (
+                    SELECT post_id FROM {$wpdb->postmeta}
+                    WHERE meta_key = 'featured' AND meta_value = %s
+                )",
+                '1',
+            );
+        }
+
         return $where;
     }
 }
-```
-
-## クイックリファレンス
-
-すべてのアトリビュートは `priority?: int = 10` パラメータを受け取ります。
-
-```php
-// クエリ設定
-#[ParseQueryAction(priority?: int = 10)]              // クエリ解析後
-#[PreGetPostsAction(priority?: int = 10)]             // クエリ実行前
-
-// クエリ変更
-#[PostsWhereFilter(priority?: int = 10)]              // WHERE 句
-#[PostsJoinFilter(priority?: int = 10)]               // JOIN 句
-#[PostsOrderbyFilter(priority?: int = 10)]            // ORDER BY 句
-#[PostsFieldsFilter(priority?: int = 10)]             // SELECT フィールド
-#[PostsGroupbyFilter(priority?: int = 10)]            // GROUP BY 句
-#[PostsDistinctFilter(priority?: int = 10)]           // DISTINCT 句
-
-// クエリ結果
-#[ThePostsFilter(priority?: int = 10)]                // 投稿オブジェクトの変更
-#[PostsResultsFilter(priority?: int = 10)]            // 生のデータベース結果
-#[FoundPostsFilter(priority?: int = 10)]              // 検出された投稿の総数
-#[FoundPostsQueryFilter(priority?: int = 10)]         // カウント SQL クエリ
-
-// クエリ SQL
-#[PostsRequestFilter(priority?: int = 10)]            // 最終 SQL クエリ
-#[PostsClausesFilter(priority?: int = 10)]            // すべての SQL 句
-#[PostsWherePagedFilter(priority?: int = 10)]         // ページング付き WHERE
-
-// 検索・フィルタリング
-#[PostsSearchFilter(priority?: int = 10)]             // 検索 SQL
-#[PostsSearchOrderbyFilter(priority?: int = 10)]      // 検索並び順
-#[PostsSearchColumnsFilter(priority?: int = 10)]      // 検索カラム
 ```

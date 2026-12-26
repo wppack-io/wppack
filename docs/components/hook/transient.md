@@ -2,217 +2,108 @@
 
 English | [日本語](../../ja/components/hook/transient.md)
 
-> Recommended location for subscribers that use named hooks: `src/Transient/Subscriber/`
+Attributes for the hooks of transients (reading, saving and site transients). The namespaces are `WPPack\Component\Hook\Attribute\Transient\Action` and `WPPack\Component\Hook\Attribute\Transient\Filter`. For usage, see [Hook](README.md).
 
-The Hook component provides named hook attributes for the WordPress transient hooks.
+## Actions
 
-## Transient read hooks
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[SetTransientAction(string $name)]` | `set_transient_{name}` | Run after a transient is saved |
+| `#[DeletedTransientAction]` | `deleted_transient` | Run after a transient is deleted |
+| `#[SetSiteTransientAction(string $name)]` | `set_site_transient_{name}` | Run after a site transient is saved |
 
-### #[PreTransientFilter]
+## Filters
 
-Intercepts a transient value before it is read from the database.
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[PreTransientFilter(string $name)]` | `pre_transient_{name}` | Return a value before a transient is read |
+| `#[TransientFilter(string $name)]` | `transient_{name}` | Change the value of a transient after it is read |
+| `#[PreSetTransientFilter(string $name)]` | `pre_set_transient_{name}` | Validate or change a value before it is saved |
+| `#[TransientTimeoutFilter(string $name)]` | `expiration_of_transient_{name}` | Change the expiration of a transient |
+| `#[PreSiteTransientFilter(string $name)]` | `pre_site_transient_{name}` | Return a value before a site transient is read |
+| `#[SiteTransientFilter(string $name)]` | `site_transient_{name}` | Change the value of a site transient after it is read |
 
-**WordPress hook:** `pre_transient_{$transient}`
+## Notes
 
-```php
-use WPPack\Component\Hook\Attribute\Transient\Filter\PreTransientFilter;
+`name` is the name of the transient. With `#[PreTransientFilter]` and `#[PreSiteTransientFilter]`, returning `false` continues with the normal read, and any other value is used as the result.
 
-class TransientInterceptor
-{
-    #[PreTransientFilter('external_api_data', priority: 10)]
-    public function interceptApiData(mixed $preValue): mixed
-    {
-        // Check the in-memory cache first
-        if (isset($this->memoryCache['external_api_data'])) {
-            return $this->memoryCache['external_api_data'];
-        }
-
-        // Returning false continues with the normal transient lookup
-        return false;
-    }
-}
-```
-
-### #[TransientFilter]
-
-Filters a transient value after it is read from the database.
-
-**WordPress hook:** `transient_{$transient}`
-
-```php
-use WPPack\Component\Hook\Attribute\Transient\Filter\TransientFilter;
-
-class TransientProcessor
-{
-    #[TransientFilter('cached_products', priority: 10)]
-    public function processProducts(mixed $value): mixed
-    {
-        if (is_array($value)) {
-            // Exclude discontinued products
-            return array_filter($value, fn($p) => $p['status'] !== 'discontinued');
-        }
-
-        return $value;
-    }
-}
-```
-
-## Transient write hooks
-
-### #[PreSetTransientFilter]
-
-Validates or changes a transient value before it is saved.
-
-**WordPress hook:** `pre_set_transient_{$transient}`
-
-```php
-use WPPack\Component\Hook\Attribute\Transient\Filter\PreSetTransientFilter;
-
-class TransientValidator
-{
-    #[PreSetTransientFilter('api_cache', priority: 10)]
-    public function validateBeforeSave(mixed $value, int $expiration, string $transient): mixed
-    {
-        // Ensure the required structure
-        if (is_array($value) && !isset($value['cached_at'])) {
-            $value['cached_at'] = time();
-        }
-
-        return $value;
-    }
-}
-```
-
-### #[TransientTimeoutFilter]
-
-Changes the expiration of a transient.
-
-**WordPress hook:** `expiration_of_transient_{$transient}`
-
-```php
-use WPPack\Component\Hook\Attribute\Transient\Filter\TransientTimeoutFilter;
-
-class TransientTimeoutManager
-{
-    #[TransientTimeoutFilter('heavy_computation', priority: 10)]
-    public function adjustTimeout(int $expiration, mixed $value, string $transient): int
-    {
-        // Extend the cache time during off-peak hours
-        $hour = (int) date('G');
-        if ($hour >= 0 && $hour <= 6) {
-            return $expiration * 2;
-        }
-
-        return $expiration;
-    }
-}
-```
-
-### #[SetTransientAction]
-
-Runs an action after a transient is saved.
-
-**WordPress hook:** `set_transient_{$transient}`
-
-```php
-use Psr\Log\LoggerInterface;
-use WPPack\Component\Hook\Attribute\Transient\Action\SetTransientAction;
-
-class TransientMonitor
-{
-    public function __construct(
-        private readonly LoggerInterface $logger,
-    ) {}
-
-    #[SetTransientAction('api_cache', priority: 10)]
-    public function onApiCacheSet(mixed $value, int $expiration, string $transient): void
-    {
-        $this->logger->debug('API cache updated', [
-            'transient' => $transient,
-            'expiration' => $expiration,
-            'size' => strlen(maybe_serialize($value)),
-        ]);
-    }
-}
-```
-
-### #[DeletedTransientAction]
-
-Runs an action after a transient is deleted.
-
-**WordPress hook:** `deleted_transient`
+## Example
 
 ```php
 use Psr\Log\LoggerInterface;
 use WPPack\Component\Hook\Attribute\Transient\Action\DeletedTransientAction;
-
-class TransientCleanupHandler
-{
-    public function __construct(
-        private readonly LoggerInterface $logger,
-    ) {}
-
-    #[DeletedTransientAction(priority: 10)]
-    public function onTransientDeleted(string $transient): void
-    {
-        $this->logger->info('Transient deleted', [
-            'transient' => $transient,
-        ]);
-    }
-}
-```
-
-## Site transient hooks (multisite)
-
-```php
-use Psr\Log\LoggerInterface;
-use WPPack\Component\Hook\Attribute\Transient\Filter\PreSiteTransientFilter;
-use WPPack\Component\Hook\Attribute\Transient\Filter\SiteTransientFilter;
 use WPPack\Component\Hook\Attribute\Transient\Action\SetSiteTransientAction;
+use WPPack\Component\Hook\Attribute\Transient\Action\SetTransientAction;
+use WPPack\Component\Hook\Attribute\Transient\Filter\PreSetTransientFilter;
+use WPPack\Component\Hook\Attribute\Transient\Filter\PreSiteTransientFilter;
+use WPPack\Component\Hook\Attribute\Transient\Filter\PreTransientFilter;
+use WPPack\Component\Hook\Attribute\Transient\Filter\SiteTransientFilter;
+use WPPack\Component\Hook\Attribute\Transient\Filter\TransientFilter;
+use WPPack\Component\Hook\Attribute\Transient\Filter\TransientTimeoutFilter;
 
-class NetworkCacheHandler
+final class TransientSubscriber
 {
+    /** @var array<string, mixed> */
+    private array $memory = [];
+
     public function __construct(
         private readonly LoggerInterface $logger,
     ) {}
 
-    #[PreSiteTransientFilter('update_plugins', priority: 10)]
-    public function interceptPluginUpdates(mixed $preValue): mixed
+    #[PreTransientFilter('api_cache')]
+    public function useMemory(mixed $preValue): mixed
     {
-        // Custom plugin update logic
-        return false;
+        return $this->memory['api_cache'] ?? $preValue;
     }
 
-    #[SiteTransientFilter('update_themes', priority: 10)]
+    #[TransientFilter('cached_products')]
+    public function removeDiscontinued(mixed $value): mixed
+    {
+        return is_array($value)
+            ? array_filter($value, static fn(array $product): bool => $product['status'] !== 'discontinued')
+            : $value;
+    }
+
+    #[PreSetTransientFilter('api_cache')]
+    public function addTimestamp(mixed $value, int $expiration, string $transient): mixed
+    {
+        return is_array($value) ? $value + ['cached_at' => time()] : $value;
+    }
+
+    #[TransientTimeoutFilter('heavy_computation')]
+    public function extendExpiration(int $expiration, mixed $value, string $transient): int
+    {
+        return $expiration * 2;
+    }
+
+    #[SetTransientAction('api_cache')]
+    public function onSaved(mixed $value, int $expiration, string $transient): void
+    {
+        $this->memory[$transient] = $value;
+    }
+
+    #[DeletedTransientAction]
+    public function onDeleted(string $transient): void
+    {
+        unset($this->memory[$transient]);
+    }
+
+    #[PreSiteTransientFilter('update_plugins')]
+    public function overridePluginUpdates(mixed $preValue): mixed
+    {
+        return $preValue;
+    }
+
+    #[SiteTransientFilter('update_themes')]
     public function filterThemeUpdates(mixed $value): mixed
     {
-        // Filter the theme update data
         return $value;
     }
 
-    #[SetSiteTransientAction('update_core', priority: 10)]
-    public function onCoreUpdateCached(mixed $value, int $expiration): void
+    #[SetSiteTransientAction('update_core')]
+    public function onCoreUpdateSaved(mixed $value, int $expiration): void
     {
         $this->logger->info('Core update transient refreshed');
     }
 }
-```
-
-## Quick reference
-
-```php
-// Transient read
-#[PreTransientFilter('name', priority: 10)]      // Before a transient is read
-#[TransientFilter('name', priority: 10)]          // After a transient is read
-
-// Transient write
-#[PreSetTransientFilter('name', priority: 10)]    // Before a transient is saved
-#[TransientTimeoutFilter('name', priority: 10)]   // Change the expiration
-#[SetTransientAction('name', priority: 10)]       // After a transient is saved
-#[DeletedTransientAction(priority: 10)]           // After a transient is deleted
-
-// Site transients (multisite)
-#[PreSiteTransientFilter('name', priority: 10)]   // Before a site transient is read
-#[SiteTransientFilter('name', priority: 10)]      // After a site transient is read
-#[SetSiteTransientAction('name', priority: 10)]   // After a site transient is saved
 ```

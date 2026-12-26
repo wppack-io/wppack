@@ -2,276 +2,120 @@
 
 [English](../../../components/hook/widget.md) | 日本語
 
-> Named Hook を使用するサブスクライバーの推奨配置先: `src/Widget/Subscriber/`
+ウィジェットとサイドバーのフックに対応するアトリビュートです。名前空間は `WPPack\Component\Hook\Attribute\Widget\Action` と `WPPack\Component\Hook\Attribute\Widget\Filter` です。使い方は [Hook](README.md) を参照してください。
 
-Hook コンポーネントは、WordPress ウィジェット機能のための Named Hook アトリビュートを提供します。
+## アクション
 
-## ウィジェット登録フック
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[WidgetsInitAction]` | `widgets_init` | ウィジェットとサイドバーを登録する |
+| `#[DynamicSidebarBeforeAction]` | `dynamic_sidebar_before` | サイドバーの表示前に出力する |
+| `#[DynamicSidebarAfterAction]` | `dynamic_sidebar_after` | サイドバーの表示後に出力する |
 
-### #[WidgetsInitAction]
+## フィルター
 
-**WordPress フック:** `widgets_init`
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[RegisterSidebarFilter]` | `register_sidebar` | サイドバーの登録後に処理を実行する（戻り値は使用されない） |
+| `#[DynamicSidebarParamsFilter]` | `dynamic_sidebar_params` | ウィジェットの表示パラメータを変更する |
+| `#[DynamicSidebarHasWidgetsFilter]` | `dynamic_sidebar_has_widgets` | サイドバーにウィジェットがあるかどうかの判定を変更する |
+| `#[WidgetUpdateCallbackFilter]` | `widget_update_callback` | 保存時にウィジェットの設定を変更する |
+| `#[WidgetFormCallbackFilter]` | `widget_form_callback` | ウィジェットのフォームに渡す設定を変更する |
+| `#[WidgetDisplayCallbackFilter]` | `widget_display_callback` | 表示時のウィジェットの設定を変更する |
+| `#[WidgetTitleFilter]` | `widget_title` | ウィジェットのタイトルを変更する |
+| `#[WidgetTextFilter]` | `widget_text` | テキストウィジェットの内容を変更する |
+
+## 使用上の補足
+
+WordPress コアでは、`register_sidebar` はアクションです。`#[RegisterSidebarFilter]` の戻り値は使用されないため、サイドバーの設定は変更できません。
+
+## 例
 
 ```php
+use WPPack\Component\Hook\Attribute\Widget\Action\DynamicSidebarAfterAction;
+use WPPack\Component\Hook\Attribute\Widget\Action\DynamicSidebarBeforeAction;
 use WPPack\Component\Hook\Attribute\Widget\Action\WidgetsInitAction;
+use WPPack\Component\Hook\Attribute\Widget\Filter\DynamicSidebarParamsFilter;
+use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetDisplayCallbackFilter;
+use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetFormCallbackFilter;
+use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetTitleFilter;
+use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetUpdateCallbackFilter;
 use WPPack\Component\Widget\WidgetRegistry;
 
-class WidgetManager
+final class WidgetSubscriber
 {
-    private WidgetRegistry $widgetRegistry;
-
-    public function __construct(WidgetRegistry $widgetRegistry)
-    {
-        $this->widgetRegistry = $widgetRegistry;
-    }
+    public function __construct(
+        private readonly WidgetRegistry $widgets,
+    ) {}
 
     #[WidgetsInitAction]
-    public function registerWidgets(): void
+    public function register(): void
     {
-        $this->widgetRegistry->register(new RecentPostsWidget());
-        $this->widgetRegistry->register(new SocialLinksWidget());
-        $this->widgetRegistry->register(new NewsletterWidget());
-
-        $this->widgetRegistry->registerSidebar([
-            'name' => __('Main Sidebar', 'wppack'),
+        $this->widgets->register(new RecentPostsWidget());
+        $this->widgets->registerSidebar([
+            'name' => __('Main Sidebar', 'my-theme'),
             'id' => 'main-sidebar',
-            'description' => __('The primary widget area', 'wppack'),
             'before_widget' => '<section id="%1$s" class="widget %2$s">',
             'after_widget' => '</section>',
-            'before_title' => '<h3 class="widget-title">',
-            'after_title' => '</h3>',
         ]);
     }
 
-    #[WidgetsInitAction(priority: 20)]
-    public function registerConditionalWidgets(): void
-    {
-        if (class_exists('WooCommerce')) {
-            $this->widgetRegistry->register(new ProductCarouselWidget());
-        }
-    }
-}
-```
-
-## ウィジェット表示フック
-
-### #[DynamicSidebarBeforeAction]
-
-**WordPress フック:** `dynamic_sidebar_before`
-
-```php
-use WPPack\Component\Hook\Attribute\Widget\Action\DynamicSidebarBeforeAction;
-
-class SidebarManager
-{
     #[DynamicSidebarBeforeAction]
-    public function beforeSidebarDisplay(int|string $index, bool $has_widgets): void
+    public function openWrapper(int|string $index, bool $hasWidgets): void
     {
         if ($index === 'main-sidebar') {
             echo '<div class="main-sidebar-wrapper">';
         }
     }
-}
-```
 
-### #[DynamicSidebarAfterAction]
-
-**WordPress フック:** `dynamic_sidebar_after`
-
-```php
-use WPPack\Component\Hook\Attribute\Widget\Action\DynamicSidebarAfterAction;
-
-class SidebarEnhancer
-{
     #[DynamicSidebarAfterAction]
-    public function afterSidebarDisplay(int|string $index, bool $had_widgets): void
+    public function closeWrapper(int|string $index, bool $hasWidgets): void
     {
         if ($index === 'main-sidebar') {
             echo '</div>';
         }
-
-        if (!$had_widgets && $index === 'footer-widgets') {
-            echo '<div class="no-widgets-message">';
-            echo '<p>' . __('No widgets in this area yet.', 'wppack') . '</p>';
-            echo '</div>';
-        }
     }
-}
-```
 
-### #[DynamicSidebarParamsFilter]
-
-**WordPress フック:** `dynamic_sidebar_params`
-
-```php
-use WPPack\Component\Hook\Attribute\Widget\Filter\DynamicSidebarParamsFilter;
-
-class WidgetCustomizer
-{
     #[DynamicSidebarParamsFilter]
-    public function customizeWidgetParams(array $params): array
+    public function addClass(array $params): array
     {
-        global $wp_registered_widgets;
-
-        $widget_id = $params[0]['widget_id'];
-        $widget_obj = $wp_registered_widgets[$widget_id];
-
-        if (isset($widget_obj['classname'])) {
-            $params[0]['before_widget'] = str_replace(
-                'class="',
-                'class="custom-class ',
-                $params[0]['before_widget']
-            );
-        }
+        $params[0]['before_widget'] = str_replace('class="', 'class="custom-class ', $params[0]['before_widget']);
 
         return $params;
     }
-}
-```
 
-## ウィジェット更新フック
-
-### #[WidgetUpdateCallbackFilter]
-
-**WordPress フック:** `widget_update_callback`
-
-```php
-use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetUpdateCallbackFilter;
-
-class WidgetValidator
-{
     #[WidgetUpdateCallbackFilter]
-    public function validateWidgetUpdate($instance, $new_instance, $old_instance, $widget)
-    {
-        if (isset($new_instance['title'])) {
-            $instance['title'] = sanitize_text_field($new_instance['title']);
+    public function sanitizeTitle(
+        array|false $instance,
+        array $newInstance,
+        array $oldInstance,
+        \WP_Widget $widget,
+    ): array|false {
+        if ($instance !== false && isset($newInstance['title'])) {
+            $instance['title'] = sanitize_text_field($newInstance['title']);
         }
-
-        $instance['_last_validated'] = current_time('timestamp');
 
         return $instance;
     }
-}
-```
 
-### #[WidgetFormCallbackFilter]
-
-**WordPress フック:** `widget_form_callback`
-
-```php
-use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetFormCallbackFilter;
-
-class WidgetFormEnhancer
-{
+    // false を返すと、フォームを表示しない
     #[WidgetFormCallbackFilter]
-    public function enhanceWidgetForm($instance, $widget)
+    public function setDefaults(array|false $instance, \WP_Widget $widget): array|false
     {
-        if ($this->shouldHideWidget($widget)) {
-            return false;
-        }
-
-        $defaults = $this->getWidgetDefaults(get_class($widget));
-        $instance = wp_parse_args($instance, $defaults);
-
-        return $instance;
+        return $instance === false ? false : wp_parse_args($instance, ['title' => '']);
     }
-}
-```
 
-### #[WidgetDisplayCallbackFilter]
-
-**WordPress フック:** `widget_display_callback`
-
-```php
-use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetDisplayCallbackFilter;
-
-class WidgetVisibility
-{
+    // false を返すと、ウィジェットを表示しない
     #[WidgetDisplayCallbackFilter]
-    public function controlWidgetDisplay($instance, $widget, $args)
+    public function hideOnSinglePosts(array|false $instance, \WP_Widget $widget, array $args): array|false
     {
-        if ($this->shouldHideWidget($instance, $widget)) {
-            return false;
-        }
-
-        if (is_single() && isset($instance['single_post_mode'])) {
-            $instance = $this->applySinglePostMode($instance);
-        }
-
-        return $instance;
+        return is_single() && !empty($instance['hide_on_single']) ? false : $instance;
     }
-}
-```
 
-## ウィジェットタイトルフック
-
-### #[WidgetTitleFilter]
-
-**WordPress フック:** `widget_title`
-
-```php
-use WPPack\Component\Hook\Attribute\Widget\Filter\WidgetTitleFilter;
-
-class WidgetTitleFormatter
-{
     #[WidgetTitleFilter]
-    public function formatWidgetTitle(string $title, $instance = null, $id_base = null): string
+    public function addIcon(string $title, mixed $instance = null, mixed $idBase = null): string
     {
-        if ($id_base && $icon = $this->getWidgetIcon($id_base)) {
-            $title = sprintf('<i class="%s"></i> %s', $icon, $title);
-        }
-
-        return $title;
+        return $idBase === 'search' ? '<i class="icon-search"></i> ' . $title : $title;
     }
 }
-```
-
-## サイドバー登録フック
-
-### #[RegisterSidebarFilter]
-
-**WordPress フック:** `register_sidebar`
-
-WordPress コアでは `register_sidebar` はアクションです。戻り値は使われないため、サイドバーの設定は変更できません。
-
-```php
-use WPPack\Component\Hook\Attribute\Widget\Filter\RegisterSidebarFilter;
-
-class SidebarRegistrar
-{
-    #[RegisterSidebarFilter]
-    public function onSidebarRegistered(array $sidebar): array
-    {
-        if ($sidebar['id'] === 'main-sidebar') {
-            // additional initialization
-        }
-
-        return $sidebar;
-    }
-}
-```
-
-## クイックリファレンス
-
-```php
-// ウィジェット登録
-#[WidgetsInitAction(priority?: int = 10)]            // ウィジェットとサイドバーの登録
-#[RegisterSidebarFilter(priority?: int = 10)]         // サイドバー登録後（戻り値は使われない）
-
-// ウィジェット表示
-#[DynamicSidebarBeforeAction(priority?: int = 10)]   // サイドバー表示前
-#[DynamicSidebarAfterAction(priority?: int = 10)]    // サイドバー表示後
-#[DynamicSidebarParamsFilter(priority?: int = 10)]   // ウィジェット表示パラメータの変更
-
-// ウィジェット更新
-#[WidgetUpdateCallbackFilter(priority?: int = 10)]   // 保存時のウィジェット設定フィルター
-#[WidgetFormCallbackFilter(priority?: int = 10)]     // ウィジェットフォームの変更
-#[WidgetDisplayCallbackFilter(priority?: int = 10)]  // ウィジェット表示の制御
-
-// ウィジェットコンテンツ
-#[WidgetTitleFilter(priority?: int = 10)]            // ウィジェットタイトルのフィルター
-#[WidgetTextFilter(priority?: int = 10)]             // テキストウィジェットコンテンツのフィルター
-
-// その他
-#[DynamicSidebarHasWidgetsFilter(priority?: int = 10)] // サイドバーのウィジェット有無
 ```

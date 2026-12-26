@@ -2,152 +2,105 @@
 
 English | [日本語](../../ja/components/hook/theme.md)
 
-> Recommended location for subscribers that use named hooks: `src/Theme/Subscriber/`
+Attributes for the hooks of themes (assets, output, the Customizer and CSS classes). The namespaces are `WPPack\Component\Hook\Attribute\Theme\Action` and `WPPack\Component\Hook\Attribute\Theme\Filter`. For usage, see [Hook](README.md).
 
-## Asset management hooks
+## Actions
 
-### #[WpEnqueueScriptsAction(priority?: int = 10)]
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[WpEnqueueScriptsAction]` | `wp_enqueue_scripts` | Load the front-end scripts and styles |
+| `#[WpPrintStylesAction]` | `wp_print_styles` | Output inline styles, for example, right before the stylesheets are printed |
+| `#[WpPrintScriptsAction]` | `wp_print_scripts` | Output inline scripts, for example, right before the scripts are printed |
+| `#[WpHeadAction]` | `wp_head` | Output inside the `<head>` |
+| `#[WpBodyOpenAction]` | `wp_body_open` | Output right after the `<body>` tag |
+| `#[WpFooterAction]` | `wp_footer` | Output before `</body>` |
+| `#[CustomizeRegisterAction]` | `customize_register` | Register Customizer options |
+| `#[CustomizePreviewInitAction]` | `customize_preview_init` | Load scripts on the Customizer preview screen |
 
-**WordPress hook:** `wp_enqueue_scripts`
+## Filters
+
+| Attribute | WordPress hook | Description |
+|---|---|---|
+| `#[BodyClassFilter]` | `body_class` | Change the CSS classes of the `<body>` |
+| `#[PostClassFilter]` | `post_class` | Change the CSS classes of a post |
+| `#[ScriptLoaderTagFilter]` | `script_loader_tag` | Change the `<script>` tag |
+| `#[StyleLoaderTagFilter]` | `style_loader_tag` | Change the `<link>` tag of a stylesheet |
+
+## Notes
+
+For the `after_setup_theme` hook, use `#[AfterSetupThemeAction]`, one of the [lifecycle attributes](README.md#lifecycle). For the `widgets_init` hook, use `#[WidgetsInitAction]` of [Widget](widget.md).
+
+## Example
 
 ```php
+use WPPack\Component\Hook\Attribute\Theme\Action\CustomizePreviewInitAction;
+use WPPack\Component\Hook\Attribute\Theme\Action\CustomizeRegisterAction;
+use WPPack\Component\Hook\Attribute\Theme\Action\WpBodyOpenAction;
 use WPPack\Component\Hook\Attribute\Theme\Action\WpEnqueueScriptsAction;
+use WPPack\Component\Hook\Attribute\Theme\Action\WpFooterAction;
+use WPPack\Component\Hook\Attribute\Theme\Action\WpHeadAction;
+use WPPack\Component\Hook\Attribute\Theme\Action\WpPrintScriptsAction;
+use WPPack\Component\Hook\Attribute\Theme\Action\WpPrintStylesAction;
+use WPPack\Component\Hook\Attribute\Theme\Filter\BodyClassFilter;
+use WPPack\Component\Hook\Attribute\Theme\Filter\ScriptLoaderTagFilter;
 
-class ThemeAssets
+final class ThemeSubscriber
 {
     #[WpEnqueueScriptsAction]
-    public function enqueueFrontendAssets(): void
+    public function enqueueAssets(): void
     {
-        $theme_version = wp_get_theme()->get('Version');
-        wp_enqueue_style('wppack-theme-style', get_stylesheet_uri(), [], $theme_version);
-        wp_enqueue_script('wppack-theme-script', get_template_directory_uri() . '/assets/js/theme.js', ['jquery'], $theme_version, true);
+        $version = wp_get_theme()->get('Version');
+        wp_enqueue_style('my-theme-style', get_stylesheet_uri(), [], $version);
+        wp_enqueue_script('my-theme-script', get_template_directory_uri() . '/assets/js/theme.js', ['jquery'], $version, true);
     }
-}
-```
 
-### #[WpPrintStylesAction(priority?: int = 10)]
-
-**WordPress hook:** `wp_print_styles`
-
-Runs right before the stylesheets are output. Use it to add inline styles, for example.
-
-```php
-use WPPack\Component\Hook\Attribute\Theme\Action\WpPrintStylesAction;
-
-class ThemeInlineStyles
-{
     #[WpPrintStylesAction]
-    public function addInlineStyles(): void
+    public function printColors(): void
     {
-        $color_scheme = get_theme_mod('color_scheme', 'light');
-        $primary_color = $color_scheme === 'dark' ? '#bb86fc' : '#0073aa';
-
-        printf('<style>:root { --primary-color: %s; }</style>', esc_attr($primary_color));
+        $color = get_theme_mod('color_scheme', 'light') === 'dark' ? '#bb86fc' : '#0073aa';
+        printf('<style>:root { --primary-color: %s; }</style>', esc_attr($color));
     }
-}
-```
 
-### #[WpPrintScriptsAction(priority?: int = 10)]
-
-**WordPress hook:** `wp_print_scripts`
-
-Runs right before the scripts are output. Use it to add inline scripts, for example.
-
-```php
-use WPPack\Component\Hook\Attribute\Theme\Action\WpPrintScriptsAction;
-
-class ThemeInlineScripts
-{
     #[WpPrintScriptsAction]
-    public function addInlineConfig(): void
+    public function printConfig(): void
     {
         printf(
             '<script>window.themeConfig = %s;</script>',
-            wp_json_encode(['ajaxUrl' => admin_url('admin-ajax.php')])
+            wp_json_encode(['ajaxUrl' => admin_url('admin-ajax.php')]),
         );
     }
-}
-```
 
-## Template and output hooks
-
-### #[WpHeadAction(priority?: int = 10)] / #[WpFooterAction(priority?: int = 10)] / #[WpBodyOpenAction(priority?: int = 10)]
-
-```php
-use WPPack\Component\Hook\Attribute\Theme\Action\WpHeadAction;
-use WPPack\Component\Hook\Attribute\Theme\Action\WpFooterAction;
-use WPPack\Component\Hook\Attribute\Theme\Action\WpBodyOpenAction;
-
-class ThemeOutput
-{
     #[WpHeadAction(priority: 5)]
-    public function addMetaTags(): void
+    public function printMetaTags(): void
     {
         echo '<meta name="theme-color" content="#0073aa">';
     }
 
     #[WpBodyOpenAction]
-    public function addSkipLink(): void
+    public function printSkipLink(): void
     {
         echo '<a class="skip-link screen-reader-text" href="#content">Skip to content</a>';
     }
 
     #[WpFooterAction(priority: 100)]
-    public function addBackToTop(): void
+    public function printBackToTop(): void
     {
         echo '<button id="back-to-top" class="back-to-top" aria-label="Back to top"></button>';
     }
-}
-```
 
-## Customizer hooks
-
-### #[CustomizeRegisterAction(priority?: int = 10)]
-
-**WordPress hook:** `customize_register`
-
-```php
-use WPPack\Component\Hook\Attribute\Theme\Action\CustomizeRegisterAction;
-
-class ThemeCustomizer
-{
     #[CustomizeRegisterAction]
-    public function registerCustomizerOptions($wp_customize): void
+    public function registerOptions(\WP_Customize_Manager $customizer): void
     {
-        $wp_customize->add_section('wppack_theme_options', [
-            'title' => __('Theme Options', 'wppack-theme'),
-            'priority' => 130,
-        ]);
-
-        $wp_customize->add_setting('color_scheme', [
-            'default' => 'light',
-            'sanitize_callback' => 'sanitize_text_field',
-        ]);
-
-        $wp_customize->add_control('color_scheme', [
-            'label' => __('Color Scheme', 'wppack-theme'),
-            'section' => 'wppack_theme_options',
+        $customizer->add_section('my_theme_options', ['title' => __('Theme Options', 'my-theme'), 'priority' => 130]);
+        $customizer->add_setting('color_scheme', ['default' => 'light', 'sanitize_callback' => 'sanitize_text_field']);
+        $customizer->add_control('color_scheme', [
+            'label' => __('Color Scheme', 'my-theme'),
+            'section' => 'my_theme_options',
             'type' => 'select',
-            'choices' => [
-                'light' => __('Light', 'wppack-theme'),
-                'dark' => __('Dark', 'wppack-theme'),
-            ],
+            'choices' => ['light' => __('Light', 'my-theme'), 'dark' => __('Dark', 'my-theme')],
         ]);
     }
-}
-```
 
-### #[CustomizePreviewInitAction(priority?: int = 10)]
-
-**WordPress hook:** `customize_preview_init`
-
-Loads a script on the Customizer preview screen.
-
-```php
-use WPPack\Component\Hook\Attribute\Theme\Action\CustomizePreviewInitAction;
-
-class ThemeCustomizer
-{
     #[CustomizePreviewInitAction]
     public function enqueuePreviewScript(): void
     {
@@ -159,84 +112,19 @@ class ThemeCustomizer
             true,
         );
     }
-}
-```
 
-## Filter hooks
-
-### #[BodyClassFilter(priority?: int = 10)] / #[PostClassFilter(priority?: int = 10)]
-
-```php
-use WPPack\Component\Hook\Attribute\Theme\Filter\BodyClassFilter;
-
-class ThemeBodyClass
-{
     #[BodyClassFilter]
-    public function addCustomBodyClasses(array $classes): array
+    public function addSchemeClass(array $classes): array
     {
         $classes[] = 'scheme-' . get_theme_mod('color_scheme', 'light');
 
-        if (is_user_logged_in()) {
-            $user = wp_get_current_user();
-            foreach ($user->roles as $role) {
-                $classes[] = 'role-' . $role;
-            }
-        }
-
         return $classes;
     }
-}
-```
 
-### #[ScriptLoaderTagFilter(priority?: int = 10)] / #[StyleLoaderTagFilter(priority?: int = 10)]
-
-```php
-use WPPack\Component\Hook\Attribute\Theme\Filter\ScriptLoaderTagFilter;
-
-class ThemePerformance
-{
     #[ScriptLoaderTagFilter]
-    public function addAsyncDefer(string $tag, string $handle, string $src): string
+    public function loadAsync(string $tag, string $handle, string $src): string
     {
-        $async_scripts = ['wppack-theme-analytics'];
-        if (in_array($handle, $async_scripts)) {
-            return str_replace(' src', ' async src', $tag);
-        }
-
-        $defer_scripts = ['wppack-theme-enhancements'];
-        if (in_array($handle, $defer_scripts)) {
-            return str_replace(' src', ' defer src', $tag);
-        }
-
-        return $tag;
+        return $handle === 'my-theme-analytics' ? str_replace(' src', ' async src', $tag) : $tag;
     }
 }
 ```
-
-## Quick reference
-
-```php
-// Asset management
-#[WpEnqueueScriptsAction(priority?: int = 10)]      // Frontend scripts and styles
-#[WpPrintStylesAction(priority?: int = 10)]          // Output styles directly
-#[WpPrintScriptsAction(priority?: int = 10)]         // Output scripts directly
-
-// Template output
-#[WpHeadAction(priority?: int = 10)]                 // Content of the <head> section
-#[WpFooterAction(priority?: int = 10)]               // Content before </body>
-#[WpBodyOpenAction(priority?: int = 10)]             // Content right after the <body> tag
-
-// Customizer
-#[CustomizeRegisterAction(priority?: int = 10)]      // Register Customizer options
-#[CustomizePreviewInitAction(priority?: int = 10)]   // Preview script
-
-// Filters
-#[BodyClassFilter(priority?: int = 10)]              // Body CSS classes
-#[PostClassFilter(priority?: int = 10)]              // Post CSS classes
-#[ScriptLoaderTagFilter(priority?: int = 10)]        // Change the script tag
-#[StyleLoaderTagFilter(priority?: int = 10)]         // Change the style tag
-```
-
-> [!NOTE]
-> For the `after_setup_theme` hook, use [`AfterSetupThemeAction`](../hook/README.md) of the Hook component.
-> For the `widgets_init` hook, use [`WidgetsInitAction`](./widget.md).

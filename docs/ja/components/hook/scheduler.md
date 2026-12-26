@@ -2,176 +2,102 @@
 
 [English](../../../components/hook/scheduler.md) | 日本語
 
-> Named Hook を使用するサブスクライバーの推奨配置先: `src/Scheduler/Subscriber/`
+WP-Cron のフック（イベントの実行、スケジュールの登録と解除）に対応するアトリビュートです。名前空間は `WPPack\Component\Hook\Attribute\Scheduler\Action` と `WPPack\Component\Hook\Attribute\Scheduler\Filter` です。使い方は [Hook](README.md) を参照してください。
 
-## Action アトリビュート
+## アクション
 
-### #[ScheduledEventAction]
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[ScheduledEventAction(string $event)]` | `{event}` | WP-Cron のイベントの実行時に処理を実行する |
 
-**WordPress フック:** イベント名に基づく動的フック
-**用途:** スケジュールされたイベントが発火した際の処理を定義します。
+## フィルター
+
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[CronSchedulesFilter]` | `cron_schedules` | cron の間隔を追加する |
+| `#[PreScheduleEventFilter]` | `pre_schedule_event` | イベントの登録を変更、中止する |
+| `#[PreUnscheduleEventFilter]` | `pre_unschedule_event` | イベントの解除を変更、中止する |
+| `#[ScheduleEventFilter]` | `schedule_event` | 登録するイベントを変更する |
+| `#[GetScheduleFilter]` | `get_schedule` | イベントの間隔の取得結果を変更する |
+
+## 使用上の補足
+
+`event` にはイベントのフック名を指定します。
+
+## 例
 
 ```php
 use WPPack\Component\Hook\Attribute\Scheduler\Action\ScheduledEventAction;
-
-class ScheduledJobs
-{
-    public function __construct(
-        private readonly SyncRunner $runner,
-    ) {}
-
-    #[ScheduledEventAction(event: 'wppack_process_queue', priority: 10)]
-    public function processJobQueue(): void
-    {
-        // ジョブキューの処理
-    }
-
-    #[ScheduledEventAction(event: 'wppack_sync_data', priority: 10)]
-    public function syncExternalData(array $args = []): void
-    {
-        $sync_type = $args['type'] ?? 'full';
-
-        match ($sync_type) {
-            'full' => $this->runner->runFullSync(),
-            'incremental' => $this->runner->runIncrementalSync(),
-            default => throw new \InvalidArgumentException("Unknown sync type: {$sync_type}"),
-        };
-    }
-}
-```
-
-## Filter アトリビュート
-
-### #[CronSchedulesFilter]
-
-**WordPress フック:** `cron_schedules`
-**用途:** カスタム cron スケジュールを追加します。
-
-```php
 use WPPack\Component\Hook\Attribute\Scheduler\Filter\CronSchedulesFilter;
+use WPPack\Component\Hook\Attribute\Scheduler\Filter\GetScheduleFilter;
+use WPPack\Component\Hook\Attribute\Scheduler\Filter\PreScheduleEventFilter;
+use WPPack\Component\Hook\Attribute\Scheduler\Filter\PreUnscheduleEventFilter;
+use WPPack\Component\Hook\Attribute\Scheduler\Filter\ScheduleEventFilter;
 
-class CronScheduleManager
+final class CronSubscriber
 {
-    #[CronSchedulesFilter(priority: 10)]
-    public function registerCustomSchedules(array $schedules): array
+    #[ScheduledEventAction('my_plugin_sync')]
+    public function sync(array $args = []): void
+    {
+        // イベントの処理
+    }
+
+    #[CronSchedulesFilter]
+    public function addInterval(array $schedules): array
     {
         $schedules['five_minutes'] = [
             'interval' => 300,
-            'display' => __('Every 5 Minutes', 'wppack'),
+            'display' => __('Every 5 Minutes', 'my-plugin'),
         ];
 
         return $schedules;
     }
-}
-```
 
-### #[PreScheduleEventFilter]
-
-**WordPress フック:** `pre_schedule_event`
-**用途:** イベントのスケジューリングを変更または阻止します。
-
-```php
-use WPPack\Component\Hook\Attribute\Scheduler\Filter\PreScheduleEventFilter;
-
-class ScheduleValidator
-{
-    #[PreScheduleEventFilter(priority: 10)]
-    public function validateScheduling($pre, \stdClass $event, bool $wp_error)
-    {
-        if ($this->isDuplicateJob($event)) {
-            return $wp_error ? new \WP_Error(
-                'duplicate_event',
-                __('This event is already scheduled', 'wppack')
-            ) : false;
-        }
-
-        return $pre;
-    }
-}
-```
-
-### #[PreUnscheduleEventFilter]
-
-**WordPress フック:** `pre_unschedule_event`
-**用途:** イベントのアンスケジューリングを制御します。
-
-```php
-use WPPack\Component\Hook\Attribute\Scheduler\Filter\PreUnscheduleEventFilter;
-
-class UnscheduleManager
-{
-    #[PreUnscheduleEventFilter(priority: 10)]
-    public function validateUnscheduling($pre, int $timestamp, string $hook, array $args, bool $wp_error)
-    {
-        // WP-Cron は実行するイベントを自身でアンスケジュールするため、阻止しない
-        if (wp_doing_cron()) {
+    // 登録済みのイベントを重複して登録しない
+    #[PreScheduleEventFilter]
+    public function preventDuplicates(
+        null|bool|\WP_Error $pre,
+        \stdClass $event,
+        bool $wpError,
+    ): null|bool|\WP_Error {
+        // WP-Cron は繰り返しイベントを自身で再登録するため、中止しない
+        if (wp_doing_cron() || $event->hook !== 'my_plugin_sync' || !wp_next_scheduled($event->hook, $event->args)) {
             return $pre;
         }
 
-        $protected_events = ['wppack_health_check', 'wppack_security_scan'];
+        return $wpError
+            ? new \WP_Error('duplicate_event', __('This event is already scheduled', 'my-plugin'))
+            : false;
+    }
 
-        if (in_array($hook, $protected_events) && !current_user_can('manage_options')) {
-            return $wp_error ? new \WP_Error(
-                'protected_event',
-                __('Cannot unschedule protected system event', 'wppack')
-            ) : false;
+    #[PreUnscheduleEventFilter]
+    public function protectEvent(
+        null|bool|\WP_Error $pre,
+        int $timestamp,
+        string $hook,
+        array $args,
+        bool $wpError,
+    ): null|bool|\WP_Error {
+        // WP-Cron は実行するイベントを自身で解除するため、中止しない
+        if (wp_doing_cron() || $hook !== 'my_plugin_health_check' || current_user_can('manage_options')) {
+            return $pre;
         }
 
-        return $pre;
+        return $wpError
+            ? new \WP_Error('protected_event', __('Cannot unschedule this event', 'my-plugin'))
+            : false;
     }
-}
-```
 
-### #[ScheduleEventFilter]
-
-**WordPress フック:** `schedule_event`
-**用途:** スケジュールされたイベントを変更します。
-
-```php
-use WPPack\Component\Hook\Attribute\Scheduler\Filter\ScheduleEventFilter;
-
-class EventModifier
-{
-    #[ScheduleEventFilter(priority: 10)]
-    public function modifyScheduledEvent($event)
+    #[ScheduleEventFilter]
+    public function modifyEvent(\stdClass|false $event): \stdClass|false
     {
-        // イベントを変更して返す
         return $event;
     }
-}
-```
 
-### #[GetScheduleFilter]
-
-**WordPress フック:** `get_schedule`
-**用途:** スケジュール情報の取得をフィルタリングします。
-
-```php
-use WPPack\Component\Hook\Attribute\Scheduler\Filter\GetScheduleFilter;
-
-class ScheduleOverride
-{
-    #[GetScheduleFilter(priority: 10)]
-    public function filterSchedule($schedule)
+    #[GetScheduleFilter]
+    public function filterSchedule(string|false $schedule): string|false
     {
-        // スケジュール情報をフィルタリング
         return $schedule;
     }
 }
-```
-
-## Hook Attribute 一覧
-
-```php
-// Action
-#[ScheduledEventAction(event: '...', priority: 10)]  // スケジュールイベント処理
-
-// Filter — スケジュール管理
-#[CronSchedulesFilter(priority: 10)]                   // カスタム cron スケジュールの追加
-#[ScheduleEventFilter(priority: 10)]                   // スケジュールイベントの変更
-#[GetScheduleFilter(priority: 10)]                     // スケジュール情報の取得
-
-// Filter — イベント制御
-#[PreScheduleEventFilter(priority: 10)]                // スケジューリングの制御
-#[PreUnscheduleEventFilter(priority: 10)]              // アンスケジューリングの制御
 ```

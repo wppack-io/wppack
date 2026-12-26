@@ -2,148 +2,71 @@
 
 [English](../../../components/hook/oembed.md) | 日本語
 
-> Named Hook を使用するサブスクライバーの推奨配置先: `src/OEmbed/Subscriber/`
+oEmbed のフック（プロバイダー、リクエスト、埋め込みの HTML）に対応するアトリビュートです。名前空間は `WPPack\Component\Hook\Attribute\OEmbed\Filter` です。使い方は [Hook](README.md) を参照してください。
 
-## #[OembedProvidersFilter(priority?: int = 10)]
+## フィルター
 
-**WordPress フック:** `oembed_providers`
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[OembedProvidersFilter]` | `oembed_providers` | oEmbed プロバイダーを追加、変更する |
+| `#[OembedFetchUrlFilter]` | `oembed_fetch_url` | oEmbed のリクエスト URL を変更する |
+| `#[PreOembedResultFilter]` | `pre_oembed_result` | リクエストを送信せずに結果を返す |
+| `#[OembedTtlFilter]` | `oembed_ttl` | oEmbed のキャッシュの有効期間を変更する |
+| `#[OembedResultFilter]` | `oembed_result` | oEmbed レスポンスの HTML を変更する |
+| `#[EmbedOembedHtmlFilter]` | `embed_oembed_html` | キャッシュされた oEmbed の HTML を出力前に変更する |
+| `#[OembedDataparseFilter]` | `oembed_dataparse` | oEmbed レスポンスから生成した HTML を変更する |
+| `#[OembedDiscoveryLinksFilter]` | `oembed_discovery_links` | サイトの `<head>` に出力する oEmbed のディスカバリーリンクを変更する |
+| `#[OembedResponseDataFilter]` | `oembed_response_data` | サイトが返す oEmbed レスポンスのデータを変更する |
+| `#[EmbedDefaultsFilter]` | `embed_defaults` | 埋め込みのデフォルトのサイズを変更する |
 
-oEmbed プロバイダーの追加・変更を行います。
+## 例
 
 ```php
+use WPPack\Component\Hook\Attribute\OEmbed\Filter\EmbedOembedHtmlFilter;
+use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedDiscoveryLinksFilter;
+use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedFetchUrlFilter;
 use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedProvidersFilter;
+use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedResultFilter;
 
-final class CustomProviderRegistrar
+final class EmbedSubscriber
 {
     #[OembedProvidersFilter]
-    public function registerProviders(array $providers): array
+    public function addProvider(array $providers): array
     {
-        // カスタム動画プラットフォームを追加
+        // 値は [エンドポイント, キーが正規表現かどうか]
         $providers['#https?://(?:www\.)?customvideo\.com/watch/([^/]+)#i'] = [
             'https://customvideo.com/oembed',
             true,
         ];
 
-        // 不要なプロバイダーを除去
-        unset($providers['https://www.example.com/*']);
-
         return $providers;
     }
-}
-```
 
-## #[OembedFetchUrlFilter(priority?: int = 10)]
-
-**WordPress フック:** `oembed_fetch_url`
-
-oEmbed リクエスト URL を変更します。
-
-```php
-use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedFetchUrlFilter;
-
-final class OEmbedRequestCustomizer
-{
     #[OembedFetchUrlFilter]
     public function addApiKey(string $provider, string $url, array $args): string
     {
-        if (str_contains($provider, 'customvideo.com')) {
-            $provider = add_query_arg('api_key', get_option('customvideo_api_key'), $provider);
-        }
-
-        return $provider;
+        return str_contains($provider, 'customvideo.com')
+            ? add_query_arg('api_key', get_option('customvideo_api_key'), $provider)
+            : $provider;
     }
-}
-```
 
-## #[OembedResultFilter(priority?: int = 10)]
-
-**WordPress フック:** `oembed_result`
-
-oEmbed レスポンス HTML を加工します。
-
-```php
-use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedResultFilter;
-
-final class OEmbedResponseProcessor
-{
     #[OembedResultFilter]
     public function addLazyLoading(string|false $html, string $url, array $args): string|false
     {
-        if (!$html) {
-            return $html;
-        }
-
-        // iframe に遅延読み込みを追加
-        return str_replace('<iframe', '<iframe loading="lazy"', $html);
+        return $html ? str_replace('<iframe', '<iframe loading="lazy"', $html) : $html;
     }
-}
-```
 
-## #[EmbedOembedHtmlFilter(priority?: int = 10)]
-
-**WordPress フック:** `embed_oembed_html`
-
-キャッシュされた oEmbed HTML を出力前にフィルタリングします。
-
-```php
-use WPPack\Component\Hook\Attribute\OEmbed\Filter\EmbedOembedHtmlFilter;
-
-final class EmbedDisplayFilter
-{
     #[EmbedOembedHtmlFilter]
-    public function wrapWithContainer(string $html, string $url, array $attr, ?int $postId): string
+    public function wrap(string $html, string $url, array $attr, ?int $postId): string
     {
-        $provider = match (true) {
-            str_contains($url, 'youtube.com') => 'youtube',
-            str_contains($url, 'vimeo.com') => 'vimeo',
-            default => 'generic',
-        };
-
-        return sprintf('<div class="embed--%s">%s</div>', esc_attr($provider), $html);
+        return '<div class="embed">' . $html . '</div>';
     }
-}
-```
 
-## #[OembedDiscoveryLinksFilter(priority?: int = 10)]
-
-**WordPress フック:** `oembed_discovery_links`
-
-サイトの `<head>` に出力される oEmbed ディスカバリーリンクをカスタマイズします。
-
-```php
-use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedDiscoveryLinksFilter;
-
-final class DiscoveryLinksCustomizer
-{
+    // ディスカバリーを無効にする
     #[OembedDiscoveryLinksFilter]
     public function disableDiscovery(string $output): string
     {
-        // oEmbed ディスカバリーを無効化
         return '';
     }
 }
-```
-
-## クイックリファレンス
-
-```php
-// プロバイダー管理
-#[OembedProvidersFilter(priority?: int = 10)]
-
-// リクエスト
-#[OembedFetchUrlFilter(priority?: int = 10)]
-#[PreOembedResultFilter(priority?: int = 10)]
-#[OembedTtlFilter(priority?: int = 10)]
-
-// レスポンス処理
-#[OembedResultFilter(priority?: int = 10)]
-#[EmbedOembedHtmlFilter(priority?: int = 10)]
-#[OembedDataparseFilter(priority?: int = 10)]
-
-// ディスカバリー
-#[OembedDiscoveryLinksFilter(priority?: int = 10)]
-#[OembedResponseDataFilter(priority?: int = 10)]
-
-// 表示
-#[EmbedDefaultsFilter(priority?: int = 10)]
 ```

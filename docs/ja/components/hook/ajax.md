@@ -2,40 +2,34 @@
 
 [English](../../../components/hook/ajax.md) | 日本語
 
-WordPress の Ajax リクエスト処理に関連するフック（ログインユーザー向け / 非ログインユーザー向けのハンドラー登録、リファラーチェックなど）の Named Hook アトリビュートです。
-
-> Named Hook を使用するサブスクライバーの推奨配置先: `src/Ajax/Subscriber/`
+`admin-ajax.php` のリクエストのフックに対応するアトリビュートです。名前空間は `WPPack\Component\Hook\Attribute\Ajax\Action` です。使い方は [Hook](README.md) を参照してください。
 
 ## アクション
 
 | アトリビュート | WordPress フック | 説明 |
 |---|---|---|
-| `#[WpAjaxAction(action: 'my_action')]` | `wp_ajax_{action}` | ログインユーザー向け Ajax ハンドラー |
-| `#[WpAjaxNoprivAction(action: 'my_action')]` | `wp_ajax_nopriv_{action}` | 非ログインユーザー向け Ajax ハンドラー |
-| `#[CheckAjaxRefererAction]` | `check_ajax_referer` | Ajax リファラーチェック時の処理 |
+| `#[WpAjaxAction(string $action)]` | `wp_ajax_{action}` | ログイン中のユーザーのリクエストを処理する |
+| `#[WpAjaxNoprivAction(string $action)]` | `wp_ajax_nopriv_{action}` | ログインしていないユーザーのリクエストを処理する |
+| `#[CheckAjaxRefererAction]` | `check_ajax_referer` | Ajax のリファラーの検証時に処理を実行する |
 
-> `WpAjaxAction` と `WpAjaxNoprivAction` は `action` パラメータ（必須）で Ajax アクション名を指定します。指定したアクション名が WordPress フック名の `wp_ajax_{action}` / `wp_ajax_nopriv_{action}` に展開されます。
+## 使用上の補足
 
-## フィルター
+`action` には Ajax のアクション名を指定します。`wp_ajax_*` アクションはコールバックに値を渡しません。リクエストの値は、メソッドの引数ではなく `$_POST` や、[HttpFoundation](../http-foundation/README.md) の `Request::createFromGlobals()` から取得します。
 
-Admin Ajax に関連するフィルターアトリビュートはありません。
-
-## コード例
-
-### ログインユーザー向け Ajax ハンドラー
+## 例
 
 ```php
-<?php
-
-declare(strict_types=1);
-
-namespace App\Ajax\Subscriber;
-
+use Psr\Log\LoggerInterface;
+use WPPack\Component\Hook\Attribute\Ajax\Action\CheckAjaxRefererAction;
 use WPPack\Component\Hook\Attribute\Ajax\Action\WpAjaxAction;
 
-final class UserPreferenceAjaxSubscriber
+final class UserPreferenceSubscriber
 {
-    #[WpAjaxAction(action: 'save_user_preference')]
+    public function __construct(
+        private readonly LoggerInterface $logger,
+    ) {}
+
+    #[WpAjaxAction('save_user_preference')]
     public function savePreference(): void
     {
         check_ajax_referer('user_preference_nonce', 'nonce');
@@ -48,87 +42,17 @@ final class UserPreferenceAjaxSubscriber
         }
 
         update_user_meta(get_current_user_id(), "preference_{$key}", $value);
-
         wp_send_json_success(['message' => __('Preference saved.', 'my-plugin')]);
     }
-}
-```
-
-### ログイン / 非ログイン両方に対応するハンドラー
-
-```php
-<?php
-
-declare(strict_types=1);
-
-namespace App\Ajax\Subscriber;
-
-use WPPack\Component\Hook\Attribute\Ajax\Action\WpAjaxAction;
-use WPPack\Component\Hook\Attribute\Ajax\Action\WpAjaxNoprivAction;
-
-final class SearchAjaxSubscriber
-{
-    #[WpAjaxAction(action: 'live_search')]
-    #[WpAjaxNoprivAction(action: 'live_search')]
-    public function handleLiveSearch(): void
-    {
-        check_ajax_referer('live_search_nonce', 'nonce');
-
-        $query = sanitize_text_field($_GET['q'] ?? '');
-        if (mb_strlen($query) < 2) {
-            wp_send_json_error(['message' => __('Query too short.', 'my-plugin')], 400);
-        }
-
-        $results = new \WP_Query([
-            'post_type' => 'post',
-            'post_status' => 'publish',
-            's' => $query,
-            'posts_per_page' => 10,
-        ]);
-
-        $items = array_map(
-            fn(\WP_Post $post) => [
-                'id' => $post->ID,
-                'title' => $post->post_title,
-                'url' => get_permalink($post),
-                'excerpt' => wp_trim_words($post->post_excerpt ?: $post->post_content, 20),
-            ],
-            $results->posts
-        );
-
-        wp_send_json_success(['items' => $items, 'total' => $results->found_posts]);
-    }
-}
-```
-
-### Ajax リファラーチェックのカスタマイズ
-
-```php
-<?php
-
-declare(strict_types=1);
-
-namespace App\Ajax\Subscriber;
-
-use Psr\Log\LoggerInterface;
-use WPPack\Component\Hook\Attribute\Ajax\Action\CheckAjaxRefererAction;
-
-final class AjaxSecuritySubscriber
-{
-    public function __construct(
-        private readonly LoggerInterface $logger,
-    ) {}
 
     #[CheckAjaxRefererAction]
-    public function onCheckAjaxReferer(int|string $action, int|false $result): void
+    public function logFailedCheck(int|string $action, int|false $result): void
     {
         if ($result === false) {
-            // リファラーチェック失敗をログに記録
-            $this->logger->warning('Ajax referer check failed', [
-                'action' => $action,
-                'ip' => $_SERVER['REMOTE_ADDR'] ?? 'unknown',
-            ]);
+            $this->logger->warning('Ajax referer check failed', ['action' => $action]);
         }
     }
 }
 ```
+
+ほかの例: [ログインの有無を問わない Ajax の検索](examples.md#ログインの有無を問わない-ajax-の検索)

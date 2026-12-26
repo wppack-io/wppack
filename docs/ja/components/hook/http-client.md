@@ -2,76 +2,62 @@
 
 [English](../../../components/hook/http-client.md) | 日本語
 
-## Named Hook アトリビュート
+WordPress の HTTP API のフック（リクエスト、レスポンス、SSL の検証）に対応するアトリビュートです。名前空間は `WPPack\Component\Hook\Attribute\HttpClient\Action` と `WPPack\Component\Hook\Attribute\HttpClient\Filter` です。使い方は [Hook](README.md) を参照してください。
 
-> Named Hook を使用するサブスクライバーの推奨配置先: `src/HttpClient/Subscriber/`
+## アクション
 
-### HTTP リクエストフック
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[HttpApiDebugAction]` | `http_api_debug` | HTTP 通信をデバッグする |
 
-```php
-#[PreHttpRequestFilter(priority: 10)]              // リクエストのショートサーキット
-#[HttpRequestArgsFilter(priority: 10)]              // リクエスト引数の変更
-#[HttpRequestTimeoutFilter(priority: 10)]           // リクエストタイムアウトの設定
-#[HttpRequestRedirectCountFilter(priority: 10)]     // リダイレクト回数の制限
-```
+## フィルター
 
-### HTTP レスポンスフック
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[PreHttpRequestFilter]` | `pre_http_request` | リクエストを送信せずに応答を返す |
+| `#[HttpRequestArgsFilter]` | `http_request_args` | リクエストの引数を変更する |
+| `#[HttpRequestTimeoutFilter]` | `http_request_timeout` | リクエストのタイムアウトを変更する |
+| `#[HttpRequestRedirectCountFilter]` | `http_request_redirection_count` | リダイレクトの最大回数を変更する |
+| `#[HttpResponseFilter]` | `http_response` | レスポンスを変更する |
+| `#[HttpApiCurlFilter]` | `http_api_curl` | cURL のオプションを設定する |
+| `#[HttpApiTransportsFilter]` | `http_api_transports` | トランスポートを選択する（WordPress 6.4 で非推奨） |
+| `#[HttpRequestHostIsExternalFilter]` | `http_request_host_is_external` | 外部のホストかどうかを判定する |
+| `#[HttpsSslVerifyFilter]` | `https_ssl_verify` | SSL 証明書を検証するかどうかを変更する |
+| `#[HttpsLocalSslVerifyFilter]` | `https_local_ssl_verify` | サイト自身へのリクエストで SSL 証明書を検証するかどうかを変更する |
 
-```php
-#[HttpResponseFilter(priority: 10)]                 // レスポンスの処理
-#[HttpApiDebugAction(priority: 10)]                  // HTTP トランザクションのデバッグ
-```
-
-### トランスポートフック
-
-```php
-#[HttpApiCurlFilter(priority: 10)]                   // cURL オプションの設定
-#[HttpApiTransportsFilter(priority: 10)]             // トランスポートの選択（WordPress 6.4 で非推奨）
-```
-
-### SSL/セキュリティ
+## 例
 
 ```php
-#[HttpRequestHostIsExternalFilter(priority: 10)]     // 外部ホストの判定
-#[HttpsSslVerifyFilter(priority: 10)]                // SSL 検証
-#[HttpsLocalSslVerifyFilter(priority: 10)]           // ローカル SSL 検証
-```
-
-`#[HttpApiDebugAction]` は `WPPack\Component\Hook\Attribute\HttpClient\Action`、それ以外は `WPPack\Component\Hook\Attribute\HttpClient\Filter` 名前空間にあります。
-
-### 使用例：リクエストインターセプター
-
-```php
-use WPPack\Component\Hook\Attribute\HttpClient\Filter\PreHttpRequestFilter;
 use WPPack\Component\Hook\Attribute\HttpClient\Filter\HttpResponseFilter;
+use WPPack\Component\Hook\Attribute\HttpClient\Filter\PreHttpRequestFilter;
 
-class HttpRequestHandler
+// API へのリクエストのレスポンスを 1 時間キャッシュする
+final class HttpCacheSubscriber
 {
-    #[PreHttpRequestFilter(priority: 10)]
-    public function handleRequest($preempt, array $parsedArgs, string $url)
-    {
-        // キャッシュの確認
-        if ($this->shouldCache($url, $parsedArgs)) {
-            $cached = $this->cache->get($url, $parsedArgs);
-            if ($cached !== false) {
-                return $cached;
-            }
-        }
+    #[PreHttpRequestFilter]
+    public function useCachedResponse(
+        false|array|\WP_Error $preempt,
+        array $parsedArgs,
+        string $url,
+    ): false|array|\WP_Error {
+        $cached = $this->isCacheable($parsedArgs, $url) ? get_transient('http_' . md5($url)) : false;
 
-        return $preempt;
+        return $cached === false ? $preempt : $cached;
     }
 
-    #[HttpResponseFilter(priority: 10)]
-    public function processResponse(array $response, array $parsedArgs, string $url): array
+    #[HttpResponseFilter]
+    public function cacheResponse(array $response, array $parsedArgs, string $url): array
     {
-        // 成功レスポンスをキャッシュ
-        if ($response['response']['code'] === 200) {
-            if ($this->isCacheable($parsedArgs, $response)) {
-                $this->cacheResponse($url, $parsedArgs, $response);
-            }
+        if ($this->isCacheable($parsedArgs, $url) && $response['response']['code'] === 200) {
+            set_transient('http_' . md5($url), $response, HOUR_IN_SECONDS);
         }
 
         return $response;
+    }
+
+    private function isCacheable(array $parsedArgs, string $url): bool
+    {
+        return $parsedArgs['method'] === 'GET' && str_starts_with($url, 'https://api.example.com/');
     }
 }
 ```

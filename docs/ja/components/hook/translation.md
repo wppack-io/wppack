@@ -2,40 +2,34 @@
 
 [English](../../../components/hook/translation.md) | 日本語
 
-> Named Hook を使用するサブスクライバーの推奨配置先: `src/Translation/Subscriber/`
+翻訳とロケールのフックに対応するアトリビュートです。名前空間は `WPPack\Component\Hook\Attribute\Translation\Action` と `WPPack\Component\Hook\Attribute\Translation\Filter` です。使い方は [Hook](README.md) を参照してください。
 
-Translation 関連の WordPress フックに対応する Named Hook アトリビュートを提供します。使用するには `wppack/hook` が必要です。Translation コンポーネントは `wppack/hook` に依存しません。
+## アクション
 
-## Action
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[LoadTextdomainAction]` | `load_textdomain` | テキストドメインの読み込み前に処理を実行する |
+| `#[UnloadTextdomainAction]` | `unload_textdomain` | テキストドメインの読み込み解除前に処理を実行する |
 
-| アトリビュート | WordPress フック |
-|---|---|
-| `LoadTextdomainAction` | `load_textdomain` |
-| `UnloadTextdomainAction` | `unload_textdomain` |
+## フィルター
 
-## Filter
+| アトリビュート | WordPress フック | 説明 |
+|---|---|---|
+| `#[LocaleFilter]` | `locale` | サイトのロケールを変更する |
+| `#[DetermineLocaleFilter]` | `determine_locale` | 現在のリクエストのロケールを変更する |
+| `#[GettextFilter]` | `gettext` | 翻訳された文字列を変更する |
 
-| アトリビュート | WordPress フック |
-|---|---|
-| `LocaleFilter` | `locale` |
-| `DetermineLocaleFilter` | `determine_locale` |
-| `GettextFilter` | `gettext` |
-
-## 使用例
+## 例
 
 ```php
 use WPPack\Component\Hook\Attribute\Translation\Filter\GettextFilter;
 
-class TranslationCustomizer
+final class TranslationSubscriber
 {
     #[GettextFilter(priority: 20)]
     public function customizeTranslation(string $translation, string $text, string $domain): string
     {
-        if ($domain === 'my-plugin' && $text === 'Submit') {
-            return 'Send';
-        }
-
-        return $translation;
+        return $domain === 'my-plugin' && $text === 'Submit' ? 'Send' : $translation;
     }
 }
 ```
