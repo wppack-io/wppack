@@ -17,7 +17,13 @@ use WPPack\Component\Role\Attribute\AsRole;
 
 final class RoleManager
 {
-    private const MANAGED_STATE_OPTION = 'wppack_managed_roles';
+    private const MANAGED_STATE_OPTION = 'wppack_managed_capabilities';
+
+    /**
+     * Earlier versions recorded every capability of a definition here, also
+     * those the role had without us.
+     */
+    private const LEGACY_STATE_OPTION = 'wppack_managed_roles';
 
     private const BUILTIN_ROLES = [
         'administrator', 'editor', 'author', 'contributor', 'subscriber',
@@ -137,7 +143,7 @@ final class RoleManager
         }
 
         // Phase 4: Save current state
-        update_option(self::MANAGED_STATE_OPTION, $state, false);
+        $this->saveManagedState($state);
     }
 
     public function unregister(string $roleName): void
@@ -160,13 +166,29 @@ final class RoleManager
      */
     private function loadManagedState(): array
     {
-        return get_option(self::MANAGED_STATE_OPTION, []);
+        $state = get_option(self::MANAGED_STATE_OPTION, null);
+
+        if (\is_array($state)) {
+            return $state;
+        }
+
+        // Not for the built-in roles: administrator would lose manage_options
+        return array_diff_key(get_option(self::LEGACY_STATE_OPTION, []), array_flip(self::BUILTIN_ROLES));
+    }
+
+    /**
+     * @param array<string, list<string>> $state
+     */
+    private function saveManagedState(array $state): void
+    {
+        update_option(self::MANAGED_STATE_OPTION, $state, false);
+        delete_option(self::LEGACY_STATE_OPTION);
     }
 
     private function removeManagedRole(string $roleName): void
     {
         $state = $this->loadManagedState();
         unset($state[$roleName]);
-        update_option(self::MANAGED_STATE_OPTION, $state, false);
+        $this->saveManagedState($state);
     }
 }

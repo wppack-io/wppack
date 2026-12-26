@@ -35,7 +35,40 @@ final class RoleManagerTest extends TestCase
             remove_role($definition->name);
         }
 
+        delete_option('wppack_managed_capabilities');
         delete_option('wppack_managed_roles');
+    }
+
+    #[Test]
+    public function theStateOfEarlierVersionsTakesNoCapabilityFromABuiltInRole(): void
+    {
+        $before = get_role('administrator')?->capabilities;
+        add_role('old_role', 'Old', ['read' => true]);
+        update_option('wppack_managed_roles', [
+            'administrator' => ['manage_options', 'read'],
+            'old_role' => ['read'],
+        ], false);
+
+        $this->manager->synchronize();
+
+        self::assertSame($before, get_role('administrator')?->capabilities);
+        self::assertNull(get_role('old_role'));
+        self::assertFalse(get_option('wppack_managed_roles'));
+        self::assertSame([], get_option('wppack_managed_capabilities'));
+    }
+
+    #[Test]
+    public function theStateOfEarlierVersionsIsNotKeptForABuiltInRole(): void
+    {
+        $before = get_role('administrator')?->capabilities;
+        update_option('wppack_managed_roles', ['administrator' => ['manage_options']], false);
+
+        $manager = new RoleManager();
+        $manager->addDefinition(new RoleDefinition('administrator', 'Administrator', ['manage_options']));
+        $manager->synchronize();
+        (new RoleManager())->synchronize();
+
+        self::assertSame($before, get_role('administrator')?->capabilities);
     }
 
     #[Test]
@@ -46,7 +79,7 @@ final class RoleManagerTest extends TestCase
         try {
             $this->manager->addDefinition(new RoleDefinition('shop_role', 'Shop', ['read', 'refund']));
             $this->manager->synchronize();
-            self::assertSame(['shop_role' => ['refund']], get_option('wppack_managed_roles'));
+            self::assertSame(['shop_role' => ['refund']], get_option('wppack_managed_capabilities'));
 
             // The definition is dropped: the role of the other plugin stays
             (new RoleManager())->synchronize();
@@ -268,7 +301,7 @@ final class RoleManagerTest extends TestCase
         foreach ($builtInRoles as $role) {
             $poisonedState[$role] = ['read'];
         }
-        update_option('wppack_managed_roles', $poisonedState, false);
+        update_option('wppack_managed_capabilities', $poisonedState, false);
 
         // Sync with empty definitions — built-in roles must survive
         $this->manager->synchronize();
@@ -288,7 +321,7 @@ final class RoleManagerTest extends TestCase
         ));
         $this->manager->synchronize();
 
-        $state = get_option('wppack_managed_roles', []);
+        $state = get_option('wppack_managed_capabilities', []);
         self::assertArrayHasKey('state_role', $state);
         self::assertSame(['read', 'edit_posts'], $state['state_role']);
 
@@ -305,12 +338,12 @@ final class RoleManagerTest extends TestCase
         ));
         $this->manager->synchronize();
 
-        $state = get_option('wppack_managed_roles', []);
+        $state = get_option('wppack_managed_capabilities', []);
         self::assertArrayHasKey('cleanup_role', $state);
 
         $this->manager->unregister('cleanup_role');
 
-        $state = get_option('wppack_managed_roles', []);
+        $state = get_option('wppack_managed_capabilities', []);
         self::assertArrayNotHasKey('cleanup_role', $state);
     }
 
