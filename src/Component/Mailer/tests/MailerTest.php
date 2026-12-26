@@ -22,7 +22,9 @@ use WPPack\Component\Mailer\Mailer;
 use WPPack\Component\Mailer\PhpMailer;
 use WPPack\Component\Mailer\TemplatedEmail;
 use WPPack\Component\Mailer\TemplateRendererInterface;
+use WPPack\Component\Mailer\Transport\AbstractTransport;
 use WPPack\Component\Mailer\Transport\NullTransport;
+use WPPack\Component\Mailer\Transport\SmtpTransport;
 
 final class MailerTest extends TestCase
 {
@@ -109,6 +111,78 @@ final class MailerTest extends TestCase
         self::assertSame($args, $result);
 
         $phpmailer = $originalMailer;
+    }
+
+    /**
+     * wp_mail() calls isMail() for each email. With PHP's mail(), PHPMailer
+     * leaves To and Subject out of the header and writes Bcc into it.
+     */
+    #[Test]
+    public function wpMailOverSmtpSendsCompleteHeaderWithoutBcc(): void
+    {
+        global $phpmailer;
+        $originalMailer = $phpmailer;
+
+        $phpMailer = new class (true) extends PhpMailer {
+            /** @var list<string> */
+            public array $sentHeaders = [];
+
+            protected function smtpSend($header, $body)
+            {
+                $this->sentHeaders[] = $header;
+
+                return true;
+            }
+        };
+
+        try {
+            (new Mailer(new SmtpTransport('smtp.example.com'), $phpMailer))->boot();
+
+            foreach (['First', 'Second'] as $subject) {
+                self::assertTrue(wp_mail('user@example.com', $subject, 'Hello', ['Bcc: hidden@example.com']));
+            }
+        } finally {
+            $phpmailer = $originalMailer;
+        }
+
+        self::assertCount(2, $phpMailer->sentHeaders);
+        foreach (['First', 'Second'] as $i => $subject) {
+            self::assertStringContainsString("To: user@example.com\r\n", $phpMailer->sentHeaders[$i]);
+            self::assertStringContainsString("Subject: {$subject}\r\n", $phpMailer->sentHeaders[$i]);
+            self::assertStringNotContainsString('hidden@example.com', $phpMailer->sentHeaders[$i]);
+        }
+    }
+
+    #[Test]
+    public function wpMailKeepsBccOutOfTheMimeMessage(): void
+    {
+        global $phpmailer;
+        $originalMailer = $phpmailer;
+
+        $transport = new class extends AbstractTransport {
+            public string $mime = '';
+
+            public function getName(): string
+            {
+                return 'raw';
+            }
+
+            protected function doSend(PhpMailer $phpMailer): void
+            {
+                $this->mime = $phpMailer->getSentMIMEMessage();
+            }
+        };
+
+        try {
+            (new Mailer($transport))->boot();
+            self::assertTrue(wp_mail('user@example.com', 'Raw', 'Hello', ['Bcc: hidden@example.com']));
+        } finally {
+            $phpmailer = $originalMailer;
+        }
+
+        self::assertSame(1, substr_count($transport->mime, 'To: user@example.com'));
+        self::assertSame(1, substr_count($transport->mime, 'Subject: Raw'));
+        self::assertStringNotContainsString('hidden@example.com', $transport->mime);
     }
 
     #[Test]

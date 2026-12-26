@@ -34,6 +34,21 @@ class PhpMailer extends \WP_PHPMailer
         $this->Mailer = $transport->getName();
     }
 
+    /**
+     * wp_mail() calls this for each email. PHPMailer builds the header for the
+     * mailer named here: for "mail" without To and Subject, and with Bcc.
+     */
+    public function isMail(): void
+    {
+        if ($this->transport === null) {
+            parent::isMail();
+
+            return;
+        }
+
+        $this->Mailer = $this->transport->getName();
+    }
+
     public function setLastMessageId(string $messageId): void
     {
         $this->lastMessageID = $messageId;
