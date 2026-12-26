@@ -1,14 +1,19 @@
-# Sanitizer コンポーネント
+# Sanitizer
 
 [English](../../../components/sanitizer/README.md) | 日本語
 
-**パッケージ:** `wppack/sanitizer`
-**名前空間:** `WPPack\Component\Sanitizer\`
-**Category:** Presentation
+入力された値から不正な文字や HTML タグを取り除くコンポーネントです。`sanitize_text_field()` などの WordPress 関数をクラスのメソッドとして提供するため、DI コンテナから注入できます。
 
-WordPress のサニタイズ関数を型安全にラップするコンポーネントです。サニタイズ関連の WordPress フックは、Hook コンポーネントの Named Hook アトリビュートで扱えます。
+出力する値のエスケープには、[Escaper](../escaper/README.md) を使用します。
 
-入力のサニタイズを担当します。出力のエスケープについては [Escaper コンポーネント](../escaper/README.md) を参照してください。
+## 目的別の案内
+
+| 目的 | ページ |
+|---|---|
+| 入力された値をサニタイズする | このページの[値をサニタイズする](#値をサニタイズする) |
+| 値の種類に合うメソッドを調べる | このページの[メソッド](#メソッド) |
+| URL の処理を `Escaper` と使い分ける | [Escaper の URL の処理](../escaper/README.md#url-の処理) |
+| サニタイズのフックを使用する | [Sanitizer Named Hook アトリビュート](../hook/sanitizer.md) |
 
 ## インストール
 
@@ -16,25 +21,12 @@ WordPress のサニタイズ関数を型安全にラップするコンポーネ�
 composer require wppack/sanitizer
 ```
 
-## 基本コンセプト
-
-### Before（従来の WordPress）
-
-```php
-// 個別のサニタイズ関数を直接呼び出し
-$title = sanitize_text_field($_POST['title'] ?? '');
-$content = wp_kses_post($_POST['content'] ?? '');
-$email = sanitize_email($_POST['email'] ?? '');
-$url = esc_url_raw($_POST['url'] ?? '');
-$filename = sanitize_file_name($_POST['filename'] ?? '');
-```
-
-### After（WPPack）
+## 値をサニタイズする
 
 ```php
 use WPPack\Component\Sanitizer\Sanitizer;
 
-$sanitizer = $container->get(Sanitizer::class);
+$sanitizer = new Sanitizer();
 
 $title = $sanitizer->text($_POST['title'] ?? '');
 $content = $sanitizer->ksesPost($_POST['content'] ?? '');
@@ -43,115 +35,59 @@ $url = $sanitizer->url($_POST['url'] ?? '');
 $filename = $sanitizer->filename($_POST['filename'] ?? '');
 ```
 
-## Sanitizer クラス
+各メソッドは、対応する WordPress 関数を呼び出します。そのため、`sanitize_text_field` などのフィルターも適用されます。
 
-WordPress のサニタイズ関数を型安全にラップするサービスクラスです。
+## メソッド
 
-```php
-use WPPack\Component\Sanitizer\Sanitizer;
+### テキストと HTML
 
-$sanitizer = new Sanitizer();
+| メソッド | WordPress 関数 | 処理 |
+|---|---|---|
+| `text($value)` | `sanitize_text_field()` | HTML タグ、不正な UTF-8、改行、余分な空白を取り除く |
+| `textarea($value)` | `sanitize_textarea_field()` | `text()` と同じ処理を行い、改行は残す |
+| `ksesPost($value)` | `wp_kses_post()` | 投稿の本文で許可されている HTML タグだけを残す。`<script>`、`<form>` などのタグは取り除くが、タグの内容は残る |
+| `kses($value, $allowedHtml)` | `wp_kses()` | 指定した HTML タグだけを残す。`$allowedHtml` は、タグの配列またはコンテキスト名（`'post'`、`'strip'` など） |
+| `stripTags($value)` | `wp_strip_all_tags()` | すべての HTML タグを取り除く。`<script>` と `<style>` は、内容も取り除く |
 
-// テキスト - sanitize_text_field() をラップ
-$sanitizer->text('  Hello <script>alert("XSS")</script>  ');  // "Hello"
+### 形式の決まった値
 
-// テキストエリア - sanitize_textarea_field() をラップ
-$sanitizer->textarea("line1\nline2<script>XSS</script>");  // "line1\nline2"
+| メソッド | WordPress 関数 | 処理 |
+|---|---|---|
+| `email($value)` | `sanitize_email()` | メールアドレスに使用できない文字を取り除く |
+| `url($value)` | `esc_url_raw()` | URL のスキームを検証し、使用できない文字を取り除く。HTML エンティティへの変換は行わない |
+| `filename($value)` | `sanitize_file_name()` | 特殊文字を取り除き、スペースをハイフンに変換する |
+| `mimeType($value)` | `sanitize_mime_type()` | 英数字と `-+*./` 以外の文字を取り除く。形式は検証しない |
+| `hexColor($value)` | `sanitize_hex_color()` | `#RRGGBB` または `#RGB` 形式の値を返す。それ以外の値では、空文字列を返す |
 
-// KSES（投稿用） - wp_kses_post() をラップ
-$sanitizer->ksesPost('<p>Hello</p><script>alert("XSS")</script>');  // '<p>Hello</p>alert("XSS")'
+### 識別子
 
-// KSES（カスタム） - wp_kses() をラップ
-$sanitizer->kses('<p>Hello</p>', ['p' => []]);  // "<p>Hello</p>"
-$sanitizer->kses('<p>Hello</p>', 'strip');       // "Hello"
+| メソッド | WordPress 関数 | 処理 |
+|---|---|---|
+| `key($value)` | `sanitize_key()` | 小文字に変換し、英数字、ハイフン、アンダースコアだけを残す |
+| `title($value)` | `sanitize_title()` | 小文字のハイフン区切りに変換する。アクセント記号は取り除く（`é` は `e`） |
+| `slug($value)` | `sanitize_title_with_dashes()` | 小文字のハイフン区切りに変換する。アクセント記号の付いた文字は、パーセントエンコードする |
+| `htmlClass($value)` | `sanitize_html_class()` | 英数字、アンダースコア、ハイフンだけを残す |
+| `user($value, $strict = false)` | `sanitize_user()` | HTML タグなど、ユーザー名に使用できない文字を取り除く。`$strict` が `true` の場合は、ASCII の英数字、スペース、`_.-@` だけを残す |
 
-// 全タグ除去 - wp_strip_all_tags() をラップ
-$sanitizer->stripTags('<p>Hello</p>');  // "Hello"
+### 変換の例
 
-// メール - sanitize_email() をラップ
-$sanitizer->email('john (doe)@example.com');  // "johndoe@example.com"
-
-// URL - esc_url_raw() をラップ（DB保存・リダイレクト用）
-$sanitizer->url('http://example.com/<script>');  // "http://example.com/script"
-
-// ファイル名 - sanitize_file_name() をラップ
-$sanitizer->filename('my file (1).pdf');  // "my-file-1.pdf"
-
-// キー - sanitize_key() をラップ
-$sanitizer->key('My_Option-KEY!');  // "my_option-key"
-
-// タイトル - sanitize_title() をラップ
-$sanitizer->title('Hello World!');  // "hello-world"
-
-// スラッグ - sanitize_title_with_dashes() をラップ
-$sanitizer->slug('Hello World!');  // "hello-world"
-
-// HTML クラス - sanitize_html_class() をラップ
-$sanitizer->htmlClass('my-class!@#');  // "my-class"
-
-// ユーザー名 - sanitize_user() をラップ
-$sanitizer->user('john doe!');        // "john doe!"
-$sanitizer->user('john doe!', true);  // "john doe"（ASCII の英数字と一部の記号のみ）
-
-// MIME タイプ - sanitize_mime_type() をラップ
-$sanitizer->mimeType('image/png');  // "image/png"
-
-// 16進カラー - sanitize_hex_color() をラップ
-$sanitizer->hexColor('#ff0000');  // "#ff0000"
-$sanitizer->hexColor('invalid');  // ""
-```
-
-### Sanitizer メソッド一覧
-
-| メソッド | WordPress API | 具体的な動作 |
-|---------|--------------|-------------|
-| `text(string): string` | `sanitize_text_field()` | HTML タグ除去、UTF-8 検証、余分な空白除去（単一行） |
-| `textarea(string): string` | `sanitize_textarea_field()` | `text()` と同様だが改行を保持（複数行入力用） |
-| `ksesPost(string): string` | `wp_kses_post()` | 投稿コンテンツに安全な HTML タグのみ保持（`<script>`, `<form>` 等のタグを除去。タグの中身は残る） |
-| `kses(string, string\|array): string` | `wp_kses()` | 指定した許可タグのみ保持。第2引数はコンテキスト文字列またはタグ配列 |
-| `stripTags(string): string` | `wp_strip_all_tags()` | 全 HTML タグを除去（`<script>`, `<style>` の中身も除去） |
-| `email(string): string` | `sanitize_email()` | メールアドレスとして不正な文字を除去 |
-| `url(string): string` | `esc_url_raw()` | URL スキーム検証、不正な文字を除去（HTML エンティティ変換なし） |
-| `filename(string): string` | `sanitize_file_name()` | 特殊文字を除去、スペースをダッシュに変換 |
-| `key(string): string` | `sanitize_key()` | 小文字英数字・ダッシュ・アンダースコアのみに制限 |
-| `title(string): string` | `sanitize_title()` | アクセント記号を除去し（`é` → `e`）、小文字のダッシュ区切りの文字列に変換 |
-| `slug(string): string` | `sanitize_title_with_dashes()` | 小文字のダッシュ区切りの文字列に変換。アクセント記号は除去せず、パーセントエンコードする |
-| `htmlClass(string): string` | `sanitize_html_class()` | A-Z, a-z, 0-9, アンダースコア, ダッシュのみに制限 |
-| `user(string, bool): string` | `sanitize_user()` | HTML タグなど、ユーザー名として不正な文字を除去。第2引数（strict、デフォルト `false`）を `true` にすると、ASCII の英数字、スペース、`_.-@` だけを残す |
-| `mimeType(string): string` | `sanitize_mime_type()` | 英数字と `-+*./` 以外の文字を除去（形式の検証は行わない） |
-| `hexColor(string): string` | `sanitize_hex_color()` | `#RRGGBB` または `#RGB` 形式を検証、不正な場合は空文字を返す |
-
-### `url()` と `Escaper::url()` の違い
-
-| メソッド | WordPress API | HTML エンティティ変換 | 用途 |
-|---------|--------------|---------------------|------|
-| `Sanitizer::url()` | `esc_url_raw()` | なし | DB 保存、リダイレクト、API リクエスト |
-| `Escaper::url()` | `esc_url()` | あり（`&` → `&#038;`） | HTML 出力（`href`, `src` 属性） |
-
-```php
-$url = 'http://example.com/?a=1&b=2';
-
-// DB保存時はサニタイザーを使用（生の URL 文字列）
-$sanitizer->url($url);  // "http://example.com/?a=1&b=2"
-
-// HTML 出力時はエスケーパーを使用（HTML エンティティ変換あり）
-$escaper->url($url);    // "http://example.com/?a=1&#038;b=2"
-```
-
-## Hook アトリビュート
-
-→ 詳細は [Hook コンポーネント — Sanitizer](../hook/sanitizer.md) を参照してください。
-
-## WordPress 統合
-
-Sanitizer コンポーネントは WordPress のサニタイズ関数を直接呼び出すため、WordPress のフィルターフックが適用された結果が返されます。例えば `$sanitizer->text()` は内部で `sanitize_text_field()` を呼び出すので、`sanitize_text_field` フィルターに登録された処理が自動的に適用されます。
-
-Named Hook Attributes を使用するには、Hook コンポーネントによるアトリビュート解析が必要です。
-
-## 依存関係
-
-### 必須
-なし — WordPress のサニタイズ関数をそのまま利用
-
-### 推奨
-- **Hook コンポーネント** — Attribute ベースのフック登録
+| 呼び出し | 結果 |
+|---|---|
+| `text('  Hello <script>alert("XSS")</script>  ')` | `Hello` |
+| `textarea("line1\nline2<script>XSS</script>")` | `"line1\nline2"` |
+| `ksesPost('<p>Hello</p><script>alert("XSS")</script>')` | `<p>Hello</p>alert("XSS")` |
+| `kses('<p>Hello</p>', ['p' => []])` | `<p>Hello</p>` |
+| `kses('<p>Hello</p>', 'strip')` | `Hello` |
+| `stripTags('<p>Hello</p>')` | `Hello` |
+| `email('john (doe)@example.com')` | `johndoe@example.com` |
+| `url('http://example.com/<script>')` | `http://example.com/script` |
+| `filename('my file (1).pdf')` | `my-file-1.pdf` |
+| `mimeType('image/png')` | `image/png` |
+| `hexColor('#ff0000')` | `#ff0000` |
+| `hexColor('invalid')` | 空文字列 |
+| `key('My_Option-KEY!')` | `my_option-key` |
+| `title('Hello World!')` | `hello-world` |
+| `slug('Hello World!')` | `hello-world` |
+| `htmlClass('my-class!@#')` | `my-class` |
+| `user('john doe!')` | `john doe!` |
+| `user('john doe!', true)` | `john doe` |

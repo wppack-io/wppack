@@ -1,12 +1,19 @@
-# DashboardWidget コンポーネント
+# DashboardWidget
 
 [English](../../../components/dashboard-widget/README.md) | 日本語
 
-**パッケージ:** `wppack/dashboard-widget`
-**名前空間:** `WPPack\Component\DashboardWidget\`
-**Category:** Admin
+ダッシュボードのウィジェットをクラスとして定義し、WordPress に登録するコンポーネントです。
 
-WordPress のダッシュボードウィジェット機能（`wp_add_dashboard_widget()`）をアトリビュートベースで登録・管理するコンポーネントです。
+## 目的別の案内
+
+| 目的 | ページ |
+|---|---|
+| ウィジェットを定義し、登録する | このページの[最初のウィジェットを作成する](#最初のウィジェットを作成する) |
+| 表示する位置とユーザーを指定する | このページの[ウィジェットの設定](#ウィジェットの設定) |
+| ウィジェットに設定フォームを追加する | このページの[設定フォームを追加する](#設定フォームを追加する) |
+| テンプレートで HTML を生成する | このページの[テンプレートを使用する](#テンプレートを使用する) |
+| WordPress のウィジェットを削除する | このページの[ウィジェットを削除する](#ウィジェットを削除する) |
+| ダッシュボードのフックを使用する | [DashboardWidget Named Hook アトリビュート](../hook/dashboard-widget.md) |
 
 ## インストール
 
@@ -14,89 +21,11 @@ WordPress のダッシュボードウィジェット機能（`wp_add_dashboard_w
 composer require wppack/dashboard-widget
 ```
 
-## 基本コンセプト
+## 最初のウィジェットを作成する
 
-### Before（従来の WordPress）
+### 1. クラスを定義する
 
-```php
-add_action('wp_dashboard_setup', 'add_my_dashboard_widget');
-
-function add_my_dashboard_widget() {
-    wp_add_dashboard_widget(
-        'my_dashboard_widget',
-        'My Widget',
-        'my_dashboard_widget_display',
-        'my_dashboard_widget_configure'
-    );
-}
-
-function my_dashboard_widget_display() {
-    echo '<p>Total Posts: ' . wp_count_posts()->publish . '</p>';
-}
-
-function my_dashboard_widget_configure() {
-    if (isset($_POST['submit'])) {
-        update_option('my_widget_settings', sanitize_text_field($_POST['setting']));
-    }
-    $setting = get_option('my_widget_settings', '');
-    echo '<input type="text" name="setting" value="' . esc_attr($setting) . '">';
-}
-```
-
-### After（WPPack）
-
-```php
-use WPPack\Component\DashboardWidget\AbstractDashboardWidget;
-use WPPack\Component\DashboardWidget\Attribute\AsDashboardWidget;
-use WPPack\Component\HttpFoundation\Request;
-use WPPack\Component\Role\Attribute\IsGranted;
-
-#[IsGranted('edit_posts')]
-#[AsDashboardWidget(
-    id: 'my_dashboard_widget',
-    label: 'My Widget',
-)]
-class MyDashboardWidget extends AbstractDashboardWidget
-{
-    public function __construct(
-        private readonly Request $request,
-    ) {
-        parent::__construct();
-    }
-
-    public function __invoke(): string
-    {
-        return '<p>Total Posts: ' . wp_count_posts()->publish . '</p>';
-    }
-
-    public function configure(): string
-    {
-        if ($this->request->isMethod('POST')) {
-            update_option('my_widget_settings', $this->request->request->getString('setting'));
-        }
-        $setting = get_option('my_widget_settings', '');
-
-        return '<input type="text" name="setting" value="' . esc_attr($setting) . '">';
-    }
-}
-```
-
-`AbstractDashboardWidget` のコンストラクタがアトリビュートを読み取るため、コンストラクタを定義する場合は必ず `parent::__construct()` を呼び出してください。
-
-### AsDashboardWidget アトリビュート
-
-| パラメータ | 型 | デフォルト | 説明 |
-|-----------|------|-----------|------|
-| `id` | `string` | （必須） | ウィジェット ID |
-| `label` | `string` | （必須） | ウィジェットのタイトル |
-| `context` | `string` | `'normal'` | 表示する列（`normal` / `side` / `column3` / `column4`） |
-| `priority` | `string` | `'core'` | 列内の優先度（`high` / `core` / `default` / `low`） |
-
-`#[IsGranted]`（Role コンポーネント）をクラスに付与すると、条件を満たすユーザーにだけウィジェットが登録されます。複数付与した場合はすべてを満たす必要があります。付与しない場合は、ダッシュボードを表示できるすべてのユーザーに表示されます。
-
-## クイックスタート
-
-### 統計ダッシュボードウィジェット
+`AbstractDashboardWidget` を継承し、`#[AsDashboardWidget]` で ID とタイトルを指定します。`__invoke()` は、ウィジェットの HTML を返します。
 
 ```php
 use WPPack\Component\DashboardWidget\AbstractDashboardWidget;
@@ -110,31 +39,55 @@ use WPPack\Component\Role\Attribute\IsGranted;
     context: 'normal',
     priority: 'high',
 )]
-class SiteStatsWidget extends AbstractDashboardWidget
+final class SiteStatsWidget extends AbstractDashboardWidget
 {
     public function __invoke(): string
     {
-        $postCount = wp_count_posts();
-        $commentCount = wp_count_comments();
-        $userCount = count_users();
-
         return sprintf(
-            '<ul>'
-            . '<li>%s</li>'
-            . '<li>%s</li>'
-            . '<li>%s</li>'
-            . '<li>%s</li>'
-            . '</ul>',
-            sprintf(__('Published Posts: %d', 'my-plugin'), $postCount->publish),
-            sprintf(__('Draft Posts: %d', 'my-plugin'), $postCount->draft),
-            sprintf(__('Approved Comments: %d', 'my-plugin'), $commentCount->approved),
-            sprintf(__('Total Users: %d', 'my-plugin'), $userCount['total_users']),
+            '<ul><li>%s</li><li>%s</li><li>%s</li></ul>',
+            sprintf(__('Published Posts: %d', 'my-plugin'), wp_count_posts()->publish),
+            sprintf(__('Approved Comments: %d', 'my-plugin'), wp_count_comments()->approved),
+            sprintf(__('Total Users: %d', 'my-plugin'), count_users()['total_users']),
         );
     }
 }
 ```
 
-### 依存性注入を使用したウィジェット
+プラグインでは、ウィジェットのクラスを `src/DashboardWidget/` に配置することを推奨します（[プラグイン開発ガイド](../../guides/plugin-development.md)）。
+
+### 2. ウィジェットを登録する
+
+`wp_dashboard_setup` フックで、`DashboardWidgetRegistry` に登録します。ネットワーク管理画面のダッシュボードでは、`wp_network_dashboard_setup` フックを使用します。
+
+```php
+use WPPack\Component\DashboardWidget\DashboardWidgetRegistry;
+
+add_action('wp_dashboard_setup', static function (): void {
+    $registry = new DashboardWidgetRegistry();
+    $registry->register(new SiteStatsWidget());
+});
+```
+
+ウィジェットは自動的には検出されません。DI コンテナを使用する場合は、ウィジェットと `DashboardWidgetRegistry` をサービスとして登録し、同じフックの中でコンテナから取得します。
+
+## ウィジェットの設定
+
+| `#[AsDashboardWidget]` の引数 | デフォルト | 説明 |
+|---|---|---|
+| `id` | （必須） | ウィジェットの ID |
+| `label` | （必須） | ウィジェットのタイトル |
+| `context` | `'normal'` | 表示する列（`normal`、`side`、`column3`、`column4`） |
+| `priority` | `'core'` | 列内の優先度（`high`、`core`、`default`、`low`） |
+
+`#[AsDashboardWidget]` がないクラスのインスタンスを作成すると、`\LogicException` がスローされます。
+
+[Role](../role/README.md) の `#[IsGranted]` を付けると、条件を満たすユーザーにだけウィジェットが表示されます。複数指定した場合は、すべての条件を満たす必要があります。指定しない場合は、ダッシュボードを表示できるすべてのユーザーに表示されます。
+
+## サービスを注入する
+
+サービスは、コンストラクタで受け取ります。コンストラクタを定義する場合は、`parent::__construct()` を呼び出してください。`#[AsDashboardWidget]` の値は、親クラスのコンストラクタで読み取られます。
+
+次の例では、[Cache](../cache/README.md)（`wppack/cache`）で投稿の一覧を 5 分間キャッシュします。
 
 ```php
 use WPPack\Component\Cache\CacheManager;
@@ -143,11 +96,8 @@ use WPPack\Component\DashboardWidget\Attribute\AsDashboardWidget;
 use WPPack\Component\Role\Attribute\IsGranted;
 
 #[IsGranted('edit_posts')]
-#[AsDashboardWidget(
-    id: 'recent_activity_widget',
-    label: 'Recent Activity',
-)]
-class RecentActivityWidget extends AbstractDashboardWidget
+#[AsDashboardWidget(id: 'recent_activity_widget', label: 'Recent Activity')]
+final class RecentActivityWidget extends AbstractDashboardWidget
 {
     public function __construct(
         private readonly CacheManager $cache,
@@ -157,54 +107,50 @@ class RecentActivityWidget extends AbstractDashboardWidget
 
     public function __invoke(): string
     {
-        $recentPosts = $this->cache->get('recent_activity', 'my-plugin');
+        $posts = $this->cache->get('recent_activity', 'my-plugin');
 
-        if (!is_array($recentPosts)) {
-            $recentPosts = get_posts([
+        if (!is_array($posts)) {
+            $posts = get_posts([
                 'post_status' => 'publish',
                 'posts_per_page' => 5,
                 'orderby' => 'modified',
                 'order' => 'DESC',
             ]);
-            $this->cache->set('recent_activity', $recentPosts, 'my-plugin', 300);
+            $this->cache->set('recent_activity', $posts, 'my-plugin', 300);
         }
 
-        if (empty($recentPosts)) {
-            return '<p>' . __('No recent activity.', 'my-plugin') . '</p>';
+        if ($posts === []) {
+            return '<p>' . esc_html__('No recent activity.', 'my-plugin') . '</p>';
         }
 
         $html = '<ul>';
-        foreach ($recentPosts as $post) {
+        foreach ($posts as $post) {
             $html .= sprintf(
-                '<li><a href="%s">%s</a> — %s</li>',
-                esc_url(get_edit_post_link($post->ID)),
+                '<li><a href="%s">%s</a> (%s)</li>',
+                esc_url(get_edit_post_link($post->ID) ?? ''),
                 esc_html($post->post_title),
-                esc_html(human_time_diff(strtotime($post->post_modified)))
+                esc_html(human_time_diff(strtotime($post->post_modified_gmt))),
             );
         }
-        $html .= '</ul>';
 
-        return $html;
+        return $html . '</ul>';
     }
 }
 ```
 
-### 設定（Configure）コールバック付きウィジェット
+## 設定フォームを追加する
 
-`configure()` メソッドを定義すると、WordPress のダッシュボードウィジェット設定パネルが有効になります。`configure()` は引数を取らず `string` を返します。リクエストが必要な場合はコンストラクタで注入します。設定パネルは WordPress の `edit_dashboard` 権限を持つユーザーにだけ表示され、保存時の nonce は WordPress が検証してから `configure()` を呼び出します。
+`configure()` を定義すると、ウィジェットに設定フォームを表示するリンクが追加されます。フォームの表示と保存の両方で呼び出され、フォームの入力欄の HTML を返します。
+
+送信された値は、[HttpFoundation](../http-foundation/README.md) の `Request` で取得します。[Kernel](../kernel/README.md) を使用する場合、`Request` は自動的にサービスとして登録されます。
 
 ```php
 use WPPack\Component\DashboardWidget\AbstractDashboardWidget;
 use WPPack\Component\DashboardWidget\Attribute\AsDashboardWidget;
 use WPPack\Component\HttpFoundation\Request;
-use WPPack\Component\Role\Attribute\IsGranted;
 
-#[IsGranted('manage_options')]
-#[AsDashboardWidget(
-    id: 'customizable_widget',
-    label: 'Customizable Widget',
-)]
-class CustomizableWidget extends AbstractDashboardWidget
+#[AsDashboardWidget(id: 'latest_posts_widget', label: 'Latest Posts')]
+final class LatestPostsWidget extends AbstractDashboardWidget
 {
     public function __construct(
         private readonly Request $request,
@@ -214,15 +160,9 @@ class CustomizableWidget extends AbstractDashboardWidget
 
     public function __invoke(): string
     {
-        $options = get_option('customizable_widget_options', [
-            'post_count' => 5,
-            'post_type' => 'post',
-        ]);
-
         $posts = get_posts([
-            'post_type' => $options['post_type'],
-            'posts_per_page' => $options['post_count'],
             'post_status' => 'publish',
+            'posts_per_page' => (int) get_option('latest_posts_widget_count', 5),
         ]);
 
         $html = '<ul>';
@@ -230,91 +170,49 @@ class CustomizableWidget extends AbstractDashboardWidget
             $html .= sprintf(
                 '<li><a href="%s">%s</a></li>',
                 esc_url(get_permalink($post)),
-                esc_html($post->post_title)
+                esc_html($post->post_title),
             );
         }
-        $html .= '</ul>';
 
-        return $html;
+        return $html . '</ul>';
     }
 
     public function configure(): string
     {
-        $options = get_option('customizable_widget_options', [
-            'post_count' => 5,
-            'post_type' => 'post',
-        ]);
-
         if ($this->request->isMethod('POST')) {
-            $options['post_count'] = absint($this->request->request->getInt('widget_post_count', 5));
-            $options['post_type'] = $this->request->request->getString('widget_post_type', 'post');
-            update_option('customizable_widget_options', $options);
+            update_option('latest_posts_widget_count', absint($this->request->request->getInt('widget_post_count', 5)));
         }
 
         return sprintf(
             '<p><label for="widget_post_count">%s</label> '
-            . '<input type="number" id="widget_post_count" name="widget_post_count" value="%s" min="1" max="20"></p>'
-            . '<p><label for="widget_post_type">%s</label> '
-            . '<input type="text" id="widget_post_type" name="widget_post_type" value="%s"></p>',
-            __('Number of posts:', 'my-plugin'),
-            esc_attr((string) $options['post_count']),
-            __('Post type:', 'my-plugin'),
-            esc_attr($options['post_type']),
+            . '<input type="number" id="widget_post_count" name="widget_post_count" value="%d" min="1" max="20"></p>',
+            esc_html__('Number of posts:', 'my-plugin'),
+            (int) get_option('latest_posts_widget_count', 5),
         );
     }
 }
 ```
 
-#### Templating 連携で configure を実装
+設定フォームは、`edit_dashboard` 権限を持つユーザーにだけ表示されます。保存時の nonce は、`configure()` を呼び出す前に WordPress が検証します。
 
-`configure()` でも `render()` ショートカットが使えます。
+## テンプレートを使用する
 
-```php
-#[IsGranted('manage_options')]
-#[AsDashboardWidget(id: 'templated_config_widget', label: 'Templated Config Widget')]
-class TemplatedConfigWidget extends AbstractDashboardWidget
-{
-    public function __construct(
-        private readonly Request $request,
-    ) {
-        parent::__construct();
-    }
-
-    public function __invoke(): string
-    {
-        return $this->render('dashboard/widget.html.twig');
-    }
-
-    public function configure(): string
-    {
-        if ($this->request->isMethod('POST')) {
-            update_option('my_widget_setting', $this->request->request->getString('setting'));
-        }
-
-        return $this->render('dashboard/widget_configure.html.twig', [
-            'setting' => get_option('my_widget_setting', ''),
-        ]);
-    }
-}
-```
-
-### Templating 連携
-
-`DashboardWidgetRegistry` に `TemplateRendererInterface` を渡すと、登録時に各ウィジェットへ自動注入されます。`render()` ショートカットメソッドで `__invoke()` 内から簡潔にテンプレートを呼び出せます。レンダラーが注入されていない状態で `render()` を呼ぶと `\LogicException` がスローされます。
+[Templating](../templating/README.md)（`wppack/templating`）のレンダラーを `DashboardWidgetRegistry` に渡すと、`__invoke()` と `configure()` で `render()` を使用できます。
 
 ```php
 use WPPack\Component\DashboardWidget\DashboardWidgetRegistry;
 
-// Registry に TemplateRendererInterface を渡す
-$registry = new DashboardWidgetRegistry($renderer);
+$registry = new DashboardWidgetRegistry($renderer); // TemplateRendererInterface の実装
 $registry->register(new StatsWidget());
 ```
 
 ```php
+use WPPack\Component\DashboardWidget\AbstractDashboardWidget;
+use WPPack\Component\DashboardWidget\Attribute\AsDashboardWidget;
+
 #[AsDashboardWidget(id: 'stats_widget', label: 'Stats')]
-class StatsWidget extends AbstractDashboardWidget
+final class StatsWidget extends AbstractDashboardWidget
 {
-    // render() ショートカットを使用
     public function __invoke(): string
     {
         return $this->render('dashboard/stats.html.twig', [
@@ -324,96 +222,12 @@ class StatsWidget extends AbstractDashboardWidget
 }
 ```
 
-DI コンテナで直接 `TemplateRendererInterface` を注入する場合は、コンストラクタインジェクションも引き続き利用できます。
+レンダラーを渡していない場合に `render()` を呼び出すと、`\LogicException` がスローされます。`TemplateRendererInterface` を、ほかのサービスと同じようにコンストラクタで受け取ることもできます。
 
-```php
-#[AsDashboardWidget(id: 'stats_widget', label: 'Stats')]
-class StatsWidget extends AbstractDashboardWidget
-{
-    public function __construct(
-        private readonly TemplateRendererInterface $renderer,
-    ) {
-        parent::__construct();
-    }
+## ウィジェットを削除する
 
-    public function __invoke(): string
-    {
-        return $this->renderer->render('dashboard/stats.html.twig', [
-            'post_count' => wp_count_posts()->publish,
-        ]);
-    }
-}
-```
-
-## Named Hook アトリビュート
-
-→ [Hook コンポーネントのドキュメント](../hook/dashboard-widget.md) を参照してください。
-
-## ウィジェット登録
-
-ウィジェットは自動検出されません。`wp_dashboard_setup` フック（ネットワーク管理画面のダッシュボードでは `wp_network_dashboard_setup`）で `DashboardWidgetRegistry` に登録します。
-
-```php
-use WPPack\Component\Cache\CacheManager;
-use WPPack\Component\DashboardWidget\DashboardWidgetRegistry;
-use WPPack\Component\HttpFoundation\Request;
-
-add_action('wp_dashboard_setup', function (): void {
-    $registry = new DashboardWidgetRegistry();
-
-    $registry->register(new SiteStatsWidget());
-    $registry->register(new RecentActivityWidget(new CacheManager()));
-    $registry->register(new CustomizableWidget(Request::createFromGlobals()));
-});
-```
-
-`unregister(string $widgetId)` は、どの列にあるウィジェットでもサイトのダッシュボードから削除します。
+`unregister()` は、指定した ID のウィジェットを、サイトのダッシュボードのすべての列から削除します。`wp_dashboard_setup` フックで呼び出します。
 
 ```php
 $registry->unregister('dashboard_right_now');
 ```
-
-DI コンテナを使う場合は、ウィジェットと `DashboardWidgetRegistry` をサービスとして登録し、同じフックの中でコンテナから取得します。Kernel を使うと `Request` は自動で登録されます。
-
-## このコンポーネントの使用場面
-
-**最適な用途：**
-- プラグインの統計情報をダッシュボードに表示
-- 管理者向けの概要情報の提供
-- 設定可能なダッシュボードウィジェットの作成
-
-**代替を検討すべき場合：**
-- ダッシュボードウィジェットが不要な場合
-- 複雑な UI が必要な場合（管理画面ページを使用）
-
-## 主要クラス
-
-| クラス | 説明 |
-|-------|------|
-| `AbstractDashboardWidget` | ダッシュボードウィジェットの基底クラス |
-| `DashboardWidgetRegistry` | ウィジェットの登録・削除 |
-| `Attribute\AsDashboardWidget` | ウィジェット登録アトリビュート |
-
-## プラグイン / テーマでの配置
-
-プラグインやテーマでダッシュボードウィジェットを作成する場合、以下のディレクトリ構成を推奨します。
-
-```
-src/
-└── DashboardWidget/
-    ├── SiteStatsWidget.php
-    ├── RecentActivityWidget.php
-    └── QuickActionsWidget.php
-```
-
-> 詳細は[プラグイン開発ガイド](../../guides/plugin-development.md)、[テーマ開発ガイド](../../guides/theme-development.md)を参照してください。
-
-## 依存関係
-
-### 必須
-- **Role コンポーネント** (`wppack/role`) — `#[IsGranted]` による権限チェック
-- **HttpFoundation コンポーネント** (`wppack/http-foundation`) — `Request`
-
-### 推奨
-- **Templating コンポーネント** (`wppack/templating`) — `render()` によるテンプレートレンダリング
-- **DependencyInjection コンポーネント** — サービス注入用

@@ -192,7 +192,7 @@ AWS のドキュメントとプロキシの動作に基づく実装で、実ク�
 継承し、JS は `@wordpress/build` のルート(`routes/<name>/stage.jsx`)と
 して書く。WordPress 7.2+ の core の `@wordpress/boot` で描画される。
 詳細と package.json の雛形は
-[components/admin](../components/admin/README.md#react-管理画面wordpressboot)。
+[components/admin](../components/admin/react.md)。
 
 - UI は `@wordpress/dataviews`(DataForm / DataViews)と
   `@wordpress/admin-ui`(`Page`)を基本にする

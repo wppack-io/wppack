@@ -1,10 +1,6 @@
-# Env コンポーネント
+# Env
 
 [English](../../components/env.md) | 日本語
-
-**パッケージ:** `wppack/env`
-**名前空間:** `WPPack\Component\Env\`
-**カテゴリ:** Data
 
 設定を、定数または同じ名前の環境変数から読み取るコンポーネントです。
 
@@ -19,8 +15,8 @@ composer require wppack/env
 ```php
 use WPPack\Component\Env\Env;
 
-$dsn = Env::string('CACHE_DSN');                        // ?string
-$ttl = Env::int('CACHE_MAX_TTL');                // ?int
+$dsn = Env::string('CACHE_DSN');  // ?string
+$ttl = Env::int('CACHE_MAX_TTL'); // ?int
 $enabled = Env::bool('CACHE_ENABLED') ?? true;
 $options = Env::json('CACHE_OPTIONS') ?? [];
 ```

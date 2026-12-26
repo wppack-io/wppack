@@ -1,12 +1,19 @@
-# DashboardWidget component
+# DashboardWidget
 
 English | [日本語](../../ja/components/dashboard-widget/README.md)
 
-**Package:** `wppack/dashboard-widget`
-**Namespace:** `WPPack\Component\DashboardWidget\`
-**Category:** Admin
+Defines dashboard widgets as classes and registers them with WordPress.
 
-An attribute-based component for registering and managing WordPress dashboard widgets (`wp_add_dashboard_widget()`).
+## Where to start
+
+| Goal | Page |
+|---|---|
+| Define and register a widget | [Create your first widget](#create-your-first-widget) on this page |
+| Set where and to whom the widget is shown | [Widget settings](#widget-settings) on this page |
+| Add a settings form to a widget | [Add a settings form](#add-a-settings-form) on this page |
+| Generate the HTML with a template | [Use templates](#use-templates) on this page |
+| Remove a widget of WordPress | [Remove a widget](#remove-a-widget) on this page |
+| Use the dashboard hooks | [DashboardWidget named hook attributes](../hook/dashboard-widget.md) |
 
 ## Installation
 
@@ -14,89 +21,11 @@ An attribute-based component for registering and managing WordPress dashboard wi
 composer require wppack/dashboard-widget
 ```
 
-## Basic concepts
+## Create your first widget
 
-### Before (traditional WordPress)
+### 1. Define the class
 
-```php
-add_action('wp_dashboard_setup', 'add_my_dashboard_widget');
-
-function add_my_dashboard_widget() {
-    wp_add_dashboard_widget(
-        'my_dashboard_widget',
-        'My Widget',
-        'my_dashboard_widget_display',
-        'my_dashboard_widget_configure'
-    );
-}
-
-function my_dashboard_widget_display() {
-    echo '<p>Total Posts: ' . wp_count_posts()->publish . '</p>';
-}
-
-function my_dashboard_widget_configure() {
-    if (isset($_POST['submit'])) {
-        update_option('my_widget_settings', sanitize_text_field($_POST['setting']));
-    }
-    $setting = get_option('my_widget_settings', '');
-    echo '<input type="text" name="setting" value="' . esc_attr($setting) . '">';
-}
-```
-
-### After (WPPack)
-
-```php
-use WPPack\Component\DashboardWidget\AbstractDashboardWidget;
-use WPPack\Component\DashboardWidget\Attribute\AsDashboardWidget;
-use WPPack\Component\HttpFoundation\Request;
-use WPPack\Component\Role\Attribute\IsGranted;
-
-#[IsGranted('edit_posts')]
-#[AsDashboardWidget(
-    id: 'my_dashboard_widget',
-    label: 'My Widget',
-)]
-class MyDashboardWidget extends AbstractDashboardWidget
-{
-    public function __construct(
-        private readonly Request $request,
-    ) {
-        parent::__construct();
-    }
-
-    public function __invoke(): string
-    {
-        return '<p>Total Posts: ' . wp_count_posts()->publish . '</p>';
-    }
-
-    public function configure(): string
-    {
-        if ($this->request->isMethod('POST')) {
-            update_option('my_widget_settings', $this->request->request->getString('setting'));
-        }
-        $setting = get_option('my_widget_settings', '');
-
-        return '<input type="text" name="setting" value="' . esc_attr($setting) . '">';
-    }
-}
-```
-
-The constructor of `AbstractDashboardWidget` reads the attribute, so if you define a constructor, always call `parent::__construct()`.
-
-### AsDashboardWidget attribute
-
-| Parameter | Type | Default | Description |
-|-----------|------|-----------|------|
-| `id` | `string` | (required) | Widget ID |
-| `label` | `string` | (required) | Widget title |
-| `context` | `string` | `'normal'` | Column to show the widget in (`normal` / `side` / `column3` / `column4`) |
-| `priority` | `string` | `'core'` | Priority within the column (`high` / `core` / `default` / `low`) |
-
-Add `#[IsGranted]` (Role component) to the class to register the widget only for users who meet the condition. If there are several, all of them must be met. Without it, the widget is shown to every user who can view the dashboard.
-
-## Quick start
-
-### Statistics dashboard widget
+Extend `AbstractDashboardWidget` and set the ID and the title with `#[AsDashboardWidget]`. `__invoke()` returns the HTML of the widget.
 
 ```php
 use WPPack\Component\DashboardWidget\AbstractDashboardWidget;
@@ -110,31 +39,55 @@ use WPPack\Component\Role\Attribute\IsGranted;
     context: 'normal',
     priority: 'high',
 )]
-class SiteStatsWidget extends AbstractDashboardWidget
+final class SiteStatsWidget extends AbstractDashboardWidget
 {
     public function __invoke(): string
     {
-        $postCount = wp_count_posts();
-        $commentCount = wp_count_comments();
-        $userCount = count_users();
-
         return sprintf(
-            '<ul>'
-            . '<li>%s</li>'
-            . '<li>%s</li>'
-            . '<li>%s</li>'
-            . '<li>%s</li>'
-            . '</ul>',
-            sprintf(__('Published Posts: %d', 'my-plugin'), $postCount->publish),
-            sprintf(__('Draft Posts: %d', 'my-plugin'), $postCount->draft),
-            sprintf(__('Approved Comments: %d', 'my-plugin'), $commentCount->approved),
-            sprintf(__('Total Users: %d', 'my-plugin'), $userCount['total_users']),
+            '<ul><li>%s</li><li>%s</li><li>%s</li></ul>',
+            sprintf(__('Published Posts: %d', 'my-plugin'), wp_count_posts()->publish),
+            sprintf(__('Approved Comments: %d', 'my-plugin'), wp_count_comments()->approved),
+            sprintf(__('Total Users: %d', 'my-plugin'), count_users()['total_users']),
         );
     }
 }
 ```
 
-### Widget with dependency injection
+In a plugin, we recommend `src/DashboardWidget/` for the widget classes ([plugin development guide](../../guides/plugin-development.md)).
+
+### 2. Register the widget
+
+Register it with `DashboardWidgetRegistry` on the `wp_dashboard_setup` hook. For the dashboard of the network admin, use the `wp_network_dashboard_setup` hook.
+
+```php
+use WPPack\Component\DashboardWidget\DashboardWidgetRegistry;
+
+add_action('wp_dashboard_setup', static function (): void {
+    $registry = new DashboardWidgetRegistry();
+    $registry->register(new SiteStatsWidget());
+});
+```
+
+Widgets are not discovered automatically. With a DI container, register the widgets and `DashboardWidgetRegistry` as services, and get them from the container in the same hook.
+
+## Widget settings
+
+| Argument of `#[AsDashboardWidget]` | Default | Description |
+|---|---|---|
+| `id` | (required) | The ID of the widget |
+| `label` | (required) | The title of the widget |
+| `context` | `'normal'` | The column (`normal`, `side`, `column3`, `column4`) |
+| `priority` | `'core'` | The priority within the column (`high`, `core`, `default`, `low`) |
+
+Creating an instance of a class without `#[AsDashboardWidget]` throws a `\LogicException`.
+
+With the `#[IsGranted]` attribute of [Role](../role/README.md), only users who meet the condition see the widget. If there are several, all of them must be met. Without it, everyone who can open the dashboard sees the widget.
+
+## Inject services
+
+Receive services in the constructor. If you define a constructor, call `parent::__construct()`: the parent constructor reads the values of `#[AsDashboardWidget]`.
+
+This example caches a list of posts for 5 minutes with [Cache](../cache/README.md) (`wppack/cache`).
 
 ```php
 use WPPack\Component\Cache\CacheManager;
@@ -143,11 +96,8 @@ use WPPack\Component\DashboardWidget\Attribute\AsDashboardWidget;
 use WPPack\Component\Role\Attribute\IsGranted;
 
 #[IsGranted('edit_posts')]
-#[AsDashboardWidget(
-    id: 'recent_activity_widget',
-    label: 'Recent Activity',
-)]
-class RecentActivityWidget extends AbstractDashboardWidget
+#[AsDashboardWidget(id: 'recent_activity_widget', label: 'Recent Activity')]
+final class RecentActivityWidget extends AbstractDashboardWidget
 {
     public function __construct(
         private readonly CacheManager $cache,
@@ -157,54 +107,50 @@ class RecentActivityWidget extends AbstractDashboardWidget
 
     public function __invoke(): string
     {
-        $recentPosts = $this->cache->get('recent_activity', 'my-plugin');
+        $posts = $this->cache->get('recent_activity', 'my-plugin');
 
-        if (!is_array($recentPosts)) {
-            $recentPosts = get_posts([
+        if (!is_array($posts)) {
+            $posts = get_posts([
                 'post_status' => 'publish',
                 'posts_per_page' => 5,
                 'orderby' => 'modified',
                 'order' => 'DESC',
             ]);
-            $this->cache->set('recent_activity', $recentPosts, 'my-plugin', 300);
+            $this->cache->set('recent_activity', $posts, 'my-plugin', 300);
         }
 
-        if (empty($recentPosts)) {
-            return '<p>' . __('No recent activity.', 'my-plugin') . '</p>';
+        if ($posts === []) {
+            return '<p>' . esc_html__('No recent activity.', 'my-plugin') . '</p>';
         }
 
         $html = '<ul>';
-        foreach ($recentPosts as $post) {
+        foreach ($posts as $post) {
             $html .= sprintf(
-                '<li><a href="%s">%s</a> — %s</li>',
-                esc_url(get_edit_post_link($post->ID)),
+                '<li><a href="%s">%s</a> (%s)</li>',
+                esc_url(get_edit_post_link($post->ID) ?? ''),
                 esc_html($post->post_title),
-                esc_html(human_time_diff(strtotime($post->post_modified)))
+                esc_html(human_time_diff(strtotime($post->post_modified_gmt))),
             );
         }
-        $html .= '</ul>';
 
-        return $html;
+        return $html . '</ul>';
     }
 }
 ```
 
-### Widget with a configure callback
+## Add a settings form
 
-Define a `configure()` method to enable the WordPress settings panel of the dashboard widget. `configure()` takes no arguments and returns a `string`. If you need the request, inject it through the constructor. The settings panel is shown only to users with the WordPress `edit_dashboard` capability, and on save WordPress verifies the nonce before it calls `configure()`.
+If you define `configure()`, the widget gets a link to its settings form. The method is called both to display and to save the form, and returns the HTML of the form fields.
+
+Read the submitted values from the `Request` of [HttpFoundation](../http-foundation/README.md). With [Kernel](../kernel/README.md), `Request` is registered as a service automatically.
 
 ```php
 use WPPack\Component\DashboardWidget\AbstractDashboardWidget;
 use WPPack\Component\DashboardWidget\Attribute\AsDashboardWidget;
 use WPPack\Component\HttpFoundation\Request;
-use WPPack\Component\Role\Attribute\IsGranted;
 
-#[IsGranted('manage_options')]
-#[AsDashboardWidget(
-    id: 'customizable_widget',
-    label: 'Customizable Widget',
-)]
-class CustomizableWidget extends AbstractDashboardWidget
+#[AsDashboardWidget(id: 'latest_posts_widget', label: 'Latest Posts')]
+final class LatestPostsWidget extends AbstractDashboardWidget
 {
     public function __construct(
         private readonly Request $request,
@@ -214,15 +160,9 @@ class CustomizableWidget extends AbstractDashboardWidget
 
     public function __invoke(): string
     {
-        $options = get_option('customizable_widget_options', [
-            'post_count' => 5,
-            'post_type' => 'post',
-        ]);
-
         $posts = get_posts([
-            'post_type' => $options['post_type'],
-            'posts_per_page' => $options['post_count'],
             'post_status' => 'publish',
+            'posts_per_page' => (int) get_option('latest_posts_widget_count', 5),
         ]);
 
         $html = '<ul>';
@@ -230,91 +170,49 @@ class CustomizableWidget extends AbstractDashboardWidget
             $html .= sprintf(
                 '<li><a href="%s">%s</a></li>',
                 esc_url(get_permalink($post)),
-                esc_html($post->post_title)
+                esc_html($post->post_title),
             );
         }
-        $html .= '</ul>';
 
-        return $html;
+        return $html . '</ul>';
     }
 
     public function configure(): string
     {
-        $options = get_option('customizable_widget_options', [
-            'post_count' => 5,
-            'post_type' => 'post',
-        ]);
-
         if ($this->request->isMethod('POST')) {
-            $options['post_count'] = absint($this->request->request->getInt('widget_post_count', 5));
-            $options['post_type'] = $this->request->request->getString('widget_post_type', 'post');
-            update_option('customizable_widget_options', $options);
+            update_option('latest_posts_widget_count', absint($this->request->request->getInt('widget_post_count', 5)));
         }
 
         return sprintf(
             '<p><label for="widget_post_count">%s</label> '
-            . '<input type="number" id="widget_post_count" name="widget_post_count" value="%s" min="1" max="20"></p>'
-            . '<p><label for="widget_post_type">%s</label> '
-            . '<input type="text" id="widget_post_type" name="widget_post_type" value="%s"></p>',
-            __('Number of posts:', 'my-plugin'),
-            esc_attr((string) $options['post_count']),
-            __('Post type:', 'my-plugin'),
-            esc_attr($options['post_type']),
+            . '<input type="number" id="widget_post_count" name="widget_post_count" value="%d" min="1" max="20"></p>',
+            esc_html__('Number of posts:', 'my-plugin'),
+            (int) get_option('latest_posts_widget_count', 5),
         );
     }
 }
 ```
 
-#### Implementing configure with Templating
+Only users with the `edit_dashboard` capability see the settings form. When it is saved, WordPress verifies the nonce before it calls `configure()`.
 
-The `render()` shortcut also works in `configure()`.
+## Use templates
 
-```php
-#[IsGranted('manage_options')]
-#[AsDashboardWidget(id: 'templated_config_widget', label: 'Templated Config Widget')]
-class TemplatedConfigWidget extends AbstractDashboardWidget
-{
-    public function __construct(
-        private readonly Request $request,
-    ) {
-        parent::__construct();
-    }
-
-    public function __invoke(): string
-    {
-        return $this->render('dashboard/widget.html.twig');
-    }
-
-    public function configure(): string
-    {
-        if ($this->request->isMethod('POST')) {
-            update_option('my_widget_setting', $this->request->request->getString('setting'));
-        }
-
-        return $this->render('dashboard/widget_configure.html.twig', [
-            'setting' => get_option('my_widget_setting', ''),
-        ]);
-    }
-}
-```
-
-### Templating integration
-
-Pass a `TemplateRendererInterface` to `DashboardWidgetRegistry` and it is injected into each widget on registration. The `render()` shortcut method then renders a template from `__invoke()`. Calling `render()` when no renderer is injected throws `\LogicException`.
+If you pass a renderer of [Templating](../templating/README.md) (`wppack/templating`) to `DashboardWidgetRegistry`, `__invoke()` and `configure()` can use `render()`.
 
 ```php
 use WPPack\Component\DashboardWidget\DashboardWidgetRegistry;
 
-// Pass a TemplateRendererInterface to the registry
-$registry = new DashboardWidgetRegistry($renderer);
+$registry = new DashboardWidgetRegistry($renderer); // An implementation of TemplateRendererInterface
 $registry->register(new StatsWidget());
 ```
 
 ```php
+use WPPack\Component\DashboardWidget\AbstractDashboardWidget;
+use WPPack\Component\DashboardWidget\Attribute\AsDashboardWidget;
+
 #[AsDashboardWidget(id: 'stats_widget', label: 'Stats')]
-class StatsWidget extends AbstractDashboardWidget
+final class StatsWidget extends AbstractDashboardWidget
 {
-    // Use the render() shortcut
     public function __invoke(): string
     {
         return $this->render('dashboard/stats.html.twig', [
@@ -324,96 +222,12 @@ class StatsWidget extends AbstractDashboardWidget
 }
 ```
 
-You can also use constructor injection to inject `TemplateRendererInterface` directly from the DI container.
+Calling `render()` without a renderer throws a `\LogicException`. You can also receive `TemplateRendererInterface` in the constructor, like any other service.
 
-```php
-#[AsDashboardWidget(id: 'stats_widget', label: 'Stats')]
-class StatsWidget extends AbstractDashboardWidget
-{
-    public function __construct(
-        private readonly TemplateRendererInterface $renderer,
-    ) {
-        parent::__construct();
-    }
+## Remove a widget
 
-    public function __invoke(): string
-    {
-        return $this->renderer->render('dashboard/stats.html.twig', [
-            'post_count' => wp_count_posts()->publish,
-        ]);
-    }
-}
-```
-
-## Named Hook attributes
-
-→ See the [Hook component documentation](../hook/dashboard-widget.md).
-
-## Registering widgets
-
-Widgets are not discovered automatically. Register them in `DashboardWidgetRegistry` on the `wp_dashboard_setup` hook (`wp_network_dashboard_setup` for the network admin dashboard).
-
-```php
-use WPPack\Component\Cache\CacheManager;
-use WPPack\Component\DashboardWidget\DashboardWidgetRegistry;
-use WPPack\Component\HttpFoundation\Request;
-
-add_action('wp_dashboard_setup', function (): void {
-    $registry = new DashboardWidgetRegistry();
-
-    $registry->register(new SiteStatsWidget());
-    $registry->register(new RecentActivityWidget(new CacheManager()));
-    $registry->register(new CustomizableWidget(Request::createFromGlobals()));
-});
-```
-
-`unregister(string $widgetId)` removes a widget from the site dashboard, whatever column it is in.
+`unregister()` removes the widget with the given ID from every column of the site dashboard. Call it on the `wp_dashboard_setup` hook.
 
 ```php
 $registry->unregister('dashboard_right_now');
 ```
-
-With the DI container, register the widgets and `DashboardWidgetRegistry` as services, and get them from the container inside the same hook. The Kernel registers `Request` automatically.
-
-## When to use this component
-
-**Good fit:**
-- Showing plugin statistics on the dashboard
-- Giving administrators an overview
-- Creating configurable dashboard widgets
-
-**Consider an alternative:**
-- You do not need dashboard widgets
-- You need a complex UI (use an admin page)
-
-## Main classes
-
-| Class | Description |
-|-------|------|
-| `AbstractDashboardWidget` | Base class for dashboard widgets |
-| `DashboardWidgetRegistry` | Registers and removes widgets |
-| `Attribute\AsDashboardWidget` | Widget registration attribute |
-
-## Placement in plugins and themes
-
-When you create dashboard widgets in a plugin or theme, we recommend this directory structure.
-
-```
-src/
-└── DashboardWidget/
-    ├── SiteStatsWidget.php
-    ├── RecentActivityWidget.php
-    └── QuickActionsWidget.php
-```
-
-> See the [plugin development guide](../../guides/plugin-development.md) and the [theme development guide](../../guides/theme-development.md) for details.
-
-## Dependencies
-
-### Required
-- **Role component** (`wppack/role`) — capability checks with `#[IsGranted]`
-- **HttpFoundation component** (`wppack/http-foundation`) — `Request`
-
-### Recommended
-- **Templating component** (`wppack/templating`) — template rendering with `render()`
-- **DependencyInjection component** — for injecting services

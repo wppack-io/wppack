@@ -1,12 +1,8 @@
-# TwigTemplating bridge
+# Twig
 
 English | [日本語](../../ja/components/templating/twig-templating.md)
 
-**Package:** `wppack/twig-templating`
-**Namespace:** `WPPack\Component\Templating\Bridge\Twig\`
-**Category:** Presentation
-
-This bridge package integrates the Twig template engine into the WPPack Templating component. It implements `TemplateRendererInterface` and can work alongside `PhpRenderer` through `ChainRenderer`.
+Renders Twig templates through `TemplateRendererInterface`. You can use it together with [PHP templates](php-templates.md).
 
 ## Installation
 
@@ -14,16 +10,15 @@ This bridge package integrates the Twig template engine into the WPPack Templati
 composer require wppack/twig-templating
 ```
 
-## Basic usage
+## Render a template
 
-### TwigRenderer
+Create a `Twig\Environment` with `TwigEnvironmentFactory` and pass it to `TwigRenderer`.
 
 ```php
+use WPPack\Component\Templating\Bridge\Twig\Extension\WordPressExtension;
 use WPPack\Component\Templating\Bridge\Twig\TwigEnvironmentFactory;
 use WPPack\Component\Templating\Bridge\Twig\TwigRenderer;
-use WPPack\Component\Templating\Bridge\Twig\Extension\WordPressExtension;
 
-// Create a Twig\Environment with the factory
 $factory = new TwigEnvironmentFactory(
     paths: [get_template_directory() . '/templates'],
     extensions: [new WordPressExtension()],
@@ -31,106 +26,20 @@ $factory = new TwigEnvironmentFactory(
 
 $renderer = new TwigRenderer($factory->create());
 
-// Render a template (the .html.twig extension is added automatically)
-$html = $renderer->render('pages/about', ['title' => 'About Us']);
-
-// Check whether a template exists
-if ($renderer->exists('pages/about')) {
-    // ...
-}
+$html = $renderer->render('pages/about', ['title' => 'About Us']); // pages/about.html.twig
 ```
 
-### Resolving template names
+If the template name does not end with `.twig`, `.html.twig` is appended.
 
-| Template name | Resolved name |
+| Template name | File |
 |---|---|
 | `pages/about` | `pages/about.html.twig` |
-| `pages/about.twig` | `pages/about.twig` (as is) |
-| `pages/about.html.twig` | `pages/about.html.twig` (as is) |
+| `pages/about.twig` | `pages/about.twig` |
+| `pages/about.html.twig` | `pages/about.html.twig` |
 
-### Using it alongside PhpRenderer
+## Use WordPress functions
 
-With `ChainRenderer`, PHP templates and Twig templates can be used side by side:
-
-```php
-use WPPack\Component\Templating\ChainRenderer;
-use WPPack\Component\Templating\PhpRenderer;
-
-$chain = new ChainRenderer([
-    new PhpRenderer(['/templates']),
-    $twigRenderer,
-]);
-
-// Delegates to PhpRenderer if a .php file exists, otherwise to TwigRenderer
-$html = $chain->render('pages/about', ['title' => 'About']);
-```
-
-## TwigEnvironmentFactory
-
-A factory that creates a `Twig\Environment` with suitable settings.
-
-```php
-use WPPack\Component\Templating\Bridge\Twig\Extension\WordPressExtension;
-use WPPack\Component\Templating\Bridge\Twig\TwigEnvironmentFactory;
-
-$factory = new TwigEnvironmentFactory(
-    paths: ['/custom/templates'],
-    options: [
-        'debug' => true,
-        'cache' => '/tmp/twig-cache',
-    ],
-    extensions: [new WordPressExtension()],
-);
-
-$twig = $factory->create();
-```
-
-### Default options
-
-| Option | Default | Description |
-|---|---|---|
-| `autoescape` | `'html'` | Automatic escaping strategy |
-| `strict_variables` | `true` | Throws an exception for undefined variables |
-
-`options` accepts the options of `Twig\Environment`. The same key overrides the default.
-
-### Template search paths
-
-Templates are searched in this order:
-
-1. Child theme directory (`get_stylesheet_directory()`)
-2. Parent theme directory (`get_template_directory()`)
-3. Custom paths given in `$paths`
-
-If `$paths` contains a directory that does not exist, `create()` throws `Twig\Error\LoaderError`.
-
-## WordPressExtension
-
-Provides WordPress escaping functions and template functions as Twig filters and functions.
-
-### Filters
-
-| Filter | Delegates to | Example |
-|---------|--------|------|
-| `esc_html` | `Escaper::html()` | `{{ title\|esc_html }}` |
-| `esc_attr` | `Escaper::attr()` | `{{ value\|esc_attr }}` |
-| `esc_url` | `Escaper::url()` | `{{ url\|esc_url }}` |
-| `esc_js` | `Escaper::js()` | `{{ name\|esc_js }}` |
-| `esc_textarea` | `Escaper::textarea()` | `{{ text\|esc_textarea }}` |
-| `wp_kses_post` | `Sanitizer::ksesPost()` | `{{ content\|wp_kses_post }}` |
-
-You can replace `Escaper` (`wppack/escaper`) and `Sanitizer` (`wppack/sanitizer`) through the constructor. If omitted, default instances are used.
-
-### Functions
-
-| Function | WordPress function | Example |
-|------|---------------|------|
-| `wp_head` | `wp_head()` | `{{ wp_head() }}` |
-| `wp_footer` | `wp_footer()` | `{{ wp_footer() }}` |
-| `body_class` | `body_class()` | `{{ body_class() }}` |
-| `language_attributes` | `language_attributes()` | `{{ language_attributes() }}` |
-
-### Template example
+`WordPressExtension` adds these functions and filters to templates.
 
 ```twig
 <!DOCTYPE html>
@@ -145,70 +54,105 @@ You can replace `Escaper` (`wppack/escaper`) and `Sanitizer` (`wppack/sanitizer`
 </html>
 ```
 
-## DI integration
+### Functions
 
-### TwigTemplatingServiceProvider
+`wp_head()`, `wp_footer()`, `body_class()` and `language_attributes()` return the output of the WordPress function of the same name. They take no arguments.
+
+### Filters
+
+| Filter | Calls | Example |
+|---|---|---|
+| `esc_html` | `Escaper::html()` | `{{ title\|esc_html }}` |
+| `esc_attr` | `Escaper::attr()` | `{{ value\|esc_attr }}` |
+| `esc_url` | `Escaper::url()` | `{{ url\|esc_url }}` |
+| `esc_js` | `Escaper::js()` | `{{ name\|esc_js }}` |
+| `esc_textarea` | `Escaper::textarea()` | `{{ text\|esc_textarea }}` |
+| `wp_kses_post` | `Sanitizer::ksesPost()` | `{{ content\|wp_kses_post }}` |
+
+You can pass another instance of [`Escaper`](../escaper/README.md) and [`Sanitizer`](../sanitizer/README.md) to the constructor of `WordPressExtension`.
+
+## Set the Twig options
+
+`options` takes the options of `Twig\Environment`.
+
+```php
+use WPPack\Component\Templating\Bridge\Twig\Extension\WordPressExtension;
+use WPPack\Component\Templating\Bridge\Twig\TwigEnvironmentFactory;
+
+$factory = new TwigEnvironmentFactory(
+    paths: ['/custom/templates'],
+    options: [
+        'debug' => true,
+        'cache' => '/tmp/twig-cache',
+    ],
+    extensions: [new WordPressExtension()],
+);
+```
+
+The factory sets defaults for these options. `options` overrides them.
+
+| Option | Default | Description |
+|---|---|---|
+| `autoescape` | `'html'` | Escapes the output automatically |
+| `strict_variables` | `true` | Throws an exception for an undefined variable |
+
+## Register in the DI container
+
+Add `TwigTemplatingServiceProvider`. To use PHP templates as well, add it after `TemplatingServiceProvider`, because it checks for `PhpRenderer` when it registers its services.
 
 ```php
 use WPPack\Component\Templating\Bridge\Twig\DependencyInjection\TwigTemplatingServiceProvider;
 use WPPack\Component\Templating\DependencyInjection\TemplatingServiceProvider;
 
-// PhpRenderer + TwigRenderer (combined with ChainRenderer)
 $builder->addServiceProvider(new TemplatingServiceProvider(
     paths: [get_template_directory() . '/templates'],
 ));
 $builder->addServiceProvider(new TwigTemplatingServiceProvider(
     paths: [get_template_directory() . '/templates'],
 ));
-
-// TwigRenderer only
-$builder->addServiceProvider(new TwigTemplatingServiceProvider(
-    paths: [get_template_directory() . '/templates'],
-));
 ```
 
-`TwigTemplatingServiceProvider` checks for `PhpRenderer` at registration time, so register it after `TemplatingServiceProvider`.
+The renderer behind `TemplateRendererInterface` depends on what is registered.
 
-| Parameter | Default | Description |
+| `TemplatingServiceProvider` | `useChainRenderer` | `TemplateRendererInterface` |
 |---|---|---|
-| `paths` | `[]` | Template search paths |
-| `twigOptions` | `[]` | Twig options passed to `TwigEnvironmentFactory` |
-| `useChainRenderer` | `true` | Combines the renderers with `ChainRenderer` when `PhpRenderer` is registered |
+| Added | `true` | `ChainRenderer` (`PhpRenderer`, then `TwigRenderer`) |
+| Added | `false` | `TwigRenderer` |
+| Not added | (no effect) | `TwigRenderer` |
+
+| Argument | Default | Description |
+|---|---|---|
+| `paths` | `[]` | Directories to search for templates |
+| `twigOptions` | `[]` | [Twig options](#set-the-twig-options) |
+| `useChainRenderer` | `true` | Combine with `PhpRenderer` through `ChainRenderer`, if it is registered |
+
+## Reference
+
+### Search order
+
+1. The directory of the child theme
+2. The directory of the parent theme
+3. The directories in `paths`
+
+If a directory in `paths` does not exist, `TwigEnvironmentFactory::create()` throws a `Twig\Error\LoaderError`.
 
 ### Registered services
 
 | Service | Description |
-|---------|------|
-| `WordPressExtension` | Twig extension with WordPress filters and functions |
-| `TwigEnvironmentFactory` | `Twig\Environment` factory |
-| `Twig\Environment` | Twig environment (created by the factory) |
-| `TwigRenderer` | Twig template renderer |
-| `ChainRenderer` | Combines PhpRenderer + TwigRenderer (when PhpRenderer is registered and `useChainRenderer: true`) |
-| `TemplateRendererInterface` | Alias of ChainRenderer or TwigRenderer |
+|---|---|
+| `WordPressExtension` | The extension with the WordPress functions and filters |
+| `TwigEnvironmentFactory` | The factory of `Twig\Environment` |
+| `Twig\Environment` | The Twig environment created by the factory |
+| `TwigRenderer` | The renderer for Twig templates |
+| `ChainRenderer` | Registered only when combined with `PhpRenderer` |
+| `TemplateRendererInterface` | An alias of `ChainRenderer` or `TwigRenderer` |
 
-### Behavior by configuration
+### Exceptions
 
-| TemplatingServiceProvider | TwigTemplatingServiceProvider | TemplateRendererInterface |
-|---|---|---|
-| Registered | Registered | → `ChainRenderer` (PhpRenderer + TwigRenderer) |
-| Not registered | Registered | → `TwigRenderer` |
-| Registered | `useChainRenderer: false` | → `TwigRenderer` |
+`TwigRenderer::render()` converts the exceptions of Twig to the [exceptions of Templating](reference.md#exceptions).
 
-## Exception mapping
-
-| Twig exception | WPPack exception |
-|-----------|------------|
+| Twig exception | Thrown exception |
+|---|---|
 | `Twig\Error\LoaderError` | `TemplateNotFoundException` |
 | `Twig\Error\RuntimeError` | `RenderingException` |
 | `Twig\Error\SyntaxError` | `RenderingException` |
-
-## Dependencies
-
-### Required
-- **wppack/templating** ^1.0 — template renderer interface
-- **twig/twig** ^3.0 — Twig template engine
-- **wppack/escaper** ^1.0 — wrapper for the WordPress escaping functions (used by WordPressExtension)
-- **wppack/sanitizer** ^1.0 — the `wp_kses_post` filter delegates to it (used by WordPressExtension)
-
-### Recommended
-- **wppack/dependency-injection** — DI container integration

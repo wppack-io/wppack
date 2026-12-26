@@ -1,12 +1,18 @@
-# Widget コンポーネント
+# Widget
 
 [English](../../../components/widget/README.md) | 日本語
 
-**パッケージ:** `wppack/widget`
-**名前空間:** `WPPack\Component\Widget\`
-**Category:** Presentation
+ウィジェットをクラスとして定義し、WordPress に登録するコンポーネントです。登録したウィジェットは、「外観 > ウィジェット」に表示され、ブロックエディターのウィジェットエリアでも使用できます。
 
-`AbstractWidget` と `#[AsWidget]` アトリビュートで WordPress のウィジェットを定義し、`WidgetRegistry` で登録するためのコンポーネントです。ウィジェット API のフック用の Named Hook アトリビュートは Hook コンポーネントが提供します。
+## 目的別の案内
+
+| 目的 | ページ |
+|---|---|
+| ウィジェットを定義し、登録する | このページの[最初のウィジェットを作成する](#最初のウィジェットを作成する) |
+| ウィジェットに設定フォームを追加する | このページの[設定フォームを追加する](#設定フォームを追加する) |
+| テンプレートで HTML を生成する | このページの[テンプレートを使用する](#テンプレートを使用する) |
+| サイドバーを登録する、ウィジェットの登録を解除する | このページの[サイドバーを登録する](#サイドバーを登録する)、[ウィジェットの登録を解除する](#ウィジェットの登録を解除する) |
+| ウィジェットのフックを使用する | [Widget Named Hook アトリビュート](../hook/widget.md) |
 
 ## インストール
 
@@ -14,38 +20,11 @@
 composer require wppack/widget
 ```
 
-## 基本コンセプト
+## 最初のウィジェットを作成する
 
-### Before（従来の WordPress）
+### 1. クラスを定義する
 
-```php
-class My_Widget extends WP_Widget {
-    function __construct() {
-        parent::__construct('my_widget', 'My Widget');
-    }
-
-    function widget($args, $instance) {
-        echo $args['before_widget'];
-        echo $args['before_title'] . $instance['title'] . $args['after_title'];
-        // Manual rendering...
-        echo $args['after_widget'];
-    }
-
-    function form($instance) {
-        // Manual form HTML...
-    }
-
-    function update($new_instance, $old_instance) {
-        // Manual sanitization...
-    }
-}
-
-add_action('widgets_init', function() {
-    register_widget('My_Widget');
-});
-```
-
-### After（WPPack）
+`AbstractWidget` を継承し、`#[AsWidget]` で ID と名前を指定します。`__invoke()` は、ウィジェットの HTML を返します。
 
 ```php
 use WPPack\Component\Widget\AbstractWidget;
@@ -54,50 +33,79 @@ use WPPack\Component\Widget\Attribute\AsWidget;
 #[AsWidget(
     id: 'recent_posts',
     label: 'Recent Posts',
-    description: 'Display your most recent posts'
+    description: 'Display your most recent posts',
 )]
-class RecentPostsWidget extends AbstractWidget
+final class RecentPostsWidget extends AbstractWidget
 {
     public function __invoke(array $args, array $instance): string
     {
-        $posts = get_posts(['numberposts' => 5]);
-
         $html = $args['before_widget'];
         $html .= $args['before_title'] . 'Recent Posts' . $args['after_title'];
 
         $html .= '<ul>';
-        foreach ($posts as $post) {
-            $html .= sprintf('<li><a href="%s">%s</a></li>', esc_url(get_permalink($post)), esc_html($post->post_title));
+        foreach (get_posts(['numberposts' => 5]) as $post) {
+            $html .= sprintf(
+                '<li><a href="%s">%s</a></li>',
+                esc_url(get_permalink($post)),
+                esc_html($post->post_title),
+            );
         }
         $html .= '</ul>';
 
-        $html .= $args['after_widget'];
-        return $html;
+        return $html . $args['after_widget'];
     }
 }
 ```
 
-## コアクラス
+| `#[AsWidget]` の引数 | デフォルト | 説明 |
+|---|---|---|
+| `id` | （必須） | ウィジェットの ID |
+| `label` | （必須） | 管理画面に表示する名前 |
+| `description` | `''` | 管理画面に表示する説明 |
 
-### AbstractWidget
+`#[AsWidget]` がないクラスのインスタンスを作成すると、`\LogicException` がスローされます。
 
-`WP_Widget` を拡張する抽象基底クラスです。`#[AsWidget]` アトリビュートからメタデータ（id / label / description）を自動解決し、`parent::__construct()` に渡します。
+### 2. WordPress に登録する
 
-サブクラスは `__invoke(array $args, array $instance): string` を実装してウィジェット出力を返します。`widget()` メソッドが WordPress コールバックとして `__invoke()` を呼び出し、戻り値を echo します。
+`widgets_init` フックで、`WidgetRegistry` に登録します。
+
+```php
+use WPPack\Component\Widget\WidgetRegistry;
+
+add_action('widgets_init', static function (): void {
+    $registry = new WidgetRegistry();
+    $registry->register(new RecentPostsWidget());
+});
+```
+
+## 設定フォームを追加する
+
+`configure()` を定義すると、戻り値がウィジェットの設定フォームとして表示されます。保存する値は、`update()` でサニタイズします。`update()` を定義しない場合は、入力された値がそのまま保存されます。
 
 ```php
 use WPPack\Component\Widget\AbstractWidget;
 use WPPack\Component\Widget\Attribute\AsWidget;
 
 #[AsWidget(id: 'social_links', label: 'Social Links', description: 'Social media links')]
-class SocialLinksWidget extends AbstractWidget
+final class SocialLinksWidget extends AbstractWidget
 {
     public function __invoke(array $args, array $instance): string
     {
-        return $args['before_widget'] . '<ul class="social-links">...</ul>' . $args['after_widget'];
+        return $args['before_widget']
+            . $args['before_title'] . esc_html($instance['title'] ?? '') . $args['after_title']
+            . '<ul class="social-links">...</ul>'
+            . $args['after_widget'];
     }
 
-    // update() はオプション — デフォルト実装は $newInstance をそのまま返す
+    public function configure(array $instance): string
+    {
+        return sprintf(
+            '<input type="text" name="%s" value="%s">',
+            esc_attr($this->get_field_name('title')),
+            esc_attr($instance['title'] ?? ''),
+        );
+    }
+
     public function update($newInstance, $oldInstance): array
     {
         return ['title' => sanitize_text_field($newInstance['title'] ?? '')];
@@ -105,44 +113,31 @@ class SocialLinksWidget extends AbstractWidget
 }
 ```
 
-`#[AsWidget]` アトリビュートなしでインスタンス化すると `LogicException` がスローされます。
+`configure()` を定義しない場合は、設定がないことを示す WordPress のメッセージが表示され、保存ボタンは表示されません。
 
-### configure() パターン（フォーム設定）
+## テンプレートを使用する
 
-サブクラスでオプショナルな `configure(array $instance): string` メソッドを定義すると、`form()` がその戻り値を自動的に echo します。`configure()` を定義しない場合は `WP_Widget::form()` に委譲し、「設定オプションがない」旨のメッセージが表示され、保存ボタンは表示されません。
+[Templating](../templating/README.md)（`wppack/templating`）のレンダラーを `WidgetRegistry` に渡すと、`__invoke()` と `configure()` で `render()` を使用できます。
 
 ```php
-#[AsWidget(id: 'social_links', label: 'Social Links', description: 'Social media links')]
-class SocialLinksWidget extends AbstractWidget
-{
-    public function __invoke(array $args, array $instance): string
-    {
-        return $args['before_widget'] . '<ul class="social-links">...</ul>' . $args['after_widget'];
-    }
+use WPPack\Component\Widget\WidgetRegistry;
 
-    // オプショナル — 定義すると form() が自動的に echo する
-    public function configure(array $instance): string
-    {
-        $title = $instance['title'] ?? '';
-        return sprintf('<input type="text" name="%s" value="%s">', $this->get_field_name('title'), esc_attr($title));
-    }
-}
+$registry = new WidgetRegistry($templateRenderer); // TemplateRendererInterface の実装
+$registry->register(new RecentPostsWidget());
 ```
 
-### Templating サポート
-
-`wppack/templating` をインストールすると、`render()` メソッドでテンプレートエンジンに委譲できます。`__invoke()` と `configure()` の両方で利用可能です。
-
 ```php
+use WPPack\Component\Widget\AbstractWidget;
+use WPPack\Component\Widget\Attribute\AsWidget;
+
 #[AsWidget(id: 'recent_posts', label: 'Recent Posts', description: 'Display recent posts')]
-class RecentPostsWidget extends AbstractWidget
+final class RecentPostsWidget extends AbstractWidget
 {
     public function __invoke(array $args, array $instance): string
     {
-        $posts = get_posts(['numberposts' => 5]);
         return $this->render('widget/recent-posts.html.twig', [
             'args' => $args,
-            'posts' => $posts,
+            'posts' => get_posts(['numberposts' => 5]),
         ]);
     }
 
@@ -155,27 +150,13 @@ class RecentPostsWidget extends AbstractWidget
 }
 ```
 
-`.html.twig` テンプレートには [Twig ブリッジ](../templating/twig-templating.md)の `TwigRenderer` が必要です。`TemplateRendererInterface` が設定されていない状態で `render()` を呼ぶと `LogicException` がスローされます。
+`.html.twig` のテンプレートには、[`TwigRenderer`](../templating/twig-templating.md) が必要です。レンダラーを渡していない場合に `render()` を呼び出すと、`\LogicException` がスローされます。
 
-### WidgetRegistry
+## サイドバーを登録する
 
-WordPress のウィジェット・サイドバー登録関数をラップするサービスクラスです。DI コンテナから注入できます。`register()` は `AbstractWidget` インスタンスを受け取り、`TemplateRendererInterface` を自動注入します。登録は `widgets_init` フックで行います。
+`registerSidebar()` には、`register_sidebar()` と同じ配列を渡します。`widgets_init` フックで呼び出します。
 
 ```php
-use WPPack\Component\Widget\WidgetRegistry;
-
-$registry = new WidgetRegistry(
-    renderer: $templateRenderer,      // TemplateRendererInterface（省略可）
-);
-
-// ウィジェット登録（インスタンス）
-$registry->register(new RecentPostsWidget());
-$registry->register(new SocialLinksWidget());
-
-// ウィジェット（コアのウィジェットなど）の登録解除
-$registry->unregister(\WP_Widget_Calendar::class);
-
-// サイドバー登録
 $registry->registerSidebar([
     'name' => 'Main Sidebar',
     'id' => 'main-sidebar',
@@ -187,47 +168,10 @@ $registry->registerSidebar([
 ]);
 ```
 
-`unregister()` にはクラス名を渡します。WordPress コアのようにクラス名で登録されたウィジェットも、`WidgetRegistry::register()` のようにインスタンスで登録されたウィジェットも解除できます。
+## ウィジェットの登録を解除する
 
-## Hook アトリビュート
+`unregister()` には、クラス名を渡します。WordPress コアのウィジェットと、`WidgetRegistry` で登録したウィジェットの両方を解除できます。
 
-→ 詳細は [Hook コンポーネント — Widget](../hook/widget.md) を参照してください。
-
-## クラスリファレンス
-
-| クラス | 説明 |
-|-------|------|
-| `AbstractWidget` | `WP_Widget` 抽象ラッパー。`__invoke()` でウィジェット出力、`configure()` でフォーム設定、`render()` で Templating 委譲 |
-| `WidgetRegistry` | ウィジェット/サイドバー登録サービス。Templating 対応 |
-| `Attribute\AsWidget` | クラスレベルアトリビュート（id / label / description） |
-
-## WordPress 統合
-
-- ウィジェットは通常通り **外観 > ウィジェット** に表示されます
-- **ブロックエディタのウィジェットエリア** と互換性があります
-- すべての **ウィジェット対応テーマ** で動作します
-- **WordPress ウィジェット API** との互換性を維持します
-
-## プラグイン / テーマでの配置
-
-プラグインやテーマでウィジェットクラスを作成する場合、以下のディレクトリ構成を推奨します。
-
+```php
+$registry->unregister(\WP_Widget_Calendar::class);
 ```
-src/
-└── Widget/
-    ├── RecentPostsWidget.php
-    ├── SocialLinksWidget.php
-    └── NewsletterWidget.php
-```
-
-> 詳細は[プラグイン開発ガイド](../../guides/plugin-development.md)、[テーマ開発ガイド](../../guides/theme-development.md)を参照してください。
-
-## 依存関係
-
-### 推奨（suggest）
-- **wppack/templating** — `render()` によるテンプレートレンダリング
-
-### その他
-- **Hook コンポーネント** — Named Hook アトリビュート用
-- **Cache コンポーネント** — パフォーマンス最適化用
-- **Option コンポーネント** — 拡張設定ストレージ用

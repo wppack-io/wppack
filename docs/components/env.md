@@ -1,12 +1,8 @@
-# Env component
+# Env
 
 English | [日本語](../ja/components/env.md)
 
-**Package:** `wppack/env`
-**Namespace:** `WPPack\Component\Env\`
-**Category:** Data
-
-A component that reads a setting from a constant or from the environment variable of the same name.
+Reads a setting from a constant or from the environment variable of the same name.
 
 ## Installation
 
@@ -19,8 +15,8 @@ composer require wppack/env
 ```php
 use WPPack\Component\Env\Env;
 
-$dsn = Env::string('CACHE_DSN');                        // ?string
-$ttl = Env::int('CACHE_MAX_TTL');                // ?int
+$dsn = Env::string('CACHE_DSN');  // ?string
+$ttl = Env::int('CACHE_MAX_TTL'); // ?int
 $enabled = Env::bool('CACHE_ENABLED') ?? true;
 $options = Env::json('CACHE_OPTIONS') ?? [];
 ```

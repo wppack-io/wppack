@@ -1,12 +1,18 @@
-# Widget component
+# Widget
 
 English | [日本語](../../ja/components/widget/README.md)
 
-**Package:** `wppack/widget`
-**Namespace:** `WPPack\Component\Widget\`
-**Category:** Presentation
+Defines widgets as classes and registers them with WordPress. Registered widgets appear under "Appearance > Widgets" and also work in the widget areas of the block editor.
 
-This component defines WordPress widgets with `AbstractWidget` and the `#[AsWidget]` attribute, and registers them with `WidgetRegistry`. The Named Hook attributes for the Widgets API hooks are provided by the Hook component.
+## Where to start
+
+| Goal | Page |
+|---|---|
+| Define and register a widget | [Create your first widget](#create-your-first-widget) on this page |
+| Add a settings form to a widget | [Add a settings form](#add-a-settings-form) on this page |
+| Generate the HTML with a template | [Use templates](#use-templates) on this page |
+| Register a sidebar, unregister a widget | [Register a sidebar](#register-a-sidebar) and [Unregister a widget](#unregister-a-widget) on this page |
+| Use the widget hooks | [Widget named hook attributes](../hook/widget.md) |
 
 ## Installation
 
@@ -14,38 +20,11 @@ This component defines WordPress widgets with `AbstractWidget` and the `#[AsWidg
 composer require wppack/widget
 ```
 
-## Basic concepts
+## Create your first widget
 
-### Before (traditional WordPress)
+### 1. Define the class
 
-```php
-class My_Widget extends WP_Widget {
-    function __construct() {
-        parent::__construct('my_widget', 'My Widget');
-    }
-
-    function widget($args, $instance) {
-        echo $args['before_widget'];
-        echo $args['before_title'] . $instance['title'] . $args['after_title'];
-        // Manual rendering...
-        echo $args['after_widget'];
-    }
-
-    function form($instance) {
-        // Manual form HTML...
-    }
-
-    function update($new_instance, $old_instance) {
-        // Manual sanitization...
-    }
-}
-
-add_action('widgets_init', function() {
-    register_widget('My_Widget');
-});
-```
-
-### After (WPPack)
+Extend `AbstractWidget` and set the ID and the name with `#[AsWidget]`. `__invoke()` returns the HTML of the widget.
 
 ```php
 use WPPack\Component\Widget\AbstractWidget;
@@ -54,50 +33,79 @@ use WPPack\Component\Widget\Attribute\AsWidget;
 #[AsWidget(
     id: 'recent_posts',
     label: 'Recent Posts',
-    description: 'Display your most recent posts'
+    description: 'Display your most recent posts',
 )]
-class RecentPostsWidget extends AbstractWidget
+final class RecentPostsWidget extends AbstractWidget
 {
     public function __invoke(array $args, array $instance): string
     {
-        $posts = get_posts(['numberposts' => 5]);
-
         $html = $args['before_widget'];
         $html .= $args['before_title'] . 'Recent Posts' . $args['after_title'];
 
         $html .= '<ul>';
-        foreach ($posts as $post) {
-            $html .= sprintf('<li><a href="%s">%s</a></li>', esc_url(get_permalink($post)), esc_html($post->post_title));
+        foreach (get_posts(['numberposts' => 5]) as $post) {
+            $html .= sprintf(
+                '<li><a href="%s">%s</a></li>',
+                esc_url(get_permalink($post)),
+                esc_html($post->post_title),
+            );
         }
         $html .= '</ul>';
 
-        $html .= $args['after_widget'];
-        return $html;
+        return $html . $args['after_widget'];
     }
 }
 ```
 
-## Core classes
+| Argument of `#[AsWidget]` | Default | Description |
+|---|---|---|
+| `id` | (required) | The ID of the widget |
+| `label` | (required) | The name shown in the admin |
+| `description` | `''` | The description shown in the admin |
 
-### AbstractWidget
+Creating an instance of a class without `#[AsWidget]` throws a `\LogicException`.
 
-An abstract base class that extends `WP_Widget`. It resolves the metadata (id / label / description) from the `#[AsWidget]` attribute and passes it to `parent::__construct()`.
+### 2. Register it with WordPress
 
-Subclasses implement `__invoke(array $args, array $instance): string` and return the widget output. The `widget()` method, which is the WordPress callback, calls `__invoke()` and echoes the return value.
+Register it with `WidgetRegistry` on the `widgets_init` hook.
+
+```php
+use WPPack\Component\Widget\WidgetRegistry;
+
+add_action('widgets_init', static function (): void {
+    $registry = new WidgetRegistry();
+    $registry->register(new RecentPostsWidget());
+});
+```
+
+## Add a settings form
+
+If you define `configure()`, its return value is shown as the settings form of the widget. Sanitize the values in `update()` before they are saved. Without `update()`, the input is saved as it is.
 
 ```php
 use WPPack\Component\Widget\AbstractWidget;
 use WPPack\Component\Widget\Attribute\AsWidget;
 
 #[AsWidget(id: 'social_links', label: 'Social Links', description: 'Social media links')]
-class SocialLinksWidget extends AbstractWidget
+final class SocialLinksWidget extends AbstractWidget
 {
     public function __invoke(array $args, array $instance): string
     {
-        return $args['before_widget'] . '<ul class="social-links">...</ul>' . $args['after_widget'];
+        return $args['before_widget']
+            . $args['before_title'] . esc_html($instance['title'] ?? '') . $args['after_title']
+            . '<ul class="social-links">...</ul>'
+            . $args['after_widget'];
     }
 
-    // update() is optional — the default implementation returns $newInstance as is
+    public function configure(array $instance): string
+    {
+        return sprintf(
+            '<input type="text" name="%s" value="%s">',
+            esc_attr($this->get_field_name('title')),
+            esc_attr($instance['title'] ?? ''),
+        );
+    }
+
     public function update($newInstance, $oldInstance): array
     {
         return ['title' => sanitize_text_field($newInstance['title'] ?? '')];
@@ -105,44 +113,31 @@ class SocialLinksWidget extends AbstractWidget
 }
 ```
 
-Creating an instance without the `#[AsWidget]` attribute throws `LogicException`.
+Without `configure()`, WordPress shows a message that the widget has no options, and no save button.
 
-### The configure() pattern (widget form)
+## Use templates
 
-If a subclass defines the optional `configure(array $instance): string` method, `form()` echoes its return value automatically. Without `configure()`, `form()` defers to `WP_Widget::form()`, which shows a message that the widget has no options, and the save button is hidden.
+If you pass a renderer of [Templating](../templating/README.md) (`wppack/templating`) to `WidgetRegistry`, `__invoke()` and `configure()` can use `render()`.
 
 ```php
-#[AsWidget(id: 'social_links', label: 'Social Links', description: 'Social media links')]
-class SocialLinksWidget extends AbstractWidget
-{
-    public function __invoke(array $args, array $instance): string
-    {
-        return $args['before_widget'] . '<ul class="social-links">...</ul>' . $args['after_widget'];
-    }
+use WPPack\Component\Widget\WidgetRegistry;
 
-    // Optional — if defined, form() echoes the return value automatically
-    public function configure(array $instance): string
-    {
-        $title = $instance['title'] ?? '';
-        return sprintf('<input type="text" name="%s" value="%s">', $this->get_field_name('title'), esc_attr($title));
-    }
-}
+$registry = new WidgetRegistry($templateRenderer); // An implementation of TemplateRendererInterface
+$registry->register(new RecentPostsWidget());
 ```
 
-### Templating support
-
-With `wppack/templating` installed, the `render()` method delegates to a template engine. You can use it in both `__invoke()` and `configure()`.
-
 ```php
+use WPPack\Component\Widget\AbstractWidget;
+use WPPack\Component\Widget\Attribute\AsWidget;
+
 #[AsWidget(id: 'recent_posts', label: 'Recent Posts', description: 'Display recent posts')]
-class RecentPostsWidget extends AbstractWidget
+final class RecentPostsWidget extends AbstractWidget
 {
     public function __invoke(array $args, array $instance): string
     {
-        $posts = get_posts(['numberposts' => 5]);
         return $this->render('widget/recent-posts.html.twig', [
             'args' => $args,
-            'posts' => $posts,
+            'posts' => get_posts(['numberposts' => 5]),
         ]);
     }
 
@@ -155,27 +150,13 @@ class RecentPostsWidget extends AbstractWidget
 }
 ```
 
-`.html.twig` templates require `TwigRenderer` from the [Twig bridge](../templating/twig-templating.md). Calling `render()` when no `TemplateRendererInterface` is set throws `LogicException`.
+`.html.twig` templates need the [`TwigRenderer`](../templating/twig-templating.md). Calling `render()` without a renderer throws a `\LogicException`.
 
-### WidgetRegistry
+## Register a sidebar
 
-A service class that wraps the WordPress functions for registering widgets and sidebars. It can be injected from the DI container. `register()` takes an `AbstractWidget` instance and injects `TemplateRendererInterface` into it automatically. Register widgets on the `widgets_init` hook.
+`registerSidebar()` takes the same array as `register_sidebar()`. Call it on the `widgets_init` hook.
 
 ```php
-use WPPack\Component\Widget\WidgetRegistry;
-
-$registry = new WidgetRegistry(
-    renderer: $templateRenderer,      // TemplateRendererInterface (optional)
-);
-
-// Register widgets (instances)
-$registry->register(new RecentPostsWidget());
-$registry->register(new SocialLinksWidget());
-
-// Unregister a widget (such as a core widget)
-$registry->unregister(\WP_Widget_Calendar::class);
-
-// Register a sidebar
 $registry->registerSidebar([
     'name' => 'Main Sidebar',
     'id' => 'main-sidebar',
@@ -187,47 +168,10 @@ $registry->registerSidebar([
 ]);
 ```
 
-`unregister()` takes a class name. It removes widgets registered by class name, as WordPress core does, and widgets registered as instances, as `WidgetRegistry::register()` does.
+## Unregister a widget
 
-## Hook attributes
+`unregister()` takes the class name. It works for the widgets of WordPress core as well as those registered with `WidgetRegistry`.
 
-→ See [Hook component — Widget](../hook/widget.md) for details.
-
-## Class reference
-
-| Class | Description |
-|-------|------|
-| `AbstractWidget` | Abstract wrapper for `WP_Widget`. `__invoke()` returns the widget output, `configure()` the settings form, and `render()` delegates to Templating |
-| `WidgetRegistry` | Service for registering widgets and sidebars. Supports Templating |
-| `Attribute\AsWidget` | Class-level attribute (id / label / description) |
-
-## WordPress integration
-
-- Widgets appear under **Appearance > Widgets** as usual
-- Compatible with **block editor widget areas**
-- Works with every **widget-ready theme**
-- Stays compatible with the **WordPress Widgets API**
-
-## Placement in plugins and themes
-
-When you create widget classes in a plugin or theme, we recommend this directory structure.
-
+```php
+$registry->unregister(\WP_Widget_Calendar::class);
 ```
-src/
-└── Widget/
-    ├── RecentPostsWidget.php
-    ├── SocialLinksWidget.php
-    └── NewsletterWidget.php
-```
-
-> See the [plugin development guide](../../guides/plugin-development.md) and the [theme development guide](../../guides/theme-development.md) for details.
-
-## Dependencies
-
-### Recommended (suggest)
-- **wppack/templating** — template rendering with `render()`
-
-### Other
-- **Hook component** — for Named Hook attributes
-- **Cache component** — for performance optimization
-- **Option component** — for extended settings storage

@@ -1,12 +1,28 @@
-# Serializer コンポーネント
+# Serializer
 
 [English](../../../components/serializer/README.md) | 日本語
 
-**パッケージ:** `wppack/serializer`
-**名前空間:** `WPPack\Component\Serializer\`
-**Category:** Utility
+オブジェクトを配列や JSON に変換し、元のオブジェクトに復元するコンポーネントです。Symfony の Serializer と同じ構成で、[Messenger](../messenger/README.md) と [Scheduler の EventBridge バックエンド](../scheduler/eventbridge/README.md)のメッセージの変換に使用されています。
 
-Symfony Serializer に準じた Normalizer + Encoder チェーン方式のオブジェクト直列化コンポーネント。Messenger の `JsonSerializer` や Scheduler の `SqsPayloadFactory` が共通基盤として利用します。
+```mermaid
+flowchart LR
+    object["オブジェクト"] -->|"normalize()"| array["配列"]
+    array -->|"エンコード"| json["JSON"]
+    json -->|"デコード"| array
+    array -->|"denormalize()"| object
+```
+
+`serialize()` はオブジェクトから JSON への変換、`deserialize()` は JSON からオブジェクトへの復元を、まとめて実行します。
+
+## 目的別の案内
+
+| 目的 | ページ |
+|---|---|
+| オブジェクトを JSON に変換し、復元する | このページの[オブジェクトを変換する](#オブジェクトを変換する) |
+| 復元できる型を確認する | このページの[対応する型](#対応する型) |
+| 独自の変換を追加する | このページの[独自のノーマライザーを追加する](#独自のノーマライザーを追加する) |
+| Messenger と Scheduler の変換を変更する | このページの[Messenger と Scheduler で使用する](#messenger-と-scheduler-で使用する) |
+| インターフェース、クラス、例外を調べる | [リファレンス](reference.md) |
 
 ## インストール
 
@@ -14,35 +30,9 @@ Symfony Serializer に準じた Normalizer + Encoder チェーン方式のオブ
 composer require wppack/serializer
 ```
 
-## 基本コンセプト
+## オブジェクトを変換する
 
-### Before（重複する正規化ロジック）
-
-```php
-// Messenger JsonSerializer 内
-private function normalizeMessage(object $message): array
-{
-    $ref = new \ReflectionClass($message);
-    $data = [];
-    foreach ($ref->getProperties(\ReflectionProperty::IS_PUBLIC) as $prop) {
-        $data[$prop->getName()] = $prop->getValue($message);
-    }
-    return $data;
-}
-
-// Scheduler SqsPayloadFactory 内 — まったく同じロジック
-private function normalizeMessage(object $message): array
-{
-    $ref = new \ReflectionClass($message);
-    $data = [];
-    foreach ($ref->getProperties(\ReflectionProperty::IS_PUBLIC) as $prop) {
-        $data[$prop->getName()] = $prop->getValue($message);
-    }
-    return $data;
-}
-```
-
-### After（Serializer コンポーネントに委譲）
+オブジェクトと配列を変換するノーマライザーと、配列と文字列を変換するエンコーダーを、`Serializer` に渡します。
 
 ```php
 use WPPack\Component\Serializer\Encoder\JsonEncoder;
@@ -50,6 +40,14 @@ use WPPack\Component\Serializer\Normalizer\BackedEnumNormalizer;
 use WPPack\Component\Serializer\Normalizer\DateTimeNormalizer;
 use WPPack\Component\Serializer\Normalizer\ObjectNormalizer;
 use WPPack\Component\Serializer\Serializer;
+
+final readonly class OrderMessage
+{
+    public function __construct(
+        public int $orderId,
+        public \DateTimeImmutable $createdAt,
+    ) {}
+}
 
 $serializer = new Serializer(
     normalizers: [
@@ -60,159 +58,66 @@ $serializer = new Serializer(
     encoders: [new JsonEncoder()],
 );
 
-// どのコンポーネントからでも同一インスタンスで正規化
-$normalized = $serializer->normalize($message);
-$restored = $serializer->denormalize($data, MyMessage::class);
+$message = new OrderMessage(42, new \DateTimeImmutable('2025-01-15T10:30:00+00:00'));
+
+// オブジェクトと JSON
+$json = $serializer->serialize($message, 'json');
+// {"orderId":42,"createdAt":"2025-01-15T10:30:00+00:00"}
+$restored = $serializer->deserialize($json, OrderMessage::class, 'json');
+
+// オブジェクトと配列
+$data = $serializer->normalize($message);
+$restored = $serializer->denormalize($data, OrderMessage::class);
 ```
 
-## アーキテクチャ
+ノーマライザーは、渡した順に確認され、値に対応する最初のものが使用されます。`ObjectNormalizer` はすべてのオブジェクトに対応するため、最後に指定してください。
 
-```mermaid
-flowchart LR
-    subgraph ser["serialize()"]
-        s1["normalize()"] --> s2["encode()"]
-    end
-    subgraph des["deserialize()"]
-        d1["decode()"] --> d2["denormalize()"]
-    end
-    subgraph serializer["Serializer"]
-        subgraph norm["Normalizer チェーン（具体的なものが先）"]
-            n1["BackedEnumNormalizer"] --> n2["DateTimeNormalizer"] --> n3["ObjectNormalizer"]
-        end
-        subgraph enc["Encoder チェーン"]
-            e1["JsonEncoder"]
-        end
-    end
-    ser ~~~ serializer
-    des ~~~ serializer
-```
+## 対応する型
 
-### 処理フロー
+| ノーマライザー | 型 | 変換後の値 |
+|---|---|---|
+| `BackedEnumNormalizer` | 値を持つ enum（`BackedEnum`） | enum の値 |
+| `DateTimeNormalizer` | `DateTimeImmutable`、`DateTime`、`DateTimeInterface` | ISO 8601 形式の文字列 |
+| `ObjectNormalizer` | すべてのオブジェクト | パブリックプロパティの配列 |
 
-1. **serialize()**: `normalize()` でオブジェクトを配列に変換し、`encode()` で文字列に変換
-2. **deserialize()**: `decode()` で文字列を配列に変換し、`denormalize()` でオブジェクトに復元
-3. **normalize()/denormalize()**: 直接使用も可能（Messenger、Scheduler が利用するパターン）
+### ObjectNormalizer
 
-## SerializerInterface
+パブリックプロパティを配列に変換し、同じ名前のコンストラクタの引数に渡して復元します。プロパティのオブジェクトも、ほかのノーマライザーで変換されます。
 
-トップレベルの facade インターフェースです。
+復元には、次の制限があります。
+
+- コンストラクタの引数にないプロパティの値は、復元されません。コンストラクタがないクラスでは、初期状態のインスタンスが返されます。
+- 必須の引数に対応する値がない場合は、`NotNormalizableValueException` がスローされます。
+- 配列に含まれるオブジェクトは、配列のまま渡されます。復元されるのは、引数の型がクラスの場合だけです。
+
+### DateTimeNormalizer
+
+形式は、`DateTimeNormalizer::FORMAT_KEY` で変更できます。
 
 ```php
-namespace WPPack\Component\Serializer;
+$serializer->normalize($date, context: [DateTimeNormalizer::FORMAT_KEY => 'Y-m-d']); // '2025-01-15'
+```
 
-interface SerializerInterface
+### BackedEnumNormalizer
+
+enum に定義されていない値を復元すると、`\ValueError` がスローされます。
+
+```php
+enum Status: string
 {
-    public function serialize(mixed $data, string $format, array $context = []): string;
-    public function deserialize(string $data, string $type, string $format, array $context = []): object;
-    public function normalize(mixed $data, ?string $format = null, array $context = []): array|string|int|float|bool|null;
-    public function denormalize(mixed $data, string $type, ?string $format = null, array $context = []): object;
-}
-```
-
-## Normalizer
-
-### NormalizerInterface / DenormalizerInterface
-
-個別の正規化戦略を定義するインターフェースです。
-
-```php
-namespace WPPack\Component\Serializer\Normalizer;
-
-interface NormalizerInterface
-{
-    public function normalize(mixed $data, ?string $format = null, array $context = []): array|string|int|float|bool|null;
-    public function supportsNormalization(mixed $data, ?string $format = null, array $context = []): bool;
-}
-
-interface DenormalizerInterface
-{
-    public function denormalize(mixed $data, string $type, ?string $format = null, array $context = []): mixed;
-    public function supportsDenormalization(mixed $data, string $type, ?string $format = null, array $context = []): bool;
-}
-```
-
-### 組み込み Normalizer
-
-#### ObjectNormalizer
-
-Reflection ベースのオブジェクト正規化。パブリックプロパティを抽出し、同じ名前のコンストラクタ引数に渡して復元します。`NormalizerAwareInterface` / `DenormalizerAwareInterface` を実装し、ネストされたオブジェクトも再帰的に処理します。
-
-```php
-use WPPack\Component\Serializer\Normalizer\ObjectNormalizer;
-
-$normalizer = new ObjectNormalizer();
-
-// オブジェクト → 配列
-$data = $normalizer->normalize(new MyMessage(content: 'hello', userId: 42));
-// ['content' => 'hello', 'userId' => 42]
-
-// 配列 → オブジェクト
-$message = $normalizer->denormalize(['content' => 'hello', 'userId' => 42], MyMessage::class);
-```
-
-復元には次の制限があります。
-
-- コンストラクタの引数にないプロパティの値は復元されません。コンストラクタのないクラスは、初期状態のインスタンスになります。
-- 必須の引数に対応する値がない場合は `NotNormalizableValueException` をスローします。
-- 配列の中のオブジェクトは配列のまま渡されます。型が復元されるのは、引数の型宣言がクラスの場合だけです。
-
-#### DateTimeNormalizer
-
-`DateTimeInterface` と ISO 8601 文字列の相互変換。`context` でフォーマットをカスタマイズ可能。
-
-```php
-use WPPack\Component\Serializer\Normalizer\DateTimeNormalizer;
-
-$normalizer = new DateTimeNormalizer();
-
-$normalizer->normalize(new \DateTimeImmutable('2025-01-15T10:30:00+00:00'));
-// '2025-01-15T10:30:00+00:00'
-
-$normalizer->denormalize('2025-01-15T10:30:00+00:00', \DateTimeImmutable::class);
-// DateTimeImmutable object
-
-// カスタムフォーマット
-$normalizer->normalize($date, context: [DateTimeNormalizer::FORMAT_KEY => 'Y-m-d']);
-```
-
-#### BackedEnumNormalizer
-
-`BackedEnum` と scalar value の相互変換。
-
-```php
-use WPPack\Component\Serializer\Normalizer\BackedEnumNormalizer;
-
-enum Status: string {
     case Active = 'active';
     case Inactive = 'inactive';
 }
 
-$normalizer = new BackedEnumNormalizer();
-
-$normalizer->normalize(Status::Active);  // 'active'
-$normalizer->denormalize('active', Status::class);  // Status::Active
+$serializer->normalize(Status::Active);               // 'active'
+$serializer->denormalize('active', Status::class);    // Status::Active
 ```
 
-enum に定義されていない値を渡すと、PHP の `\ValueError` がスローされます。
+## 独自のノーマライザーを追加する
 
-### Normalizer の順序
+オブジェクトから配列への変換は `NormalizerInterface`、配列からオブジェクトへの復元は `DenormalizerInterface` を実装します。
 
-`Serializer` コンストラクタに渡す順序が評価順序です。具体的な型を扱う Normalizer を先に配置します。
-
-```php
-$serializer = new Serializer(
-    normalizers: [
-        new BackedEnumNormalizer(),   // 最も具体的（BackedEnum のみ）
-        new DateTimeNormalizer(),     // DateTime 系のみ
-        new ObjectNormalizer(),       // フォールバック（あらゆる object）
-    ],
-    encoders: [new JsonEncoder()],
-);
-```
-
-### NormalizerAware / DenormalizerAware
-
-ネストされたオブジェクトの処理には、`NormalizerAwareInterface` / `DenormalizerAwareInterface` を実装します。`Serializer` が自動的に `setNormalizer()` / `setDenormalizer()` を呼び出します。
+変換の中で別のオブジェクトも変換する場合は、`NormalizerAwareInterface` を実装し、`NormalizerAwareTrait` を使用します。`$this->normalizer` に `Serializer` が設定されます。復元では、`DenormalizerAwareInterface` と `DenormalizerAwareTrait` を使用します。
 
 ```php
 use WPPack\Component\Serializer\Normalizer\NormalizerAwareInterface;
@@ -225,8 +130,8 @@ final class MyNormalizer implements NormalizerInterface, NormalizerAwareInterfac
 
     public function normalize(mixed $data, ?string $format = null, array $context = []): array
     {
-        // ネストされたオブジェクトはチェーンに委譲
         return [
+            // 子のオブジェクトは、対応するノーマライザーで変換する
             'child' => $this->normalizer->normalize($data->child, $format, $context),
         ];
     }
@@ -238,132 +143,14 @@ final class MyNormalizer implements NormalizerInterface, NormalizerAwareInterfac
 }
 ```
 
-## Encoder
+## Messenger と Scheduler で使用する
 
-### EncoderInterface / DecoderInterface
-
-フォーマット変換を行うインターフェースです。
-
-```php
-namespace WPPack\Component\Serializer\Encoder;
-
-interface EncoderInterface
-{
-    public function encode(mixed $data, string $format, array $context = []): string;
-    public function supportsEncoding(string $format, array $context = []): bool;
-}
-
-interface DecoderInterface
-{
-    public function decode(string $data, string $format, array $context = []): mixed;
-    public function supportsDecoding(string $format, array $context = []): bool;
-}
-```
-
-### JsonEncoder
-
-`wp_json_encode()` / `json_decode()` ラッパー。エンコードには `JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE` を使用。
-
-```php
-use WPPack\Component\Serializer\Encoder\JsonEncoder;
-
-$encoder = new JsonEncoder();
-
-$json = $encoder->encode(['key' => '日本語'], 'json');
-// '{"key":"日本語"}'
-
-$data = $encoder->decode('{"key":"value"}', 'json');
-// ['key' => 'value']
-```
-
-## 使用例
-
-### フル直列化 / 逆直列化
-
-```php
-$serializer = new Serializer(
-    normalizers: [new BackedEnumNormalizer(), new DateTimeNormalizer(), new ObjectNormalizer()],
-    encoders: [new JsonEncoder()],
-);
-
-// オブジェクト → JSON 文字列
-$json = $serializer->serialize($myObject, 'json');
-
-// JSON 文字列 → オブジェクト
-$object = $serializer->deserialize($json, MyClass::class, 'json');
-```
-
-### 正規化のみ（Messenger/Scheduler パターン）
-
-```php
-// オブジェクト → 配列（JSON エンコードは呼び出し側で行う）
-$normalized = $serializer->normalize($message);
-
-// 配列 → オブジェクト
-$message = $serializer->denormalize($data, MyMessage::class);
-```
-
-## Messenger / Scheduler との統合
-
-### Messenger JsonSerializer
+Messenger の `JsonSerializer` と、EventBridge バックエンドの `SqsPayloadFactory` は、組み込みの 3 つのノーマライザーと `JsonEncoder` を使用します。独自の `Serializer` を渡すこともできます。
 
 ```php
 use WPPack\Component\Messenger\Serializer\JsonSerializer;
-
-// デフォルトで Serializer を内部生成（組み込みの Normalizer 3 つ + JsonEncoder）
-$jsonSerializer = new JsonSerializer();
-
-// カスタム Serializer を注入可能
-$jsonSerializer = new JsonSerializer($customSerializer);
-```
-
-### Scheduler SqsPayloadFactory
-
-```php
 use WPPack\Component\Scheduler\Bridge\EventBridge\SqsPayloadFactory;
 
-// デフォルトで Serializer を内部生成
-$factory = new SqsPayloadFactory();
-
-// カスタム Serializer を注入可能
-$factory = new SqsPayloadFactory($customSerializer);
+$jsonSerializer = new JsonSerializer($customSerializer);
+$payloadFactory = new SqsPayloadFactory($customSerializer);
 ```
-
-## 例外
-
-| 例外 | 説明 |
-|------|------|
-| `NotNormalizableValueException` | 正規化/非正規化できない値 |
-| `NotEncodableValueException` | エンコード/デコードできない値 |
-| `InvalidArgumentException` | 不正な引数（対応するエンコーダーがない等） |
-
-## 主要クラス一覧
-
-| クラス | 説明 |
-|-------|------|
-| `SerializerInterface` | トップレベル facade インターフェース |
-| `Serializer` | Normalizer/Encoder チェーンのオーケストレーター |
-| `Normalizer\NormalizerInterface` | 正規化インターフェース |
-| `Normalizer\DenormalizerInterface` | 非正規化インターフェース |
-| `Normalizer\ObjectNormalizer` | Reflection ベースのオブジェクト正規化 |
-| `Normalizer\DateTimeNormalizer` | DateTime ↔ ISO 8601 文字列 |
-| `Normalizer\BackedEnumNormalizer` | BackedEnum ↔ scalar value |
-| `Normalizer\NormalizerAwareInterface` | ネスト正規化委譲用インターフェース |
-| `Normalizer\DenormalizerAwareInterface` | ネスト非正規化委譲用インターフェース |
-| `Normalizer\NormalizerAwareTrait` | NormalizerAware のデフォルト実装 |
-| `Normalizer\DenormalizerAwareTrait` | DenormalizerAware のデフォルト実装 |
-| `Encoder\EncoderInterface` | エンコードインターフェース |
-| `Encoder\DecoderInterface` | デコードインターフェース |
-| `Encoder\JsonEncoder` | JSON エンコーダー/デコーダー |
-| `Exception\ExceptionInterface` | このコンポーネントの例外の共通インターフェース |
-
-## 依存関係
-
-### 必須
-- **php ^8.2**
-- **WordPress** — `wp_json_encode()` を使用
-
-### 利用コンポーネント
-- **wppack/messenger** — `JsonSerializer` が `wppack/serializer` に依存
-- **wppack/eventbridge-scheduler** — `SqsPayloadFactory` が `wppack/serializer` に依存
-- **wppack/sqs-messenger** / **wppack/azure-mailer** / **wppack/sendgrid-mailer** — `JsonEncoder` を利用

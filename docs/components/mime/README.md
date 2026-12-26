@@ -1,8 +1,18 @@
-# Mime component
+# Mime
 
 English | [日本語](../../ja/components/mime/README.md)
 
-A component that provides MIME type detection and extension mapping in one place. It uses the WordPress MIME functions and fills in types that WordPress does not know with a static map and finfo.
+Determines the MIME type of files and converts between extensions and MIME types. It uses the functions of WordPress, and its own map and the `finfo` of PHP for the types that WordPress does not know.
+
+## Where to start
+
+| Goal | Page |
+|---|---|
+| Determine the MIME type of a file | [Determine the MIME type](#determine-the-mime-type) on this page |
+| Check an uploaded file | [Validate files](#validate-files) on this page |
+| Convert between extensions and MIME types | [Convert extensions and MIME types](#convert-extensions-and-mime-types) on this page |
+| Add your own way to determine the type | [Add a guesser](#add-a-guesser) on this page |
+| Look up the WordPress functions that are used | [Reference](#reference) on this page |
 
 ## Installation
 
@@ -10,54 +20,21 @@ A component that provides MIME type detection and extension mapping in one place
 composer require wppack/mime
 ```
 
-## Overview
-
-- MIME type detection from the file name and content (WordPress / finfo)
-- Two-way mapping between extensions and MIME types
-- Upload allowlist that respects the WordPress `upload_mimes` filter
-- File type categories (image, audio, video, document, and more)
-- File validation (checks that the content matches the file name)
-- MIME type string sanitization
-
-## Basic usage
-
-### Detecting the MIME type
+## Determine the MIME type
 
 ```php
 use WPPack\Component\Mime\MimeTypes;
 
 $mimeTypes = MimeTypes::getDefault();
 
-// Detect the MIME type of a file
-$mimeType = $mimeTypes->guessMimeType('/path/to/image.png');
-// => 'image/png'
+$mimeTypes->guessMimeType('/path/to/image.png'); // 'image/png'
 ```
 
-For files with an extension that WordPress allows, the type is determined from the extension without reading the content. To check that the content matches the extension, use `validateFile()`.
+It returns `null` if the type cannot be determined. For files with an extension that WordPress allows, only the extension is used and the content is not read. To check that the content matches the extension, use `validateFile()`.
 
-### Converting between extensions and MIME types
+## Validate files
 
-```php
-// MIME type → extensions
-$extensions = $mimeTypes->getExtensions('image/jpeg');
-// => ['jpg', 'jpeg', 'jpe']
-
-// Extension → MIME types
-$types = $mimeTypes->getMimeTypes('jpg');
-// => ['image/jpeg']
-```
-
-### File type categories
-
-```php
-$type = $mimeTypes->getExtensionType('mp4');
-// => 'video'
-
-$type = $mimeTypes->getExtensionType('docx');
-// => 'document'
-```
-
-### File validation
+Checks that the content of the file matches the file name and that WordPress allows the type.
 
 ```php
 $info = $mimeTypes->validateFile('/tmp/upload.tmp', 'photo.jpg');
@@ -65,45 +42,48 @@ $info = $mimeTypes->validateFile('/tmp/upload.tmp', 'photo.jpg');
 if ($info->isValid()) {
     echo $info->extension;      // 'jpg'
     echo $info->mimeType;       // 'image/jpeg'
-    echo $info->properFilename; // null or corrected filename
+    echo $info->properFilename; // The corrected file name, or null if it was correct
 }
 ```
 
-### MIME types allowed for upload
+`getAllowedMimeTypes()` returns the MIME types allowed for uploads, after the `upload_mimes` filter.
 
 ```php
-// Uses get_allowed_mime_types() (with the upload_mimes filter applied)
-$allowed = $mimeTypes->getAllowedMimeTypes();
-// => ['jpg|jpeg|jpe' => 'image/jpeg', ...]
-
-// For a specific user
-$allowed = $mimeTypes->getAllowedMimeTypes($userId);
+$mimeTypes->getAllowedMimeTypes();        // ['jpg|jpeg|jpe' => 'image/jpeg', ...]
+$mimeTypes->getAllowedMimeTypes($userId); // For a specific user
 ```
 
-### Sanitizing MIME types
+## Convert extensions and MIME types
 
 ```php
-$clean = $mimeTypes->sanitize('image/<jpeg>');
-// => 'image/jpeg'
+// Get the extensions of a MIME type
+$mimeTypes->getExtensions('image/jpeg'); // ['jpg', 'jpeg', 'jpe']
+
+// Get the MIME types of an extension
+$mimeTypes->getMimeTypes('jpg'); // ['image/jpeg']
+
+// Get the kind of file (image, audio, video, document and others) of an extension
+$mimeTypes->getExtensionType('mp4');  // 'video'
+$mimeTypes->getExtensionType('docx'); // 'document'
 ```
 
-This only removes characters that are not allowed, so strip parameters such as `; charset=utf-8` beforehand.
+## Sanitize a MIME type
 
-## Guesser chain
+```php
+$mimeTypes->sanitize('image/<jpeg>'); // 'image/jpeg'
+```
 
-`MimeTypes` registers guessers in the following order (later ones have higher priority):
+It only removes characters that are not allowed. Remove parameters such as `; charset=utf-8` beforehand.
 
-1. **`FileinfoMimeTypeGuesser`** — determines the type from the file content with PHP `finfo` (fallback)
-2. **`ExtensionMimeTypeGuesser`** — looks up the file extension in the static map
-3. **`WordPressMimeTypeGuesser`** — determines the type from the file name extension with `wp_check_filetype()` (only types that WordPress allows; used only when WordPress is loaded)
+## Add a guesser
 
-### Adding a custom guesser
+Implement `MimeTypeGuesserInterface` and add it with `registerGuesser()`. If it returns `null`, the next guesser is asked.
 
 ```php
 use WPPack\Component\Mime\MimeTypeGuesserInterface;
 use WPPack\Component\Mime\MimeTypes;
 
-class CustomGuesser implements MimeTypeGuesserInterface
+final class CustomGuesser implements MimeTypeGuesserInterface
 {
     public function isGuesserSupported(): bool
     {
@@ -112,20 +92,28 @@ class CustomGuesser implements MimeTypeGuesserInterface
 
     public function guessMimeType(string $path): ?string
     {
-        // Custom logic
-        return null;
+        return str_ends_with($path, '.custom') ? 'application/x-custom' : null;
     }
 }
 
-$mimeTypes = MimeTypes::getDefault();
-$mimeTypes->registerGuesser(new CustomGuesser());
+MimeTypes::getDefault()->registerGuesser(new CustomGuesser());
 ```
 
-The guesser registered last is called first. If it returns `null`, the next guesser is tried. You can also pass guessers to the constructor, as in `new MimeTypes([new CustomGuesser()])`.
+The last one added is asked first. You can also pass guessers to the constructor, as in `new MimeTypes([new CustomGuesser()])`.
 
-## DI container integration
+By default, these guessers are asked in this order.
 
-`MimeServiceProvider` registers `MimeTypes` and aliases from `MimeTypesInterface` / `MimeTypeGuesserInterface` to `MimeTypes`. The `MimeTypes` created by the container also becomes the instance that `MimeTypes::getDefault()` returns. When you add `RegisterMimeTypeGuessersPass`, services tagged with `mime.mime_type_guesser` are registered as guessers.
+| Order | Class | Method |
+|---|---|---|
+| 1 | `WordPressMimeTypeGuesser` | The extension, with `wp_check_filetype()`. Knows only the types that WordPress allows. Not used before WordPress is loaded |
+| 2 | `ExtensionMimeTypeGuesser` | The extension, with the map of this component |
+| 3 | `FileinfoMimeTypeGuesser` | The content of the file, with the `finfo` of PHP |
+
+## Register in the DI container
+
+`MimeServiceProvider` registers `MimeTypes` and its aliases `MimeTypesInterface` and `MimeTypeGuesserInterface`. `MimeTypes::getDefault()` returns the `MimeTypes` that the container created.
+
+To add your own guessers, add `RegisterMimeTypeGuessersPass` and tag the services with `mime.mime_type_guesser`.
 
 ```php
 use WPPack\Component\Mime\DependencyInjection\MimeServiceProvider;
@@ -136,16 +124,16 @@ $builder->addCompilerPass(new RegisterMimeTypeGuessersPass());
 $builder->register(CustomGuesser::class)->addTag('mime.mime_type_guesser');
 ```
 
-## WordPress integration
+## Reference
 
-This component uses the following WordPress functions. Only `guessMimeType()` works before WordPress is loaded, with the extension map and finfo; the other methods need WordPress.
+The WordPress functions used by the methods of `MimeTypes`. Only `guessMimeType()` can be used before WordPress is loaded.
 
-| Method | WordPress function | When WordPress gives no result |
-|----------|---------------|---------------|
-| `guessMimeType()` | `wp_check_filetype()` | extension map + finfo |
-| `getExtensions()` | `wp_get_mime_types()` | Static map |
-| `getMimeTypes()` | `wp_get_mime_types()` | Static map |
-| `getAllowedMimeTypes()` | `get_allowed_mime_types()` | — |
-| `getExtensionType()` | `wp_ext2type()` | Returns `null` |
-| `validateFile()` | `wp_check_filetype_and_ext()` | `isValid()` is `false` |
-| `sanitize()` | `sanitize_mime_type()` | — |
+| Method | WordPress function | If WordPress does not know the type |
+|---|---|---|
+| `guessMimeType($path)` | `wp_check_filetype()` | Uses the map of this component and `finfo` |
+| `getExtensions($mimeType)` | `wp_get_mime_types()` | Uses the map of this component. Returns an empty array if it is not there either |
+| `getMimeTypes($extension)` | `wp_get_mime_types()` | Uses the map of this component. Returns an empty array if it is not there either |
+| `getAllowedMimeTypes($userId = null)` | `get_allowed_mime_types()` | None |
+| `getExtensionType($extension)` | `wp_ext2type()` | Returns `null` |
+| `validateFile($filePath, $filename)` | `wp_check_filetype_and_ext()` | `isValid()` returns `false` |
+| `sanitize($mimeType)` | `sanitize_mime_type()` | None |

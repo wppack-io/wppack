@@ -1,12 +1,21 @@
-# Setting component
+# Setting
 
 English | [日本語](../../ja/components/setting/README.md)
 
-**Package:** `wppack/setting`
-**Namespace:** `WPPack\Component\Setting\`
-**Category:** Admin
+Defines settings pages as classes and registers them with the Settings API of WordPress. It displays the fields, sanitizes and validates the values, and saves them.
 
-A component for using the WordPress Settings API with modern PHP. You define settings pages, sections, and fields in a class and register them with `SettingsRegistry`.
+## Where to start
+
+| Goal | Page |
+|---|---|
+| Define and register a settings page | [Create your first settings page](#create-your-first-settings-page) on this page |
+| Find the field types | [Define the fields](#define-the-fields) on this page |
+| Validate the input | [Sanitize and validate the values](#sanitize-and-validate-the-values) on this page |
+| Set the menu position and the capability | [Set the menu and the capability](#set-the-menu-and-the-capability) on this page |
+| Change the HTML of the page or the fields | [Customizing the output](customization.md) |
+| Build a settings screen with React | [React screens](../admin/react.md#create-a-settings-screen) |
+| Use the hooks of the settings pages | [Setting named hook attributes](../hook/setting.md) |
+| Look up the arguments, methods and classes | [Reference](reference.md) |
 
 ## Installation
 
@@ -14,42 +23,16 @@ A component for using the WordPress Settings API with modern PHP. You define set
 composer require wppack/setting
 ```
 
-## Main classes
+## Create your first settings page
 
-| Class | Description |
-|--------|------|
-| `AsSettingsPage` | Class-level attribute that defines a settings page |
-| `AbstractSettingsPage` | Base class for settings pages |
-| `SettingsConfigurator` | Builder that defines sections and fields |
-| `SectionDefinition` | Section definition (fluent API + built-in field types) |
-| `FieldDefinition` | Field definition (value object) |
-| `SettingsRenderer` | Renderer for both page and field templates |
-| `ValidationContext` | Reports validation errors, warnings, and information |
-| `SettingsRegistry` | Registry that registers settings pages |
+### 1. Define the class
 
-## Basic concepts
-
-### Before (traditional WordPress)
-
-```php
-add_action('admin_menu', function () {
-    add_options_page('My Plugin', 'My Plugin', 'manage_options', 'my-plugin', 'render_page');
-});
-add_action('admin_init', function () {
-    register_setting('my_plugin_settings', 'my_plugin_options');
-    add_settings_section('general', 'General Settings', null, 'my-plugin');
-    add_settings_field('api_key', 'API Key', 'api_key_callback', 'my-plugin', 'general');
-});
-// Forms, validation, and saving take 50+ more lines of procedural code...
-```
-
-### After (WPPack)
+Extend `AbstractSettingsPage` and define the sections and fields in `configure()`.
 
 ```php
 use WPPack\Component\Setting\AbstractSettingsPage;
 use WPPack\Component\Setting\Attribute\AsSettingsPage;
 use WPPack\Component\Setting\SettingsConfigurator;
-use WPPack\Component\Setting\ValidationContext;
 
 #[AsSettingsPage(
     slug: 'my-plugin',
@@ -57,7 +40,7 @@ use WPPack\Component\Setting\ValidationContext;
     menuLabel: 'My Plugin',
     optionName: 'my_plugin_options',
 )]
-class MyPluginSettings extends AbstractSettingsPage
+final class MyPluginSettings extends AbstractSettingsPage
 {
     protected function configure(SettingsConfigurator $settings): void
     {
@@ -66,152 +49,69 @@ class MyPluginSettings extends AbstractSettingsPage
             ->checkbox('debug', __('Debug Mode', 'my-plugin'), label: 'Enable debug mode')
             ->number('cache_ttl', __('Cache TTL', 'my-plugin'), min: 0, step: 60, description: 'Seconds');
     }
-
-    protected function sanitize(array $input): array
-    {
-        $input['api_key'] = trim((string) ($input['api_key'] ?? ''));
-        $input['debug'] = !empty($input['debug']);
-        $input['cache_ttl'] = absint($input['cache_ttl'] ?? 0);
-
-        return $input;
-    }
-
-    protected function validate(array $input, ValidationContext $context): array
-    {
-        if ($input['api_key'] === '') {
-            $context->error('api_key_required', __('API Key is required.', 'my-plugin'));
-            $input['api_key'] = $context->oldValue('api_key', '');
-        }
-
-        if ($input['cache_ttl'] < 60) {
-            $context->warning('cache_ttl_min', __('Cache TTL must be at least 60 seconds.', 'my-plugin'));
-            $input['cache_ttl'] = 60;
-        }
-
-        return $input;
-    }
 }
 ```
 
-## Usage
+The values of the fields are saved as an array in the single option set by `optionName`.
 
-### AsSettingsPage attribute
+In a plugin, we recommend `src/Setting/Page/` for the settings page classes ([plugin development guide](../../guides/plugin-development.md)).
 
-A class-level attribute that defines the metadata of a settings page.
+### 2. Register the page
+
+Register it with `SettingsRegistry` before the `admin_menu` hook. The options are read with the `OptionManager` of [Option](../option/README.md).
 
 ```php
-use WPPack\Component\Admin\Attribute\AdminScope;
-use WPPack\Component\Setting\AbstractSettingsPage;
-use WPPack\Component\Setting\Attribute\AsSettingsPage;
+use WPPack\Component\Option\OptionManager;
+use WPPack\Component\Setting\SettingsRegistry;
 
-#[AsSettingsPage(
-    slug: 'my-plugin',            // Page slug (required)
-    label: 'My Plugin Settings',  // Page title (required)
-    menuLabel: 'My Plugin',       // Name shown in the menu (default: same as label)
-    optionName: 'my_plugin_opts', // Option name (default: slug with hyphens replaced by underscores)
-    optionGroup: 'my_plugin_grp', // Option group (default: same as optionName)
-    parent: 'options-general.php',// Parent menu (null for top level, default: options-general.php)
-    icon: null,                   // Icon for a top-level menu
-    position: null,               // Position in the menu
-    scope: AdminScope::Site,      // Where the page is registered (Site / Network / Auto)
-)]
-class MyPluginSettings extends AbstractSettingsPage { /* ... */ }
+$registry = new SettingsRegistry(new OptionManager());
+$registry->register(new MyPluginSettings());
 ```
 
-Specify the capability required to view and save the page with `#[IsGranted]` (`WPPack\Component\Role\Attribute\IsGranted`). The default is `'manage_options'`. For saving, `AbstractSettingsPage` passes the capability to `options.php` with the WordPress `option_page_capability_{optionGroup}` filter.
+Without an `OptionManager`, displaying the built-in fields, `getOption()` and `validate()` throw a `\LogicException`.
 
-### AbstractSettingsPage
+## Define the fields
 
-The base class for settings pages. Define sections and fields in the `configure()` method. The constructor reads the attribute, so if a subclass defines a constructor, call `parent::__construct()`.
-
-#### Required methods
-
-- `configure(SettingsConfigurator $settings): void` — define sections and fields
-
-#### Optional methods
-
-- `__invoke(): string` — render the page. If defined, its return value is output as the page (otherwise `SettingsRenderer::renderPage()` outputs it)
-- `sanitize(array $input): array` — sanitize (type conversion and normalization)
-- `validate(array $input, ValidationContext $context): array` — validate (report errors)
-- `createRenderer(): SettingsRenderer` — create the renderer (can be overridden in subclasses)
-
-#### Helper methods
-
-- `getOption(string $key, mixed $default = null): mixed` — get a stored option value (requires `OptionManager`)
-- `getRenderer(): SettingsRenderer` — get the renderer instance (lazily initialized)
-- `render(string $template, array $context = []): string` — render a template ([Templating integration](#templating-integration))
-
-### SettingsConfigurator
-
-Define sections and fields with a fluent API. With the built-in field types, you do not need to write HTML by hand.
+Add a section with `section()`, then call the methods of the fields. The third argument of `section()` is a function that outputs HTML below the heading.
 
 ```php
 protected function configure(SettingsConfigurator $settings): void
 {
     $settings->section('general', 'General Settings')
         ->text('api_key', 'API Key', placeholder: 'Enter your key')
-        ->checkbox('debug', 'Debug Mode', label: 'Enable debug mode')
-        ->number('cache_ttl', 'Cache TTL', min: 0, step: 60, description: 'Seconds')
         ->select('log_level', 'Log Level', choices: ['debug' => 'Debug', 'info' => 'Info']);
 
     $settings->section('advanced', 'Advanced', fn() => print('<p>Description</p>'))
-        ->textarea('bio', 'Bio', rows: 5)
-        ->field('special', 'Special', fn(array $args) => printf('<div>Custom</div>'));
+        ->textarea('bio', 'Bio', rows: 5);
 }
 ```
 
-### Built-in field types
+| Method | Field | Specific arguments |
+|---|---|---|
+| `text()` | Single-line text | `default`, `class`, `placeholder` |
+| `password()` | Password | `class` |
+| `url()` | URL | `default`, `class`, `placeholder` |
+| `email()` | Email address | `default`, `class`, `placeholder` |
+| `number()` | Number | `default`, `min`, `max`, `step`, `class` |
+| `textarea()` | Multi-line text | `default`, `rows`, `cols`, `class` |
+| `checkbox()` | Checkbox | `label` |
+| `select()` | Select list | `choices` (required), `default` |
+| `radio()` | Radio buttons | `choices` (required), `default` |
 
-`SectionDefinition` has nine built-in field type methods.
+In all methods, the first argument is the ID of the field and the second is its heading. `description` adds a text below the field. For any other kind of field, define a [custom field](customization.md#add-a-custom-field).
 
-| Method | Default CSS | label_for |
-|---------|-------------|-----------|
-| `text()` | `regular-text` | Yes |
-| `password()` | `regular-text` | Yes |
-| `url()` | `regular-text code` | Yes |
-| `email()` | `regular-text` | Yes |
-| `number()` | `small-text` | Yes |
-| `textarea()` | `large-text` | Yes |
-| `checkbox()` | — | No |
-| `select()` | — | Yes |
-| `radio()` | — | No |
+## Sanitize and validate the values
 
-Each method delegates to the `SettingsRenderer` method of the same name, which outputs the HTML.
-
-#### The field() method
-
-`field()` accepts both `\Closure` and `string`.
-
-```php
-$settings->section('general', 'General')
-    // Closure → used as is (does not go through the renderer)
-    ->field('special', 'Special', fn(array $args) => printf('Custom HTML'))
-    // String → delegates to the renderer method of the same name
-    ->field('content', 'Content', 'wysiwyg', [  // → renderer->wysiwyg(context)
-        'id' => 'content',
-        'name' => $this->optionName . '[content]',
-        'default' => '',
-    ]);
-```
-
-When you pass a string, the array in the fourth argument becomes the `$context` of the renderer method, and the stored value is added under the `value` key. The value is looked up by the `id` key, and `default` is used if nothing is stored. `id` and `name` are not set automatically. If the renderer has no method of that name, `\LogicException` is thrown.
-
-### Two-stage sanitize/validate pipeline
-
-When the form is submitted, the input is processed in two stages.
+`sanitize()` converts the types and formats of the values, and `validate()` checks them. Both are optional.
 
 ```mermaid
 flowchart LR
-    form["Form submission"] --> callback["sanitizeCallback()"]
-    callback --> sanitize["sanitize<br/>(override sanitize() /<br/>type conversion and normalization)"]
-    sanitize --> validate["validate<br/>(validate() + ValidationContext /<br/>error reporting)"]
+    form["Form submission"] --> sanitize["sanitize()<br/>Convert types"] --> validate["validate()<br/>Check and notify"] --> save["Save the option"]
 ```
 
-#### 1. sanitize
-
-Override the `sanitize()` method to convert and normalize the input values.
-
 ```php
+use WPPack\Component\Setting\ValidationContext;
+
 protected function sanitize(array $input): array
 {
     $input['api_key'] = trim((string) ($input['api_key'] ?? ''));
@@ -220,13 +120,7 @@ protected function sanitize(array $input): array
 
     return $input;
 }
-```
 
-#### 2. validate
-
-Override the `validate()` method to validate the input and report errors.
-
-```php
 protected function validate(array $input, ValidationContext $context): array
 {
     if ($input['api_key'] === '') {
@@ -234,49 +128,33 @@ protected function validate(array $input, ValidationContext $context): array
         $input['api_key'] = $context->oldValue('api_key', '');
     }
 
+    if ($input['cache_ttl'] < 60) {
+        $context->warning('cache_ttl_min', __('Cache TTL must be at least 60 seconds.', 'my-plugin'));
+        $input['cache_ttl'] = 60;
+    }
+
     return $input;
 }
 ```
 
-### ValidationContext
+The values that `validate()` returns are saved. `ValidationContext` provides these methods.
 
-The context object that the `validate()` method receives. It wraps the WordPress `add_settings_error()` function and gives access to the previous values.
+| Method | Behavior |
+|---|---|
+| `error($code, $message)` | Shows an error notice |
+| `warning($code, $message)` | Shows a warning notice |
+| `info($code, $message)` | Shows an info notice |
+| `oldValue($key, $default = null)` | Returns the saved value |
 
-| Method | Description |
-|--------|------|
-| `error(string $code, string $message): void` | Add an error notice |
-| `warning(string $code, string $message): void` | Add a warning notice |
-| `info(string $code, string $message): void` | Add an information notice |
-| `oldValue(string $key, mixed $default = null): mixed` | Get the stored value |
+## Set the menu and the capability
 
-### Pipeline behavior
-
-| sanitize() | validate() | Behavior |
-|:---:|:---:|:---|
-| No | No | WordPress default (no sanitize_callback) |
-| Yes | No | sanitize only |
-| No | Yes | validate only |
-| Yes | Yes | Applied in the order sanitize → validate |
-
-### SettingsRegistry
-
-Registers settings pages in WordPress. It binds to the `admin_menu` hook (`network_admin_menu` in the network admin) and the `admin_init` hook. The built-in field types, `getOption()`, and `validate()` need an `OptionManager`; without one, `\LogicException` is thrown.
+By default, the page is added to the "Settings" menu. Set `parent` to `null` for a top-level menu.
 
 ```php
-use WPPack\Component\Option\OptionManager;
-use WPPack\Component\Setting\SettingsRegistry;
+use WPPack\Component\Role\Attribute\IsGranted;
+use WPPack\Component\Setting\AbstractSettingsPage;
+use WPPack\Component\Setting\Attribute\AsSettingsPage;
 
-$registry = new SettingsRegistry(new OptionManager());
-$registry->register(new MyPluginSettings());
-// admin_menu → addMenuPage() is called automatically
-// admin_init → initSettings() is called automatically
-```
-
-### Top-level menu
-
-Use `parent: null` to register a top-level menu.
-
-```php
 #[AsSettingsPage(
     slug: 'my-plugin',
     label: 'My Plugin',
@@ -284,175 +162,18 @@ Use `parent: null` to register a top-level menu.
     icon: 'dashicons-admin-generic',
     position: 80,
 )]
-class MyPluginSettings extends AbstractSettingsPage { /* ... */ }
-```
-
-The default renderer shows the "saved" and validation notices on every page. On pages whose parent menu is `options-general.php` WordPress shows them, and on other pages `renderHeader()` calls `settings_errors()`. If a page outside `options-general.php` defines `__invoke()`, or its custom renderer does not call `parent::renderHeader()`, call `settings_errors()` yourself.
-
-### SettingsRenderer
-
-A renderer that keeps the page and field templates in one class. If the page class does not define `__invoke()`, `SettingsRenderer::renderPage()` outputs the page. `renderPage()` calls `renderHeader()`, `renderForm()`, and `renderFooter()` in order.
-
-The default `SettingsRenderer` outputs standard WordPress admin HTML. Extend it to customize the output for each plugin.
-
-```php
-use WPPack\Component\Setting\AbstractSettingsPage;
-use WPPack\Component\Setting\SettingsRenderer;
-
-class MyPluginRenderer extends SettingsRenderer
+#[IsGranted('manage_options')]
+final class MyPluginSettings extends AbstractSettingsPage
 {
-    // Add tabs to the page header
-    public function renderHeader(AbstractSettingsPage $page): void
-    {
-        parent::renderHeader($page);
-        echo '<nav class="nav-tab-wrapper">';
-        echo '<a class="nav-tab nav-tab-active">General</a>';
-        echo '<a class="nav-tab">Advanced</a>';
-        echo '</nav>';
-    }
-
-    // Change the template of text fields
-    public function text(array $context): void
-    {
-        printf(
-            '<div class="my-field"><input type="text" id="%s" name="%s" value="%s" /></div>',
-            esc_attr($context['id']),
-            esc_attr($context['name']),
-            esc_attr($context['value']),
-        );
-    }
-
-    // Define a custom field type as a method of the same name
-    public function wysiwyg(array $context): void
-    {
-        wp_editor($context['value'], $context['id'], [
-            'textarea_name' => $context['name'],
-        ]);
-    }
+    // ...
 }
 ```
 
-Override `createRenderer()` in the settings page to use the custom renderer.
+Set the capability needed to open and save the page with the `#[IsGranted]` attribute of [Role](../role/README.md). The default is `manage_options`.
 
-```php
-#[AsSettingsPage(slug: 'my-plugin', label: 'My Plugin')]
-class MyPluginSettings extends AbstractSettingsPage
-{
-    protected function createRenderer(): SettingsRenderer
-    {
-        return new MyPluginRenderer();
-    }
+## Add the page to the network admin
 
-    protected function configure(SettingsConfigurator $settings): void
-    {
-        $settings->section('general', 'General')
-            ->text('api_key', 'API Key')               // MyPluginRenderer::text()
-            ->checkbox('debug', 'Debug Mode')            // SettingsRenderer::checkbox() (default)
-            ->field('content', 'Content', 'wysiwyg', [   // MyPluginRenderer::wysiwyg()
-                'id' => 'content',
-                'name' => $this->optionName . '[content]',
-                'default' => '',
-            ]);
-    }
-}
-```
-
-### Templating integration
-
-Pass a `TemplateRendererInterface` to `SettingsRegistry` and it is injected into each page on registration. Define `__invoke()` and call the `render()` shortcut method to switch to template-based rendering. Calling `render()` when no renderer is injected throws `\LogicException`.
-
-```php
-use WPPack\Component\Option\OptionManager;
-use WPPack\Component\Setting\SettingsRegistry;
-
-// Pass a TemplateRendererInterface to the registry
-$registry = new SettingsRegistry(new OptionManager(), $renderer);
-$registry->register(new MyPluginSettings());
-```
-
-```php
-#[AsSettingsPage(slug: 'my-plugin', label: 'My Plugin Settings')]
-class MyPluginSettings extends AbstractSettingsPage
-{
-    protected function configure(SettingsConfigurator $settings): void
-    {
-        $settings->section('general', 'General')
-            ->text('api_key', 'API Key');
-    }
-
-    // Delegate to Templating with the render() shortcut
-    public function __invoke(): string
-    {
-        return $this->render('setting/my-plugin.html.twig', [
-            'page' => $this,
-        ]);
-    }
-}
-```
-
-> When `__invoke()` is defined, `SettingsRenderer::renderPage()` is not called. The template has to output the form, including `settings_fields()`, `do_settings_sections()`, and `submit_button()`.
-
-## Network admin support
-
-`AsSettingsPage` also accepts the `scope` parameter, using `AdminScope` from the Admin component.
-
-```php
-use WPPack\Component\Admin\Attribute\AdminScope;
-use WPPack\Component\Setting\AbstractSettingsPage;
-use WPPack\Component\Setting\Attribute\AsSettingsPage;
-
-#[AsSettingsPage(
-    slug: 'my-plugin',
-    label: 'My Plugin Settings',
-    parent: 'options-general.php',
-    scope: AdminScope::Auto,
-)]
-class MyPluginSettings extends AbstractSettingsPage { /* ... */ }
-```
-
-With `AdminScope::Auto`, the second argument of `SettingsRegistry::register()` decides where the page is registered. In the plugin's `boot()`, call it as `$registry->register($page, $this->isNetworkActivated())`. The automatic parent menu adjustment (`options-general.php` to `settings.php`) also applies.
+`scope` and the second argument of `SettingsRegistry::register()` add the page to the network admin of a multisite. They work as described for [Admin](../admin/network-admin.md).
 
 > [!NOTE]
-> The standard form cannot save values in the network admin, because its target, `options.php`, does not exist there. Override `SettingsRenderer::renderForm()` and provide your own form target and save handling. `getOption()` and `ValidationContext::oldValue()` read options of the current site, not network options.
-
-For details on `AdminScope`, detection with `isNetworkActivated()`, and the parent menu adjustment, see the [Admin component documentation](../admin/README.md).
-
-## Named Hook attributes
-
-→ See the [Hook component documentation](../hook/setting.md).
-
-## WordPress integration
-
-- Settings appear as regular WordPress admin pages
-- Compatible with **WordPress user roles and capabilities**
-- Supports registering pages in the network admin of a **multisite network**
-- Stays compatible with the **WordPress Settings API**
-- Supports the **WordPress admin color schemes** and responsive design
-
-## Placement in plugins and themes
-
-When you create settings page classes in a plugin or theme, we recommend this directory structure.
-
-```
-src/
-└── Setting/
-    └── Page/
-        ├── GeneralSettings.php
-        ├── AdvancedSettings.php
-        └── DisplaySettings.php
-```
-
-> See the [plugin development guide](../../guides/plugin-development.md) and the [theme development guide](../../guides/theme-development.md) for details.
-
-## Dependencies
-
-### Required
-- **Admin component** (`wppack/admin`) - `AdminScope`
-- **Option component** (`wppack/option`) - reading options through `OptionManager`
-- **Role component** (`wppack/role`) - specifying the capability with `#[IsGranted]`
-- **HttpFoundation component** (`wppack/http-foundation`)
-
-### Recommended
-- **Templating component** (`wppack/templating`) - template rendering with `render()`
-- **Escaper component** (`wppack/escaper`) - pass it to the `SettingsRenderer` constructor to delegate escaping
-- **Hook component** (`wppack/hook`) - for Named Hook attributes
+> The standard form cannot save values in the network admin, because its target, `options.php`, does not exist there. Override [`SettingsRenderer::renderForm()`](customization.md#change-the-html-of-the-page-and-the-fields) and provide the target and the code that saves. `getOption()` and `ValidationContext::oldValue()` read the options of the current site, not those of the network.

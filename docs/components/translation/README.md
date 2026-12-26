@@ -1,12 +1,17 @@
-# Translation component
+# Translation
 
 English | [日本語](../../ja/components/translation/README.md)
 
-**Package:** `wppack/translation`
-**Namespace:** `WPPack\Component\Translation\`
-**Category:** Presentation
+Gets translated strings. It provides functions such as `__()` and `_n()` as methods of a class, so you set the text domain in one place and can inject the class from the DI container.
 
-A type-safe, object-oriented wrapper for the WordPress internationalization (i18n) functions.
+## Where to start
+
+| Goal | Page |
+|---|---|
+| Get translated strings | [Translate strings](#translate-strings) on this page |
+| Collect the strings in one class | [Define a translator class](#define-a-translator-class) on this page |
+| Load the translation files | [Load translations with Kernel](../kernel/plugins-and-themes.md#loading-translations) |
+| Use the hooks for translations and the locale | [Translation named hook attributes](../hook/translation.md) |
 
 ## Installation
 
@@ -14,164 +19,44 @@ A type-safe, object-oriented wrapper for the WordPress internationalization (i18
 composer require wppack/translation
 ```
 
-## Basic concepts
+## Translate strings
 
-### Before (traditional WordPress)
-
-```php
-add_action('init', function() {
-    load_plugin_textdomain('my-plugin', false, dirname(plugin_basename(__FILE__)) . '/languages/');
-});
-
-echo __('Welcome to My Plugin', 'my-plugin');
-echo sprintf(__('Hello, %s', 'my-plugin'), $name);
-echo sprintf(
-    _n('%d comment', '%d comments', $count, 'my-plugin'),
-    $count
-);
-echo _x('Post', 'verb', 'my-plugin');
-```
-
-### After (WPPack)
-
-```php
-use WPPack\Component\Translation\Translator;
-use WPPack\Component\Kernel\Attribute\TextDomain;
-
-#[TextDomain(domain: 'my-plugin')]
-class MyPluginTranslator extends Translator
-{
-    public function welcome(): string
-    {
-        return $this->translate('Welcome to My Plugin');
-    }
-
-    public function hello(string $name): string
-    {
-        return sprintf($this->translate('Hello, %s'), $name);
-    }
-
-    public function commentCount(int $count): string
-    {
-        return sprintf(
-            $this->plural('%d comment', '%d comments', $count),
-            $count
-        );
-    }
-
-    public function postVerb(): string
-    {
-        return $this->translateWithContext('Post', 'verb');
-    }
-}
-```
-
-## Text domain attribute
-
-Declare the text domain with the `#[TextDomain]` attribute of the Kernel component (`wppack/kernel`). Its effect depends on the class it is placed on.
-
-- `Translator` subclass: the value of `domain` is used as the text domain without passing it to the constructor. Translation files are not loaded
-- Plugin class (an implementation of `PluginInterface`): the Kernel calls `load_plugin_textdomain()` before the plugin's `boot()`. This does not affect the domain of `Translator`
-
-```php
-use WPPack\Component\Kernel\AbstractPlugin;
-use WPPack\Component\Kernel\Attribute\TextDomain;
-use WPPack\Component\Translation\Translator;
-
-#[TextDomain(domain: 'my-plugin')]
-class PluginTranslator extends Translator {}
-
-#[TextDomain(domain: 'my-plugin', path: 'languages')]
-class MyPlugin extends AbstractPlugin { /* ... */ }
-```
-
-- `domain`: text domain name
-- `path`: path of the language files, relative to the plugin directory. The default is `languages`. `Translator` does not use it
-
-## Translator class
-
-`Translator` is not abstract. You can instantiate it directly or extend it. The domain comes from the constructor argument first, then from `#[TextDomain]`, and is available as `$translator->domain`. If neither is given, `\LogicException` is thrown.
-
-### Direct use
+Pass the text domain to `Translator`.
 
 ```php
 use WPPack\Component\Translation\Translator;
 
 $translator = new Translator('my-plugin');
+
 $text = $translator->translate('Hello');
-```
 
-### Use in a subclass
+// Choose the singular or plural form for the number
+$text = sprintf($translator->plural('%d comment', '%d comments', $count), $count);
 
-```php
-#[TextDomain(domain: 'my-shop')]
-final class ShopTranslator extends Translator
-{
-    public function addToCart(): string
-    {
-        return $this->translate('Add to Cart');
-    }
-}
-```
-
-### translate() — wrapper for __()
-
-```php
-$text = $translator->translate('Hello');
-```
-
-### echo() — wrapper for _e()
-
-```php
-$translator->echo('Hello');
-```
-
-### plural() — wrapper for _n()
-
-```php
-$text = $translator->plural('One item', '%d items', $count);
-```
-
-### translateWithContext() — wrapper for _x()
-
-```php
+// Use a different translation of the same word depending on the context
 $text = $translator->translateWithContext('Post', 'verb');
+
+// Escape the translated string for HTML
+$html = $translator->escHtml('Save & Continue');
 ```
 
-### pluralWithContext() — wrapper for _nx()
+| Method | WordPress function | Description |
+|---|---|---|
+| `translate($text)` | `__()` | Returns the translation |
+| `echo($text)` | `_e()` | Outputs the translation |
+| `plural($single, $plural, $count)` | `_n()` | Returns the translation for the number |
+| `translateWithContext($text, $context)` | `_x()` | Returns the translation for the context |
+| `pluralWithContext($single, $plural, $count, $context)` | `_nx()` | Returns the translation for the number and the context |
+| `escHtml($text)` | `esc_html__()` | Returns the translation escaped for HTML |
+| `escAttr($text)` | `esc_attr__()` | Returns the translation escaped for HTML attributes |
+
+## Define a translator class
+
+Extend `Translator` to define the strings as methods. Set the text domain with the `#[TextDomain]` attribute of [Kernel](../kernel/README.md) (`wppack/kernel`).
 
 ```php
-$text = $translator->pluralWithContext('One item', '%d items', $count, 'cart items');
-```
-
-### escHtml() — wrapper for esc_html__()
-
-```php
-$safe = $translator->escHtml('User input here');
-```
-
-### escAttr() — wrapper for esc_attr__()
-
-```php
-$safe = $translator->escAttr('Title text');
-```
-
-## Named Hook attributes
-
-→ See the [Hook component documentation](../hook/translation.md).
-
-## Practical examples
-
-### Translation class for a plugin
-
-```php
-<?php
-declare(strict_types=1);
-
-namespace MyPlugin\Translation;
-
-use WPPack\Component\Translation\Translator;
 use WPPack\Component\Kernel\Attribute\TextDomain;
+use WPPack\Component\Translation\Translator;
 
 #[TextDomain(domain: 'my-shop')]
 final class ShopTranslator extends Translator
@@ -180,7 +65,7 @@ final class ShopTranslator extends Translator
     {
         return sprintf(
             $this->plural('%s product', '%s products', $count),
-            number_format_i18n($count)
+            number_format_i18n($count),
         );
     }
 
@@ -192,11 +77,6 @@ final class ShopTranslator extends Translator
     public function addToCart(): string
     {
         return $this->translate('Add to Cart');
-    }
-
-    public function outOfStock(): string
-    {
-        return $this->translate('Out of Stock');
     }
 
     public function orderStatus(string $status): string
@@ -212,14 +92,17 @@ final class ShopTranslator extends Translator
 }
 ```
 
-### Use in templates
+You can also pass it to the constructor. If both are given, the argument is used. If neither is given, a `\LogicException` is thrown. `$translator->domain` returns the text domain.
+
+> [!NOTE]
+> `#[TextDomain]` on a `Translator` does not load the translation files. To load them, [add `#[TextDomain]` to the plugin class](../kernel/plugins-and-themes.md#loading-translations) as well.
+
+### Use it in a template
 
 ```php
-<?php
-$t = $container->get(ShopTranslator::class);
-?>
+<?php $t = $container->get(ShopTranslator::class); ?>
 <div class="product">
-    <h2><?php echo esc_html($t->translate('Featured Products')); ?></h2>
+    <h2><?php echo $t->escHtml('Featured Products'); ?></h2>
     <p><?php echo esc_html($t->productCount($total)); ?></p>
 
     <button type="button">
@@ -228,56 +111,28 @@ $t = $container->get(ShopTranslator::class);
 </div>
 ```
 
-### Use with Named Hook attributes
+### Use it in a service
+
+Receive the translator class in the constructor.
 
 ```php
-use WPPack\Component\Hook\Attribute\Action\InitAction;
+use WPPack\Component\Hook\Attribute\Admin\Action\AdminNoticesAction;
 use WPPack\Component\Hook\Attribute\AsHookSubscriber;
 
 #[AsHookSubscriber]
-class ShopAdmin
+final class ShopAdmin
 {
     public function __construct(
-        private ShopTranslator $translator,
+        private readonly ShopTranslator $translator,
     ) {}
 
-    #[InitAction]
-    public function addAdminNotice(): void
+    #[AdminNoticesAction]
+    public function showNotice(): void
     {
-        $message = $this->translator->translate('Shop settings updated.');
-        // ...
+        printf(
+            '<div class="notice notice-success"><p>%s</p></div>',
+            $this->translator->escHtml('Shop settings updated.'),
+        );
     }
 }
 ```
-
-## Mapping to WordPress functions
-
-| Translator method | WordPress function |
-|---|---|
-| `translate()` | `__()` |
-| `echo()` | `_e()` |
-| `plural()` | `_n()` |
-| `translateWithContext()` | `_x()` |
-| `pluralWithContext()` | `_nx()` |
-| `escHtml()` | `esc_html__()` |
-| `escAttr()` | `esc_attr__()` |
-
-## When to use this component
-
-**Good fit:**
-- Keeping the text domain in one place
-- Collecting translation calls in a class
-- Integrating with the DI container
-
-**Consider an alternative:**
-- Simple plugins with only a few translations (use the WordPress functions directly)
-
-## Dependencies
-
-### Required
-- None (only PHP 8.2 or later and WordPress 7.2 or later)
-
-### Optional
-- **Kernel component** — required to use the `#[TextDomain]` attribute
-- **Hook component** — required only to use Named Hook attributes
-- **DependencyInjection component** — for injecting Translator

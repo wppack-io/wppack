@@ -1,12 +1,19 @@
-# SiteHealth コンポーネント
+# SiteHealth
 
 [English](../../../components/site-health/README.md) | 日本語
 
-**パッケージ:** `wppack/site-health`
-**名前空間:** `WPPack\Component\SiteHealth\`
-**Category:** Admin
+WordPress のサイトヘルスに、独自のテストとデバッグ情報を追加するコンポーネントです。
 
-WordPress のサイトヘルスチェック機能（`site_status_tests` フィルター、`debug_information` フィルター）をアトリビュートベースで登録・管理するコンポーネントです。
+## 目的別の案内
+
+| 目的 | ページ |
+|---|---|
+| テストを追加する | このページの[最初のテストを作成する](#最初のテストを作成する) |
+| 時間のかかるテストを追加する | このページの[非同期テストを追加する](#非同期テストを追加する) |
+| 「情報」タブに項目を追加する | このページの[デバッグ情報を追加する](#デバッグ情報を追加する) |
+| プラグインの DI コンテナから登録する | このページの[DI コンテナを使用する](#di-コンテナを使用する) |
+| サイトヘルスのフックを使用する | [SiteHealth Named Hook アトリビュート](../hook/site-health.md) |
+| 引数、メソッド、例外を調べる | [リファレンス](reference.md) |
 
 ## インストール
 
@@ -14,244 +21,13 @@ WordPress のサイトヘルスチェック機能（`site_status_tests` フィ�
 composer require wppack/site-health
 ```
 
-## 基本コンセプト
+## 最初のテストを作成する
 
-### Before（従来の WordPress）
+### 1. テストを定義する
 
-```php
-add_filter('site_status_tests', 'my_custom_site_health_tests');
-function my_custom_site_health_tests($tests) {
-    $tests['direct']['my_custom_test'] = [
-        'label' => __('My Custom Test'),
-        'test' => 'my_custom_health_check_function',
-    ];
-    return $tests;
-}
+`HealthCheckInterface` を実装し、`#[AsHealthCheck]` で ID、名前、バッジのラベルを指定します。`run()` は、テストの結果を返します。
 
-function my_custom_health_check_function() {
-    $result = [
-        'label' => __('My Custom Check'),
-        'status' => 'good',
-        'badge' => [
-            'label' => __('Performance'),
-            'color' => 'green',
-        ],
-        'description' => '<p>' . __('The custom check passed.') . '</p>',
-        'actions' => '',
-        'test' => 'my_custom_test',
-    ];
-
-    if (some_condition_fails()) {
-        $result['status'] = 'critical';
-        $result['badge']['color'] = 'red';
-        $result['description'] = '<p>' . __('The check failed!') . '</p>';
-    }
-
-    return $result;
-}
-```
-
-### After（WPPack）
-
-```php
-use WPPack\Component\SiteHealth\HealthCheckInterface;
-use WPPack\Component\SiteHealth\Attribute\AsHealthCheck;
-use WPPack\Component\SiteHealth\Result;
-
-#[AsHealthCheck(
-    id: 'my_custom_test',
-    label: 'My Custom Test',
-    category: 'performance',
-)]
-class MyCustomCheck implements HealthCheckInterface
-{
-    public function run(): Result
-    {
-        if (some_condition_fails()) {
-            return Result::critical(
-                label: __('The check failed!', 'my-plugin'),
-                description: __('Please fix this issue.', 'my-plugin'),
-            );
-        }
-
-        return Result::good(
-            label: __('My Custom Check', 'my-plugin'),
-            description: __('The custom check passed.', 'my-plugin'),
-        );
-    }
-}
-```
-
-## クイックスタート
-
-### カスタムヘルスチェックの登録
-
-```php
-use WPPack\Component\Database\DatabaseManager;
-use WPPack\Component\SiteHealth\HealthCheckInterface;
-use WPPack\Component\SiteHealth\Attribute\AsHealthCheck;
-use WPPack\Component\SiteHealth\Result;
-
-#[AsHealthCheck(
-    id: 'database_optimization',
-    label: 'Database Optimization',
-    category: 'performance',
-)]
-class DatabaseOptimizationCheck implements HealthCheckInterface
-{
-    public function __construct(
-        private readonly DatabaseManager $db,
-    ) {}
-
-    public function run(): Result
-    {
-        $overhead = (int) $this->db->fetchOne(
-            "SELECT SUM(DATA_FREE) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()"
-        );
-
-        $overheadMb = round($overhead / 1024 / 1024, 2);
-
-        if ($overheadMb > 100) {
-            return Result::critical(
-                label: __('Database needs optimization', 'my-plugin'),
-                description: sprintf(
-                    __('Your database has %sMB of overhead.', 'my-plugin'),
-                    $overheadMb
-                ),
-                actions: sprintf(
-                    '<a href="%s">%s</a>',
-                    admin_url('tools.php'),
-                    __('Optimize Database', 'my-plugin')
-                ),
-            );
-        }
-
-        if ($overheadMb > 50) {
-            return Result::recommended(
-                label: __('Database could be optimized', 'my-plugin'),
-                description: sprintf(
-                    __('Your database has %sMB of overhead.', 'my-plugin'),
-                    $overheadMb
-                ),
-            );
-        }
-
-        return Result::good(
-            label: __('Database is optimized', 'my-plugin'),
-            description: __('No significant overhead detected.', 'my-plugin'),
-        );
-    }
-}
-```
-
-`#[AsHealthCheck]` のパラメータ:
-
-| パラメータ | 型 | デフォルト | 説明 |
-|-----------|------|-----------|------|
-| `id` | `string` | （必須） | テスト ID |
-| `label` | `string` | （必須） | テスト名 |
-| `category` | `string` | （必須） | バッジに表示するラベル。値はそのまま出力されます |
-| `async` | `bool` | `false` | 非同期テストとして登録する |
-
-### 非同期ヘルスチェック
-
-WordPress は非同期テスト（`async` カテゴリ）もサポートしています：
-
-```php
-use WPPack\Component\HttpClient\HttpClient;
-use WPPack\Component\HttpClient\Exception\ConnectionException;
-use WPPack\Component\SiteHealth\Attribute\AsHealthCheck;
-use WPPack\Component\SiteHealth\HealthCheckInterface;
-use WPPack\Component\SiteHealth\Result;
-
-#[AsHealthCheck(
-    id: 'external_api_connectivity',
-    label: 'External API Connectivity',
-    category: 'security',
-    async: true,
-)]
-class ExternalApiCheck implements HealthCheckInterface
-{
-    public function __construct(
-        private readonly HttpClient $httpClient,
-    ) {}
-
-    public function run(): Result
-    {
-        try {
-            $response = $this->httpClient->get('https://api.example.com/health');
-        } catch (ConnectionException $e) {
-            return Result::recommended(
-                label: __('Cannot reach external API', 'my-plugin'),
-                description: $e->getMessage(),
-            );
-        }
-
-        if ($response->failed()) {
-            return Result::recommended(
-                label: __('External API returned an error', 'my-plugin'),
-                description: sprintf(__('Status code: %d', 'my-plugin'), $response->status()),
-            );
-        }
-
-        return Result::good(
-            label: __('External API is reachable', 'my-plugin'),
-            description: __('Connection to external API is working.', 'my-plugin'),
-        );
-    }
-}
-```
-
-`SiteHealthRegistry` は、WordPress が非同期テストを実行する 2 つの経路に対応します。サイトヘルス画面の AJAX リクエスト（`health-check-{id}`。`id` の最初の `_` は `-` に置き換え）と、テストを直接実行する定期チェック（cron）です。AJAX リクエストは `admin-ajax.php` に送られるため、`register()` は `init` など、そこでも cron でも実行されるフックで呼び出してください。
-
-### デバッグ情報の追加
-
-WordPress の「サイトヘルス情報」タブにカスタムセクションを追加します（`debug_information` フィルター）：
-
-```php
-use WPPack\Component\SiteHealth\Attribute\AsDebugInfo;
-use WPPack\Component\SiteHealth\DebugSectionInterface;
-
-#[AsDebugInfo(
-    section: 'my-plugin',
-    label: 'My Plugin',
-)]
-class MyPluginDebugInfo implements DebugSectionInterface
-{
-    public function getFields(): array
-    {
-        return [
-            'version' => [
-                'label' => __('Version', 'my-plugin'),
-                'value' => MY_PLUGIN_VERSION,
-            ],
-            'cache_backend' => [
-                'label' => __('Cache Backend', 'my-plugin'),
-                'value' => wp_using_ext_object_cache() ? 'persistent' : 'default',
-            ],
-            'api_status' => [
-                'label' => __('API Status', 'my-plugin'),
-                'value' => get_option('my_plugin_api_status', 'unknown'),
-                'private' => true,
-            ],
-        ];
-    }
-}
-```
-
-`#[AsDebugInfo]` のパラメータ:
-
-| パラメータ | 型 | デフォルト | 説明 |
-|-----------|------|-----------|------|
-| `section` | `string` | （必須） | セクションのキー |
-| `label` | `string` | （必須） | セクションの見出し |
-| `description` | `?string` | `null` | 見出しの下に表示する説明 |
-| `showCount` | `bool` | `false` | 見出しにフィールド数を表示する |
-| `private` | `bool` | `false` | セクション全体を、クリップボードへコピーする情報から除外する |
-
-フィールドには `label` と `value` のほか、コピー時の値を指定する `debug`、コピーから除外する `private` を指定できます。
-
-### 依存性注入を使用したチェック
+次の例では、[Cache](../cache/README.md)（`wppack/cache`）を使用して、オブジェクトキャッシュの動作を確認します。
 
 ```php
 use WPPack\Component\Cache\CacheManager;
@@ -264,7 +40,7 @@ use WPPack\Component\SiteHealth\Result;
     label: 'Object Cache Status',
     category: 'performance',
 )]
-class CacheStatusCheck implements HealthCheckInterface
+final class CacheStatusCheck implements HealthCheckInterface
 {
     public function __construct(
         private readonly CacheManager $cache,
@@ -296,74 +72,147 @@ class CacheStatusCheck implements HealthCheckInterface
 }
 ```
 
-## Result クラス
+### 2. テストを登録する
 
-`Result` クラスは WordPress のヘルスチェック結果配列をオブジェクト指向でラップします：
-
-```php
-use WPPack\Component\SiteHealth\Result;
-
-// ステータス別のファクトリメソッド
-Result::good(label: '...', description: '...');
-Result::recommended(label: '...', description: '...');
-Result::critical(label: '...', description: '...');
-
-// アクション（修正方法のリンク）を含む
-Result::critical(
-    label: '...',
-    description: '...',
-    actions: '<a href="...">Fix this</a>',
-);
-```
-
-WordPress のステータス値に直接マッピング：
-
-| メソッド | WordPress ステータス | バッジカラー |
-|---------|-------------------|------------|
-| `Result::good()` | `good` | `green` |
-| `Result::recommended()` | `recommended` | `orange` |
-| `Result::critical()` | `critical` | `red` |
-
-値は `getStatus()` / `getLabel()` / `getDescription()` / `getActions()` で取得できます。`toArray(string $test, string $badgeLabel)` は WordPress 形式の配列を返します。
-
-## Hook アトリビュート
-
-→ 詳細は [Hook コンポーネント — SiteHealth](../hook/site-health.md) を参照してください。
-
-## ヘルスチェック登録
-
-### SiteHealthRegistry（スタンドアロン）
-
-DI コンテナを使わずに、`SiteHealthRegistry` でヘルスチェックとデバッグ情報を直接登録できます。
+`SiteHealthRegistry` にテストを追加し、`register()` を呼び出します。
 
 ```php
 use WPPack\Component\Cache\CacheManager;
-use WPPack\Component\Database\DatabaseManager;
-use WPPack\Component\HttpClient\HttpClient;
 use WPPack\Component\SiteHealth\SiteHealthRegistry;
 
-add_action('init', function () {
+add_action('init', static function (): void {
     $registry = new SiteHealthRegistry();
     $registry
-        ->add(new DatabaseOptimizationCheck(new DatabaseManager()))
         ->add(new CacheStatusCheck(new CacheManager()))
-        ->add(new ExternalApiCheck(new HttpClient()))
-        ->add(new MyPluginDebugInfo())
         ->register();
 });
 ```
 
-`add()` はフルエントインターフェースを提供し、`HealthCheckInterface` と `DebugSectionInterface` の両方を受け付けます。各オブジェクトには対応するアトリビュート（`#[AsHealthCheck]` / `#[AsDebugInfo]`）が必要で、ない場合は `InvalidArgumentException` がスローされます。
+テストは、`register()` を呼び出す前にすべて追加してください。
 
-`register()` は内部で `add_filter('site_status_tests', ...)` と `add_filter('debug_information', ...)` を登録し、非同期チェックごとに `wp_ajax_health-check-{id}` アクションも登録します。冪等なので複数回呼んでも安全です。`register()` の後に `add()` を呼ぶと `LogicException` がスローされます。
+## テストの結果
 
-### DI コンテナ使用時
+結果は、重要度に対応するメソッドで作成します。
 
-`SiteHealthServiceProvider` は `SiteHealthRegistry` をコンテナに登録します。チェックは自動検出されないため、プラグインの `boot()` で追加します。
+| メソッド | WordPress のステータス | バッジの色 |
+|---|---|---|
+| `Result::good()` | `good` | `green`（緑） |
+| `Result::recommended()` | `recommended` | `orange`（オレンジ） |
+| `Result::critical()` | `critical` | `red`（赤） |
+
+`actions` には、問題を解決するためのリンクなどの HTML を指定できます。
+
+```php
+return Result::critical(
+    label: __('Database needs optimization', 'my-plugin'),
+    description: __('Your database has more than 100 MB of overhead.', 'my-plugin'),
+    actions: sprintf(
+        '<a href="%s">%s</a>',
+        esc_url(admin_url('tools.php')),
+        esc_html__('Optimize Database', 'my-plugin'),
+    ),
+);
+```
+
+## 非同期テストを追加する
+
+外部への接続など、時間のかかるテストでは、`async: true` を指定します。サイトヘルスの画面を表示した後に、AJAX リクエストで実行されます。次の例では、[HttpClient](../http-client/README.md)（`wppack/http-client`）を使用します。
+
+```php
+use WPPack\Component\HttpClient\Exception\ConnectionException;
+use WPPack\Component\HttpClient\HttpClient;
+use WPPack\Component\SiteHealth\Attribute\AsHealthCheck;
+use WPPack\Component\SiteHealth\HealthCheckInterface;
+use WPPack\Component\SiteHealth\Result;
+
+#[AsHealthCheck(
+    id: 'external_api_connectivity',
+    label: 'External API Connectivity',
+    category: 'security',
+    async: true,
+)]
+final class ExternalApiCheck implements HealthCheckInterface
+{
+    public function __construct(
+        private readonly HttpClient $httpClient,
+    ) {}
+
+    public function run(): Result
+    {
+        try {
+            $response = $this->httpClient->get('https://api.example.com/health');
+        } catch (ConnectionException $e) {
+            return Result::recommended(
+                label: __('Cannot reach external API', 'my-plugin'),
+                description: esc_html($e->getMessage()),
+            );
+        }
+
+        if ($response->failed()) {
+            return Result::recommended(
+                label: __('External API returned an error', 'my-plugin'),
+                description: sprintf(__('Status code: %d', 'my-plugin'), $response->status()),
+            );
+        }
+
+        return Result::good(
+            label: __('External API is reachable', 'my-plugin'),
+            description: __('Connection to external API is working.', 'my-plugin'),
+        );
+    }
+}
+```
+
+非同期テストは、WordPress の定期的な確認（WP-Cron）でも実行されます。AJAX リクエストと WP-Cron の両方で登録されるように、`SiteHealthRegistry::register()` は `init` などのフックで呼び出してください。
+
+## デバッグ情報を追加する
+
+`DebugSectionInterface` を実装し、`#[AsDebugInfo]` でセクションを指定します。登録方法は、テストと同じです。
+
+```php
+use WPPack\Component\SiteHealth\Attribute\AsDebugInfo;
+use WPPack\Component\SiteHealth\DebugSectionInterface;
+
+#[AsDebugInfo(
+    section: 'my-plugin',
+    label: 'My Plugin',
+)]
+final class MyPluginDebugInfo implements DebugSectionInterface
+{
+    public function getFields(): array
+    {
+        return [
+            'version' => [
+                'label' => __('Version', 'my-plugin'),
+                'value' => MY_PLUGIN_VERSION,
+            ],
+            'cache_backend' => [
+                'label' => __('Cache Backend', 'my-plugin'),
+                'value' => wp_using_ext_object_cache() ? 'persistent' : 'default',
+            ],
+            'api_status' => [
+                'label' => __('API Status', 'my-plugin'),
+                'value' => get_option('my_plugin_api_status', 'unknown'),
+                'private' => true,
+            ],
+        ];
+    }
+}
+```
+
+| フィールドのキー | 必須 | 説明 |
+|---|---|---|
+| `label` | はい | 項目の名前 |
+| `value` | はい | 画面に表示する値 |
+| `debug` | いいえ | クリップボードにコピーする値 |
+| `private` | いいえ | `true` の場合は、クリップボードにコピーする情報から除外する |
+
+## DI コンテナを使用する
+
+`SiteHealthServiceProvider` を追加すると、`SiteHealthRegistry` をコンテナから取得できます。テストは自動的には検出されないため、[Kernel](../kernel/README.md) を使用するプラグインでは、`boot()` で追加します。
 
 ```php
 use WPPack\Component\Cache\CacheManager;
-use WPPack\Component\Database\DatabaseManager;
 use WPPack\Component\DependencyInjection\Container;
 use WPPack\Component\DependencyInjection\ContainerBuilder;
 use WPPack\Component\HttpClient\HttpClient;
@@ -371,26 +220,23 @@ use WPPack\Component\Kernel\AbstractPlugin;
 use WPPack\Component\SiteHealth\DependencyInjection\SiteHealthServiceProvider;
 use WPPack\Component\SiteHealth\SiteHealthRegistry;
 
-class MyPlugin extends AbstractPlugin
+final class MyPlugin extends AbstractPlugin
 {
     public function register(ContainerBuilder $builder): void
     {
         $builder->addServiceProvider(new SiteHealthServiceProvider());
 
-        $builder->register(DatabaseManager::class);
         $builder->register(CacheManager::class);
         $builder->register(HttpClient::class);
 
-        $builder->register(DatabaseOptimizationCheck::class)->autowire();
         $builder->register(CacheStatusCheck::class)->autowire();
         $builder->register(ExternalApiCheck::class)->autowire();
-        $builder->register(MyPluginDebugInfo::class)->autowire();
+        $builder->register(MyPluginDebugInfo::class);
     }
 
     public function boot(Container $container): void
     {
         $container->get(SiteHealthRegistry::class)
-            ->add($container->get(DatabaseOptimizationCheck::class))
             ->add($container->get(CacheStatusCheck::class))
             ->add($container->get(ExternalApiCheck::class))
             ->add($container->get(MyPluginDebugInfo::class))
@@ -398,35 +244,3 @@ class MyPlugin extends AbstractPlugin
     }
 }
 ```
-
-## このコンポーネントの使用場面
-
-**最適な用途：**
-- プラグインの状態をサイトヘルスに統合する場合
-- サーバー環境の要件チェック
-- データベースや外部サービスの接続状態監視
-- デバッグ情報の提供
-
-**代替を検討すべき場合：**
-- サイトヘルスに表示する必要がない内部チェック
-- リアルタイムの監視が必要な場合（外部監視ツールを使用）
-
-## 主要クラス
-
-| クラス | 説明 |
-|-------|------|
-| `HealthCheckInterface` | ヘルスチェック契約 |
-| `Result` | テスト結果のラッパー |
-| `DebugSectionInterface` | デバッグ情報セクション契約 |
-| `Status` | ステータスの enum（`Good` / `Recommended` / `Critical`） |
-| `SiteHealthRegistry` | ヘルスチェックとデバッグ情報の登録 |
-| `DependencyInjection\SiteHealthServiceProvider` | `SiteHealthRegistry` の DI 登録 |
-| `Attribute\AsHealthCheck` | ヘルスチェック登録アトリビュート |
-| `Attribute\AsDebugInfo` | デバッグ情報登録アトリビュート |
-| `Exception\InvalidArgumentException` | アトリビュートがないオブジェクトを `add()` に渡した |
-| `Exception\LogicException` | `register()` の後に `add()` を呼んだ |
-
-## 依存関係
-
-### 推奨
-- **DependencyInjection コンポーネント** — サービス注入用

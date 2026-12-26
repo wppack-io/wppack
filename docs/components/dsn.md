@@ -1,30 +1,8 @@
-# Dsn component
+# Dsn
 
 English | [日本語](../ja/components/dsn.md)
 
-**Package:** `wppack/dsn`
-**Namespace:** `WPPack\Component\Dsn\`
-**Category:** Data
-
-A shared component that parses Data Source Name (DSN) strings. Every component that handles DSNs, such as Database / Cache / Mailer / Storage / Monitoring, uses it as the canonical parser.
-
-The rule in WPPack is that **DSN strings are always parsed with `WPPack\Component\Dsn\Dsn`**. Do not write your own parser with `parse_url` / `parse_str`.
-
-## Scope
-
-**Supported**:
-
-- Connection strings in URI form (`scheme://[user:pass@]host[:port][/path][?query]`)
-- Path forms, as for Unix sockets / SQLite (`scheme:///path`)
-- Schemes without a host (`scheme:?query`, for cluster / sentinel setups and so on)
-- Arrays in query parameters (`key[]=v1&key[]=v2` and `key[v1]&key[v2]`)
-- URL-encoded credentials (such as `user%40name:p%40ss@host`)
-
-**Not supported**:
-
-- PDO-style DSNs (`mysql:host=...;dbname=...`) — a format of its own, out of scope
-- HTTP URLs in general — use `parse_url`
-- JDBC form (`jdbc:mysql://...`) — throws an `InvalidDsnException`
+Parses a DSN (Data Source Name), a string that describes a connection. All components that take a DSN use it, such as [Database](database/README.md), [Cache](cache/README.md), [Mailer](mailer/README.md), [Storage](storage/README.md) and [Monitoring](monitoring/README.md).
 
 ## Installation
 
@@ -32,7 +10,7 @@ The rule in WPPack is that **DSN strings are always parsed with `WPPack\Componen
 composer require wppack/dsn
 ```
 
-## Basic usage
+## Parse a DSN
 
 ```php
 use WPPack\Component\Dsn\Dsn;
@@ -48,9 +26,42 @@ $dsn->getPath();            // '/dbname'
 $dsn->getOption('charset'); // 'utf8mb4'
 ```
 
-When parsing fails, a `WPPack\Component\Dsn\Exception\InvalidDsnException` is thrown (it extends PHP's `InvalidArgumentException`). A DSN may hold a password, so the message does not contain the DSN.
+When you develop WPPack components, always parse DSNs with this class and not with functions such as `parse_url()` ([coding standards](../../coding-standards.md#parsing-dsn-strings)).
 
-## Grammar
+## Supported formats
+
+| Format | Use |
+|---|---|
+| `scheme://[user:pass@]host[:port][/path][?query]` | A connection to a host |
+| `scheme:///path` | A file, such as a Unix socket or an SQLite database |
+| `scheme:?query` | Hosts given as options, such as those of a cluster |
+
+The user name and password can be URL-encoded (`user%40name:p%40ss@host`). Always encode `@`, `?`, `%` and `+`, and `:` in the user name.
+
+To give an option several values, write `key[]=v1&key[]=v2` or `key[v1]&key[v2]`.
+
+### Examples
+
+| Use | DSN |
+|---|---|
+| MySQL | `mysql://user:pass@host:3306/dbname` |
+| PostgreSQL | `pgsql://user:pass@host:5432/dbname?search_path=tenant` |
+| SQLite | `sqlite:///path/to/database.db` |
+| Redis | `redis://127.0.0.1:6379?dbindex=2` |
+| Redis Cluster | `redis:?host[]=node1:6379&host[]=node2:6379&redis_cluster=1` |
+| APCu | `apcu://` |
+| Amazon SES | `ses+https://default?region=us-east-1` |
+| Amazon S3 | `s3://access:secret@bucket?region=ap-northeast-1` |
+
+### Unsupported formats
+
+- PDO DSNs (`mysql:host=...;dbname=...`)
+- JDBC URLs (`jdbc:mysql://...`)
+- HTTP URLs. Use `parse_url()` instead
+
+The PDO and JDBC formats throw an `InvalidDsnException`.
+
+### Grammar
 
 ```
 DSN       = scheme ":" ( authority-form | query-form | path-form )
@@ -61,8 +72,8 @@ authority-form = "//" [ userinfo "@" ] [ host ] [ ":" port ] [ path ] [ "?" quer
 query-form     = "?" query
 path-form      = "//" path [ "?" query ]    ; three "/" in a row, as in "///path"
 
-userinfo  = user [ ":" password ]       ; may be URL-encoded ("@", "?", "%", "+", and ":" in user must be)
-host      = IP-literal / reg-name       ; IPv6 in the form `[::1]`
+userinfo  = user [ ":" password ]
+host      = IP-literal / reg-name           ; IPv6 as in "[::1]"
 port      = 1*DIGIT
 path      = "/" segment *( "/" segment )
 query     = pair *( "&" pair )
@@ -70,100 +81,21 @@ pair      = key [ "=" value ] / array-pair
 array-pair = key "[" [ index ] "]" [ "=" value ]
 ```
 
-## Supported formats
+## Handle errors
 
-| Use | Example |
-|---|---|
-| Database (MySQL) | `mysql://user:pass@host:3306/dbname` |
-| Database (SQLite) | `sqlite:///path/to/database.db` |
-| Database (PostgreSQL) | `pgsql://user:pass@host:5432/dbname?search_path=tenant` |
-| Cache (Redis) | `redis://127.0.0.1:6379?dbindex=2` |
-| Cache (Redis Cluster) | `redis:?host[]=node1:6379&host[]=node2:6379&redis_cluster=1` |
-| Cache (APCu) | `apcu://` |
-| Mailer (SES) | `ses+https://default?region=us-east-1` |
-| Storage (S3) | `s3://access:secret@bucket?region=ap-northeast-1` |
+A `WPPack\Component\Dsn\Exception\InvalidDsnException`, which extends `\InvalidArgumentException`, is thrown in these cases:
 
-## API reference
+- There is no `:` (such as `foo`)
+- The scheme is empty (such as `://` and `:?query`)
+- What follows `scheme:` starts with neither `//` nor `?` (such as `mysql:garbage`)
 
-### `Dsn::fromString(string $dsn): self`
+A DSN without a host or a port does not throw. The component that uses the DSN checks whether the parts it needs are there.
 
-Parses a DSN string and returns a `Dsn` instance. Throws an `InvalidDsnException` for invalid input.
+## Protection of passwords
 
-### `getScheme(): string`
+The arguments for the DSN and the password have `#[\SensitiveParameter]`, so stack traces do not show their values. Exception messages do not contain the DSN either.
 
-The scheme (`mysql`, `redis`, `s3` and so on). Never null, and guaranteed not to be an empty string when parsing succeeds.
-
-### `getHost(): ?string`
-
-The host name. An IPv6 address is returned with its brackets, as in `[::1]`. `null` for the forms `scheme:?query` and `scheme:///path`.
-
-### `getUser(): ?string`
-
-The user name (URL-decoded). `null` when not given.
-
-### `getPassword(): ?string`
-
-The password (URL-decoded). `#[\SensitiveParameter]` applies to it, so it does not appear in exception stack traces.
-
-### `getPort(): ?int`
-
-The port number. `null` when omitted. If it is not a number it is `null` as well, and that part stays in the host name.
-
-### `getPath(): ?string`
-
-The path (with the leading `/`). It is not URL-decoded. `null` when omitted. Used to get Unix socket and SQLite database file paths.
-
-### `getOption(string $key, ?string $default = null): ?string`
-
-The value of a query parameter (a single value, URL-decoded). Returns `$default` for a key given as an array.
-
-### `getArrayOption(string $key): list<string>`
-
-All elements of a query parameter given as an array. Supports both `key[]=a&key[]=b` and `key[a]&key[b]`. A key with a single value gives a list of one element, and a missing key an empty list.
-
-### `getOptions(): array<string, string|list<string>>`
-
-An associative array of all query parameters.
-
-## Use in other components
-
-### Database
-
-```php
-use WPPack\Component\Database\Driver\Driver;
-
-$driver = Driver::fromDsn('pgsql://user:pass@host:5432/dbname?search_path=tenant');
-```
-
-`Driver::fromDsn()` calls `Dsn::fromString` internally and dispatches to `PostgreSQLDriver` / `MySQLDriver` / `SqliteDriver` and so on by scheme.
-
-### Cache
-
-```php
-use WPPack\Component\Cache\Adapter\Adapter;
-
-$adapter = Adapter::fromDsn('redis://127.0.0.1:6379');
-```
-
-### Storage
-
-```php
-use WPPack\Component\Storage\Adapter\Storage;
-
-$adapter = Storage::fromDsn('s3://bucket?region=us-east-1');
-```
-
-### Mailer
-
-```php
-use WPPack\Component\Mailer\Transport\Transport;
-
-$transport = Transport::fromDsn('ses+https://default?region=us-east-1');
-```
-
-## Sensitive parameter
-
-`$password` is protected with `#[\SensitiveParameter]`. Its value does not appear in exception stack traces. To log or display a whole DSN, mask the password yourself:
+If you write a DSN to a log or a screen, mask the password.
 
 ```php
 $masked = $dsn->getScheme() . '://';
@@ -178,12 +110,35 @@ if ($user !== null) {
 $masked .= $dsn->getHost();
 ```
 
-## Error cases
+## Components that take a DSN
 
-`InvalidDsnException` is thrown when:
+Each component creates the implementation for the scheme of the DSN.
 
-- there is no colon (`:`) — a misconfiguration such as `foo`
-- the scheme is an empty string — `://`, `:?query` and so on
-- what follows `scheme:` starts with none of `//`, `///` and `?` — `mysql:garbage` and so on
+```php
+use WPPack\Component\Cache\Adapter\Adapter;
+use WPPack\Component\Database\Driver\Driver;
+use WPPack\Component\Mailer\Transport\Transport;
+use WPPack\Component\Storage\Adapter\Storage;
 
-A DSN that parses but makes no sense (no host, no port and so on) is not refused at the Dsn level. **Each component validates the meaning** (Transport / Driver / Adapter and so on).
+$driver = Driver::fromDsn('pgsql://user:pass@host:5432/dbname?search_path=tenant'); // PostgreSQLDriver
+$cache = Adapter::fromDsn('redis://127.0.0.1:6379');
+$transport = Transport::fromDsn('ses+https://default?region=us-east-1');
+$storage = Storage::fromDsn('s3://bucket?region=us-east-1');
+```
+
+## Reference
+
+| Method | Returns | Description |
+|---|---|---|
+| `Dsn::fromString(string $dsn)` | `self` | Parses a DSN |
+| `getScheme()` | `string` | The scheme. Never an empty string |
+| `getHost()` | `?string` | The host name. IPv6 addresses include the brackets, as in `[::1]` |
+| `getUser()` | `?string` | The URL-decoded user name |
+| `getPassword()` | `?string` | The URL-decoded password |
+| `getPort()` | `?int` | The port. If it is not a number, `null` is returned and the part stays in the value of `getHost()` |
+| `getPath()` | `?string` | The path with its leading `/`. Not URL-decoded |
+| `getOption(string $key, ?string $default = null)` | `?string` | The URL-decoded value of an option. Returns `$default` if the option is missing or is one with several values |
+| `getArrayOption(string $key)` | `list<string>` | All values of an option. One element for a single value, an empty array if the option is missing |
+| `getOptions()` | `array<string, string\|list<string>>` | All options |
+
+Parts that are not in the DSN are `null`.
