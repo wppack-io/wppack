@@ -23,6 +23,10 @@ composer require wppack/lambda-plugin
 - PHP 8.2+
 - WordPress 7.2 or higher
 
+## Documentation
+
+See [full documentation](../../../docs/plugins/mu-plugins.md#lambda) for details.
+
 ## License
 
 MIT

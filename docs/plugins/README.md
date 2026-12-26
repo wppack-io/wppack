@@ -19,7 +19,14 @@ Plugins for using the WPPack components from the WordPress admin. Install only t
 | Use Redis for the object cache | [RedisCachePlugin](redis-cache-plugin.md) |
 | Show metrics of the infrastructure in the admin | [MonitoringPlugin](monitoring-plugin.md) |
 | Show a debug toolbar | [DebugPlugin](debug-plugin.md) |
-| Run WordPress on AWS Lambda or in a subdirectory | [Must-use plugins](mu-plugins.md) |
+
+Must-use plugins need neither activation in the admin nor settings. See [Must-use plugins](mu-plugins.md) for the installation.
+
+| Goal | Must-use plugin |
+|---|---|
+| Run WordPress on AWS Lambda | [Lambda](mu-plugins.md#lambda) |
+| Correct the URLs of a multisite with WordPress in `/wp` | [MultisiteUrlFixer](mu-plugins.md#multisiteurlfixer) |
+| Use the themes bundled with WordPress | [ThemeDirectory](mu-plugins.md#themedirectory) |
 
 ## Installation
 

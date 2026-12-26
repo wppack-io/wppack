@@ -19,7 +19,14 @@ WPPack のコンポーネントを、WordPress の管理画面から設定して
 | オブジェクトキャッシュに Redis を使用する | [RedisCachePlugin](redis-cache-plugin.md) |
 | インフラストラクチャのメトリクスを管理画面に表示する | [MonitoringPlugin](monitoring-plugin.md) |
 | デバッグツールバーを表示する | [DebugPlugin](debug-plugin.md) |
-| AWS Lambda やサブディレクトリーで WordPress を実行する | [MU プラグイン](mu-plugins.md) |
+
+MU プラグイン（must-use plugin）は、管理画面での有効化も設定も不要です。インストール方法は、[MU プラグイン](mu-plugins.md)を参照してください。
+
+| 目的 | MU プラグイン |
+|---|---|
+| AWS Lambda で WordPress を実行する | [Lambda](mu-plugins.md#lambda) |
+| `/wp` に配置した WordPress のマルチサイトで URL を修正する | [MultisiteUrlFixer](mu-plugins.md#multisiteurlfixer) |
+| WordPress に同梱されたテーマを使用する | [ThemeDirectory](mu-plugins.md#themedirectory) |
 
 ## インストール
 

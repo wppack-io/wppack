@@ -18,7 +18,7 @@ composer require wppack/multisite-url-fixer-plugin
 
 ## How It Works
 
-Registers event listeners for the following WordPress filters:
+Adds callbacks to the following WordPress filters:
 
 | Filter | Fix |
 |--------|-----|
@@ -33,6 +33,10 @@ Registers event listeners for the following WordPress filters:
 Only active when:
 - WordPress is running as multisite
 - WordPress is installed in a `/wp` subdirectory (detected via `ABSPATH`)
+
+## Documentation
+
+See [full documentation](../../../docs/plugins/mu-plugins.md#multisiteurlfixer) for details.
 
 ## License
 

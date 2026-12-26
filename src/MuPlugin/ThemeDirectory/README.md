@@ -20,6 +20,10 @@ composer require wppack/theme-directory-plugin
 - PHP 8.2+
 - WordPress 7.2 or higher
 
+## Documentation
+
+See [full documentation](../../../docs/plugins/mu-plugins.md#themedirectory) for details.
+
 ## License
 
 MIT
