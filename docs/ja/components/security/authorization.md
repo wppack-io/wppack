@@ -51,7 +51,7 @@ Routing、Rest、Ajax の基底コントローラーでは、`Security` を受�
 | 方法 | 用途 |
 |---|---|
 | `$this->isGranted()`、`$this->denyAccessUnlessGranted()`、`$this->getUser()`、`$this->getUserId()` | 処理の途中で確認する |
-| `#[IsGranted('edit_posts')]` | クラスまたはメソッド全体に権限を要求する（[Role コンポーネント](../role/README.md#権限チェックisgranted)） |
+| `#[IsGranted('edit_posts')]` | クラスまたはメソッド全体に権限を要求する（[Role コンポーネント](../role/README.md#権限を確認する)） |
 | `#[CurrentUser]` | ログイン中のユーザーを引数で受け取る |
 
 ```php

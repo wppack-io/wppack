@@ -1,12 +1,18 @@
-# Nonce Component
+# Nonce
 
 English | [日本語](../../ja/components/nonce/README.md)
 
-**Package:** `wppack/nonce`
-**Namespace:** `WPPack\Component\Nonce\`
-**Category:** Identity & Security
+Creates and verifies WordPress nonces. It provides functions such as `wp_create_nonce()` and `wp_verify_nonce()` as a `NonceManager` class that can be injected.
 
-An object-oriented wrapper around the WordPress nonce API (`wp_create_nonce()`, `wp_verify_nonce()` and so on). It provides type-safe nonce operations.
+## Where to start
+
+| Goal | Page |
+|---|---|
+| Protect a form submission against CSRF | [Protecting a form](#protecting-a-form) on this page |
+| Add a nonce to the URL of an admin action | [Adding a nonce to a URL](#adding-a-nonce-to-a-url) on this page |
+| Look up the methods | [NonceManager methods](#noncemanager-methods) on this page |
+| Verify a nonce in an Ajax handler | [Ajax](../ajax/README.md) (`checkReferer` of `#[Ajax]`) |
+| Change the lifetime of nonces | [Nonce named hook attributes](../hook/nonce.md) |
 
 ## Installation
 
@@ -14,111 +20,16 @@ An object-oriented wrapper around the WordPress nonce API (`wp_create_nonce()`, 
 composer require wppack/nonce
 ```
 
-## Basic concepts
+## Protecting a form
 
-### Before (plain WordPress)
+This example adds a nonce to a contact form and verifies it on submission.
 
-```php
-// Creating and verifying nonces is string-based and not type-safe
-$nonce = wp_create_nonce('delete-post_' . $post_id);
-
-if (!isset($_REQUEST['_wpnonce']) || !wp_verify_nonce($_REQUEST['_wpnonce'], 'delete-post_' . $post_id)) {
-    die('Security check failed');
-}
-
-wp_nonce_field('save-settings', 'settings_nonce');
-
-$url = wp_nonce_url(admin_url('admin-post.php?action=delete&id=' . $id), 'delete-item_' . $id);
-```
-
-### After (WPPack)
+### 1. Add a nonce to the form
 
 ```php
 use WPPack\Component\Nonce\NonceManager;
 
-class PostController
-{
-    public function __construct(
-        private readonly NonceManager $nonce,
-    ) {}
-
-    public function deletePost(int $postId): void
-    {
-        // Wraps wp_verify_nonce() (returns a bool)
-        if (!$this->nonce->verify((string) ($_REQUEST['_wpnonce'] ?? ''), 'delete-post_' . $postId)) {
-            wp_die('Security check failed', 403);
-        }
-
-        wp_delete_post($postId);
-    }
-
-    public function renderDeleteButton(int $postId): string
-    {
-        // Wraps wp_nonce_url()
-        $url = $this->nonce->url(
-            admin_url('admin-post.php?action=delete&id=' . $postId),
-            'delete-post_' . $postId,
-        );
-
-        return sprintf('<a href="%s">Delete</a>', esc_url($url));
-    }
-}
-```
-
-## NonceManager
-
-A service class that wraps the WordPress nonce functions in a type-safe way.
-
-```php
-use WPPack\Component\Nonce\NonceManager;
-
-class MyService
-{
-    public function __construct(
-        private readonly NonceManager $nonce,
-    ) {}
-
-    public function example(): void
-    {
-        // Wraps wp_create_nonce()
-        $token = $this->nonce->create('my-action');
-
-        // Wraps wp_verify_nonce()
-        $valid = $this->nonce->verify($token, 'my-action');
-
-        // Wraps wp_nonce_field() (returns an HTML string)
-        $field = $this->nonce->field('my-action');
-        $field = $this->nonce->field('my-action', 'my_nonce_name');
-
-        // Wraps wp_nonce_url()
-        $url = $this->nonce->url('https://example.com/action', 'my-action');
-
-        // Wraps wp_nonce_tick()
-        $tick = $this->nonce->tick();
-    }
-}
-```
-
-### NonceManager methods
-
-| Method | WordPress API | Description |
-|---------|--------------|------|
-| `create(string $action): string` | `wp_create_nonce()` | Creates a nonce token |
-| `verify(string $nonce, string $action): bool` | `wp_verify_nonce()` | Verifies a nonce |
-| `field(string $action, string $name = '_wpnonce'): string` | `wp_nonce_field()` | Creates a hidden input |
-| `url(string $url, string $action): string` | `wp_nonce_url()` | Creates a URL with a nonce |
-| `tick(): int` | `wp_nonce_tick()` | Returns the time-dependent value used to create nonces |
-
-Like `wp_nonce_field()`, `field()` also includes the hidden input for the referer (`_wp_http_referer`). The parameter name used by `url()` is always `_wpnonce`, and, as with `wp_nonce_url()`, the return value is already escaped for HTML. For a URL used outside HTML, such as a redirect target, add the value of `create()` with `add_query_arg()`.
-
-## Quick start
-
-### Secure form
-
-```php
-use WPPack\Component\Nonce\NonceManager;
-
-class ContactForm
+final class ContactForm
 {
     public function __construct(
         private readonly NonceManager $nonce,
@@ -127,7 +38,7 @@ class ContactForm
     public function render(): void
     {
         ?>
-        <form method="post" action="<?php echo admin_url('admin-post.php'); ?>">
+        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
             <input type="hidden" name="action" value="submit_contact">
             <?php echo $this->nonce->field('contact-form-submit'); ?>
 
@@ -142,13 +53,15 @@ class ContactForm
 }
 ```
 
-### Form submission handler
+### 2. Verify it on submission
+
+The attributes of [Hook](../hook/README.md) (`wppack/hook`) register the method on the `admin_post_*` hooks.
 
 ```php
 use WPPack\Component\Hook\Attribute\Action;
 use WPPack\Component\Nonce\NonceManager;
 
-class ContactFormHandler
+final class ContactFormHandler
 {
     public function __construct(
         private readonly NonceManager $nonce,
@@ -178,13 +91,13 @@ class ContactFormHandler
 }
 ```
 
-### Admin action URLs
+## Adding a nonce to a URL
 
 ```php
 use WPPack\Component\Hook\Attribute\Action;
 use WPPack\Component\Nonce\NonceManager;
 
-class PostActions
+final class PostActions
 {
     public function __construct(
         private readonly NonceManager $nonce,
@@ -193,6 +106,7 @@ class PostActions
     public function getDeleteLink(int $postId): string
     {
         $url = admin_url('admin-post.php?action=delete_post&post_id=' . $postId);
+
         return $this->nonce->url($url, 'delete-post_' . $postId);
     }
 
@@ -216,39 +130,15 @@ class PostActions
 }
 ```
 
-## Named Hook attributes
+## NonceManager methods
 
-→ See the [Hook component documentation](../hook/nonce.md).
+| Method | WordPress function | Description |
+|---|---|---|
+| `create(string $action): string` | `wp_create_nonce()` | Create a nonce |
+| `verify(string $nonce, string $action): bool` | `wp_verify_nonce()` | Verify a nonce |
+| `field(string $action, string $name = '_wpnonce'): string` | `wp_nonce_field()` | Get the HTML of the hidden nonce field |
+| `url(string $url, string $action): string` | `wp_nonce_url()` | Get a URL with a nonce |
+| `tick(): int` | `wp_nonce_tick()` | Get the time-dependent value used to create nonces |
 
-## Quick reference
-
-### NonceManager
-
-```php
-$nonce->create('action');                     // Create a nonce
-$nonce->verify($token, 'action');             // Verify a nonce
-$nonce->field('action');                      // Return the HTML of the hidden input
-$nonce->field('action', 'custom_name');       // Hidden input with a custom name
-$nonce->url($url, 'action');                  // URL with a nonce
-$nonce->tick();                               // Get the nonce tick value
-```
-
-## When to use
-
-**Good fit:**
-- CSRF protection for form submissions
-- Admin action URLs
-- Protecting bulk actions
-
-**Consider an alternative for:**
-- Ajax handlers (use `#[Ajax(checkReferer: 'action-name')]` of the [Ajax component](../ajax/README.md))
-- REST API endpoints (use the authentication features of the REST component)
-- Long-term authentication (use sessions / cookies)
-
-## Dependencies
-
-### Required
-None — it uses the WordPress nonce functions as they are
-
-### Recommended
-- **Hook component** — attribute-based hook registration
+- Like `wp_nonce_field()`, the return value of `field()` also contains the hidden referer field (`_wp_http_referer`).
+- The parameter name of `url()` is always `_wpnonce`. Like `wp_nonce_url()`, the return value is HTML-escaped. For a URL used outside HTML, such as a redirect target, add the value of `create()` with `add_query_arg()`.

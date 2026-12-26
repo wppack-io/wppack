@@ -1,15 +1,22 @@
-# PostType Component
+# PostType
 
 [English](../../../components/post-type/README.md) | 日本語
 
-**Package:** `wppack/post-type`
-**Namespace:** `WPPack\Component\PostType\`
-**Category:** Content
-
-PostType コンポーネントは、WordPress の投稿とそのメタデータを操作する Repository を提供します。WordPress の関数が返す `WP_Error` は例外に、`false` は `null` に変換されるため、戻り値の型が明確になります。
+WordPress の投稿とそのメタデータを操作するリポジトリを提供するコンポーネントです。WordPress の関数が返す `WP_Error` は例外に、`false` は `null` に変換されるため、戻り値の型が明確になります。
 
 > [!NOTE]
-> 投稿タイプやメタフィールドを定義する機能はありません。投稿タイプの登録には WordPress の `register_post_type()` を、メタフィールドの登録には `register_post_meta()` を使ってください。
+> 投稿タイプやメタフィールドを定義する機能はありません。投稿タイプの登録には WordPress の `register_post_type()` を、メタフィールドの登録には `register_post_meta()` を使用してください。
+
+## 目的別の案内
+
+| 目的 | ページ |
+|---|---|
+| 投稿を作成する | このページの[最初の投稿を作成する](#最初の投稿を作成する) |
+| 投稿とメタデータを取得、更新、削除する | このページの[投稿を操作する](#投稿を操作する)、[メタデータを操作する](#メタデータを操作する) |
+| 失敗した場合の処理を実装する | このページの[例外を処理する](#例外を処理する) |
+| メソッドと戻り値を調べる | このページの[メソッド](#メソッド) |
+| 投稿の保存や削除のフックを使用する | [PostType Named Hook アトリビュート](../hook/post-type.md) |
+| 複雑な条件で投稿を検索する | [Query](../query/README.md) |
 
 ## インストール
 
@@ -17,25 +24,13 @@ PostType コンポーネントは、WordPress の投稿とそのメタデータ�
 composer require wppack/post-type
 ```
 
-## 基本コンセプト
+## 最初の投稿を作成する
 
-### Before（従来の WordPress）
-
-```php
-$result = wp_insert_post(['post_title' => 'New Post', 'post_status' => 'draft'], true);
-if (is_wp_error($result)) {
-    error_log($result->get_error_message());
-
-    return;
-}
-
-update_post_meta($result, 'price', 29.99);
-```
-
-### After（WPPack）
+投稿を作成し、メタデータを保存する例です。コンストラクタでは `PostRepositoryInterface` を受け取ります。
 
 ```php
 use WPPack\Component\PostType\Exception\PostException;
+use WPPack\Component\PostType\PostRepository;
 use WPPack\Component\PostType\PostRepositoryInterface;
 
 final class ProductImporter
@@ -57,45 +52,55 @@ final class ProductImporter
         return $id;
     }
 }
+
+$importer = new ProductImporter(new PostRepository());
+$postId = $importer->import('New Product', 29.99);
 ```
 
-## Repository
-
-`PostRepositoryInterface` / `PostRepository` は、WordPress 投稿の CRUD 操作とメタデータ操作を提供します。
+## 投稿を操作する
 
 ```php
 use WPPack\Component\PostType\PostRepository;
-use WPPack\Component\PostType\PostRepositoryInterface;
 
 $repository = new PostRepository();
 
-// 投稿の取得
+// 取得
 $post = $repository->find($postId);              // WP_Post|null
 $posts = $repository->findAll(['post_status' => 'publish']);
 
-// 投稿の作成・更新・削除
+// 作成、更新、削除
 $newId = $repository->insert(['post_title' => 'New Post', 'post_status' => 'draft']);
 $repository->update(['ID' => $newId, 'post_title' => 'Updated Title']);
 $repository->delete($newId, force: true);
 
-// ゴミ箱操作
+// ゴミ箱への移動と復元
 $repository->trash($postId);
 $repository->untrash($postId);
+```
 
-// メタデータ操作
+> [!NOTE]
+> `findAll()` は引数をそのまま `get_posts()` に渡します。取得件数を指定しない場合は、最大 5 件です。すべての投稿を取得するには `'posts_per_page' => -1` を指定してください。`WP_Post` 以外の結果は取り除かれるため、`'fields' => 'ids'` を指定すると空の配列になります。
+
+## メタデータを操作する
+
+```php
 $repository->addMeta($postId, 'custom_key', 'value');
 $value = $repository->getMeta($postId, 'custom_key', single: true);
 $repository->updateMeta($postId, 'custom_key', 'new_value');
 $repository->deleteMeta($postId, 'custom_key');
 
-// メタキーによる投稿検索
+// メタデータの値が一致する投稿の ID を取得する
 $foundId = $repository->findOneByMeta('_wp_attached_file', '2024/01/photo.jpg', 'attachment');
 ```
 
-### メソッド一覧
+## 例外を処理する
+
+`insert()` と `update()` は、失敗すると `PostException` をスローします。`PostException` は `RuntimeException` を継承し、`WPPack\Component\PostType\Exception\ExceptionInterface` を実装しています。元の `WP_Error` のコードとメッセージは、`getWpErrorCodes()` と `getWpErrorMessages()` で取得できます。
+
+## メソッド
 
 | メソッド | WordPress 関数 | 戻り値 |
-|---------|---------------|--------|
+|---|---|---|
 | `find(int $postId)` | `get_post()` | `?\WP_Post` |
 | `findAll(array $args = [])` | `get_posts()` | `list<\WP_Post>` |
 | `insert(array $data)` | `wp_insert_post()` | `int`（失敗時は `PostException`） |
@@ -108,23 +113,3 @@ $foundId = $repository->findOneByMeta('_wp_attached_file', '2024/01/photo.jpg', 
 | `updateMeta(int $postId, string $key, mixed $value, mixed $previousValue = '')` | `update_post_meta()` | `int\|bool` |
 | `deleteMeta(int $postId, string $key, mixed $value = '')` | `delete_post_meta()` | `bool` |
 | `findOneByMeta(string $metaKey, string $metaValue, string $postType = 'any', string $postStatus = 'any')` | `get_posts()` | `?int`（投稿 ID） |
-
-> [!NOTE]
-> `findAll()` は引数をそのまま `get_posts()` に渡します。取得件数の指定がなければ最大 5 件です。すべての投稿を取得するには `'posts_per_page' => -1` を指定してください。`WP_Post` 以外の結果は取り除かれるため、`'fields' => 'ids'` を指定すると空の配列になります。
-
-### 例外
-
-`PostException` は `RuntimeException` を継承し、`WPPack\Component\PostType\Exception\ExceptionInterface` を実装します。元の `WP_Error` のコードとメッセージは、`getWpErrorCodes()` と `getWpErrorMessages()` で取得できます。
-
-## Hook アトリビュート
-
-→ 投稿の保存や削除のフックには、[Hook コンポーネント — PostType](../hook/post-type.md) のアトリビュートを使えます。
-
-## 依存関係
-
-### 必須
-- なし（WordPress の投稿 API のみで動作）
-
-### 推奨
-- **Hook Component** — Named Hook アトリビュート用
-- **Query Component** — 複雑な条件での投稿の検索

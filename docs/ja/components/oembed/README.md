@@ -1,12 +1,17 @@
-# OEmbed コンポーネント
+# OEmbed
 
 [English](../../../components/oembed/README.md) | 日本語
 
-**パッケージ:** `wppack/oembed`
-**名前空間:** `WPPack\Component\OEmbed\`
-**Category:** Content
+oEmbed プロバイダーをまとめて登録、管理するコンポーネントです。登録したプロバイダーの URL は、WordPress の oEmbed の機能で埋め込みに変換されます。
 
-WordPress oEmbed API をモダンな PHP でラップし、oEmbed プロバイダーをまとめて登録・管理するコンポーネントです。oEmbed 関連の WordPress フックは、Hook コンポーネントの Named Hook アトリビュートで利用します。
+## 目的別の案内
+
+| 目的 | ページ |
+|---|---|
+| プロバイダーをクラスで定義し、登録する | このページの[最初のプロバイダーを登録する](#最初のプロバイダーを登録する) |
+| クラスを定義せずに登録する | このページの[直接登録する](#直接登録する) |
+| メソッドを調べる | このページの[OEmbedProviderRegistry のメソッド](#oembedproviderregistry-のメソッド) |
+| 埋め込みの HTML やリクエストを変更する | [OEmbed Named Hook アトリビュート](../hook/oembed.md) |
 
 ## インストール
 
@@ -14,109 +19,39 @@ WordPress oEmbed API をモダンな PHP でラップし、oEmbed プロバイ�
 composer require wppack/oembed
 ```
 
-Named Hook アトリビュートを使う場合は、`wppack/hook` も必要です。
+## 最初のプロバイダーを登録する
 
-## 基本コンセプト
+### 1. プロバイダーを定義する
 
-### Before（従来の WordPress）
-
-```php
-// Traditional WordPress - procedural and scattered
-add_action('init', function() {
-    wp_oembed_add_provider(
-        'https://example.com/videos/*',
-        'https://example.com/oembed',
-        false
-    );
-    wp_oembed_add_provider(
-        '#https?://custom\.site/.*#i',
-        'https://custom.site/oembed',
-        true
-    );
-});
-
-add_filter('oembed_result', function ($html, $url, $args) {
-    if (str_contains($url, 'youtube.com')) {
-        $html = '<div class="video-wrapper">' . $html . '</div>';
-    }
-    return $html;
-}, 10, 3);
-```
-
-### After（WPPack）
+`OEmbedProviderInterface` を実装し、`OEmbedProviderDefinition` のリストを返します。
 
 ```php
 use WPPack\Component\OEmbed\OEmbedProviderDefinition;
 use WPPack\Component\OEmbed\OEmbedProviderInterface;
-use WPPack\Component\OEmbed\OEmbedProviderRegistry;
-use WPPack\Component\Hook\Attribute\AsHookSubscriber;
-use WPPack\Component\Hook\Attribute\OEmbed\Filter\OembedResultFilter;
 
-class MyOEmbedProviders implements OEmbedProviderInterface
+final class CustomProviders implements OEmbedProviderInterface
 {
     public function getProviders(): array
     {
         return [
+            // ワイルドカード
             new OEmbedProviderDefinition('https://example.com/videos/*', 'https://example.com/oembed'),
-            new OEmbedProviderDefinition('#https?://custom\.site/.*#i', 'https://custom.site/oembed', regex: true),
-        ];
-    }
-}
-
-$registry = new OEmbedProviderRegistry();
-$registry->addProvider(new MyOEmbedProviders());
-add_action('init', $registry->register(...));
-
-#[AsHookSubscriber]
-final class VideoEmbedCustomizer
-{
-    #[OembedResultFilter]
-    public function wrapYouTube(string|false $html, string $url, string|array $args): string|false
-    {
-        if (!$html || !str_contains($url, 'youtube.com')) {
-            return $html;
-        }
-
-        return '<div class="video-wrapper">' . $html . '</div>';
-    }
-}
-```
-
-## 主要クラス
-
-| クラス | 説明 |
-|--------|------|
-| `OEmbedProviderDefinition` | oEmbed プロバイダー定義（値オブジェクト） |
-| `OEmbedProviderInterface` | プロバイダーを提供するインターフェース |
-| `OEmbedProviderRegistry` | プロバイダーの登録・管理 |
-
-## OEmbedProviderInterface
-
-プロバイダーの定義をクラスにまとめるためのインターフェースです。実装したクラスは `OEmbedProviderRegistry::addProvider()` に渡します。DI コンテナによる自動収集は行われません。
-
-```php
-use WPPack\Component\OEmbed\OEmbedProviderDefinition;
-use WPPack\Component\OEmbed\OEmbedProviderInterface;
-
-class CustomProviders implements OEmbedProviderInterface
-{
-    public function getProviders(): array
-    {
-        return [
-            new OEmbedProviderDefinition('https://example.com/*', 'https://example.com/oembed'),
+            // 正規表現
             new OEmbedProviderDefinition('#https?://custom\.site/.*#i', 'https://custom.site/oembed', regex: true),
         ];
     }
 }
 ```
 
-## OEmbedProviderRegistry
+| `OEmbedProviderDefinition` の引数 | 型 | デフォルト | 説明 |
+|---|---|---|---|
+| `format` | `string` | （必須） | 対象の URL のパターン |
+| `endpoint` | `string` | （必須） | oEmbed のエンドポイントの URL |
+| `regex` | `bool` | `false` | `format` を正規表現として扱うかどうか |
 
-プロバイダーの登録・管理を行うレジストリです。
+### 2. 登録する
 
-### プロバイダー経由の一括登録
-
-`addProvider()` でプロバイダーを追加し、`register()` で一括登録します。`register()` は `init` フックで呼び出してください。
+`addProvider()` でプロバイダーを追加し、`init` フックで `register()` を呼び出します。DI コンテナによるプロバイダーの自動収集は行われません。
 
 ```php
 use WPPack\Component\OEmbed\OEmbedProviderRegistry;
@@ -124,10 +59,12 @@ use WPPack\Component\OEmbed\OEmbedProviderRegistry;
 $registry = new OEmbedProviderRegistry();
 $registry->addProvider(new CustomProviders());
 
-add_action('init', $registry->register(...)); // wp_oembed_add_provider() が呼ばれる
+add_action('init', $registry->register(...));
 ```
 
-### 直接登録
+## 直接登録する
+
+クラスを定義せずに、`addDefinition()` で登録することもできます。次の例では、[Hook](../hook/README.md)（`wppack/hook`）のアトリビュートで `init` フックに登録します。
 
 ```php
 use WPPack\Component\Hook\Attribute\Action\InitAction;
@@ -135,7 +72,7 @@ use WPPack\Component\Hook\Attribute\AsHookSubscriber;
 use WPPack\Component\OEmbed\OEmbedProviderRegistry;
 
 #[AsHookSubscriber]
-class OEmbedManager
+final class OEmbedManager
 {
     public function __construct(
         private readonly OEmbedProviderRegistry $registry,
@@ -158,54 +95,21 @@ class OEmbedManager
 }
 ```
 
-### API リファレンス
+## OEmbedProviderRegistry のメソッド
 
-```php
-$registry->addProvider(OEmbedProviderInterface $provider): void
-$registry->register(): void                          // プロバイダーの定義を一括登録
-$registry->addDefinition(string $format, string $endpoint, bool $regex = false): void
-$registry->unregister(string $format): void
-$registry->hasProvider(string $format): bool
-$registry->all(): array           // list<OEmbedProviderDefinition>
-```
+| メソッド | 戻り値 | 説明 |
+|---|---|---|
+| `addProvider(OEmbedProviderInterface $provider)` | `void` | プロバイダーを追加する |
+| `register()` | `void` | プロバイダーの定義をまとめて登録する |
+| `addDefinition(string $format, string $endpoint, bool $regex = false)` | `void` | 定義を 1 つ登録する |
+| `unregister(string $format)` | `void` | 登録を解除する |
+| `hasProvider(string $format)` | `bool` | 定義が登録されているかどうか |
+| `all()` | `list<OEmbedProviderDefinition>` | 登録済みの定義を返す |
 
-`hasProvider()` と `all()` が返すのは、この `OEmbedProviderRegistry` で登録したプロバイダーだけです。WordPress コアのデフォルトプロバイダーは含みません。`unregister()` はデフォルトプロバイダーの登録も解除できます。
+`hasProvider()` と `all()` の対象は、この `OEmbedProviderRegistry` で登録した定義だけです。WordPress のデフォルトのプロバイダーは含みません。`unregister()` は、デフォルトのプロバイダーの登録も解除できます。
 
-## OEmbedProviderDefinition
+## WordPress の oEmbed との関係
 
-oEmbed プロバイダーの定義を表す値オブジェクトです。
-
-```php
-use WPPack\Component\OEmbed\OEmbedProviderDefinition;
-
-// ワイルドカードパターン
-$wildcard = new OEmbedProviderDefinition(
-    format: 'https://example.com/*',
-    endpoint: 'https://example.com/oembed',
-);
-
-// 正規表現パターン
-$regex = new OEmbedProviderDefinition(
-    format: '#https?://custom\.site/.*#i',
-    endpoint: 'https://custom.site/oembed',
-    regex: true,
-);
-```
-
-## Hook アトリビュート
-
-→ 詳細は [Hook コンポーネント — OEmbed](../hook/oembed.md) を参照してください。
-
-## WordPress 統合
-
-- **WordPress oEmbed API**（`wp_oembed_add_provider` 等）との互換性を維持
-- WordPress コアに登録済みの**デフォルトプロバイダー**（YouTube、Vimeo 等）をそのまま利用可能
-- **oEmbed キャッシュ**（`_oembed_*` post meta）は WordPress 標準の仕組みを使用
-
-## 依存関係
-
-### 必須
-- **なし** - WordPress oEmbed API のみで動作
-
-### 推奨
-- **Hook コンポーネント** - Named Hook アトリビュート用
+- 登録には `wp_oembed_add_provider()` を、解除には `wp_oembed_remove_provider()` を使用します。
+- WordPress に登録済みのデフォルトのプロバイダー（YouTube、Vimeo など）は、そのまま使用できます。
+- oEmbed のキャッシュ（投稿メタ `_oembed_*`）には、WordPress の標準の仕組みを使用します。

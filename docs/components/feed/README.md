@@ -1,12 +1,18 @@
-# Feed component
+# Feed
 
 English | [日本語](../../ja/components/feed/README.md)
 
-**Package:** `wppack/feed`
-**Namespace:** `WPPack\Component\Feed\`
-**Category:** Content
+Defines custom WordPress feeds with classes and attributes, and registers them with `add_feed()` of WordPress.
 
-A component that registers custom WordPress feeds (`add_feed()`) with attributes. To change the content of existing feeds (RSS 2.0, Atom) or control the feed query, use the attributes of the Hook component.
+## Where to start
+
+| Goal | Page |
+|---|---|
+| Add a custom feed | [Registering your first feed](#registering-your-first-feed) on this page |
+| Change the content of an existing feed (RSS 2.0, Atom) | [Changing existing feeds](#changing-existing-feeds) on this page |
+| Change which posts a feed contains | [Changing the feed query](#changing-the-feed-query) on this page |
+| Find the attributes for the feed hooks | [Feed named hook attributes](../hook/feed.md) |
+| Look up classes and methods | [Classes](#classes) on this page |
 
 ## Installation
 
@@ -14,67 +20,22 @@ A component that registers custom WordPress feeds (`add_feed()`) with attributes
 composer require wppack/feed
 ```
 
-## Basic concepts
+To change [existing feeds](#changing-existing-feeds) or the [query](#changing-the-feed-query) with attributes, you also need `wppack/hook`.
 
-### Before (traditional WordPress)
+## Registering your first feed
 
-```php
-add_action('init', function () {
-    add_feed('products', function () {
-        load_template(ABSPATH . 'wp-includes/feed-rss2.php');
-    });
-});
+This example publishes a list of products at `/feed/products/`.
 
-add_action('rss2_item', function () {
-    global $post;
-    echo '<price>' . get_post_meta($post->ID, '_price', true) . '</price>';
-});
-```
+### 1. Define the feed
 
-### After (WPPack)
-
-```php
-use WPPack\Component\Feed\AbstractFeed;
-use WPPack\Component\Feed\Attribute\AsFeed;
-use WPPack\Component\Hook\Attribute\AsHookSubscriber;
-use WPPack\Component\Hook\Attribute\Feed\Action\Rss2ItemAction;
-
-#[AsHookSubscriber]
-#[AsFeed(slug: 'products', label: 'Product Feed')]
-class ProductFeed extends AbstractFeed
-{
-    public function render(): void
-    {
-        header('Content-Type: application/rss+xml; charset=' . get_option('blog_charset'));
-        load_template(ABSPATH . 'wp-includes/feed-rss2.php');
-    }
-
-    #[Rss2ItemAction]
-    public function addProductPrice(): void
-    {
-        global $post;
-        $price = get_post_meta($post->ID, '_price', true);
-        if ($price) {
-            echo '<price>' . esc_html($price) . '</price>';
-        }
-    }
-}
-```
-
-Named Hook attributes such as `#[Rss2ItemAction]` apply to every RSS 2.0 feed. They need to be registered with the Hook component.
-
-## Usage
-
-### 1. Registering a custom feed (AbstractFeed + AsFeed)
-
-Extend `AbstractFeed` and specify the metadata with the `#[AsFeed]` attribute. Implement the feed output in the `render()` method.
+Extend `AbstractFeed`, add `#[AsFeed]`, and output the feed in `render()`.
 
 ```php
 use WPPack\Component\Feed\AbstractFeed;
 use WPPack\Component\Feed\Attribute\AsFeed;
 
 #[AsFeed(slug: 'products', label: 'Product Feed')]
-class ProductFeed extends AbstractFeed
+final class ProductFeed extends AbstractFeed
 {
     public function render(): void
     {
@@ -92,41 +53,38 @@ class ProductFeed extends AbstractFeed
 
 `wp-includes/feed-rss2.php` outputs the posts of the main query, so this example replaces the main query with `query_posts()`.
 
-Instantiating a class without `#[AsFeed]` throws a `LogicException`. If you define a constructor, call `parent::__construct()`.
+### 2. Register it
 
-#### AsFeed attribute
-
-| Parameter | Type | Required | Default | Description |
-|-----------|------|------|-----------|------|
-| `slug` | `string` | Yes | — | Feed URL slug (`/feed/{slug}/`) |
-| `label` | `string` | No | `''` | Feed title (metadata; not used in the feed output) |
-
-The values are available as `$feed->slug` and `$feed->label`.
-
-#### FeedRegistry
-
-`FeedRegistry` manages several feeds in one place. `register()` calls `add_feed()`, so run it on the `init` hook.
+`FeedRegistry::register()` calls `add_feed()`, so run it on the `init` hook.
 
 ```php
 use WPPack\Component\Feed\FeedRegistry;
 
 $registry = new FeedRegistry();
 
-add_action('init', function () use ($registry): void {
+add_action('init', static function () use ($registry): void {
     $registry->register(new ProductFeed());
-    $registry->register(new EventFeed());
-
-    // Check the registration
-    $registry->has('products');           // true
-    $registry->all();      // ['products' => ProductFeed, 'events' => EventFeed]
 });
 ```
 
-After you add a feed, you need to refresh the rewrite rules (save Settings > Permalinks, or call `flush_rewrite_rules()`).
+### 3. Update the rewrite rules
 
-### 2. Changing existing feeds (Named Hook attributes)
+After adding a feed, save the settings in "Settings > Permalinks", or run `flush_rewrite_rules()`.
 
-You can change existing RSS/Atom feeds with the Named Hook attributes. You do not need to extend `AbstractFeed`.
+## AsFeed arguments
+
+| Argument | Type | Default | Description |
+|---|---|---|---|
+| `slug` | `string` | (required) | Slug in the feed URL (`/feed/{slug}/`) |
+| `label` | `string` | `''` | Name of the feed. Not used in the feed output |
+
+The values are available as `$feed->slug` and `$feed->label`.
+
+Instantiating a class without `#[AsFeed]` throws a `LogicException`. If you define a constructor, call `parent::__construct()`.
+
+## Changing existing feeds
+
+Use the attributes of [Hook](../hook/README.md). You do not need to extend `AbstractFeed`. This example adds a price to each RSS 2.0 item and shortens the excerpt.
 
 ```php
 use WPPack\Component\Hook\Attribute\AsHookSubscriber;
@@ -135,7 +93,7 @@ use WPPack\Component\Hook\Attribute\Feed\Action\Rss2NsAction;
 use WPPack\Component\Hook\Attribute\Feed\Filter\TheExcerptRssFilter;
 
 #[AsHookSubscriber]
-class FeedCustomizer
+final class FeedCustomizer
 {
     #[Rss2NsAction]
     public function addCustomNamespace(): void
@@ -161,14 +119,16 @@ class FeedCustomizer
 }
 ```
 
-### Controlling the feed query
+Attributes such as `#[Rss2ItemAction]` apply to all RSS 2.0 feeds, including custom feeds that use `feed-rss2.php`.
+
+## Changing the feed query
 
 ```php
 use WPPack\Component\Hook\Attribute\AsHookSubscriber;
 use WPPack\Component\Hook\Attribute\Query\Action\PreGetPostsAction;
 
 #[AsHookSubscriber]
-class FeedQueryModifier
+final class FeedQueryModifier
 {
     #[PreGetPostsAction]
     public function modifyFeedQuery(\WP_Query $query): void
@@ -184,19 +144,16 @@ class FeedQueryModifier
 }
 ```
 
-## Named Hook attributes
-
-→ See the [Hook component documentation](../hook/feed.md).
-
-## Main classes
+## Classes
 
 | Class | Description |
-|--------|------|
-| `AbstractFeed` | Base class for custom feeds. `#[AsFeed]` specifies the metadata, `render()` outputs the feed, and `register()` calls `add_feed()` |
-| `AsFeed` | Class-level attribute. Takes `slug` (required) and `label` (optional) |
-| `FeedRegistry` | Registers and manages feeds in one place. `register()`, `has()`, `all()` |
+|---|---|
+| `AbstractFeed` | Base class of custom feeds. `render()` outputs the feed, `register()` calls `add_feed()` |
+| `Attribute\AsFeed` | Attribute that sets the `slug` and `label` of a feed |
+| `FeedRegistry` | Registers and manages feeds |
 
-## Dependencies
-
-### Optional
-- **Hook component** — needed only when you use the Named Hook attributes
+| `FeedRegistry` method | Returns | Description |
+|---|---|---|
+| `register(AbstractFeed $feed)` | `void` | Register a feed |
+| `has(string $slug)` | `bool` | Whether the feed is registered |
+| `all()` | `array<string, AbstractFeed>` | Get the registered feeds, keyed by slug |

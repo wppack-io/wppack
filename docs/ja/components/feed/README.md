@@ -1,12 +1,18 @@
-# Feed コンポーネント
+# Feed
 
 [English](../../../components/feed/README.md) | 日本語
 
-**パッケージ:** `wppack/feed`
-**名前空間:** `WPPack\Component\Feed\`
-**Category:** Content
+WordPress の独自のフィードを、クラスとアトリビュートで定義して登録するコンポーネントです。登録には WordPress の `add_feed()` を使用します。
 
-WordPress のカスタムフィードをアトリビュートベースで登録（`add_feed()`）するコンポーネントです。既存のフィード（RSS 2.0、Atom）のコンテンツの変更やフィードクエリの制御には、Hook コンポーネントのアトリビュートを使います。
+## 目的別の案内
+
+| 目的 | ページ |
+|---|---|
+| 独自のフィードを追加する | このページの[最初のフィードを登録する](#最初のフィードを登録する) |
+| 既存のフィード（RSS 2.0、Atom）の内容を変更する | このページの[既存のフィードを変更する](#既存のフィードを変更する) |
+| フィードに含める投稿を変更する | このページの[フィードのクエリを変更する](#フィードのクエリを変更する) |
+| フィードのフックに対応するアトリビュートを探す | [Feed Named Hook アトリビュート](../hook/feed.md) |
+| クラスとメソッドを調べる | このページの[クラス](#クラス) |
 
 ## インストール
 
@@ -14,67 +20,22 @@ WordPress のカスタムフィードをアトリビュートベースで登録�
 composer require wppack/feed
 ```
 
-## 基本コンセプト
+[既存のフィード](#既存のフィードを変更する)や[クエリ](#フィードのクエリを変更する)をアトリビュートで変更する場合は、`wppack/hook` も必要です。
 
-### Before（従来の WordPress）
+## 最初のフィードを登録する
 
-```php
-add_action('init', function () {
-    add_feed('products', function () {
-        load_template(ABSPATH . 'wp-includes/feed-rss2.php');
-    });
-});
+商品の一覧を `/feed/products/` で配信する例です。
 
-add_action('rss2_item', function () {
-    global $post;
-    echo '<price>' . get_post_meta($post->ID, '_price', true) . '</price>';
-});
-```
+### 1. フィードを定義する
 
-### After（WPPack）
-
-```php
-use WPPack\Component\Feed\AbstractFeed;
-use WPPack\Component\Feed\Attribute\AsFeed;
-use WPPack\Component\Hook\Attribute\AsHookSubscriber;
-use WPPack\Component\Hook\Attribute\Feed\Action\Rss2ItemAction;
-
-#[AsHookSubscriber]
-#[AsFeed(slug: 'products', label: 'Product Feed')]
-class ProductFeed extends AbstractFeed
-{
-    public function render(): void
-    {
-        header('Content-Type: application/rss+xml; charset=' . get_option('blog_charset'));
-        load_template(ABSPATH . 'wp-includes/feed-rss2.php');
-    }
-
-    #[Rss2ItemAction]
-    public function addProductPrice(): void
-    {
-        global $post;
-        $price = get_post_meta($post->ID, '_price', true);
-        if ($price) {
-            echo '<price>' . esc_html($price) . '</price>';
-        }
-    }
-}
-```
-
-`#[Rss2ItemAction]` などの Named Hook アトリビュートは、すべての RSS 2.0 フィードに適用されます。Hook コンポーネントでの登録が必要です。
-
-## 使い方
-
-### 1. カスタムフィード登録（AbstractFeed + AsFeed）
-
-`AbstractFeed` を継承し `#[AsFeed]` アトリビュートでメタデータを指定します。`render()` メソッドでフィード出力を実装します。
+`AbstractFeed` を継承し、`#[AsFeed]` を付けて、`render()` でフィードを出力します。
 
 ```php
 use WPPack\Component\Feed\AbstractFeed;
 use WPPack\Component\Feed\Attribute\AsFeed;
 
 #[AsFeed(slug: 'products', label: 'Product Feed')]
-class ProductFeed extends AbstractFeed
+final class ProductFeed extends AbstractFeed
 {
     public function render(): void
     {
@@ -90,43 +51,40 @@ class ProductFeed extends AbstractFeed
 }
 ```
 
-`wp-includes/feed-rss2.php` はメインクエリの投稿を出力するため、この例では `query_posts()` でメインクエリを置き換えています。
+`wp-includes/feed-rss2.php` はメインクエリの投稿を出力します。そのため、この例では `query_posts()` でメインクエリを置き換えています。
 
-`#[AsFeed]` のないクラスをインスタンス化すると `LogicException` になります。コンストラクタを定義する場合は、`parent::__construct()` を呼んでください。
+### 2. 登録する
 
-#### AsFeed アトリビュート
-
-| パラメータ | 型 | 必須 | デフォルト | 説明 |
-|-----------|------|------|-----------|------|
-| `slug` | `string` | はい | — | フィード URL スラッグ（`/feed/{slug}/`） |
-| `label` | `string` | いいえ | `''` | フィードタイトル（メタデータ用。フィードの出力には使われない） |
-
-値は `$feed->slug` と `$feed->label` で参照できます。
-
-#### FeedRegistry
-
-`FeedRegistry` で複数のフィードを一括管理できます。`register()` は `add_feed()` を呼び出すため、`init` フックで実行します。
+`FeedRegistry::register()` は `add_feed()` を呼び出すため、`init` フックで実行します。
 
 ```php
 use WPPack\Component\Feed\FeedRegistry;
 
 $registry = new FeedRegistry();
 
-add_action('init', function () use ($registry): void {
+add_action('init', static function () use ($registry): void {
     $registry->register(new ProductFeed());
-    $registry->register(new EventFeed());
-
-    // 登録確認
-    $registry->has('products');           // true
-    $registry->all();      // ['products' => ProductFeed, 'events' => EventFeed]
 });
 ```
 
-フィードを追加した後は、リライトルールの更新（設定 > パーマリンクの保存、または `flush_rewrite_rules()`）が必要です。
+### 3. リライトルールを更新する
 
-### 2. 既存フィード修正（Named Hook アトリビュート）
+フィードを追加した後は、「設定 > パーマリンク」で設定を保存するか、`flush_rewrite_rules()` を実行します。
 
-既存の RSS/Atom フィードを Named Hook アトリビュートで修正できます。`AbstractFeed` の継承は不要です。
+## AsFeed の引数
+
+| 引数 | 型 | デフォルト | 説明 |
+|---|---|---|---|
+| `slug` | `string` | （必須） | フィードの URL のスラッグ（`/feed/{slug}/`） |
+| `label` | `string` | `''` | フィードの名前。フィードの出力には使用されない |
+
+値は `$feed->slug` と `$feed->label` で参照できます。
+
+`#[AsFeed]` のないクラスをインスタンス化すると、`LogicException` がスローされます。コンストラクタを定義する場合は、`parent::__construct()` を呼び出してください。
+
+## 既存のフィードを変更する
+
+[Hook](../hook/README.md) のアトリビュートを使用します。`AbstractFeed` の継承は不要です。次の例では、RSS 2.0 の各項目に価格を追加し、抜粋を短くします。
 
 ```php
 use WPPack\Component\Hook\Attribute\AsHookSubscriber;
@@ -135,7 +93,7 @@ use WPPack\Component\Hook\Attribute\Feed\Action\Rss2NsAction;
 use WPPack\Component\Hook\Attribute\Feed\Filter\TheExcerptRssFilter;
 
 #[AsHookSubscriber]
-class FeedCustomizer
+final class FeedCustomizer
 {
     #[Rss2NsAction]
     public function addCustomNamespace(): void
@@ -161,14 +119,16 @@ class FeedCustomizer
 }
 ```
 
-### フィードクエリの制御
+`#[Rss2ItemAction]` などのアトリビュートは、`feed-rss2.php` を使用する独自のフィードを含む、すべての RSS 2.0 フィードに適用されます。
+
+## フィードのクエリを変更する
 
 ```php
 use WPPack\Component\Hook\Attribute\AsHookSubscriber;
 use WPPack\Component\Hook\Attribute\Query\Action\PreGetPostsAction;
 
 #[AsHookSubscriber]
-class FeedQueryModifier
+final class FeedQueryModifier
 {
     #[PreGetPostsAction]
     public function modifyFeedQuery(\WP_Query $query): void
@@ -184,19 +144,16 @@ class FeedQueryModifier
 }
 ```
 
-## Named Hook アトリビュート
-
-→ [Hook コンポーネントのドキュメント](../hook/feed.md) を参照してください。
-
-## 主要クラス
+## クラス
 
 | クラス | 説明 |
-|--------|------|
-| `AbstractFeed` | カスタムフィードの基底クラス。`#[AsFeed]` でメタデータ指定、`render()` で出力、`register()` で `add_feed()` を呼び出し |
-| `AsFeed` | クラスレベルアトリビュート。`slug`（必須）と `label`（オプション）を指定 |
-| `FeedRegistry` | フィードの一括登録・管理。`register()`, `has()`, `all()` |
+|---|---|
+| `AbstractFeed` | 独自のフィードの基底クラス。`render()` でフィードを出力し、`register()` で `add_feed()` を呼び出す |
+| `Attribute\AsFeed` | フィードの `slug` と `label` を指定するアトリビュート |
+| `FeedRegistry` | フィードを登録、管理する |
 
-## 依存関係
-
-### オプション
-- **Hook コンポーネント** — Named Hook アトリビュート使用時のみ必要
+| `FeedRegistry` のメソッド | 戻り値 | 説明 |
+|---|---|---|
+| `register(AbstractFeed $feed)` | `void` | フィードを登録する |
+| `has(string $slug)` | `bool` | フィードが登録されているかどうか |
+| `all()` | `array<string, AbstractFeed>` | スラッグをキーとする、登録済みのフィードの配列を返す |

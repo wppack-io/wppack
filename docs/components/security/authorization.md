@@ -51,7 +51,7 @@ The base controllers of Routing, Rest and Ajax offer the same checks without rec
 | Way | Use |
 |---|---|
 | `$this->isGranted()`, `$this->denyAccessUnlessGranted()`, `$this->getUser()`, `$this->getUserId()` | Check in the middle of an operation |
-| `#[IsGranted('edit_posts')]` | Require a permission for a whole class or method ([Role component](../role/README.md#permission-checks-isgranted)) |
+| `#[IsGranted('edit_posts')]` | Require a permission for a whole class or method ([Role component](../role/README.md#checking-permissions)) |
 | `#[CurrentUser]` | Receive the logged-in user as an argument |
 
 ```php

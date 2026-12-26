@@ -1,15 +1,22 @@
-# PostType component
+# PostType
 
 English | [日本語](../../ja/components/post-type/README.md)
 
-**Package:** `wppack/post-type`
-**Namespace:** `WPPack\Component\PostType\`
-**Category:** Content
-
-The PostType component provides a repository for WordPress posts and their metadata. It converts the `WP_Error` that WordPress functions return to an exception, and `false` to `null`, so return types are clear.
+Provides a repository for WordPress posts and their metadata. It converts the `WP_Error` that WordPress functions return to an exception, and `false` to `null`, so return types are clear.
 
 > [!NOTE]
-> The component has no feature to define post types or meta fields. Use `register_post_type()` of WordPress to register post types, and `register_post_meta()` to register meta fields.
+> The component cannot define post types or meta fields. Use `register_post_type()` of WordPress to register post types, and `register_post_meta()` to register meta fields.
+
+## Where to start
+
+| Goal | Page |
+|---|---|
+| Create a post | [Creating your first post](#creating-your-first-post) on this page |
+| Get, update and delete posts and metadata | [Working with posts](#working-with-posts) and [Working with metadata](#working-with-metadata) on this page |
+| Handle failures | [Handling exceptions](#handling-exceptions) on this page |
+| Look up methods and return values | [Methods](#methods) on this page |
+| Use the hooks for saving and deleting posts | [PostType named hook attributes](../hook/post-type.md) |
+| Search posts with complex conditions | [Query](../query/README.md) |
 
 ## Installation
 
@@ -17,25 +24,13 @@ The PostType component provides a repository for WordPress posts and their metad
 composer require wppack/post-type
 ```
 
-## Basic concepts
+## Creating your first post
 
-### Before (traditional WordPress)
-
-```php
-$result = wp_insert_post(['post_title' => 'New Post', 'post_status' => 'draft'], true);
-if (is_wp_error($result)) {
-    error_log($result->get_error_message());
-
-    return;
-}
-
-update_post_meta($result, 'price', 29.99);
-```
-
-### After (WPPack)
+This example creates a post and saves metadata. The constructor receives a `PostRepositoryInterface`.
 
 ```php
 use WPPack\Component\PostType\Exception\PostException;
+use WPPack\Component\PostType\PostRepository;
 use WPPack\Component\PostType\PostRepositoryInterface;
 
 final class ProductImporter
@@ -57,45 +52,55 @@ final class ProductImporter
         return $id;
     }
 }
+
+$importer = new ProductImporter(new PostRepository());
+$postId = $importer->import('New Product', 29.99);
 ```
 
-## Repository
-
-`PostRepositoryInterface` / `PostRepository` provide CRUD and metadata operations for WordPress posts.
+## Working with posts
 
 ```php
 use WPPack\Component\PostType\PostRepository;
-use WPPack\Component\PostType\PostRepositoryInterface;
 
 $repository = new PostRepository();
 
-// Get posts
+// Get
 $post = $repository->find($postId);              // WP_Post|null
 $posts = $repository->findAll(['post_status' => 'publish']);
 
-// Create, update, and delete posts
+// Create, update, delete
 $newId = $repository->insert(['post_title' => 'New Post', 'post_status' => 'draft']);
 $repository->update(['ID' => $newId, 'post_title' => 'Updated Title']);
 $repository->delete($newId, force: true);
 
-// Trash
+// Move to the trash and restore
 $repository->trash($postId);
 $repository->untrash($postId);
+```
 
-// Metadata
+> [!NOTE]
+> `findAll()` passes its argument to `get_posts()` as is. If no limit is given, it returns up to 5 posts. To get all posts, pass `'posts_per_page' => -1`. Results other than `WP_Post` are removed, so `'fields' => 'ids'` gives an empty array.
+
+## Working with metadata
+
+```php
 $repository->addMeta($postId, 'custom_key', 'value');
 $value = $repository->getMeta($postId, 'custom_key', single: true);
 $repository->updateMeta($postId, 'custom_key', 'new_value');
 $repository->deleteMeta($postId, 'custom_key');
 
-// Find a post by meta key
+// Get the ID of a post by a metadata value
 $foundId = $repository->findOneByMeta('_wp_attached_file', '2024/01/photo.jpg', 'attachment');
 ```
 
-### Methods
+## Handling exceptions
 
-| Method | WordPress function | Return value |
-|---------|---------------|--------|
+`insert()` and `update()` throw a `PostException` on failure. `PostException` extends `RuntimeException` and implements `WPPack\Component\PostType\Exception\ExceptionInterface`. `getWpErrorCodes()` and `getWpErrorMessages()` return the codes and messages of the original `WP_Error`.
+
+## Methods
+
+| Method | WordPress function | Returns |
+|---|---|---|
 | `find(int $postId)` | `get_post()` | `?\WP_Post` |
 | `findAll(array $args = [])` | `get_posts()` | `list<\WP_Post>` |
 | `insert(array $data)` | `wp_insert_post()` | `int` (`PostException` on failure) |
@@ -108,23 +113,3 @@ $foundId = $repository->findOneByMeta('_wp_attached_file', '2024/01/photo.jpg', 
 | `updateMeta(int $postId, string $key, mixed $value, mixed $previousValue = '')` | `update_post_meta()` | `int\|bool` |
 | `deleteMeta(int $postId, string $key, mixed $value = '')` | `delete_post_meta()` | `bool` |
 | `findOneByMeta(string $metaKey, string $metaValue, string $postType = 'any', string $postStatus = 'any')` | `get_posts()` | `?int` (post ID) |
-
-> [!NOTE]
-> `findAll()` passes its arguments to `get_posts()` as they are. Unless you specify a number, it returns at most 5 posts. To get all posts, specify `'posts_per_page' => -1`. Results other than `WP_Post` are removed, so `'fields' => 'ids'` gives an empty array.
-
-### Exceptions
-
-`PostException` extends `RuntimeException` and implements `WPPack\Component\PostType\Exception\ExceptionInterface`. `getWpErrorCodes()` and `getWpErrorMessages()` return the codes and messages of the original `WP_Error`.
-
-## Hook attributes
-
-→ For hooks such as saving and deleting posts, use the attributes in [Hook component — PostType](../hook/post-type.md).
-
-## Dependencies
-
-### Required
-- None (works with the WordPress post API only)
-
-### Recommended
-- **Hook component** — for the Named Hook attributes
-- **Query component** — to find posts by complex conditions

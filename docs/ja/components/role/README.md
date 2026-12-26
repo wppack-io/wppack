@@ -1,14 +1,23 @@
-# Role Component
+# Role
 
 [English](../../../components/role/README.md) | 日本語
 
-**パッケージ:** `wppack/role`
-**名前空間:** `WPPack\Component\Role\`
-**Category:** Identity & Security
+WordPress のロールと権限を扱うコンポーネントです。次の 2 つの機能を提供します。
 
-WordPress のロール・権限管理関数（`add_role()` / `add_cap()` / `current_user_can()`）をアトリビュートベースでラップし、型安全なロール定義と権限チェックを提供するコンポーネントです。
+- **ロールの定義**: 独自のロールをクラスで定義し、WordPress に保存されているロールと同期します。
+- **権限の確認**: `#[IsGranted]` アトリビュートで、クラスやメソッドの実行に必要な権限を指定します。[Security](../security/README.md) コンポーネントがなくても使用できます。
 
-`#[IsGranted]` アトリビュートと `IsGrantedChecker` もこのコンポーネントで提供しており、Admin / Setting / DashboardWidget / Ajax / Routing / Rest など軽量コンポーネントが Security コンポーネントに依存せずに認可チェックを行えます。
+## 目的別の案内
+
+| 目的 | ページ |
+|---|---|
+| 独自のロールを追加する | このページの[最初のロールを定義する](#最初のロールを定義する) |
+| ロールの変更や削除を反映する | このページの[ロールを同期する](#ロールを同期する) |
+| コントローラーや管理画面に必要な権限を指定する | このページの[権限を確認する](#権限を確認する) |
+| 独自のコードで `#[IsGranted]` を確認する | このページの[IsGrantedChecker で確認する](#isgrantedchecker-で確認する) |
+| ロールを直接読み書きする、クラスと例外を調べる | [リファレンス](reference.md) |
+| 権限とロールのフックを使用する | [Role Named Hook アトリビュート](../hook/role.md) |
+| 独自の条件（Voter）で判定する | [Security の認可](../security/authorization.md) |
 
 ## インストール
 
@@ -16,56 +25,9 @@ WordPress のロール・権限管理関数（`add_role()` / `add_cap()` / `curr
 composer require wppack/role
 ```
 
-## 基本コンセプト
+## 最初のロールを定義する
 
-### Before（従来の WordPress）
-
-```php
-// 従来の WordPress - 手続き型のロール管理
-add_action('init', function () {
-    add_role('shop_manager', 'Shop Manager', [
-        'read' => true,
-        'edit_posts' => true,
-        'manage_products' => true,
-    ]);
-});
-
-if (current_user_can('manage_products')) {
-    // 商品管理を許可
-}
-```
-
-### After（WPPack）
-
-```php
-use WPPack\Component\Role\Attribute\AsRole;
-use WPPack\Component\Role\Attribute\IsGranted;
-use WPPack\Component\Role\RoleManager;
-
-// ロール定義
-#[AsRole(
-    name: 'shop_manager',
-    label: 'Shop Manager',
-    capabilities: ['read', 'edit_posts', 'manage_products'],
-)]
-final class ShopManagerRole {}
-
-// ロール同期
-$manager = new RoleManager();
-$manager->add(ShopManagerRole::class);
-$manager->synchronize();
-
-// コントローラーやサービスでの権限チェック
-#[IsGranted('manage_products')]
-final class ProductController
-{
-    // manage_products 権限が必要
-}
-```
-
-## ロール定義
-
-### `#[AsRole]` アトリビュート
+### 1. ロールを定義する
 
 ```php
 use WPPack\Component\Role\Attribute\AsRole;
@@ -78,94 +40,72 @@ use WPPack\Component\Role\Attribute\AsRole;
 final class ShopManagerRole {}
 ```
 
-パラメータ:
-- `name` — WordPress のロール識別子（`add_role()` の第1引数）
-- `label` — 表示名
-- `capabilities` — このロールに付与する権限の配列（デフォルト: `[]`）
+| 引数 | デフォルト | 説明 |
+|---|---|---|
+| `name` | （必須） | ロールの識別子 |
+| `label` | （必須） | 表示名 |
+| `capabilities` | `[]` | ロールに付与する権限のリスト |
 
-### `RoleDefinition` 値オブジェクト
+### 2. WordPress に保存する
 
-プログラム的にロール定義を作成する場合:
-
-```php
-use WPPack\Component\Role\RoleDefinition;
-
-$definition = new RoleDefinition(
-    name: 'shop_manager',
-    label: 'Shop Manager',
-    capabilities: ['read', 'edit_posts', 'manage_products'],
-);
-```
-
-## RoleManager
-
-`RoleManager` はロール定義を管理し、WordPress のロールシステムと同期します。
+プラグインの有効化時に `synchronize()` を呼び出します。
 
 ```php
 use WPPack\Component\Role\RoleManager;
 
-$manager = new RoleManager();
+register_activation_hook(__FILE__, static function (): void {
+    $manager = new RoleManager();
+    $manager->add(ShopManagerRole::class);
+    $manager->synchronize();
+});
+```
 
-// #[AsRole] クラスからロール追加
-$manager->add(ShopManagerRole::class);
+`#[AsRole]` のないクラスを `add()` に渡すと、`LogicException` がスローされます。
 
-// RoleDefinition から追加
-$manager->addDefinition(new RoleDefinition('viewer', 'Viewer', ['read']));
+## ロールを同期する
 
-// 登録済みのロール定義を取得
-$definitions = $manager->all(); // array<string, RoleDefinition>
+`synchronize()` は、登録した定義と WordPress に保存されているロール（`wp_user_roles` オプション）を比較し、差分だけを適用します。
 
-// WordPress DB と同期（差分適用）
-$manager->synchronize();
+| 差分 | 動作 |
+|---|---|
+| 新しいロール | 追加する |
+| 表示名の変更 | 表示名を更新する |
+| ロールに不足している権限 | 追加する |
+| 定義から削除された権限 | 削除する |
+| 定義から削除されたロール | 削除する（WordPress の組み込みロール `administrator`、`editor`、`author`、`contributor`、`subscriber` は削除しない） |
 
-// ロール削除
+削除の対象は、前回の同期で `RoleManager` が管理していたロールと権限だけです。ほかのプラグインや管理者が追加したロールと権限は変更しません。前回の同期の定義は、`wppack_managed_roles` オプションに保存されます。
+
+> [!IMPORTANT]
+> `synchronize()` は、リクエストのたびではなく、プラグインの有効化時や管理画面の操作で呼び出してください。登録されていない定義は、削除されたものとして扱われます。呼び出す前に、すべてのロールの定義を追加してください。
+
+マルチサイトでは、ロールはサイトごとに保存されます。`synchronize()` の対象は、現在のサイトだけです。
+
+### アトリビュートを使用せずに定義する
+
+`RoleDefinition` で定義を作成し、`addDefinition()` で追加します。
+
+```php
+use WPPack\Component\Role\RoleDefinition;
+
+$manager->addDefinition(new RoleDefinition(
+    name: 'viewer',
+    label: 'Viewer',
+    capabilities: ['read'],
+));
+```
+
+### ロールを削除する
+
+`unregister()` は、ロール、登録済みの定義、同期の記録を、現在のサイトから削除します。
+
+```php
 $manager->unregister('shop_manager');
 ```
 
-### `synchronize()` の動作
+## 権限を確認する
 
-`synchronize()` は PHP 定義と WordPress に保存されているロール（`wp_user_roles` オプション）を比較し、差分のみを適用します:
-
-- 新規ロール → `add_role()` で追加
-- 既存ロールの表示名が違う → 表示名を更新
-- 既存ロールに足りない権限 → `add_cap()` で追加
-- 定義から削除された権限 → `remove_cap()` で削除
-- 定義から削除されたロール → `remove_role()` で削除（WordPress の組み込みロール `administrator` / `editor` / `author` / `contributor` / `subscriber` は削除しない）
-
-前回同期した定義はオプション `wppack_managed_roles` に保存します。削除するのは、前回の同期で `RoleManager` が管理していたロールと権限だけです。ほかのプラグインや管理者が追加したロールと権限には触れません。
-
-> [!IMPORTANT]
-> `synchronize()` は毎リクエストではなく、プラグインの activation 時や管理画面アクションで呼ぶ想定です。登録されていない定義は削除されたものとして扱うので、呼ぶ前にすべてのロール定義を追加してください。
-
-マルチサイトでは、ロールはサイトごとに保存されます。`synchronize()` は現在のサイトだけを対象にします。
-
-`unregister()` はロール、登録済みの定義、管理状態を現在のサイトから削除します。`#[AsRole]` のないクラスを `add()` に渡すと `LogicException` がスローされます。
-
-## RoleProvider
-
-`RoleProvider` は現在のサイトのロールを読み書きします（`wp_roles()` / `add_role()` / `remove_role()` のラッパー）。`RoleManager` も内部で使います。
-
-```php
-use WPPack\Component\Role\RoleProvider;
-
-$provider = new RoleProvider();
-
-$role = $provider->find('editor');      // ['name' => 'Editor', 'capabilities' => ['edit_posts' => true, ...]] または null
-$roles = $provider->all();              // ロール名 => 同じ形の配列
-$names = $provider->getNames();         // ロール名 => 翻訳済みの表示名
-
-$provider->add('viewer', 'Viewer', ['read' => true]);
-$provider->updateLabel('viewer', 'Site Viewer');
-$provider->addCapability('viewer', 'edit_posts');
-$provider->removeCapability('viewer', 'edit_posts');
-$provider->remove('viewer');
-```
-
-## 権限チェック（IsGranted）
-
-### `#[IsGranted]` アトリビュート
-
-クラスまたはメソッドに付与して、宣言的に権限チェックを行います。複数指定で AND（すべて通過が必要）。アトリビュートを読んでチェックするのは、下の表のコンポーネントか、自分で呼ぶ `IsGrantedChecker` です。
+クラスまたはメソッドに `#[IsGranted]` を付けます。複数付けた場合は、すべての権限が必要です。
 
 ```php
 use WPPack\Component\Role\Attribute\IsGranted;
@@ -173,90 +113,49 @@ use WPPack\Component\Role\Attribute\IsGranted;
 #[IsGranted('edit_posts')]
 final class PostController
 {
+    // edit_posts と publish_posts の両方が必要
     #[IsGranted('publish_posts')]
     public function publish(): void
     {
-        // edit_posts AND publish_posts が必要
+        // ...
     }
 }
 ```
 
-パラメータ:
-- `attribute` — 権限文字列（`current_user_can()` に渡される）
-- `subject` — 対象（投稿 ID など。省略可、`current_user_can()` の第2引数）
-- `message` — 拒否時のメッセージ（デフォルト: `'Access Denied.'`）
-- `statusCode` — 拒否時のステータスコード（デフォルト: `403`）
+| 引数 | デフォルト | 説明 |
+|---|---|---|
+| `attribute` | （必須） | 権限の名前（`current_user_can()` の第 1 引数） |
+| `subject` | `null` | 投稿 ID などの対象（`current_user_can()` の第 2 引数） |
+| `message` | `'Access Denied.'` | 拒否した場合のメッセージ |
+| `statusCode` | `403` | 拒否した場合のステータスコード |
 
-### `IsGrantedChecker`
+アトリビュートは、[Admin、Setting、Ajax、Routing、Rest、DashboardWidget の各コンポーネント](reference.md#コンポーネントごとの確認方法)が自動的に確認します。それ以外のクラスでは、次の `IsGrantedChecker` を使用してください。
 
-`#[IsGranted]` アトリビュートの解決とチェックを行うサービスです。
+## IsGrantedChecker で確認する
 
 ```php
 use WPPack\Component\Role\Authorization\IsGrantedChecker;
 
-// アトリビュートの解決
+// クラスとメソッドのアトリビュートを取得する
 $grants = IsGrantedChecker::resolve($reflectionClass, $reflectionMethod);
 
-// チェック（AccessDeniedException をスロー）
 $checker = new IsGrantedChecker();
+
+// 権限がない場合は AccessDeniedException がスローされる
 $checker->check($grants);
 
-// 例外を投げずに bool で受け取る
+// 真偽値で受け取る場合
 $allowed = $checker->isAllGranted($grants);
-
-// クラスに付けた最初の #[IsGranted] の権限を取得（デフォルト: 'manage_options'）
-$capability = IsGrantedChecker::extractCapability($reflectionClass);
 ```
 
-Security コンポーネントと併用する場合、`AuthorizationCheckerInterface` を注入して Voter ベースの認可チェックを利用できます:
+権限は `current_user_can()` で確認します。[Security](../security/authorization.md) の Voter で確認する場合は、`AuthorizationCheckerInterface` を渡します。
 
 ```php
-use WPPack\Component\Role\Authorization\AuthorizationCheckerInterface;
-
 $checker = new IsGrantedChecker($authorizationChecker);
 ```
 
-`AuthorizationCheckerInterface` を渡さない場合は `current_user_can()` でチェックします。
+クラスに付けた最初の `#[IsGranted]` の権限の名前だけを取得するには、`extractCapability()` を使用します。アトリビュートがない場合は `'manage_options'` を返します。
 
-### コンポーネントごとのチェック方式
-
-| コンポーネント | チェック方式 |
-|--------------|------------|
-| Admin / Setting | `IsGrantedChecker::extractCapability()` で文字列を取り出し `add_menu_page()` に渡す（WordPress が制御） |
-| Ajax / Routing | ハンドラー実行前に `IsGrantedChecker::check()` でランタイムチェック |
-| Rest | `permission_callback` で `IsGrantedChecker::isAllGranted()` を使ってチェック（`IsGrantedChecker` がなければ `current_user_can()`） |
-| DashboardWidget | `register()` 内で `IsGrantedChecker::isAllGranted()` を使い、許可されなければウィジェットを登録しない |
-
-## 例外
-
-| クラス | 説明 |
-|-------|------|
-| `Exception\ExceptionInterface` | コンポーネント例外の基底インターフェース |
-| `Exception\AccessDeniedException` | 権限チェック失敗時にスローされる例外 |
-
-Security コンポーネントの `AccessDeniedException` は Role の `AccessDeniedException` を拡張しているため、`catch (Role\Exception\AccessDeniedException)` で両方をキャッチできます。
-
-## 主要クラス
-
-| クラス | 説明 |
-|-------|------|
-| `Attribute\AsRole` | ロール定義アトリビュート |
-| `Attribute\IsGranted` | 認可チェックアトリビュート |
-| `RoleDefinition` | ロール定義の値オブジェクト |
-| `RoleManager` | ロールの登録・同期・削除 |
-| `RoleProvider` | 現在のサイトのロールの読み書き |
-| `Authorization\AuthorizationCheckerInterface` | 認可チェッカーインターフェース |
-| `Authorization\IsGrantedChecker` | IsGranted アトリビュートの解決・チェック |
-| `Exception\AccessDeniedException` | アクセス拒否例外 |
-
-## 利用シーン
-
-**最適なケース:**
-- カスタムロールと権限の定義が必要なプラグイン
-- `#[IsGranted]` で宣言的に権限チェックを行いたい場合
-- ロールベースのアクセス制御を体系的に管理したい場合
-- Security コンポーネントなしで軽量な認可チェックが必要な場合
-
-**代替を検討すべきケース:**
-- WordPress 標準のロールで十分な場合
-- Voter パターンによる高度な認可が必要な場合（→ Security コンポーネント）
+```php
+$capability = IsGrantedChecker::extractCapability($reflectionClass);
+```
