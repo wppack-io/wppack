@@ -362,7 +362,7 @@ final class PostgreSQLShowTranslator
     {
         $at = (int) strrpos($query, '%s');
 
-        return substr($query, 0, $at) . 't.relname = ' . $this->literal($table) . ' AND pg_table_is_visible(t.oid)' . substr($query, $at + 2);
+        return substr($query, 0, $at) . 't.oid = to_regclass(quote_ident(' . $this->literal($table) . '))' . substr($query, $at + 2);
     }
 
     /**

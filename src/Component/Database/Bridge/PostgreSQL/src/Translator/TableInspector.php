@@ -30,6 +30,12 @@ use WPPack\Component\Database\Driver\DriverInterface;
  */
 final class TableInspector
 {
+    /**
+     * The table that a name means. The condition on pg_class.relname reads all
+     * of pg_attribute on Aurora DSQL, which takes 25 ms for each table.
+     */
+    private const TABLE = 'to_regclass(quote_ident(?))';
+
     /** @var array<string, array<string, Column>> */
     private array $columns = [];
 
@@ -74,7 +80,7 @@ final class TableInspector
             . 'a.attnotnull::int AS not_null, (a.attidentity <> \'\')::int AS identity, (a.attgenerated <> \'\')::int AS generated '
             . 'FROM pg_attribute a JOIN pg_class t ON t.oid = a.attrelid '
             . 'LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum '
-            . 'WHERE t.relname = ? AND pg_table_is_visible(t.oid) AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum',
+            . 'WHERE t.oid = ' . self::TABLE . ' AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum',
             $table,
         ) as $row) {
             $default = $row['default'] === null ? null : (string) $row['default'];
@@ -167,7 +173,7 @@ final class TableInspector
             . 'FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid JOIN pg_class c ON c.oid = i.indexrelid '
             . 'CROSS JOIN LATERAL generate_series(1, i.indnkeyatts::int) AS k(ord) '
             . 'LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = i.indkey[k.ord - 1] '
-            . 'WHERE t.relname = ? AND pg_table_is_visible(t.oid) AND i.indisunique AND (' . $this->usableIndex . ') '
+            . 'WHERE t.oid = ' . self::TABLE . ' AND i.indisunique AND (' . $this->usableIndex . ') '
             . 'AND i.indpred IS NULL ORDER BY i.indisprimary, c.relname, k.ord',
             $table,
         ) as $row) {
@@ -218,7 +224,7 @@ final class TableInspector
         foreach ($this->rows(
             'SELECT c.relname::text AS name, EXISTS (SELECT 1 FROM pg_constraint o WHERE o.conindid = i.indexrelid AND o.conrelid = t.oid)::int AS is_constraint '
             . 'FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid JOIN pg_class c ON c.oid = i.indexrelid '
-            . "WHERE t.relname = ? AND pg_table_is_visible(t.oid) AND NOT i.indisprimary AND starts_with(c.relname::text, t.relname::text || '_') ORDER BY c.relname",
+            . 'WHERE t.oid = ' . self::TABLE . " AND NOT i.indisprimary AND starts_with(c.relname::text, t.relname::text || '_') ORDER BY c.relname",
             $table,
         ) as $row) {
             $indexes[(string) $row['name']] = (bool) (int) $row['is_constraint'];
