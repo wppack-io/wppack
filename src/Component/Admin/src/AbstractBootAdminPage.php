@@ -144,6 +144,7 @@ abstract class AbstractBootAdminPage extends AbstractAdminPage
         // import, then starts boot. The import waits for DOMContentLoaded
         // so those classic scripts have run first (core trac #65103).
         wp_register_script($handle, false, $scriptDependencies, $bootAsset['version'], true);
+        $this->addDataViewsTranslations($handle);
         wp_add_inline_script($handle, sprintf(
             '((mountId, routes) => { const run = async () => { (await import(%s)).initSinglePage({ mountId, routes, initModules: [] }); }; document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", run) : run(); })(%s, %s);',
             wp_json_encode(self::BOOT_MODULE, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES),
@@ -214,6 +215,18 @@ abstract class AbstractBootAdminPage extends AbstractAdminPage
         }
 
         return ['id' => $id, 'dependencies' => $asset['dependencies']];
+    }
+
+    /**
+     * The routes bundle DataViews, whose texts are core's. Core only has their
+     * translations in the file of the site editor.
+     */
+    private function addDataViewsTranslations(string $handle): void
+    {
+        $translations = wp_scripts()->print_translations('wp-edit-site', false);
+        if (\is_string($translations) && $translations !== '') {
+            wp_add_inline_script($handle, $translations);
+        }
     }
 
     private function preload(): void

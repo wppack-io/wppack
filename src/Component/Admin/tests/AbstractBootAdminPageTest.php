@@ -208,6 +208,46 @@ final class AbstractBootAdminPageTest extends TestCase
     }
 
     #[Test]
+    public function enqueueAddsTheDataViewsTranslationsOfCore(): void
+    {
+        $translate = static fn(mixed $translations, string|false $file, string $handle): mixed => $handle === 'wp-edit-site'
+            ? '{"locale_data":{"messages":{"":{},"No results":["Nichts gefunden"]}}}'
+            : $translations;
+        add_filter('pre_load_script_translations', $translate, 10, 3);
+
+        try {
+            $this->enqueue(new BootTestAdminPage($this->createBootBuild(self::SLUG, [
+                ['name' => 'home', 'path' => '/', 'page' => self::SLUG, 'content' => []],
+            ])));
+        } finally {
+            remove_filter('pre_load_script_translations', $translate);
+        }
+
+        $inline = $this->bootInlineScript();
+        self::assertStringContainsString('"Nichts gefunden"', $inline);
+        // Before the screen starts: it reads the texts as it renders
+        self::assertLessThan(strpos($inline, 'initSinglePage'), strpos($inline, 'setLocaleData'));
+    }
+
+    #[Test]
+    public function enqueueAddsNoTranslationsWithoutThoseOfCore(): void
+    {
+        $this->enqueue(new BootTestAdminPage($this->createBootBuild(self::SLUG, [
+            ['name' => 'home', 'path' => '/', 'page' => self::SLUG, 'content' => []],
+        ])));
+
+        self::assertStringNotContainsString('setLocaleData', $this->bootInlineScript());
+    }
+
+    private function bootInlineScript(): string
+    {
+        $script = wp_scripts()->query(self::SLUG . '-boot');
+        self::assertInstanceOf(\_WP_Dependency::class, $script);
+
+        return implode("\n", array_filter($script->extra['after'] ?? [], is_string(...)));
+    }
+
+    #[Test]
     public function registersEnqueueHookThroughRegistry(): void
     {
         self::assertTrue((new BootTestAdminPage(''))->hasEnqueueOverride());
