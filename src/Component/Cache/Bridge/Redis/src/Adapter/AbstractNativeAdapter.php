@@ -395,8 +395,8 @@ abstract class AbstractNativeAdapter extends AbstractHashableAdapter
         do {
             $keys = $connection->scan($cursor, $pattern, 100);
 
-            if (\is_array($keys) && $keys !== []) {
-                $this->asyncFlush ? $connection->unlink(...$keys) : $connection->del(...$keys);
+            if (\is_array($keys)) {
+                $this->doDeleteMultiple(array_values($keys));
             }
         } while ($cursor > 0);
 

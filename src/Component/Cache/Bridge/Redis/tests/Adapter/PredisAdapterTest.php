@@ -240,9 +240,9 @@ final class PredisAdapterTest extends TestCase
     }
 
     #[Test]
-    public function getMultipleOfDifferentSlots(): void
+    public function severalKeysOfDifferentSlots(): void
     {
-        // A node of a cluster refuses MGET for these keys, as ElastiCache Serverless does
+        // A node of a cluster refuses one command for both keys, as ElastiCache Serverless does
         $node = new PredisAdapter(['host' => '127.0.0.1', 'port' => 7010]);
 
         if (!$node->isAvailable()) {
@@ -257,6 +257,11 @@ final class PredisAdapterTest extends TestCase
                 ['wppack_test:2' => 'value2', 'wppack_test:6' => 'value6'],
                 $node->getMultiple(['wppack_test:2', 'wppack_test:6']),
             );
+
+            $node->flush('wppack_test:');
+
+            self::assertNull($node->get('wppack_test:2'));
+            self::assertNull($node->get('wppack_test:6'));
         } finally {
             $node->deleteMultiple(['wppack_test:2', 'wppack_test:6']);
             $node->close();

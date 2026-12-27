@@ -556,13 +556,7 @@ final class PredisAdapter extends AbstractHashableAdapter
         do {
             [$cursor, $keys] = $client->scan($cursor, ['MATCH' => $pattern, 'COUNT' => 100]);
 
-            if ($keys !== []) {
-                if ($this->asyncFlush) {
-                    $client->executeRaw(array_merge(['UNLINK'], $keys));
-                } else {
-                    $client->del($keys);
-                }
-            }
+            $this->doDeleteMultiple($keys);
         } while ($cursor !== 0 && $cursor !== '0');
 
         return true;
