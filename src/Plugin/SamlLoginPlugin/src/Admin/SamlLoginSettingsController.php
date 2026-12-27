@@ -40,7 +40,7 @@ final class SamlLoginSettingsController extends AbstractRestController
 
     private const MASKED_VALUE = '********';
 
-    private const URL_FIELDS = ['idpSsoUrl', 'idpSloUrl', 'spEntityId'];
+    private const URL_FIELDS = ['idpSsoUrl', 'idpSloUrl'];
 
     private const PATH_FIELDS = ['metadataPath', 'acsPath', 'sloPath'];
 

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace WPPack\Plugin\SamlLoginPlugin\Tests\Admin;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WPPack\Component\Rest\AbstractRestController;
@@ -150,6 +151,37 @@ final class SamlLoginSettingsControllerTest extends TestCase
         $saved = get_site_option('wppack_saml_login');
         self::assertSame('https://idp.example.com', $saved['idpEntityId']);
         self::assertSame('https://idp.example.com/sso', $saved['idpSsoUrl']);
+    }
+
+    /**
+     * An entity ID is a name, which the IdP compares as it is: not always a URL.
+     */
+    #[Test]
+    #[DataProvider('entityIds')]
+    public function saveSettingsKeepsTheEntityIdAsEntered(string $entityId): void
+    {
+        update_site_option('wppack_saml_login', ['spEntityId' => 'https://old.example.com']);
+
+        $request = new \WP_REST_Request('POST');
+        $request->set_header('Content-Type', 'application/json');
+        $request->set_body((string) json_encode(['spEntityId' => $entityId]));
+
+        $data = json_decode($this->controller->saveSettings($request)->content, true);
+
+        self::assertSame($entityId, get_site_option('wppack_saml_login')['spEntityId']);
+        self::assertSame($entityId, $data['fields']['spEntityId']['value']);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function entityIds(): iterable
+    {
+        yield 'URL' => ['https://example.com/sp?a=1&b=2'];
+        yield 'URN' => ['urn:example:sp'];
+        yield 'plain name' => ['wordpress'];
+        yield 'Entra ID application' => ['api://1234-abcd'];
+        yield 'none' => [''];
     }
 
     #[Test]
