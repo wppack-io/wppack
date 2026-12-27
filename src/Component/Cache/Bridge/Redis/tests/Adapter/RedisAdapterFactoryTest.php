@@ -260,6 +260,7 @@ final class RedisAdapterFactoryTest extends TestCase
     #[TestWith(['rediss:?host[clustercfg.my-group.x2e9hv.usgw1.cache.amazonaws.com:6379]&redis_cluster=1&', 'my-group', 'us-gov-west-1'])]
     #[TestWith(['rediss:?host[my-group.x2e9hv.clustercfg.apse2.cache.amazonaws.com:6379]&redis_cluster=1&', 'my-group', 'ap-southeast-2'])]
     #[TestWith(['valkeys://my-cache-x2e9hv.serverless.apne1.cache.amazonaws.com:6379?', 'my-cache', 'ap-northeast-1', true])]
+    #[TestWith(['valkeys://my-cache-x2e9hv.public.serverless.apne1.cache.amazonaws.com:6379?', 'my-cache', 'ap-northeast-1', true])]
     public function iamAuthSignsForTheCacheOfTheEndpoint(string $dsn, string $cache, string $region, bool $serverless = false): void
     {
         $method = new \ReflectionMethod(RedisAdapterFactory::class, 'buildConnectionParams');

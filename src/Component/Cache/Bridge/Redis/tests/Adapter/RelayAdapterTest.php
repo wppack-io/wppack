@@ -328,6 +328,30 @@ final class RelayAdapterTest extends TestCase
     }
 
     #[Test]
+    public function getMultipleOfDifferentSlots(): void
+    {
+        // A node of a cluster refuses MGET for these keys, as ElastiCache Serverless does
+        $node = new RelayAdapter(['host' => '127.0.0.1', 'port' => 7010]);
+
+        if (!$node->isAvailable()) {
+            self::markTestSkipped('Redis Cluster is not available at 127.0.0.1:7010.');
+        }
+
+        try {
+            $node->set('wppack_test:2', 'value2');
+            $node->set('wppack_test:6', 'value6');
+
+            self::assertSame(
+                ['wppack_test:2' => 'value2', 'wppack_test:6' => 'value6'],
+                $node->getMultiple(['wppack_test:2', 'wppack_test:6']),
+            );
+        } finally {
+            $node->deleteMultiple(['wppack_test:2', 'wppack_test:6']);
+            $node->close();
+        }
+    }
+
+    #[Test]
     public function getMultipleEmpty(): void
     {
         self::assertSame([], $this->adapter->getMultiple([]));

@@ -53,6 +53,8 @@ final class RedisClusterAdapter extends AbstractNativeClusterAdapter
             read_timeout: $readTimeout,
             persistent: $persistent,
             auth: $auth,
+            // "tls://" only applies to the seeds: without a context, the nodes are connected to in plain text
+            context: $tls ? [] : null,
         );
 
         $redis->setOption(\RedisCluster::OPT_SLAVE_FAILOVER, $failover);

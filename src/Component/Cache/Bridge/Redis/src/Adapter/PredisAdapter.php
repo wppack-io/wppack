@@ -60,8 +60,17 @@ final class PredisAdapter extends AbstractHashableAdapter
             return array_combine($keys, array_map($this->doGet(...), $keys));
         }
 
-        $values = $this->getConnection()->mget($keys);
+        // Not MGET: ElastiCache Serverless refuses it for keys of different slots
+        $values = $this->getConnection()->pipeline(static function ($pipe) use ($keys): void {
+            foreach ($keys as $key) {
+                $pipe->get($key);
+            }
+        });
         $results = [];
+
+        if (!\is_array($values)) {
+            return \array_fill_keys($keys, null);
+        }
 
         foreach ($keys as $i => $key) {
             $value = $values[$i] ?? null;

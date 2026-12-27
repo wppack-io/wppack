@@ -369,8 +369,8 @@ final class RedisAdapterFactory implements AdapterFactoryInterface
      */
     private static function extractCacheFromHost(string $host): array
     {
-        // my-cache-x2e9hv.serverless.use1.cache.amazonaws.com
-        if (preg_match('/^(.+)-[a-z0-9]+\.serverless\.[^.]+\.cache\.amazonaws\.com(?:\.cn)?$/', $host, $matches) === 1) {
+        // my-cache-x2e9hv.serverless.use1.cache.amazonaws.com, or .public.serverless. for a public endpoint
+        if (preg_match('/^(.+)-[a-z0-9]+(?:\.public)?\.serverless\.[^.]+\.cache\.amazonaws\.com(?:\.cn)?$/', $host, $matches) === 1) {
             return [$matches[1], true];
         }
 

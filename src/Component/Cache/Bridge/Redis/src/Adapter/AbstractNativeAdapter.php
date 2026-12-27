@@ -60,12 +60,15 @@ abstract class AbstractNativeAdapter extends AbstractHashableAdapter
             return [];
         }
 
-        $values = $this->getConnection()->mget($keys);
-        $results = [];
+        // Not MGET: ElastiCache Serverless refuses it for keys of different slots
+        $pipeline = $this->openPipeline($this->getConnection());
 
-        if (!\is_array($values)) {
-            return \array_fill_keys($keys, null);
+        foreach ($keys as $key) {
+            $pipeline->get($key);
         }
+
+        $values = self::asList($pipeline->exec());
+        $results = [];
 
         foreach ($keys as $i => $key) {
             $value = $values[$i] ?? false;
