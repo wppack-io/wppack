@@ -49,9 +49,9 @@ final class CommandsTest extends TestCase
     #[Test]
     public function synchronizedEventsAreListedAsRegistered(): void
     {
-        wp_schedule_event(time() + 600, 'hourly', 'my_hook', ['x']);
+        wp_schedule_event(time() + 600, 'hourly', 'my_hook', ['日本語 /']);
 
-        self::assertStringContainsString("missing\twp-cron\tmy_hook\t[\"x\"]\thourly", $this->runCommand(ListCommand::class, 0));
+        self::assertStringContainsString("missing\twp-cron\tmy_hook\t[\"日本語 /\"]\thourly", $this->runCommand(ListCommand::class, 0));
         self::assertStringContainsString('1 created, 0 updated, 0 deleted, 0 unchanged, 0 failed.', $this->runCommand(SynchronizeCommand::class, 0));
         self::assertStringContainsString("registered\twp-cron\tmy_hook", $this->runCommand(ListCommand::class, 0));
         self::assertStringContainsString('0 created, 0 updated, 0 deleted, 1 unchanged, 0 failed.', $this->runCommand(SynchronizeCommand::class, 0));

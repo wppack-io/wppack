@@ -46,7 +46,7 @@ final class ListCommand extends AbstractCommand
                 $entry->status->value,
                 $entry->source->value,
                 $entry->hook,
-                $entry->definition !== null ? (string) wp_json_encode($entry->definition->args) : '',
+                $entry->definition !== null ? (string) wp_json_encode($entry->definition->args, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES) : '',
                 $entry->definition->recurrence ?? '',
                 $entry->definition?->nextRun !== null ? gmdate('Y-m-d H:i:s', $entry->definition->nextRun) : '',
                 $entry->id,

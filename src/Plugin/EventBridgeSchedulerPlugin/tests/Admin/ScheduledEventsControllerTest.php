@@ -52,7 +52,7 @@ final class ScheduledEventsControllerTest extends TestCase
     public function eventsAreListedWithTheirState(): void
     {
         $at = time() + 600;
-        wp_schedule_event($at, 'hourly', 'my_hook', ['a' => 1]);
+        wp_schedule_event($at, 'hourly', 'my_hook', ['a' => '日本語 /']);
         $this->eventBridge->scheduler()->createScheduleRaw('wpcron_gone_40cd750b', 'rate(1 hour)', '{}');
 
         $response = $this->controller->getEvents();
@@ -60,7 +60,7 @@ final class ScheduledEventsControllerTest extends TestCase
         self::assertSame(200, $response->statusCode);
         [$event, $leftover] = json_decode($response->content, true)['events'];
         self::assertSame(
-            ['wp-cron', 'missing', 'my_hook', '{"a":1}', 'hourly', gmdate('c', $at), 'rate(1 hour)'],
+            ['wp-cron', 'missing', 'my_hook', '{"a":"日本語 /"}', 'hourly', gmdate('c', $at), 'rate(1 hour)'],
             [$event['source'], $event['status'], $event['hook'], $event['args'], $event['recurrence'], $event['nextRun'], $event['expression']],
         );
         self::assertSame(['wpcron_gone_40cd750b', 'leftover', '', null], [$leftover['id'], $leftover['status'], $leftover['hook'], $leftover['nextRun']]);

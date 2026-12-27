@@ -80,7 +80,7 @@ final class ScheduledEventsController extends AbstractRestController
             'source' => $entry->source->value,
             'status' => $entry->status->value,
             'hook' => $entry->hook,
-            'args' => (string) wp_json_encode($entry->definition->args ?? []),
+            'args' => (string) wp_json_encode($entry->definition->args ?? [], \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES),
             'recurrence' => $entry->definition?->recurrence,
             'nextRun' => $entry->definition?->nextRun !== null ? gmdate('c', $entry->definition->nextRun) : null,
             'expression' => $entry->definition?->expression,
