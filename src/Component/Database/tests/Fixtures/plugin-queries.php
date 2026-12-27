@@ -439,6 +439,12 @@ return [
             [['name' => 'wpt_d_hits', 'size' => '0']],
         ],
         [
+            // WP_Site_Health, without the estimated numbers
+            'SELECT TABLE_NAME AS \'table\', TABLE_ROWS * 0 AS \'rows\', SUM(data_length + index_length) * 0 AS \'bytes\' FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (\'wpt_d_hits\',\'wpt_d_posts\') GROUP BY TABLE_NAME ORDER BY TABLE_NAME',
+            [],
+            [['table' => 'wpt_d_hits', 'rows' => '0', 'bytes' => '0'], ['table' => 'wpt_d_posts', 'rows' => '0', 'bytes' => '0']],
+        ],
+        [
             'SELECT COUNT(*) AS n FROM information_schema.key_column_usage WHERE table_schema = DATABASE() AND table_name = \'wpt_d_limits\' AND referenced_table_name IS NULL',
             [],
             [['n' => '2']],

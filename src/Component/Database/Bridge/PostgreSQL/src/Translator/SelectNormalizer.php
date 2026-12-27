@@ -503,6 +503,10 @@ final class SelectNormalizer
     }
 
     /**
+     * The tables by the name they have in the query. Those of information_schema
+     * are left out: they are subqueries once translated, without a key that
+     * determines the other columns of a group.
+     *
      * @return array<string, string>
      */
     private function tables(string $from): array
@@ -512,7 +516,7 @@ final class SelectNormalizer
         // A subquery is no table, and what is in it are not those of this query
         $from = (string) preg_replace('/\(\s*(?:SELECT|WITH)\b(?:[^()]++|(\((?:[^()]++|(?1))*\)))*\)/i', '(SELECT)', (string) preg_replace("/'(?:[^'\\\\]|\\\\.|'')*'/s", "''", $from));
         foreach (preg_split('/,|\b(?:STRAIGHT_)?JOIN\b/i', $from) ?: [] as $reference) {
-            if (preg_match("/^[\\s(]*(?!SELECT\\))(?:$id\\s*\\.\\s*)?$id(?:\\s+(?:AS\\s+)?$id)?/i", $reference, $m)) {
+            if (preg_match("/^[\\s(]*(?!SELECT\\))(?:$id\\s*\\.\\s*)?$id(?:\\s+(?:AS\\s+)?$id)?/i", $reference, $m) && strcasecmp(trim($m[1], '`'), 'information_schema') !== 0) {
                 $name = isset($m[3]) && !preg_match('/^(?:ON|USING|LEFT|RIGHT|INNER|CROSS|NATURAL|USE|FORCE|IGNORE)$/i', $m[3]) ? $m[3] : $m[2];
                 $tables[trim($name, '`')] = trim($m[2], '`');
             }
