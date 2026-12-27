@@ -49965,7 +49965,7 @@ const describeResult = ({ created, updated, deleted, failed }) => ({
 	description: (0, import_i18n.sprintf)((0, import_i18n.__)("Created: %1$d, updated: %2$d, deleted: %3$d, failed: %4$d", "wppack-scheduler"), created, updated, deleted, failed)
 });
 function App() {
-	const [events, setEvents] = (0, import_element.useState)([]);
+	const [events, setEvents] = (0, import_element.useState)(null);
 	const [isLoading, setIsLoading] = (0, import_element.useState)(true);
 	const [notice, setNotice] = (0, import_element.useState)(null);
 	const [view, setView] = (0, import_element.useState)(DEFAULT_VIEW);
@@ -49977,7 +49977,7 @@ function App() {
 		})).finally(() => setIsLoading(false));
 	}, []);
 	const fields = (0, import_element.useMemo)(() => getFields(getStatuses()), []);
-	const { data, paginationInfo } = (0, import_element.useMemo)(() => filterSortAndPaginate(events, view, fields), [
+	const { data, paginationInfo } = (0, import_element.useMemo)(() => filterSortAndPaginate(events ?? [], view, fields), [
 		events,
 		view,
 		fields
@@ -50014,7 +50014,7 @@ function App() {
 				getItemId: ({ id }) => id,
 				paginationInfo,
 				defaultLayouts: { table: {} },
-				empty: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: (0, import_i18n.__)("No scheduled events found.", "wppack-scheduler") })
+				empty: events && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: (0, import_i18n.__)("No scheduled events found.", "wppack-scheduler") })
 			})]
 		})
 	});

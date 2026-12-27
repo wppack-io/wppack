@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-monitoring\n"
-"POT-Creation-Date: 2026-12-26T19:52:56.651Z\n"
+"POT-Creation-Date: 2026-12-27T01:03:49.608Z\n"
 "Language: ja\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"

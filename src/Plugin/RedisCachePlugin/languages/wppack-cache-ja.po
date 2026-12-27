@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: @wppack/redis-cache-plugin 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-cache\n"
-"POT-Creation-Date: 2026-12-26T19:53:00.347Z\n"
+"POT-Creation-Date: 2026-12-27T01:04:22.250Z\n"
 "PO-Revision-Date: 2026-03-31 10:20+0900\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: Japanese <dev@wppack.io>\n"
@@ -24,6 +24,9 @@ msgstr ""
 #. Author of the plugin
 msgid "WPPack"
 msgstr ""
+
+msgid "Invalid DSN format."
+msgstr "DSN の形式が正しくありません。"
 
 msgid "Provider"
 msgstr "プロバイダー"

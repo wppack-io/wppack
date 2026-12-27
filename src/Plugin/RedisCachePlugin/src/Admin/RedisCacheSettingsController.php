@@ -301,7 +301,7 @@ final class RedisCacheSettingsController extends AbstractRestController
             try {
                 Dsn::fromString($dsn);
             } catch (InvalidDsnException) {
-                return 'Invalid DSN format.';
+                return __('Invalid DSN format.', 'wppack-cache');
             }
         }
 

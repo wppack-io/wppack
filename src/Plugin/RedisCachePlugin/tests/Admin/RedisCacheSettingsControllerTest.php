@@ -192,6 +192,26 @@ final class RedisCacheSettingsControllerTest extends TestCase
     }
 
     #[Test]
+    public function saveSettingsRejectsAnInvalidDsnInTheLanguageOfTheUser(): void
+    {
+        $translate = static fn(string $translation, string $text, string $domain): string => $domain === 'wppack-cache' && $text === 'Invalid DSN format.' ? 'translated' : $translation;
+        add_filter('gettext', $translate, 10, 3);
+
+        $request = new \WP_REST_Request('POST');
+        $request->set_header('Content-Type', 'application/json');
+        $request->set_body((string) json_encode(['provider' => 'dsn', 'fields' => ['dsn' => 'not a DSN']]));
+
+        try {
+            $response = $this->controller->saveSettings($request);
+        } finally {
+            remove_filter('gettext', $translate);
+        }
+
+        self::assertSame(400, $response->statusCode);
+        self::assertSame(['error' => 'translated'], json_decode($response->content, true));
+    }
+
+    #[Test]
     public function saveSettingsSkipsMaskedDsn(): void
     {
         update_site_option(RedisCacheConfiguration::OPTION_NAME, [

@@ -8,7 +8,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-12-26T20:00:50.529Z\n"
+"POT-Creation-Date: 2026-12-27T01:04:19.615Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -24,6 +24,14 @@ msgstr ""
 #. Author of the plugin
 #: wppack-mailer.php
 msgid "WPPack"
+msgstr ""
+
+#: src/Admin/AmazonMailerSettingsController.php:107
+msgid "The address is not on the suppression list."
+msgstr ""
+
+#: src/Admin/AmazonMailerSettingsController.php:249
+msgid "Invalid DSN format."
 msgstr ""
 
 #: routes/settings/SuppressionList.jsx:20

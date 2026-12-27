@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: @wppack/s3-storage-plugin 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-storage\n"
-"POT-Creation-Date: 2026-12-26T19:53:02.344Z\n"
+"POT-Creation-Date: 2026-12-27T01:04:25.049Z\n"
 "PO-Revision-Date: 2026-03-31 13:20+0900\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: Japanese <dev@wppack.io>\n"
@@ -96,6 +96,9 @@ msgstr "マルウェアスキャン"
 
 msgid "Storage Settings"
 msgstr "ストレージ設定"
+
+msgid "Invalid DSN format."
+msgstr "DSN の形式が正しくありません。"
 
 msgid "Failed to load settings."
 msgstr "設定の読み込みに失敗しました。"

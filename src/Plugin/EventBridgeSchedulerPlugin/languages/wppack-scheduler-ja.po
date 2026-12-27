@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: @wppack/eventbridge-scheduler-plugin 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugins/wppack-scheduler\n"
-"POT-Creation-Date: 2026-12-26T19:52:55.428Z\n"
+"POT-Creation-Date: 2026-12-27T01:03:51.283Z\n"
 "PO-Revision-Date: 2026-12-25 22:50+0900\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: Japanese <dev@wppack.io>\n"
@@ -37,6 +37,58 @@ msgstr "スケジュールグループには、半角の英数字と _ . - を 5
 msgid "EventBridge could not be reached. Ask your network administrator."
 msgstr "EventBridge に接続できませんでした。ネットワーク管理者に問い合わせてください。"
 
+msgid "SQS Queue ARN"
+msgstr "SQS キューの ARN"
+
+msgid "The standard queue that triggers the Lambda function. EventBridge is used in its region."
+msgstr "Lambda 関数を起動する標準キュー。EventBridge もこのキューのリージョンで使用します。"
+
+msgid "IAM Role ARN"
+msgstr "IAM ロールの ARN"
+
+msgid "The role with which EventBridge sends messages to the queue."
+msgstr "EventBridge がキューにメッセージを送信するためのロール。"
+
+msgid "Schedule Group"
+msgstr "スケジュールグループ"
+
+msgid "On a multisite, the ID of the site is added to it."
+msgstr "マルチサイトでは、末尾にサイトの ID が付きます。"
+
+msgid "WP-Cron"
+msgstr "WP-Cron"
+
+msgid "Action Scheduler"
+msgstr "Action Scheduler"
+
+msgid "Amazon EventBridge"
+msgstr "Amazon EventBridge"
+
+msgid "Run with EventBridge"
+msgstr "EventBridge で実行する予定"
+
+msgid "WordPress stops running the events that are turned on here. Deploy the Lambda function first."
+msgstr "有効にした予定は、WordPress では実行されなくなります。先に Lambda 関数をデプロイしてください。"
+
+msgid "EventBridge is not used at this address."
+msgstr "このアドレスでは EventBridge を使用していません。"
+
+# 1: Address in the settings. 2: Address of this site.
+msgid "The settings are those of %1$s, but this site is %2$s. WordPress runs the events itself. If this is a copy, give it a queue and a schedule group of its own first, or it changes the schedules of the original."
+msgstr "設定は %1$s のものですが、このサイトは %2$s です。予定は WordPress が実行しています。コピーしたサイトで使用する場合は、先に専用のキューとスケジュールグループを設定してください。設定しないと、元のサイトのスケジュールが変更されます。"
+
+msgid "Scheduler Settings"
+msgstr "スケジューラー設定"
+
+msgid "EventBridge is used on this site."
+msgstr "このサイトで EventBridge を使用します。"
+
+msgid "Failed to save settings."
+msgstr "設定を保存できませんでした。"
+
+msgid "Use on This Site"
+msgstr "このサイトで使用"
+
 msgid "Registered"
 msgstr "登録済み"
 
@@ -63,12 +115,6 @@ msgstr "EventBridge"
 
 msgid "Source"
 msgstr "種類"
-
-msgid "WP-Cron"
-msgstr "WP-Cron"
-
-msgid "Action Scheduler"
-msgstr "Action Scheduler"
 
 msgid "Recurrence"
 msgstr "繰り返し"
@@ -112,52 +158,6 @@ msgstr "同期"
 
 msgid "No scheduled events found."
 msgstr "予定はありません。"
-
-msgid "SQS Queue ARN"
-msgstr "SQS キューの ARN"
-
-msgid "The standard queue that triggers the Lambda function. EventBridge is used in its region."
-msgstr "Lambda 関数を起動する標準キュー。EventBridge もこのキューのリージョンで使用します。"
-
-msgid "IAM Role ARN"
-msgstr "IAM ロールの ARN"
-
-msgid "The role with which EventBridge sends messages to the queue."
-msgstr "EventBridge がキューにメッセージを送信するためのロール。"
-
-msgid "Schedule Group"
-msgstr "スケジュールグループ"
-
-msgid "On a multisite, the ID of the site is added to it."
-msgstr "マルチサイトでは、末尾にサイトの ID が付きます。"
-
-msgid "Amazon EventBridge"
-msgstr "Amazon EventBridge"
-
-msgid "Run with EventBridge"
-msgstr "EventBridge で実行する予定"
-
-msgid "WordPress stops running the events that are turned on here. Deploy the Lambda function first."
-msgstr "有効にした予定は、WordPress では実行されなくなります。先に Lambda 関数をデプロイしてください。"
-
-msgid "EventBridge is not used at this address."
-msgstr "このアドレスでは EventBridge を使用していません。"
-
-# 1: Address in the settings. 2: Address of this site.
-msgid "The settings are those of %1$s, but this site is %2$s. WordPress runs the events itself. If this is a copy, give it a queue and a schedule group of its own first, or it changes the schedules of the original."
-msgstr "設定は %1$s のものですが、このサイトは %2$s です。予定は WordPress が実行しています。コピーしたサイトで使用する場合は、先に専用のキューとスケジュールグループを設定してください。設定しないと、元のサイトのスケジュールが変更されます。"
-
-msgid "Scheduler Settings"
-msgstr "スケジューラー設定"
-
-msgid "EventBridge is used on this site."
-msgstr "このサイトで EventBridge を使用します。"
-
-msgid "Failed to save settings."
-msgstr "設定を保存できませんでした。"
-
-msgid "Use on This Site"
-msgstr "このサイトで使用"
 
 msgid "Failed to load settings."
 msgstr "設定を読み込めませんでした。"

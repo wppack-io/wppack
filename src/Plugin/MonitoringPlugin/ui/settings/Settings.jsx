@@ -183,6 +183,7 @@ function useProviders() {
 
 	return {
 		providers: providers ?? NO_PROVIDERS,
+		isLoaded: Boolean( providers ),
 		isLoading: ! providers && ! notice,
 		notice,
 		setNotice,
@@ -202,6 +203,7 @@ function useProviders() {
 export function Settings() {
 	const {
 		providers,
+		isLoaded,
 		isLoading,
 		notice,
 		setNotice,
@@ -315,7 +317,12 @@ export function Settings() {
 					isLoading={ isLoading }
 					paginationInfo={ paginationInfo }
 					defaultLayouts={ { table: true } }
-					empty={ <p>{ __( 'No providers found.', 'wppack-monitoring' ) }</p> }
+					// Without a list, the notice says why
+					empty={
+						isLoaded && (
+							<p>{ __( 'No providers found.', 'wppack-monitoring' ) }</p>
+						)
+					}
 				/>
 			</div>
 			{ isAdding && (

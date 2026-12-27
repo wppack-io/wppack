@@ -145,7 +145,7 @@ const describeResult = ( { created, updated, deleted, failed } ) => ( {
 } );
 
 export default function App() {
-	const [ events, setEvents ] = useState( [] );
+	const [ events, setEvents ] = useState( null );
 	const [ isLoading, setIsLoading ] = useState( true );
 	const [ notice, setNotice ] = useState( null );
 	const [ view, setView ] = useState( DEFAULT_VIEW );
@@ -168,7 +168,7 @@ export default function App() {
 
 	const fields = useMemo( () => getFields( getStatuses() ), [] );
 	const { data, paginationInfo } = useMemo(
-		() => filterSortAndPaginate( events, view, fields ),
+		() => filterSortAndPaginate( events ?? [], view, fields ),
 		[ events, view, fields ]
 	);
 
@@ -208,8 +208,13 @@ export default function App() {
 					getItemId={ ( { id } ) => id }
 					paginationInfo={ paginationInfo }
 					defaultLayouts={ { table: {} } }
+					// Without a list, the notice says why
 					empty={
-						<p>{ __( 'No scheduled events found.', 'wppack-scheduler' ) }</p>
+						events && (
+							<p>
+								{ __( 'No scheduled events found.', 'wppack-scheduler' ) }
+							</p>
+						)
 					}
 				/>
 			</Stack>

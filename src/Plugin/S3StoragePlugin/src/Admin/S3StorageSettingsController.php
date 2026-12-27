@@ -213,7 +213,7 @@ final class S3StorageSettingsController extends AbstractRestController
         try {
             $parsed = Dsn::fromString($dsn);
         } catch (InvalidDsnException) {
-            throw new \InvalidArgumentException('Invalid DSN format.');
+            throw new \InvalidArgumentException(__('Invalid DSN format.', 'wppack-storage'));
         }
 
         $port = $parsed->getPort();

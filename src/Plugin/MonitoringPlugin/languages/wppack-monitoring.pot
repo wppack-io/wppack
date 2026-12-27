@@ -8,7 +8,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Plural-Forms: nplurals=2; plural=(n!=1);\n"
-"POT-Creation-Date: 2026-12-26T19:52:56.651Z\n"
+"POT-Creation-Date: 2026-12-27T01:03:49.608Z\n"
 "PO-Revision-Date: 2026-MO-DA HO:MI+ZONE\n"
 "Last-Translator: WPPack <dev@wppack.io>\n"
 "Language-Team: WPPack <dev@wppack.io>\n"
@@ -91,7 +91,7 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
-#: ui/settings/Settings.jsx:127 ui/settings/Settings.jsx:251
+#: ui/settings/Settings.jsx:127 ui/settings/Settings.jsx:253
 msgid "Delete"
 msgstr ""
 
@@ -107,39 +107,39 @@ msgstr ""
 msgid "Failed to save the provider."
 msgstr ""
 
-#: ui/settings/Settings.jsx:196
+#: ui/settings/Settings.jsx:197
 msgid "Provider deleted."
 msgstr ""
 
-#: ui/settings/Settings.jsx:197
+#: ui/settings/Settings.jsx:198
 msgid "Failed to delete the provider."
 msgstr ""
 
-#: ui/settings/Settings.jsx:233
+#: ui/settings/Settings.jsx:235
 msgid "Edit"
 msgstr ""
 
-#: ui/settings/Settings.jsx:242
+#: ui/settings/Settings.jsx:244
 msgid "View Details"
 msgstr ""
 
-#: ui/settings/Settings.jsx:254
+#: ui/settings/Settings.jsx:256
 msgid "Delete Provider"
 msgstr ""
 
-#: ui/settings/Settings.jsx:294
+#: ui/settings/Settings.jsx:296
 msgid "Failed to sync the templates."
 msgstr ""
 
-#: ui/settings/Settings.jsx:299
+#: ui/settings/Settings.jsx:301
 msgid "Sync Templates"
 msgstr ""
 
-#: ui/settings/Settings.jsx:302 ui/settings/Settings.jsx:323
+#: ui/settings/Settings.jsx:304 ui/settings/Settings.jsx:330
 msgid "Add Provider"
 msgstr ""
 
-#: ui/settings/Settings.jsx:318
+#: ui/settings/Settings.jsx:323
 msgid "No providers found."
 msgstr ""
 

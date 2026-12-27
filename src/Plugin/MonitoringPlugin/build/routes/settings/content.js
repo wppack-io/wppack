@@ -53538,6 +53538,7 @@ function useProviders() {
 	const save = (method, provider) => change(method, provider, (0, import_i18n.__)("Provider saved.", "wppack-monitoring"), (0, import_i18n.__)("Failed to save the provider.", "wppack-monitoring"));
 	return {
 		providers: providers ?? NO_PROVIDERS,
+		isLoaded: Boolean(providers),
 		isLoading: !providers && !notice,
 		notice,
 		setNotice,
@@ -53548,7 +53549,7 @@ function useProviders() {
 	};
 }
 function Settings() {
-	const { providers, isLoading, notice, setNotice, load, add, update, remove } = useProviders();
+	const { providers, isLoaded, isLoading, notice, setNotice, load, add, update, remove } = useProviders();
 	const [view, setView] = (0, import_element.useState)(DEFAULT_VIEW);
 	const [isAdding, setIsAdding] = (0, import_element.useState)(false);
 	const [guide, setGuide] = (0, import_element.useState)(null);
@@ -53640,7 +53641,7 @@ function Settings() {
 					isLoading,
 					paginationInfo,
 					defaultLayouts: { table: true },
-					empty: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: (0, import_i18n.__)("No providers found.", "wppack-monitoring") })
+					empty: isLoaded && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: (0, import_i18n.__)("No providers found.", "wppack-monitoring") })
 				})
 			}),
 			isAdding && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_components.Modal, {

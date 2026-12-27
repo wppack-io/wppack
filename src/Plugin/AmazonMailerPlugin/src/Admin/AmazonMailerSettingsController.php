@@ -104,7 +104,7 @@ final class AmazonMailerSettingsController extends AbstractRestController
         $email = rawurldecode($email);
 
         if (!$this->suppressionList->remove($email)) {
-            return $this->json(['error' => 'The address is not on the suppression list.'], 404);
+            return $this->json(['error' => __('The address is not on the suppression list.', 'wppack-mailer')], 404);
         }
 
         return $this->json(['email' => $email]);
@@ -246,7 +246,7 @@ final class AmazonMailerSettingsController extends AbstractRestController
             try {
                 Dsn::fromString($dsn);
             } catch (InvalidDsnException) {
-                return 'Invalid DSN format.';
+                return __('Invalid DSN format.', 'wppack-mailer');
             }
         }
 
