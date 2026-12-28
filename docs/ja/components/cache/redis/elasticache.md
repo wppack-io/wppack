@@ -17,10 +17,10 @@ Amazon ElastiCache（Valkey、Redis OSS）への接続の設定と、IAM 認証�
 
 ### Serverless
 
-Cluster モードと TLS が必須のため、`redis_cluster=1` と `valkeys:`（または `rediss:`）を指定します。
+TLS が必須のため、`valkeys:`（または `rediss:`）を指定します。1 つのエンドポイントですべてのキーを扱えるため、`redis_cluster=1` は不要です。
 
 ```php
-define('CACHE_DSN', 'valkeys:?host[my-cache-xxxxx.serverless.apne1.cache.amazonaws.com:6379]&redis_cluster=1');
+define('CACHE_DSN', 'valkeys://my-cache-xxxxx.serverless.apne1.cache.amazonaws.com:6379');
 ```
 
 ### ノードベース（Cluster モード無効）
@@ -86,7 +86,7 @@ Serverless では、`replicationgroup:my-cluster` を `serverlesscache:my-cache`
 ### 4. 接続を設定する
 
 ```php
-define('CACHE_DSN', 'valkeys:?host[my-cache-xxxxx.serverless.apne1.cache.amazonaws.com:6379]&redis_cluster=1');
+define('CACHE_DSN', 'valkeys://my-cache-xxxxx.serverless.apne1.cache.amazonaws.com:6379');
 define('CACHE_OPTIONS', [
     'iam_auth' => true,
     'iam_user_id' => 'my-iam-user',

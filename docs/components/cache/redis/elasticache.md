@@ -17,10 +17,10 @@ How to connect to Amazon ElastiCache (Valkey, Redis OSS), and how to authenticat
 
 ### Serverless
 
-Cluster mode and TLS are required, so set `redis_cluster=1` and `valkeys:` (or `rediss:`).
+TLS is required, so use `valkeys:` (or `rediss:`). One endpoint serves all keys, so `redis_cluster=1` is not needed.
 
 ```php
-define('CACHE_DSN', 'valkeys:?host[my-cache-xxxxx.serverless.apne1.cache.amazonaws.com:6379]&redis_cluster=1');
+define('CACHE_DSN', 'valkeys://my-cache-xxxxx.serverless.apne1.cache.amazonaws.com:6379');
 ```
 
 ### Node-based, cluster mode disabled
@@ -86,7 +86,7 @@ For Serverless, change `replicationgroup:my-cluster` to `serverlesscache:my-cach
 ### 4. Set the connection
 
 ```php
-define('CACHE_DSN', 'valkeys:?host[my-cache-xxxxx.serverless.apne1.cache.amazonaws.com:6379]&redis_cluster=1');
+define('CACHE_DSN', 'valkeys://my-cache-xxxxx.serverless.apne1.cache.amazonaws.com:6379');
 define('CACHE_OPTIONS', [
     'iam_auth' => true,
     'iam_user_id' => 'my-iam-user',
